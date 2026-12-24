@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui_thread.hpp"

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/modal.hpp"
 
 #include <algorithm>

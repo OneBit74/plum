@@ -63,6 +63,4 @@ struct NativeWindowStyle {
 /// the user asks: nothing closes by itself.
 flecs::entity makeNativeWindow(const flecs::world& world, const NativeWindow& window, const NativeWindowStyle& style = {});
 
-void registerNativeWindowComponents(const flecs::world& world);
-
 }  // namespace plum

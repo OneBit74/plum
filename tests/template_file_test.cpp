@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/components.hpp"

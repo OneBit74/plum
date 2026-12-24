@@ -129,17 +129,6 @@ struct PreferredWidth {
 /// The child's LayoutItem, or the default one (fit x fit) when it has none.
 [[nodiscard]] const LayoutItem& layoutItemOf(flecs::entity child);
 
-/// Registers the layout components. LayoutItem and LayoutContainer bring a Transform2D
-/// along (flecs With), so laid-out entities need none of their own.
-void registerLayoutComponents(const flecs::world& world);
-
-/// Lays out the tree under `root`, which must have a LayoutContainer. The root's size
-/// comes from its LayoutItem if it has one (Grow fills `available`), otherwise it is
-/// `available`. Writes Transform2D::position (rounded to whole physical pixels, using the
-/// renderer's content scale; rotation and scale are kept) and LayoutRect for every item, and LayoutRect for the root. Text is measured
-/// with the fonts known to `renderer`. Always lays out everything. Call before updateWorldTransforms().
-void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
-
 // --- Reusing layouts ---
 //
 // UiSystem lays a root out again only when something it depends on changed since the last
@@ -189,14 +178,5 @@ struct LayoutCacheStats {
 /// again. Mark the entity that changed: other subtrees of the root keep their results. Safe in observers and
 /// event handlers.
 void markLayoutDirty(flecs::entity entity);
-
-/// Compares what each laid-out entity's last layout read with its components now, and
-/// marks the roots of the ones that changed. Once per frame, before
-/// updateLayoutIfChanged() (UiSystem::update does both).
-void detectLayoutChanges(const flecs::world& world);
-
-/// Lays `root` out when it is new, marked dirty, or `available` or the display scale
-/// changed (reusing the results of unchanged subtrees); otherwise keeps the last result. Returns whether it laid out.
-bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
 
 }  // namespace plum

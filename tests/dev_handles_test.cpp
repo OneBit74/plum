@@ -12,6 +12,7 @@
 #include <string>
 
 #include "plum/ecs/interaction.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "dev_mode_fixture.hpp"

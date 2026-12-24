@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"

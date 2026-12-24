@@ -781,8 +781,4 @@ struct WindowStyle {
 /// root of its own layout (call updateLayout on it). Returns the window.
 flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style = {});
 
-void registerWidgetComponents(const flecs::world& world);
-/// `renderer` measures and lays out text (dropdown popups).
-void updateWidgets(const flecs::world& world, const IRenderer& renderer);
-
 }  // namespace plum

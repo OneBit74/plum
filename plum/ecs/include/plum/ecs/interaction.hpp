@@ -262,12 +262,6 @@ struct Unsnapped {
 /// its origin.
 [[nodiscard]] glm::vec2 snapAnchorOf(flecs::entity item);
 
-/// Puts every item with (SnappedTo, point) where its anchor is on its point, keeping its
-/// rotation and scale, and updates the moved items' WorldTransform2D. Skips items being
-/// dragged and items laid out by a LayoutContainer (make snapped items Floating). Call after
-/// updateWorldTransforms(); UiSystem::update does, after layout and again after the events.
-void updateSnapAttachments(const flecs::world& world);
-
 /// Tag: while this entity is held (pressed and not released), PointerInteraction emits
 /// PointerHeld on it every frame, from the press on, so it can follow the pointer
 /// (colour fields, canvases, custom sliders). Needs Interactive (or something that makes
@@ -299,9 +293,6 @@ struct WheelTurned {
   /// primary modifier usually zooms.
   KeyModifiers modifiers{};
 };
-
-/// Registers the interaction tags, Draggable and the Click and drag events.
-void registerInteractionComponents(const flecs::world& world);
 
 /// The topmost DropTarget accepting `kind` under `point`, outside the subtree of `skip`
 /// (the dragged entity), or an invalid entity. Same rules as pick().

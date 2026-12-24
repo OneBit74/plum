@@ -14,11 +14,6 @@
 
 namespace plum {
 
-/// Registers the scene components. Entities that get a Transform2D also get flecs'
-/// OrderedChildren trait, so their children keep creation order (flecs otherwise groups
-/// entities by component set), which the draw order relies on.
-void registerSceneComponents(const flecs::world& world);
-
 /// Lets ImageVisual::path load images through `cache` in this world. The cache must
 /// outlive the world (or be re-registered). Without it, paths log a warning and draw
 /// nothing.
@@ -48,25 +43,6 @@ void shareAssets(const flecs::world& from, const flecs::world& to);
 /// The directory asset paths are relative to in this world: the root of its image cache,
 /// else of its font cache; nullopt when neither is registered.
 [[nodiscard]] std::optional<std::filesystem::path> assetRoot(const flecs::world& world);
-
-/// Computes WorldTransform2D for `root` and every entity below it. Entities without a
-/// Transform2D pass their parent's transform through unchanged.
-void updateWorldTransforms(flecs::entity root);
-/// Same for the subtree of `entity`, whose parent's world transform is `parentWorld`
-/// (e.g. after moving one entity, without recomputing the whole scene).
-void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld);
-
-/// Rebuilds the PathVisual of every PathThrough entity whose points moved (see
-/// PathThrough). Call after the frame's last updateWorldTransforms() and
-/// updateSnapAttachments(); UiSystem::update does, after its last snap attachments.
-void updatePathsThrough(const flecs::world& world);
-
-/// Submits the visuals of `root`'s subtree depth-first (per entity: box, image, text): parents before children, siblings
-/// in creation order, so with equal DrawOrder later entities draw on top of earlier ones of
-/// the same kind (kinds sort before scene order: boxes and strokes, text, path fills,
-/// images; see DrawOrder). Skips Hidden
-/// subtrees. Uses the WorldTransform2D values from the last updateWorldTransforms().
-void submitDrawables(flecs::entity root, IRenderer& renderer);
 
 /// Moves `child` among its siblings to just before / after `sibling` (scene order: layout
 /// order, draw order, Tab order). If `child` has another parent it is moved to
@@ -116,8 +92,5 @@ struct SubtreeView {
 /// popups that belong to the subtree but are not in it are left out. Nothing is drawn for a
 /// Hidden `entity`.
 void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& view);
-
-/// updateWorldTransforms() followed by submitDrawables().
-void renderScene(flecs::entity root, IRenderer& renderer);
 
 }  // namespace plum

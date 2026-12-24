@@ -14,6 +14,7 @@
 #include <flecs.h>
 
 #include "plum/dev/dev_mode.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"

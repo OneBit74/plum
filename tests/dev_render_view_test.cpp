@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "plum/core/ids.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"

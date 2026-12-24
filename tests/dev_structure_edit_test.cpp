@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "plum/dev/template_files.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/text_field.hpp"

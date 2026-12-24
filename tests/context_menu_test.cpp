@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"

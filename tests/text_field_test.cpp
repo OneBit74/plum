@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "plum/render/affine2d.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"

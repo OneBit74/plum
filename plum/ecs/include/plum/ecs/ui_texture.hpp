@@ -39,7 +39,4 @@ struct ShowsUiTexture {
 /// compare with its size. nullopt when it shows none or has no size.
 [[nodiscard]] std::optional<glm::vec2> pointOnTexture(flecs::entity shown, glm::vec2 point);
 
-/// Registers UiTexture and ShowsUiTexture.
-void registerUiTextureComponents(const flecs::world& world);
-
 }  // namespace plum

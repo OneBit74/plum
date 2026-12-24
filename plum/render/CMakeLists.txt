@@ -5,12 +5,14 @@ target_link_libraries(plum_render_api INTERFACE plum_platform_api plum_text plum
 
 # Image decoding (bimg, part of the bgfx package) and mipmaps; CPU only, unit-tested.
 add_library(plum_image STATIC src/atlas_packer.cpp src/image_data.cpp)
-target_include_directories(plum_image PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_include_directories(plum_image PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/internal>)  # for the renderer and tests; not installed
 target_link_libraries(plum_image PUBLIC plum_core PRIVATE bgfx::bimg_decode bgfx::bimg bgfx::bx)
 plum_target_defaults(plum_image)
 
 # Backend-independent CPU code (sorting, batching, vertex generation); tests link this.
 add_library(plum_render_batching STATIC src/draw_list.cpp src/damage.cpp src/path.cpp src/path_chain.cpp src/path_fill.cpp src/stroke.cpp)
+target_include_directories(plum_render_batching PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/internal>)  # not installed
 target_link_libraries(plum_render_batching PUBLIC plum_render_api)
 plum_target_defaults(plum_render_batching)
 

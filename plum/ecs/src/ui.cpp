@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"

@@ -7,7 +7,7 @@
 
 #include <bgfx/bgfx.h>
 
-#include "plum/render/draw_list.hpp"
+#include "draw_list.hpp"
 #include "plum/render/image_data.hpp"
 #include "plum/text/slug_font_data.hpp"
 

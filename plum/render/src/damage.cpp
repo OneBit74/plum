@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-#include "plum/render/damage.hpp"
+#include "damage.hpp"
 
 #include "plum/core/profiling.hpp"
 

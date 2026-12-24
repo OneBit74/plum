@@ -6,7 +6,7 @@
 #include <random>
 #include <vector>
 
-#include "plum/render/atlas_packer.hpp"
+#include "atlas_packer.hpp"
 #include "plum/render/image_data.hpp"
 
 namespace {

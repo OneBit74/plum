@@ -3,6 +3,7 @@
 #include "behaviors_detail.hpp"
 #include "describe.hpp"
 #include "plum/ecs/behaviors.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/templates.hpp"
 
 namespace plum::detail {

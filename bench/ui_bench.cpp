@@ -52,7 +52,9 @@
 
 #include "plum/assets/font_cache.hpp"
 #include "plum/dev/dev_mode.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/assets/image_cache.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"

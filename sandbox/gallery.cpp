@@ -40,6 +40,7 @@
 
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/behaviors.hpp"

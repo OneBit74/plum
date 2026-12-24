@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"

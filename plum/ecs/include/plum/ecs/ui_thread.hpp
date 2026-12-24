@@ -51,10 +51,4 @@ class UiPoster {
 /// draw a frame. Must be safe to call from any thread.
 void setUiWakeup(const flecs::world& world, std::function<void()> wake);
 
-/// Runs the posted functions (and those they post meanwhile, in the next call). UiSystem::update
-/// calls it first.
-void runPosted(const flecs::world& world);
-
-void registerUiThreadComponents(const flecs::world& world);
-
 }  // namespace plum

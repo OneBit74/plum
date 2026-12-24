@@ -33,10 +33,6 @@ namespace plum {
 /// delete something and go on without it, capture the entity from outside the handler.
 void afterEvents(const flecs::world& world, std::function<void()> action);
 
-/// Runs the queued actions (and those they queue). UiSystem::update calls it last; call it
-/// yourself after the event-delivering steps when you run the frame by hand.
-void runAfterEvents(const flecs::world& world);
-
 /// The queue (a world singleton, registered by registerInteractionComponents()).
 struct AfterEventsQueue {
   std::vector<std::function<void()>> actions;

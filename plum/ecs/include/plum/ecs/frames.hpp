@@ -22,8 +22,4 @@ struct FrameDemand {
 /// Safe inside event handlers.
 void requestFrame(const flecs::world& world, float inSeconds = 0.0F);
 
-/// The soonest requested frame since the last call, and forgets the requests.
-/// UiSystem::nextFrameIn() calls it.
-[[nodiscard]] float takeFrameDemand(const flecs::world& world);
-
 }  // namespace plum

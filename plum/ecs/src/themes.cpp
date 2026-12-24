@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/themes.hpp"
+#include "plum/ecs/advanced.hpp"
 
 #include <algorithm>
 #include <array>

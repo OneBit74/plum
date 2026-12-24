@@ -11,6 +11,7 @@
 
 #include "plum/core/undo.hpp"
 #include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"

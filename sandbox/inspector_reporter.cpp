@@ -10,6 +10,7 @@
 
 #include "plum/core/undo.hpp"
 #include "plum/dev/dev_mode.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"

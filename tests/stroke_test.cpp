@@ -7,7 +7,7 @@
 
 #include "curve_reference.hpp"
 #include "plum/render/affine2d.hpp"
-#include "plum/render/draw_list.hpp"
+#include "draw_list.hpp"
 
 namespace {
 

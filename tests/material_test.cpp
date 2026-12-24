@@ -16,6 +16,7 @@
 #include <fruit/fruit.h>
 
 #include "plum/ecs/frames.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"

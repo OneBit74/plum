@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "plum/core/ids.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"

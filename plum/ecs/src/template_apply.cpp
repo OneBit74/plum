@@ -18,6 +18,7 @@
 
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"

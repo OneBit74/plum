@@ -32,6 +32,7 @@ struct SlugGlyph {
 ///  - curve texture: RGBA16F, (x1, y1, x2, y2) control points in em space
 ///  - band texture: RG16UI, per-glyph band headers and curve-location lists
 /// Both are kTextureWidth texels wide; rows grow as needed.
+/// The renderer's: what is in it changes with the text shaders, without a compatibility promise.
 struct SlugFontData {
   static constexpr std::uint32_t kTextureWidth = 4096;  // fixed by the Slug shaders
 

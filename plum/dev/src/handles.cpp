@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"

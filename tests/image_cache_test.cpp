@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/scene.hpp"
 #include "ids.hpp"
 #include "mocks.hpp"

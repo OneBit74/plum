@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "plum/dev/dev_mode.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"

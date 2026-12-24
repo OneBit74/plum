@@ -19,6 +19,7 @@
 #include "entity_tree_walk.hpp"
 #include "template_nodes.hpp"
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/persistence.hpp"

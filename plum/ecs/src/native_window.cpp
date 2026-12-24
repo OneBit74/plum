@@ -2,6 +2,7 @@
 #include "plum/ecs/native_window.hpp"
 
 #include "describe.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/theme.hpp"
 

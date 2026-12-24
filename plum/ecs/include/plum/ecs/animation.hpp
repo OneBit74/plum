@@ -245,19 +245,4 @@ void pauseAnimations(flecs::entity e, bool paused);
 /// shows the value on its way. Empty without such an animation.
 [[nodiscard]] std::optional<glm::vec4> animationTarget(flecs::entity e, const AnimatedField& field);
 
-void registerAnimationComponents(const flecs::world& world);
-
-/// Runs every Animated callback once, in no particular order, then advances the field
-/// animations (animate()). Call once per frame before layout and updateWorldTransforms(),
-/// so the changes show in the same frame. `seconds` is a monotonic time; with
-/// Application::seconds() it stops while the application is paused, so animations continue
-/// where they were instead of jumping ahead.
-void updateAnimations(const flecs::world& world, double seconds);
-
-/// Catches the changes code made to followed fields (Transition, Spring) since
-/// updateAnimations, so they start moving from the value shown instead of jumping for one
-/// frame. UiSystem::update calls it after the frame's event handlers and bindings. Returns
-/// whether it caught one (and put the shown value back).
-bool updateAnimationTargets(const flecs::world& world);
-
 }  // namespace plum

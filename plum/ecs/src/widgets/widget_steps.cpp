@@ -2,6 +2,7 @@
 // What the widgets add to a UiSystem and to registerReflection() (ui_steps.hpp).
 #include "../in_page_windows.hpp"
 #include "menu_bar.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "ui_steps.hpp"
 #include "widget_parts.hpp"
 

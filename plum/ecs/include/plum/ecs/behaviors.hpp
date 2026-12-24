@@ -115,14 +115,6 @@ bool behavior(const flecs::world& world, std::string_view name, Run run);
 /// templates too, so an application or a test can check them without making instances.
 [[nodiscard]] std::vector<BehaviorProblem> behaviorProblems(flecs::entity entity);
 
-/// Runs the behaviors of entities that got (other) Behaviors, and checks the instances again
-/// after a template change (see above); UiSystem::update calls it. Returns whether any was
-/// run or detached. Not from event handlers.
-bool updateBehaviors(const flecs::world& world);
-
-/// Registers the behavior components (UiSystem does it).
-void registerBehaviorComponents(const flecs::world& world);
-
 // --- Implementation ---
 
 namespace detail {

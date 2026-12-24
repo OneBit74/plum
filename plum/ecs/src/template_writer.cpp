@@ -18,6 +18,7 @@
 
 #include "clone_detail.hpp"
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "template_nodes.hpp"
 #include "template_source.hpp"

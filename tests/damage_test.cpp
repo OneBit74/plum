@@ -3,8 +3,8 @@
 
 #include <vector>
 
-#include "plum/render/damage.hpp"
-#include "plum/render/draw_list.hpp"
+#include "damage.hpp"
+#include "draw_list.hpp"
 
 namespace {
 

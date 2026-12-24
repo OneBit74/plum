@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"

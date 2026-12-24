@@ -32,6 +32,7 @@
 #include <variant>
 #include <vector>
 
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"

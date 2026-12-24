@@ -860,7 +860,9 @@ showing what it showed. So input that changes nothing on screen (pointer motion 
 empty area, the settle frames) costs the CPU work of the update, but no GPU work.
 
 `update` runs these steps, which you can also call yourself (as `ui_bench` does, to time
-them):
+them). They are in `ecs/advanced.hpp`, with the `register...Components` functions `UiSystem`'s
+constructor calls, and come without a compatibility promise: a later version may name, order or
+cut them differently. A program that calls `update` and `draw` does not notice.
 
 ```cpp
 plum::runPosted(world);                                 // 0. functions posted from other threads
@@ -5412,7 +5414,7 @@ turn them off): the frame is kept in an offscreen buffer and copied to the windo
 frame's quads are compared with the last frame's (`DrawList::footprints()`: a hash of
 everything that decides their pixels, and where they can be); only where something
 appeared, disappeared, moved or changed is drawn again, as up to 8 disjoint rectangles
-(`computeDamage`, `render/damage.hpp`). A change that an unchanged opaque box drawn after it
+(`computeDamage`, in the renderer). A change that an unchanged opaque box drawn after it
 covers (an animation behind a window) is not drawn at all. `stats().redrawnFraction` is
 the share of the window drawn again, `stats().gpuMilliseconds` the GPU time of a recent
 frame; `PLUM_DEBUG_DAMAGE=1` outlines the redrawn areas. A frame whose quads did not

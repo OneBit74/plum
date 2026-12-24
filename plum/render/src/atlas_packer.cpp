@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-#include "plum/render/atlas_packer.hpp"
+#include "atlas_packer.hpp"
 
 #include <limits>
 #include <stdexcept>

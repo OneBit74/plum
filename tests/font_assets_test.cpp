@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "plum/assets/font_cache.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/text_field.hpp"

@@ -23,7 +23,7 @@
 
 #include "bgfx_quad_pipelines.hpp"
 #include "plum/platform/window_component.hpp"
-#include "plum/render/draw_list.hpp"
+#include "draw_list.hpp"
 #include "plum/render/embedded_renderer.hpp"
 #include "test_materials.hpp"
 

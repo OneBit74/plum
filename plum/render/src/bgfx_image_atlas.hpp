@@ -8,7 +8,7 @@
 #include <bgfx/bgfx.h>
 #include <glm/glm.hpp>
 
-#include "plum/render/atlas_packer.hpp"
+#include "atlas_packer.hpp"
 #include "plum/render/image_data.hpp"
 
 namespace plum {

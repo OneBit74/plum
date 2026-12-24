@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // What templates add to a UiSystem and to registerReflection() (ui_steps.hpp).
 #include "behaviors_detail.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/templates.hpp"
 #include "ui_steps.hpp"
 

@@ -12,6 +12,7 @@
 
 #include "gamepads.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"

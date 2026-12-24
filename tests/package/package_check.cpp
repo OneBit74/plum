@@ -11,6 +11,7 @@
 #include <flecs.h>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/template_folder.hpp"
 #include "plum/ecs/templates.hpp"

@@ -128,8 +128,6 @@ enum class FocusDirection : std::uint8_t { Left,
                                            Up,
                                            Down };
 
-void registerFocusComponents(const flecs::world& world);
-
 /// Keyboard focus for one scene: Tab / Shift+Tab move through Focusable, visible entities
 /// in scene order (wrapping), a press on a Focusable entity focuses it and a press
 /// anywhere else clears focus. Key and text events go to the focused entity and bubble up

@@ -67,8 +67,6 @@ struct PendingScroll {
 /// How long a saved scroll offset waits for content long enough to reach it.
 inline constexpr float kScrollWaitSeconds = 2.0F;
 
-void registerPersistenceComponents(const flecs::world& world);
-
 /// `config` with the position and size saved under `key` (by UiSystem::setSettings for the
 /// main window), for the WindowConfig a program opens its main window with:
 ///
@@ -82,15 +80,5 @@ void registerPersistenceComponents(const flecs::world& world);
 void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string_view key, bool placed = true);
 
 // The steps UiSystem::update runs with settings (see there).
-
-/// Applies the saved state of Persist entities not restored yet. `mainRoot` and
-/// `mainViewport`: the main window's root and size (restored positions stay inside it).
-void restorePersisted(const flecs::world& world, const SettingsStore& store, flecs::entity mainRoot, glm::vec2 mainViewport);
-/// Applies the pending scroll offsets whose content is now large enough, or whose wait
-/// (kScrollWaitSeconds from `seconds` of the update that first saw them) is over; returns
-/// whether any was applied (their containers need layout again).
-bool applyPendingScrolls(const flecs::world& world, double seconds);
-/// Writes the view state of every restored Persist entity into `store`.
-void savePersisted(const flecs::world& world, SettingsStore& store);
 
 }  // namespace plum

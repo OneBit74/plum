@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/advanced.hpp"
 
 namespace plum::detail {
 namespace {

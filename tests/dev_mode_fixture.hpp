@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "plum/dev/dev_mode.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/ui.hpp"

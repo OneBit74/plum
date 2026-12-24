@@ -91,9 +91,6 @@ struct TemplateSource {
   std::string file;       // relative to it, "card.plum"
 };
 
-/// Registers the template components (makeTemplate() and instantiate() do it).
-void registerTemplateComponents(const flecs::world& world);
-
 /// The scope entity that holds the world's templates (`plum.templates`).
 [[nodiscard]] flecs::entity templateScope(const flecs::world& world);
 
@@ -160,10 +157,6 @@ bool renameTemplate(flecs::entity templ, std::string_view name);
 /// Marks the template that holds `entity` (any of its entities) as changed: the next
 /// syncTemplates() brings its instances up to date. No-op for entities in no template.
 void templateChanged(flecs::entity entity);
-
-/// Brings the instances of the templates marked changed up to date (see above); UiSystem::update
-/// calls it. Returns whether any instance or template changed. Not from event handlers.
-bool syncTemplates(const flecs::world& world);
 
 /// Whether `entity` is a template's root or one of its entities.
 [[nodiscard]] bool isTemplateEntity(flecs::entity entity);

@@ -64,6 +64,4 @@ bool removeTheme(const flecs::world& world, std::string_view name);
 /// removed or renamed is there again in the next run. `store` must outlive the world.
 void keepThemes(const flecs::world& world, SettingsStore& store, std::string key = "themes");
 
-void registerNamedThemes(const flecs::world& world);
-
 }  // namespace plum

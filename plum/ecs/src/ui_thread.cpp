@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/advanced.hpp"
 
 namespace plum {
 

@@ -12,7 +12,7 @@
 
 #include <glm/glm.hpp>
 
-#include "plum/render/draw_list.hpp"
+#include "draw_list.hpp"
 #include "plum/render/path.hpp"
 
 namespace plum::curve_reference {

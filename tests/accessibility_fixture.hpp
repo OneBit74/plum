@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "ui_fixture.hpp"
