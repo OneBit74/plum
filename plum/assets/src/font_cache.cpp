@@ -2,11 +2,11 @@
 #include "plum/assets/font_cache.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <exception>
 #include <unordered_map>
 
 #include "plum/core/file.hpp"
+#include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 
 namespace plum {
@@ -82,7 +82,7 @@ class FontCache final : public IFontCache {
       entry->font = std::make_shared<SlugFont>(FontFace{file}, ascii);
       entry->id = core_->renderer->addFont(entry->font);
     } catch (const std::exception& error) {
-      std::fprintf(stderr, "font cache: %s (text with this font is not drawn)\n", error.what());
+      detail::say(MessageLevel::Warning, "font cache", "%s (text with this font is not drawn)", error.what());
       return {};
     }
     entry->core = core_;

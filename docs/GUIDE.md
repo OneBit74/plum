@@ -53,6 +53,26 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
   At equal layer and `z` the kind wins over scene order: boxes and path strokes first,
   then text, then path fills, then images (see [`DrawOrder`](#draworder)).
 - **Strings** are UTF-8 (`std::string`).
+- **Includes.** `plum/plum.hpp` is all of PLUM a program usually needs. Every section below names
+  the header it is about, for files that include only what they use and compile faster.
+
+### What stays compatible
+
+`plum/core/version.hpp` has the version (`PLUM_VERSION`, `PLUM_VERSION_STRING`), the same as
+`find_package(Plum)` sees: `#if PLUM_VERSION >= PLUM_MAKE_VERSION(0, 2, 0)`. Until 1.0 a new minor
+number (0.3) may change the API, a new patch number (0.2.1) does not. From that rule are left out,
+and may change in any version:
+
+- Names in a namespace `detail`, and headers the package does not install.
+- `ecs/advanced.hpp` (the steps of a frame, for programs that run it by hand) and
+  `dev/inspector_parts.hpp` (what the Inspector is made of, for tests).
+- What is **experimental**, because it is new or has not run where it is meant to:
+  [native Wayland](#wayland), [embedding](#embedding-in-a-game), [UI in a texture](#ui-in-a-texture),
+  [materials](#materials-shaders-of-your-own), [linear blending](#color-blending) and Direct3D 11
+  on [Windows](#windows-cross-compiled).
+- New functions in the services' interfaces (`IWindow`, `IRenderer`...). Programs call these; one
+  that implements an interface itself, as a test's stand-in does, may have to add to it.
+
 
 ## Building and running
 
@@ -156,7 +176,8 @@ installed `bin/`) to a Windows PC. They open no console window; started from a t
 print there (see `plum_program` in [Packages of your own program](#packages-of-your-own-program)).
 
 - **Rendering** uses Vulkan. Where that does not start, it uses Direct3D 11, which Windows can
-  also do in software, and then OpenGL 4.3. `PLUM_BGFX_RENDERER=direct3d11` picks Direct3D by name.
+  also do in software ([experimental](#what-stays-compatible)), and then OpenGL 4.3.
+  `PLUM_BGFX_RENDERER=direct3d11` picks Direct3D by name.
   It has not run on a real PC yet, which is why Vulkan comes first.
 - **Shaders for Direct3D** need Microsoft's compiler. The engine's own are in the repository,
   compiled (`plum/render/shaders/dxbc`), so no build needs it. After a change to the engine's
@@ -214,7 +235,7 @@ cmake --install build/release --prefix ~/opt/plum      # or: nix build (result/ 
 ```
 
 ```cmake
-find_package(Plum 0.1 REQUIRED)  # CMAKE_PREFIX_PATH must include the prefix
+find_package(Plum 0.2 REQUIRED)  # CMAKE_PREFIX_PATH must include the prefix
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Plum::plum)
 ```
@@ -281,13 +302,32 @@ with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while t
 runs). The project template's dev shell uses the second and its package the first, so the
 program that is given away has no dev tools.
 
+### Messages of the engine
+
+What the engine has to say (a font that is missing, settings that cannot be written, which graphics
+API is used) goes to stderr as `source: text`. A program takes it over, first thing in `main`, with
+`setMessageHandler` (`core/message.hpp`):
+
+```cpp
+plum::setMessageHandler([&log](const plum::Message& message) {
+  if (message.level != plum::MessageLevel::Info) {  // Info, Warning, Error
+    log << message.source << ": " << message.text << '\n';
+  }
+});
+```
+
+The handler runs on the thread that has the message, in the middle of the engine's work: write or
+keep the message (its texts are valid during the call only) and do not call the engine. An empty
+handler gives the messages back to stderr. The texts are for people and may change; what a program
+has to decide by, functions return.
+
 ### Packages of your own program
 
 The project template's whole `CMakeLists.txt`:
 
 ```cmake
 project(my_app VERSION 0.1.0 LANGUAGES CXX)
-find_package(Plum 0.1 REQUIRED)
+find_package(Plum 0.2 REQUIRED)
 
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Plum::plum)
@@ -717,6 +757,8 @@ lifetime: they release GPU resources through the renderer.
 
 ### Wayland
 
+**Experimental**, see [What stays compatible](#what-stays-compatible).
+
 On Linux programs use X11, on a Wayland desktop through XWayland. `PLUM_WINDOW_SYSTEM=wayland`
 makes them Wayland programs (from the nix shells and `nix build`; the portable programs are built
 without). It is new and off by default:
@@ -923,6 +965,8 @@ container's content only as far as its clip; shadows not counted), for placing s
 copy. The Inspector's render view uses both.
 
 ## Embedding in a game
+
+**Experimental**, see [What stays compatible](#what-stays-compatible).
 
 A program that already has a window, bgfx and a main loop can use the engine for its UI
 alone: `plum_ecs` (or [a part of it](#only-what-a-program-needs)), `plum_render` and `plum_assets`, without `Application` and
@@ -3134,6 +3178,8 @@ the highest `DrawOrder` layer in use, in front of the windows there. Title chang
 - Moving an entity under another window's root moves it to that window.
 
 ### UI in a texture
+
+**Experimental**, see [What stays compatible](#what-stays-compatible).
 
 `ecs/ui_texture.hpp`. A UI can be drawn into a texture instead of a window: a screen in a
 game's world, a turned or tinted panel, a small preview. An entity with `UiTexture` is the
@@ -5436,8 +5482,8 @@ with the light they stand for. A program chooses when it starts:
 ```
 
 `PLUM_COLOR_BLENDING=linear` (or `srgb`) overrides that, to compare; `stats().blending` says
-what is used. Opaque colors, and gradients between them, look the same either way. With
-`Linear`:
+what is used. Opaque colors, and gradients between them, look the same either way. `Linear` is
+[experimental](#what-stays-compatible). With it:
 
 - Images drawn smaller keep their brightness (a fine black and white pattern turns into the
   gray it looks like from afar, not a darker one), and edges between strong colors have no dark
@@ -5497,6 +5543,8 @@ renderer.drawMaterial({.material = wave, .center = {200, 100}, .size = {120, 80}
 ```
 
 ## Materials: shaders of your own
+
+**Experimental**, see [What stays compatible](#what-stays-compatible).
 
 A material is a fragment shader for the inside of an element. You write what color each pixel
 has; the engine keeps the vertices, transforms, rounded corners, clips, draw order and

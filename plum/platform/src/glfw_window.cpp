@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <algorithm>
 #include <atomic>
-#include <cstdio>
 #include <memory>
 #include <optional>
 #include <span>
@@ -23,6 +22,7 @@
 #endif
 
 #include "plum/core/file.hpp"
+#include "plum/core/message.hpp"
 #include "plum/platform/key_layout.hpp"
 #include "plum/platform/window_component.hpp"
 #include "gamepads.hpp"
@@ -96,7 +96,7 @@ EM_JS(void, plum_write_clipboard, (const char* text), {
 #endif
 
 void onGlfwError(int code, const char* description) {
-  std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
+  detail::say(MessageLevel::Warning, "glfw", "error %d: %s", code, description);
 }
 
 class GlfwWindow;

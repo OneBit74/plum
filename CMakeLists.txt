@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
 cmake_minimum_required(VERSION 3.28)
-project(Plum VERSION 0.1.0 LANGUAGES CXX)
+# The version is in plum/core/version.hpp, for programs too.
+file(STRINGS plum/core/include/plum/core/version.hpp _plum_version REGEX "^#define PLUM_VERSION_[A-Z]+ [0-9]+$")
+list(TRANSFORM _plum_version REPLACE "^.* " "")
+list(JOIN _plum_version "." _plum_version)
+project(Plum VERSION ${_plum_version} LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 

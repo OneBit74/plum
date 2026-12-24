@@ -28,13 +28,15 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 
 Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them from pinned flake inputs with the engine's stdenv. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares: bump all four together. Before bumping flecs, see "Event handlers and flecs".
 
-## Current state (2026-12-22)
+## Current state (2026-12-24)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1496 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1514 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
 Licence (owner, 2026-12-22): MPL-2.0 for the engine, MIT-0 for `template/`, `examples/`, `sandbox/`, `docs/examples/` and the guide's code; `THIRD_PARTY.md` lists the dependencies' licences and changes with them: after changing a pin or a dependency run `tools/notices.sh` (the test `notices_current` asks for it). New source files start with an SPDX header (the test `license_headers` checks it; `template/` has none on purpose).
+
+The version is 0.2.0 (`plum/core/version.hpp`; not released): the API was reviewed and changed on 2026-12-24. What is promised, experimental or left out of the promise: guide, "What stays compatible".
 
 Architecture decisions to preserve:
 
@@ -42,6 +44,7 @@ Architecture decisions to preserve:
 - **Interface/impl split.** Each module has an `*_api` INTERFACE target and an impl target with the third-party dependency. Tests link only the api targets, so they need no GPU or window.
 - **`plum/ecs` is three targets** (2026-12-23): `plum_ui_core` (with `UiSystem`), `plum_widgets` and `plum_templates` on it, neither knowing the other; `plum_ecs` is all of them. The core calls nothing of the other two by name (notes, "Targets of `plum/ecs`"; the test `ecs_layers`).
 - **C++26 is requested per target** through `plum_core`, never via a global `CMAKE_CXX_STANDARD`, so bgfx keeps its own standard.
+- **Options and state are apart** (2026-12-24): a widget's component holds what the program sets, `<Widget>State` what the widget keeps (notes, "ECS: widgets").
 - **Profiling goes through `PLUM_*` macros** (`core/profiling.hpp`); they compile to nothing without Tracy (web build).
 - **Everything outside the renderer is in logical pixels**; `IWindow::contentScale()` converts.
 - **The app decides** (owner's principle): modals do not close on Escape/outside clicks unless flagged, tab bars only *request* closing, etc.

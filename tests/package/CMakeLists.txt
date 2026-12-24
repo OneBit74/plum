@@ -5,7 +5,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(PlumPackageCheck LANGUAGES CXX)
 
-find_package(Plum 0.1 REQUIRED)
+find_package(Plum 0.2 REQUIRED)
 
 # Runs on the CPU only: shapes and measures text, edits text, registers ECS components.
 add_executable(package_check package_check.cpp)

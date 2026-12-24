@@ -9,6 +9,8 @@
 // UI drawn into a texture instead of a window: a screen in a game's world, a turned or tinted
 // panel, a preview. The texture is an image like any other (ShowsUiTexture, or the renderer's
 // ImageId for a program's own drawing).
+//
+// Experimental: it may change in any version (guide, "What stays compatible").
 
 namespace plum {
 

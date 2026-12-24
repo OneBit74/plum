@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <functional>
 #include <optional>
 #include <string_view>
@@ -14,6 +13,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
@@ -196,8 +196,8 @@ void warnAboutForeignSnapAnchors(const flecs::world& world) {
       .event(flecs::OnSet)
       .each([](flecs::entity item, const SnapAnchor& anchor) {
         if (anchor.entity.id() != 0 && !detail::isWithin(anchor.entity, item)) {
-          std::fprintf(stderr, "ecs: SnapAnchor of entity %llu names an entity outside its subtree; its centre is used\n",
-                       static_cast<unsigned long long>(item.id()));
+          detail::say(MessageLevel::Warning, "ecs", "SnapAnchor of entity %llu names an entity outside its subtree; its centre is used",
+                      static_cast<unsigned long long>(item.id()));
         }
       });
 }

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(my_app VERSION 0.1.0 LANGUAGES CXX)
 
-find_package(Plum 0.1 REQUIRED)  # and with it everything PLUM needs
+find_package(Plum 0.2 REQUIRED)  # and with it everything PLUM needs
 
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Plum::plum)

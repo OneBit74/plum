@@ -3,6 +3,8 @@
 
 // The renderer inside a program that already runs bgfx (a game): it draws into views and a
 // frame buffer the program names and leaves everything else to it.
+//
+// Experimental: it may change in any version (guide, "What stays compatible").
 
 #include <cstdint>
 

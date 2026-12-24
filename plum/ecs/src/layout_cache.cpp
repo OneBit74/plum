@@ -2,7 +2,6 @@
 // Reusing layouts: dirty roots, and what each laid-out entity's last layout read.
 #include <atomic>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
 #include <string_view>
 #include <memory>
@@ -11,6 +10,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -269,14 +269,14 @@ void verifyLayout(flecs::entity root, glm::vec2 available, const IRenderer& rend
     detail::dropKeptLayout(root);  // the fresh layout is in place now
     if (!stats.quiet) {
       ++processMismatches;
-      std::fprintf(stderr,
-                   "layout cache: stale layout under root %llu: entity %llu at (%.1f, %.1f) size (%.1f, %.1f), "
-                   "fresh (%.1f, %.1f) size (%.1f, %.1f)\n",
-                   static_cast<unsigned long long>(root.id()), static_cast<unsigned long long>(p.e.id()),
-                   static_cast<double>(p.position.x), static_cast<double>(p.position.y),
-                   static_cast<double>(p.rect.size.x), static_cast<double>(p.rect.size.y),
-                   static_cast<double>(position.x), static_cast<double>(position.y), static_cast<double>(rect.size.x),
-                   static_cast<double>(rect.size.y));
+      detail::say(MessageLevel::Warning, "layout cache",
+                  "stale layout under root %llu: entity %llu at (%.1f, %.1f) size (%.1f, %.1f), "
+                  "fresh (%.1f, %.1f) size (%.1f, %.1f)",
+                  static_cast<unsigned long long>(root.id()), static_cast<unsigned long long>(p.e.id()),
+                  static_cast<double>(p.position.x), static_cast<double>(p.position.y),
+                  static_cast<double>(p.rect.size.x), static_cast<double>(p.rect.size.y),
+                  static_cast<double>(position.x), static_cast<double>(position.y), static_cast<double>(rect.size.x),
+                  static_cast<double>(rect.size.y));
     }
     break;  // one line per stale root
   }

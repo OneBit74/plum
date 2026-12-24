@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "ui_texture_host.hpp"
 
-#include <cstdio>
 #include <exception>
 #include <utility>
 
 #include "plum/ecs/components.hpp"
+#include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/scene.hpp"
 #include "surface_scope.hpp"
@@ -52,7 +52,7 @@ void UiTextureHost::sync(const flecs::world& world, IRenderer& renderer) {
       try {
         texture.target = renderer.addTextureSurface(pixelsOf(wanted));
       } catch (const std::exception& error) {
-        std::fprintf(stderr, "ecs: no texture for a UiTexture: %s\n", error.what());
+        detail::say(MessageLevel::Warning, "ecs", "no texture for a UiTexture: %s", error.what());
         return;  // tried again when its size changes
       }
     }

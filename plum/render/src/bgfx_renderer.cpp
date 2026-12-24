@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <map>
@@ -24,6 +23,7 @@
 #include "bgfx_image_atlas.hpp"
 #include "bgfx_quad_pipelines.hpp"
 #include "plum/core/ids.hpp"
+#include "plum/core/message.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/core/slot_map.hpp"
@@ -48,7 +48,7 @@ class Callbacks final : public bgfx::CallbackI {
   std::map<std::string, std::function<void(const Screenshot&)>> waiting;
 
   void fatal(const char* filePath, std::uint16_t line, bgfx::Fatal::Enum code, const char* message) override {
-    std::fprintf(stderr, "bgfx fatal %d at %s:%u: %s\n", static_cast<int>(code), filePath, line, message);
+    detail::say(MessageLevel::Error, "renderer", "bgfx fatal %d at %s:%u: %s", static_cast<int>(code), filePath, line, message);
     if (code != bgfx::Fatal::DebugCheck) {
       std::abort();
     }
@@ -589,7 +589,7 @@ class BgfxRenderer : public IRenderer {
     const Material* material = box.material ? materials_.find(box.material.id - 1) : nullptr;
     if (material == nullptr) {
       if (box.material && !std::exchange(unknownMaterialReported_, true)) {
-        std::fprintf(stderr, "renderer: unknown or removed material; a checkerboard is drawn instead\n");
+        detail::say(MessageLevel::Warning, "renderer", "unknown or removed material; a checkerboard is drawn instead");
       }
       placed.material = missingMaterial();
       placed.image.reset();
@@ -1321,7 +1321,7 @@ class BgfxRenderer : public IRenderer {
 
   void warnOnce(const char* message) {
     if (!warned_) {
-      std::fprintf(stderr, "renderer: %s\n", message);
+      detail::say(MessageLevel::Warning, "renderer", "%s", message);
       warned_ = true;
     }
   }
@@ -1403,8 +1403,8 @@ class WindowRenderer final : public BgfxRenderer {
                                    : std::string{"PLUM_BGFX_RENDERER: bgfx cannot start "} + bgfx::getRendererName(named));
     }
     bgfx_.running = true;
-    std::fprintf(stderr, "renderer: bgfx backend %s\n",
-                 bgfx::getRendererName(bgfx::getRendererType()));
+    detail::say(MessageLevel::Info, "renderer", "bgfx backend %s",
+                bgfx::getRendererName(bgfx::getRendererType()));
     start(std::move(main), {.first = 0, .count = static_cast<std::uint16_t>(bgfx::getCaps()->limits.maxViews)}, {});
   }
 };

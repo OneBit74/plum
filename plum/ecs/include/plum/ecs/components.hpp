@@ -136,7 +136,7 @@ struct ImageVisual {
 /// (guide, "Materials"). The box is the entity's BoxVisual, which comes along: its size, corners
 /// and color (with InteractiveColors and Themed) are the shader's; laid out, the LayoutRect
 /// counts as usual. Border, shadow and gradient are drawn as without a material, and so are
-/// clips and draw order.
+/// clips and draw order. Experimental (guide, "What stays compatible").
 struct MaterialVisual {
   /// The name of a shader given to registerMaterials(): its file's, "wave". One that is not
   /// there shows a magenta and black checkerboard and is reported once; empty: a plain box.
@@ -151,10 +151,6 @@ struct MaterialVisual {
   ImageHandle image{};
 };
 
-/// Text whose pen starts on the baseline at the entity's origin.
-/// The font: `fontPath` (loaded through the IFontCache registered with
-/// registerFontAssets() whenever the component is set), else `font` given directly, else
-/// the world's default font. The component holds a share of the font.
 /// Horizontal text alignment. Start and End follow the paragraph's direction: Start is the
 /// left edge for left-to-right text and the right edge for right-to-left text.
 enum class TextAlign : std::uint8_t { Start, Left, Center, Right, End };
@@ -176,6 +172,10 @@ enum class TextAlign : std::uint8_t { Start, Left, Center, Right, End };
   return 0.0F;
 }
 
+/// Text whose pen starts on the baseline at the entity's origin.
+/// The font: `fontPath` (loaded through the IFontCache registered with
+/// registerFontAssets() whenever the component is set), else `font` given directly, else
+/// the world's default font. The component holds a share of the font.
 struct TextVisual {
   std::string fontPath{};
   FontHandle font{};

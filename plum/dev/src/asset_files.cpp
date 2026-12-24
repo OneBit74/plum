@@ -3,7 +3,6 @@
 // of changed files to the UI thread, where the caches read them again.
 #include "plum/dev/asset_files.hpp"
 
-#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -11,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
@@ -106,9 +106,9 @@ class Assets : public std::enable_shared_from_this<Assets> {
     if (config_.reloaded) {
       config_.reloaded(report);
     } else if (report.error.empty()) {
-      std::fprintf(stderr, "assets: %s loaded again\n", report.file.c_str());
+      detail::say(MessageLevel::Info, "assets", "%s loaded again", report.file.c_str());
     } else {
-      std::fprintf(stderr, "assets: %s keeps what was loaded: %s\n", report.file.c_str(), report.error.c_str());
+      detail::say(MessageLevel::Warning, "assets", "%s keeps what was loaded: %s", report.file.c_str(), report.error.c_str());
     }
   }
 

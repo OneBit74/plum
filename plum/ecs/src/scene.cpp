@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/scene.hpp"
 
+#include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/frames.hpp"
 
@@ -12,7 +13,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <exception>
 #include <optional>
 #include <tuple>
@@ -218,7 +218,7 @@ void resolveFont(flecs::entity entity, const std::string& path, FontHandle& font
   const FontAssets* assets = entity.world().try_get<FontAssets>();
   if (!path.empty()) {
     if (assets == nullptr || assets->cache == nullptr) {
-      std::fprintf(stderr, "ecs: no font cache registered, cannot load %s\n", path.c_str());
+      detail::say(MessageLevel::Warning, "ecs", "no font cache registered, cannot load %s", path.c_str());
       font = {};
     } else {
       font = assets->cache->load(path);  // empty if the file cannot be loaded (logged)
@@ -233,7 +233,7 @@ void resolveImage(flecs::entity entity, ImageVisual& visual) {
   if (!visual.path.empty()) {
     const ImageAssets* assets = entity.world().try_get<ImageAssets>();
     if (assets == nullptr || assets->cache == nullptr) {
-      std::fprintf(stderr, "ecs: no image cache registered, cannot load %s\n", visual.path.c_str());
+      detail::say(MessageLevel::Warning, "ecs", "no image cache registered, cannot load %s", visual.path.c_str());
       visual.image = {};
     } else {
       visual.image = assets->cache->load(visual.path);  // placeholder if missing
@@ -251,7 +251,7 @@ void resolveImagePath(flecs::entity entity, const std::string& path, ImageHandle
   }
   const ImageAssets* assets = entity.world().try_get<ImageAssets>();
   if (assets == nullptr || assets->cache == nullptr) {
-    std::fprintf(stderr, "ecs: no image cache registered, cannot load %s\n", path.c_str());
+    detail::say(MessageLevel::Warning, "ecs", "no image cache registered, cannot load %s", path.c_str());
     image = {};
   } else {
     image = assets->cache->load(path);  // placeholder if missing
@@ -267,7 +267,7 @@ void submitMaterial(flecs::entity entity, const MaterialVisual& visual, const Bo
   if (const auto found = all.byName.find(visual.material); found != all.byName.end()) {
     material = found->second;
   } else if (all.missing.insert(visual.material).second) {
-    std::fprintf(stderr, "ecs: no material \"%s\" (registerMaterials)\n", visual.material.c_str());
+    detail::say(MessageLevel::Warning, "ecs", "no material \"%s\" (registerMaterials)", visual.material.c_str());
   }
   float time = 0.0F;
   if (material.usesTime) {
@@ -829,7 +829,7 @@ void registerMaterials(const flecs::world& world, IRenderer& renderer, std::span
       all.byName[name] = {.handle = renderer.addMaterial(shader), .usesTime = shader.usesTime};
       all.missing.erase(name);
     } catch (const std::exception& error) {
-      std::fprintf(stderr, "ecs: %s\n", error.what());
+      detail::say(MessageLevel::Warning, "ecs", "%s", error.what());
       all.missing.insert(name);
     }
   }

@@ -2,7 +2,6 @@
 #include "plum/ecs/persistence.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
@@ -11,6 +10,7 @@
 
 #include "describe.hpp"
 #include "persist_kinds.hpp"
+#include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
@@ -204,8 +204,8 @@ void restorePersisted(const flecs::world& world, const SettingsStore& store, fle
     const std::string& key = entity.get<Persist>().key;
     world.each([&](flecs::entity other, const Persist& persist) {
       if (other != entity && other.has<PersistRestored>() && persist.key == key) {
-        std::fprintf(stderr, "plum: Persist key \"%s\" is on two entities (%llu and %llu); they overwrite each other's saved state\n",
-                     key.c_str(), static_cast<unsigned long long>(other.id()), static_cast<unsigned long long>(entity.id()));
+        detail::say(MessageLevel::Warning, "plum", "Persist key \"%s\" is on two entities (%llu and %llu); they overwrite each other's saved state",
+                    key.c_str(), static_cast<unsigned long long>(other.id()), static_cast<unsigned long long>(entity.id()));
       }
     });
     restoreEntity(entity, store, mainRoot, mainViewport);

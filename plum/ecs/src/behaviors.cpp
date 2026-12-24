@@ -4,11 +4,11 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdio>
 #include <optional>
 #include <unordered_set>
 
 #include "behaviors_detail.hpp"
+#include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
@@ -177,7 +177,7 @@ void writeErrors(const flecs::world& world, flecs::entity entity, std::vector<st
   }
   for (const std::string& message : messages) {
     if (printed.insert(where + message).second) {
-      std::fprintf(stderr, "plum: %s%s\n", where.c_str(), message.c_str());
+      detail::say(MessageLevel::Warning, "plum", "%s%s", where.c_str(), message.c_str());
     }
   }
   if (messages.empty()) {
@@ -261,8 +261,8 @@ int depthOf(flecs::entity entity) {
 bool detail::addBehavior(const flecs::world& world, BehaviorDefinition definition) {
   registerBehaviorComponents(world);
   if (definition.name.empty() || find(world, definition.name) != nullptr) {
-    std::fprintf(stderr, "plum: behavior \"%s\" not registered: the name is %s\n", definition.name.c_str(),
-                 definition.name.empty() ? "empty" : "taken");
+    detail::say(MessageLevel::Warning, "plum", "behavior \"%s\" not registered: the name is %s", definition.name.c_str(),
+                definition.name.empty() ? "empty" : "taken");
     return false;
   }
   BehaviorRegistry& registry = world.ensure<BehaviorRegistry>();

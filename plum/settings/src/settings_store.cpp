@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "plum/core/file.hpp"
+#include "plum/core/message.hpp"
 #include "file_lock.hpp"
 
 #if defined(__EMSCRIPTEN__)
@@ -91,8 +92,8 @@ class FileBackend final : public ISettingsBackend {
     const detail::FileLock lock(lockPath(), detail::FileLock::Make::No);
     const std::optional<std::string> text = readFile(path_);
     if (!text) {
-      std::fprintf(stderr, "settings: cannot read %s; it is left as it is, this run saves no settings\n",
-                   pathText(path_).c_str());
+      detail::say(MessageLevel::Error, "settings", "cannot read %s; it is left as it is, this run saves no settings",
+                  pathText(path_).c_str());
       return std::nullopt;
     }
     return parseSettings(*text);
@@ -111,7 +112,7 @@ class FileBackend final : public ISettingsBackend {
     const bool written = saved && write(*saved, change);
     if (!written && !warned_) {
       warned_ = true;  // once: a read-only directory would otherwise warn at every try
-      std::fprintf(stderr, "settings: cannot write %s\n", pathText(path_).c_str());
+      detail::say(MessageLevel::Error, "settings", "cannot write %s", pathText(path_).c_str());
     }
     return written;
   }
@@ -312,7 +313,7 @@ SettingsStore::~SettingsStore() {
     sync();
     flush();
   } catch (...) {  // e.g. an application's codec: the program ends in order without the last changes
-    std::fputs("settings: the last changes were not saved (an exception)\n", stderr);
+    detail::say(MessageLevel::Error, "settings", "the last changes were not saved (an exception)");
   }
 }
 

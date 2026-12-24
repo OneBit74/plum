@@ -13,6 +13,7 @@ enum class ColorBlending : std::uint8_t {
   Srgb,
   /// The amounts of light they stand for, as light mixes (half white over black is a brighter
   /// gray). Opaque colors and gradients between them look the same as with Srgb.
+  /// Experimental: how it looks may change in any version (guide, "What stays compatible").
   Linear,
 };
 

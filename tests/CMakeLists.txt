@@ -65,6 +65,7 @@ add_executable(plum_tests
   native_window_test.cpp
   path_test.cpp
   reflection_test.cpp
+  message_test.cpp
   undo_test.cpp
   path_fill_test.cpp
   path_chain_test.cpp
@@ -95,6 +96,8 @@ add_executable(plum_tests
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
+set_source_files_properties(message_test.cpp PROPERTIES COMPILE_DEFINITIONS
+  PLUM_TEST_PROJECT_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
   PLUM_TEMPLATE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_files"
   PLUM_STARTER_DIR="${PROJECT_SOURCE_DIR}/template")
@@ -158,6 +161,11 @@ add_test(NAME license_headers
 add_test(NAME notices_current
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/notices
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_notices.cmake)
+
+# plum/plum.hpp has every public header.
+add_test(NAME umbrella_header
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/check_umbrella_header.cmake)
 
 # The files of plum/ecs use only the layers under them.
 add_test(NAME ecs_layers

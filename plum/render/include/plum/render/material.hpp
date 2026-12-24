@@ -13,6 +13,8 @@
 #include "plum/render/clip_rect.hpp"
 #include "plum/render/image.hpp"
 
+// Shaders of a program's own. Experimental: it may change in any version (guide, "What stays compatible").
+
 namespace plum {
 
 /// A fragment shader for UI elements, compiled for the graphics APIs of a platform. The CMake

@@ -2,7 +2,6 @@
 #include "plum/assets/image_cache.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
@@ -10,6 +9,7 @@
 #include <vector>
 
 #include "plum/core/file.hpp"
+#include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 
 namespace plum {
@@ -90,7 +90,7 @@ bool ImageEntry::loaded(std::size_t index) const {
         size = index == 0 ? pixels : halfOf(pixels);
       }
     } catch (const std::exception& error) {
-      std::fprintf(stderr, "image cache: %s\n", error.what());
+      detail::say(MessageLevel::Warning, "image cache", "%s", error.what());
       variant.state = ImageVariant::State::Failed;
     }
   }
@@ -155,7 +155,7 @@ class ImageCache final : public IImageCache {
     try {
       return ImageHandle{upload(image)};
     } catch (const std::exception& error) {
-      std::fprintf(stderr, "image cache: %s\n", error.what());
+      detail::say(MessageLevel::Warning, "image cache", "%s", error.what());
       return placeholder();
     }
   }
@@ -248,7 +248,7 @@ class ImageCache final : public IImageCache {
       try {
         entry.size = imageFileSize(file);  // whichever of the two is loaded first
       } catch (const std::exception& unreadable) {
-        std::fprintf(stderr, "image cache: %s\n", unreadable.what());
+        detail::say(MessageLevel::Warning, "image cache", "%s", unreadable.what());
         entry.variants[0].state = State::Failed;
       }
     }

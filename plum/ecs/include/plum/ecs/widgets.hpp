@@ -75,6 +75,14 @@ struct ValueChanged {
   double value{};
 };
 
+/// A caption in a dropdown's list, shown above option `first`.
+struct DropdownGroup {
+  std::string label{};
+  int first{0};
+
+  friend bool operator==(const DropdownGroup&, const DropdownGroup&) = default;
+};
+
 /// A dropdown selection. The entity is the closed control: give it a LayoutItem; it gets a
 /// row layout with the selected option (or `placeholder`) and an arrow, a background,
 /// state colors and focus (unless it has them). Clicking it (or Enter/Space while
@@ -86,14 +94,6 @@ struct ValueChanged {
 /// dropdown is hidden. Up/Down move the highlight while open and change the selection
 /// directly while closed; typing jumps to the first option starting with the typed
 /// letters (within a second of each other). The selected option has a check mark.
-/// A caption in a dropdown's list, shown above option `first`.
-struct DropdownGroup {
-  std::string label{};
-  int first{0};
-
-  friend bool operator==(const DropdownGroup&, const DropdownGroup&) = default;
-};
-
 struct Dropdown {
   std::vector<std::string> options{};
   int selected{-1};  // index into options; -1: none (shows the placeholder)

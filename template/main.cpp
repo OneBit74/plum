@@ -7,29 +7,7 @@
 #include <flecs.h>
 #include <fruit/fruit.h>
 
-#include "plum/app/application.hpp"
-#include "plum/assets/font_cache.hpp"
-#include "plum/assets/image_cache.hpp"  // AssetConfig
-#include "plum/assets/program_directory.hpp"
-#include "plum/core/state.hpp"
-#include "plum/dev/asset_files.hpp"
-#include "plum/dev/dev_mode.hpp"
-#include "plum/dev/template_files.hpp"
-#include "plum/ecs/behaviors.hpp"
-#include "plum/ecs/bindings.hpp"
-#include "plum/ecs/components.hpp"
-#include "plum/ecs/interaction.hpp"
-#include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/spawn.hpp"
-#include "plum/ecs/template_folder.hpp"
-#include "plum/ecs/templates.hpp"
-#include "plum/ecs/theme.hpp"
-#include "plum/ecs/ui.hpp"
-#include "plum/ecs/ui_thread.hpp"
-#include "plum/ecs/widgets.hpp"
-#include "plum/platform/window_component.hpp"
-#include "plum/render/renderer_component.hpp"
+#include "plum/plum.hpp"  // all of PLUM; single headers (plum/ecs/widgets.hpp ...) compile faster
 
 #include "my_app_templates.hpp"  // made by plum_add_templates (CMakeLists.txt)
 

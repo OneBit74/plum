@@ -5,7 +5,6 @@
 #include "plum/dev/template_files.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -18,6 +17,7 @@
 #include <utility>
 
 #include "plum/core/file.hpp"
+#include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/template_file.hpp"
@@ -377,11 +377,11 @@ class Folder : public std::enable_shared_from_this<Folder> {
     if (config_.reloaded) {
       config_.reloaded(report);
     } else if (report.error.empty()) {
-      std::fprintf(stderr, "templates: %s taken%s\n", report.file.c_str(),
-                   report.replacedChanges ? " (over changes that were not saved)" : "");
+      detail::say(MessageLevel::Info, "templates", "%s taken%s", report.file.c_str(),
+                  report.replacedChanges ? " (over changes that were not saved)" : "");
     } else {
-      std::fprintf(stderr, "%s/%s:%d: %s\n", directory_.c_str(), report.file.c_str(), report.line,
-                   report.error.c_str());
+      detail::say(MessageLevel::Warning, "templates", "%s/%s:%d: %s", directory_.c_str(), report.file.c_str(), report.line,
+                  report.error.c_str());
     }
   }
 
