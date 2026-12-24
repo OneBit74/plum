@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn PLUM</title>
+<meta name="description" content="Learn to build user interfaces in C++ with PLUM, from the first window to a finished app.">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1e1e2e; color: #ddd; font: 16px/1.5 system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
+  #loading { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+             gap: 12px; padding: 24px; text-align: center; background: #1e1e2e; }
+  #loading h1 { margin: 0; font-size: 26px; }
+  #loading p { margin: 0; }
+  #loading a { color: #b9a2ff; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="loading">
+  <h1>Learn PLUM</h1>
+  <p id="status" role="status">Loading…</p>
+  <noscript><p>The tutorial is a program and needs JavaScript.</p></noscript>
+  <p><a href="https://github.com/OneBit74/plum/blob/main/tutorial/lessons/01-what-a-ui-is.md">Read it as plain text instead</a></p>
+</div>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<script>
+  const say = (text) => { document.getElementById('status').textContent = text; };
+  // The page stays covered, with the link to the text, when the program cannot run.
+  let failed = false;
+  const fail = (text) => { failed = true; document.getElementById('loading').hidden = false; say(text); };
+  if (!document.createElement('canvas').getContext('webgl2')) {
+    fail('This browser cannot draw the tutorial: it has no WebGL 2, or it is switched off.');
+  }
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    print: (text) => console.log(text),
+    printErr: (text) => console.error(text),
+    // The program is the larger part of the download; the files' progress comes through setStatus.
+    instantiateWasm: (imports, done) => {
+      (async () => {
+        const response = await fetch(Module.locateFile ? Module.locateFile('tutorial.wasm') : 'tutorial.wasm');
+        if (!response.ok) throw new Error(`tutorial.wasm: ${response.status}`);
+        let loaded = 0;
+        const counted = response.body.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            loaded += chunk.length;
+            if (!failed) say(`Loading… ${(loaded / 1e6).toFixed(1)} MB`);
+            controller.enqueue(chunk);
+          },
+        }));
+        const { instance, module } = await WebAssembly.instantiateStreaming(
+          new Response(counted, { headers: { 'Content-Type': 'application/wasm' } }), imports);
+        done(instance, module);
+      })().catch((error) => { console.error(error); fail('The tutorial could not be loaded. Is the connection still there?'); });
+      return {};
+    },
+    onRuntimeInitialized: () => {
+      if (failed) return;
+      document.getElementById('loading').hidden = true;
+      document.getElementById('canvas').focus();
+    },
+    onAbort: () => fail('The tutorial stopped with an error.'),
+  };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

@@ -116,6 +116,11 @@ target_compile_definitions(plum_tests PRIVATE
 if(TARGET sandbox_scene)
   target_sources(plum_tests PRIVATE sandbox_test.cpp)
   target_link_libraries(plum_tests PRIVATE sandbox_scene)
+  target_sources(plum_tests PRIVATE todo_test.cpp)
+  target_link_libraries(plum_tests PRIVATE todo_scene)
+  target_sources(plum_tests PRIVATE tutorial_test.cpp)
+  target_link_libraries(plum_tests PRIVATE tutorial_scene)
+  target_compile_definitions(plum_tests PRIVATE PLUM_LESSONS_DIR="${PROJECT_SOURCE_DIR}/tutorial/lessons")
 endif()
 # The GLFW key mapping is tested directly; it only needs GLFW's constants.
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platform/src)

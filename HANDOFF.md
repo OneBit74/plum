@@ -30,11 +30,11 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-24)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1747 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1771 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
-Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
+Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `tutorial/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
-Licence (owner, 2026-12-22): MPL-2.0 for the engine, MIT-0 for `template/`, `examples/`, `sandbox/`, `docs/examples/` and the guide's code; `THIRD_PARTY.md` lists the dependencies' licences and changes with them: after changing a pin or a dependency run `tools/notices.sh` (the test `notices_current` asks for it). New source files start with an SPDX header (the test `license_headers` checks it; `template/` has none on purpose).
+Licence (owner, 2026-12-22): MPL-2.0 for the engine, MIT-0 for `template/`, `examples/`, `sandbox/`, `tutorial/`, `docs/examples/` and the guide's code; `THIRD_PARTY.md` lists the dependencies' licences and changes with them: after changing a pin or a dependency run `tools/notices.sh` (the test `notices_current` asks for it). New source files start with an SPDX header (the test `license_headers` checks it; `template/` has none on purpose).
 
 The version is 0.2.0 (`plum/core/version.hpp`; not released): the API was reviewed and changed on 2026-12-24. What is promised, experimental or left out of the promise: guide, "What stays compatible".
 
@@ -88,7 +88,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - Windows on monitors of different scales, an unplugged monitor, owner windows and frames during moves on a real Windows PC: only Wine with one made-up monitor (roadmap 3.1, 3.3).
 - Hidden-window rendering: the GPU tests run so on X11 (an X server without a screen); the guide pictures are untried. On Wayland a hidden window cannot be drawn into at all.
 - Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`, 2026-12-23): its tests and the renderer's (`tools/wayland-test.sh`) pass on software Vulkan and OpenGL in sway without a screen; keyboard, pointer, clipboard, title bars (libdecor), hiding and showing a window again, and any desktop or GPU are untried.
-- The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand.
+- The tutorial in a browser: only headless Chrome loaded it (the web lane's smoke test); clicking through it, Firefox, Safari and phones (touch) are untried.
+- The calculator, clock, paint, plum and to-do examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand.
 - Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - Direct3D 11 on Windows (after Vulkan, before OpenGL; `PLUM_BGFX_RENDERER=direct3d11`) has not run anywhere: Wine on the Mac cannot start it. The shaders compile and their stages fit together; the rest is read from bgfx's source.

@@ -45,6 +45,8 @@ custom shaders are marked [experimental](docs/GUIDE.md#what-stays-compatible).
     ./build/debug/examples/clock/clock             # another: an analog clock
     ./build/debug/examples/paint/paint             # a small paint program
     ./build/debug/examples/plum/plum_fruit         # a plum drawn from boxes and paths
+    ./build/debug/examples/todo/todo               # the to-do list the tutorial builds
+    ./build/debug/tutorial/tutorial                # the tutorial, for those new to UI programming
 
 Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
 
@@ -76,7 +78,7 @@ give a program away, tell its users where to get the source of the PLUM files in
 publish the changes you made to those files under the MPL. Your own files stay yours.
 
 Code meant to be copied is under [MIT-0](licenses/MIT-0.txt) instead, which asks for nothing,
-not even a credit: `template/`, `examples/`, `sandbox/`, `docs/examples/` and the code shown
+not even a credit: `template/`, `examples/`, `sandbox/`, `tutorial/`, `docs/examples/` and the code shown
 in the guide (`docs/GUIDE.md`).
 
 Fonts, the Slug shader code and the libraries PLUM links have their own licences:

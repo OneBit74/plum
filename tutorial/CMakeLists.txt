@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT-0
+# The tutorial without its window: tests/tutorial_test.cpp runs it too. The lessons' texts are
+# compiled in (#embed in lessons.cpp).
+add_library(tutorial_scene STATIC
+  markdown.cpp lessons.cpp tutorial.cpp lessons/01_what_a_ui_is.cpp lessons/03_entities_and_components.cpp)
+target_include_directories(tutorial_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tutorial_scene PUBLIC plum_ecs plum_settings todo_scene)
+plum_target_defaults(tutorial_scene)
+file(GLOB lesson_texts CONFIGURE_DEPENDS lessons/*.md)
+set_source_files_properties(lessons.cpp PROPERTIES
+  OBJECT_DEPENDS "${lesson_texts}"
+  COMPILE_OPTIONS -Wno-c23-extensions)  # clang still calls C++26's #embed an extension
+
+set(fonts fonts/Inter-Regular.ttf fonts/LICENSE.txt)
+set(tutorial_fonts ${fonts} fonts/Inter-SemiBold.ttf fonts/JetBrainsMonoNL-Regular.ttf fonts/LICENSE-JetBrainsMono.txt)
+
+add_executable(tutorial main.cpp)
+target_link_libraries(tutorial PRIVATE tutorial_scene plum)
+plum_program(tutorial ID plum-tutorial ICON ${PROJECT_SOURCE_DIR}/sandbox/icon)
+plum_add_assets(tutorial ${PROJECT_SOURCE_DIR}/assets FILES ${tutorial_fonts})
+plum_target_defaults(tutorial)
+if(EMSCRIPTEN)
+  set_target_properties(tutorial PROPERTIES SUFFIX ".html" LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+  target_link_options(tutorial PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 --profiling-funcs
+    "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+endif()
+
+# The program of lesson 2, as the lesson shows it.
+if(NOT EMSCRIPTEN)
+  add_executable(tutorial_first_window lessons/02_first_window.cpp)
+  target_link_libraries(tutorial_first_window PRIVATE plum)
+  plum_add_assets(tutorial_first_window ${PROJECT_SOURCE_DIR}/assets FILES ${fonts})
+  plum_target_defaults(tutorial_first_window)
+endif()
+
+# Run by hand: writes the lessons' code and pictures (see generate_tutorial_images.cpp).
+if(TARGET plum_example_pictures)
+  add_executable(tutorial_images generate_tutorial_images.cpp)
+  target_link_libraries(tutorial_images PRIVATE tutorial_scene plum_example_pictures)
+  target_compile_definitions(tutorial_images PRIVATE PLUM_LESSONS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lessons")
+  plum_target_defaults(tutorial_images)
+endif()

@@ -5,7 +5,7 @@
 #   cmake -DROOT=<repository> -P tests/check_license_headers.cmake
 file(GLOB files RELATIVE ${ROOT} ${ROOT}/CMakeLists.txt ${ROOT}/flake.nix ${ROOT}/.githooks/*
   ${ROOT}/.github/workflows/*.yml)
-foreach(directory bench cmake docs examples nix plum sandbox tests tools)
+foreach(directory bench cmake docs examples nix plum sandbox tests tools tutorial)
   foreach(pattern CMakeLists.txt *.cmake *.cmake.in *.cpp *.hpp *.html *.js *.mjs *.nix *.py *.sc *.sh)
     file(GLOB_RECURSE found RELATIVE ${ROOT} ${ROOT}/${directory}/${pattern})
     list(APPEND files ${found})
@@ -20,7 +20,7 @@ endif()
 set(wrong "")
 foreach(file IN LISTS files)
   set(license "MPL-2.0")
-  if(file MATCHES "^(examples|sandbox|docs/examples)/")
+  if(file MATCHES "^(examples|sandbox|tutorial|docs/examples)/")
     set(license "MIT-0")
   elseif(file MATCHES "^(plum/render/shaders/fs_text\\.sc|tests/slug_reference\\.hpp)$")
     set(license "MPL-2.0 AND MIT")  # ports of the Slug shader

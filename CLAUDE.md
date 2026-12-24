@@ -22,6 +22,20 @@ recipes. The owner asked (2026-12-13) for it to be maintained in every future ta
   the updated `docs/images/*.png` with the guide; `tests/guide_examples_test.cpp` checks that
   the guide shows the examples' current code.
 
+## Tutorial
+
+`tutorial/lessons/` teaches people who know C++ but nothing about UI programming. The owner
+asked (2026-12-24) for it to be kept in sync in every future task:
+
+- A change that affects something a lesson says or shows updates the lesson in the same commit.
+- A new feature gets a lesson, or a place in one, only if a beginner needs it to build a UI;
+  otherwise the guide is enough. Lessons for later are listed in the roadmap.
+- Code in a lesson comes from `tutorial/lessons/*.cpp`, never typed into the text. After
+  changing it, or how the examples look, run `./build/debug/tutorial/tutorial_images` (needs a
+  GPU), then build again, and commit the lessons and `tutorial/lessons/images/*.png` with it;
+  `tests/tutorial_test.cpp` checks that they agree.
+- Lessons use plain words and explain each new one where it first appears.
+
 ## Sandbox
 
 The sandbox (`sandbox/`: one file per window, see `sandbox/sandbox.hpp`) demonstrates every GUI feature. The owner asked

@@ -86,6 +86,8 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/examples/clock/clock           # another one: an analog clock
 ./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
+./build/debug/examples/todo/todo             # the to-do list the tutorial builds
+./build/debug/tutorial/tutorial              # the tutorial: lessons beside running examples
 ./build/debug/examples/embedded/embedded     # a 3D program of its own with the UI inside it
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
 ./build/release/bench/template_bench                     # templates, variants and their instances (no GPU)
@@ -126,6 +128,7 @@ see that a window keeps its picture while nothing is drawn into it.
 tools/serve-web.sh            # builds, then serves http://localhost:8080/sandbox.html
 tools/serve-web.sh 9000       # another port
 tools/serve-web.sh --no-build # serve the last build
+tools/serve-web.sh --tutorial # the tutorial instead: http://localhost:8080/tutorial.html
 ```
 
 The dependencies (flecs, Fruit, FreeType, HarfBuzz, libunibreak, glm, bgfx) are built from their
@@ -143,7 +146,7 @@ arrives as typed text through the page's `paste` event; copying also writes the 
 clipboard through the browser's Clipboard API (needs localhost or HTTPS). Uncaught errors are logged to the browser console
 with their stack (`sandbox/web/pre.js`).
 
-`tools/web-smoke-test.sh [screenshot.png]` loads the last web build in headless Chromium
+`tools/web-smoke-test.sh [screenshot.png] [sandbox|tutorial]` loads the last web build in headless Chromium
 (software WebGL2) and fails unless bgfx starts without uncaught errors.
 `nix develop .#web --command tools/web-interaction-test.sh [screenshot.png]` drives the
 sandbox in real time over Chromium's DevTools protocol (`tools/web-interaction-test.mjs`):

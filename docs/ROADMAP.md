@@ -201,11 +201,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
       - `P3` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
-6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 2, 3; 4 and 5 beside them; 6 last (1, the engine pieces, is built).
-   2. *Tutorial app* (`tutorial/`, desktop and web):
-      - `P1` Lessons in Markdown shown by a PLUM program next to live examples, their code compiled and tested like the guide's; a loading page that links to the text; a rule in `CLAUDE.md` that keeps the lessons current.
+6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 3; 4 and 5 beside it; 6 last (1, the engine pieces, and 2, the tutorial app, are built).
    3. *Lessons for the launch* (for C++ programmers who know nothing about UI; one to-do app grows through them):
-      - `P1` What a UI is; setup and first window; entities and components; boxes, text and colors; layout; clicks and events; state and bindings; text fields and focus; lists and scrolling; themes; the finished app (`examples/todo`). The owner reviews tone and look after the first three.
+      - `P1` The owner reviews tone and look of the first three (what a UI is; first window; entities and components). Then: boxes, text and colors; layout; clicks and events; state and bindings; text fields and focus; lists and scrolling; themes; the finished app (`examples/todo`).
       - `P1` Why this tech stack, with links to each tool's documentation (the owner corrects the reasons).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
       - `P1` A binary cache for both packages on the three systems of the flake (the owner makes the account).

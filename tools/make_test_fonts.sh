@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Writes the Noto fallback/RTL test fonts in assets/fonts from nixpkgs' Noto packages (OFL-1.1):
+# Writes fonts in assets/fonts from nixpkgs' packages (OFL-1.1): Inter in semibold for headings
+# (Latin letters and punctuation), and the Noto fallback/RTL test fonts:
 # static Regular instances of the variable fonts, subset to the Hebrew and Arabic blocks
 # (all OpenType layout features kept: Arabic needs its joining forms), and the common
 # characters of Noto Sans CJK, so they stay small. Works on Linux and macOS.
 #
-#   tools/make_test_fonts.sh [Hebrew] [Arabic] [CJK]     (default: all)
+#   tools/make_test_fonts.sh [Inter] [Hebrew] [Arabic] [CJK]     (default: all)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 store() { nix build --no-link --print-out-paths --inputs-from . "nixpkgs#$1"; }
-wanted=" ${*:-Hebrew Arabic CJK} "
+wanted=" ${*:-Inter Hebrew Arabic CJK} "
 
 fonttools="$(nix build --no-link --print-out-paths --impure --inputs-from . --expr \
   '(builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.${builtins.currentSystem}.python3.withPackages (p: [ p.fonttools ])')/bin"
@@ -21,6 +22,12 @@ make_font() {  # source, output, unicode ranges
   "$fonttools/pyftsubset" "$work/$2" --unicodes="$3" --layout-features='*' --name-IDs='*' \
     --notdef-outline --output-file="assets/fonts/$2"
 }
+if [[ "$wanted" == *" Inter "* ]]; then
+  "$fonttools/fonttools" varLib.instancer "$(store inter)/share/fonts/truetype/InterVariable.ttf" wght=600 opsz=14 \
+    --update-name-table -q -o "$work/InterSemiBold.ttf"
+  "$fonttools/pyftsubset" "$work/InterSemiBold.ttf" --unicodes='U+0020-007E,U+00A0-017F,U+2010-2026,U+20AC,U+2190-2193,U+2212' \
+    --layout-features='kern,mark,mkmk,ccmp,locl,tnum' --name-IDs='*' --notdef-outline --output-file=assets/fonts/Inter-SemiBold.ttf
+fi
 if [[ "$wanted" == *" Hebrew "* || "$wanted" == *" Arabic "* ]]; then
   noto="$(store noto-fonts)/share/fonts/noto"
 fi
@@ -57,7 +64,7 @@ fi
 "$fonttools/python3" - <<'PY'
 import os
 from fontTools.ttLib import TTFont
-for name in ("NotoSansHebrew-Regular.ttf", "NotoSansArabic-Regular.ttf", "NotoSansCJK-Regular.otf"):
+for name in ("Inter-SemiBold.ttf", "NotoSansHebrew-Regular.ttf", "NotoSansArabic-Regular.ttf", "NotoSansCJK-Regular.otf"):
     path = f"assets/fonts/{name}"
     font = TTFont(path)
     print(name, "|", os.path.getsize(path), "bytes |", len(font.getGlyphOrder()), "glyphs |",
