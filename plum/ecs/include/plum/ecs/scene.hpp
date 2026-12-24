@@ -46,7 +46,8 @@ void shareAssets(const flecs::world& from, const flecs::world& to);
 
 /// Moves `child` among its siblings to just before / after `sibling` (scene order: layout
 /// order, draw order, Tab order). If `child` has another parent it is moved to
-/// `sibling`'s parent first. Takes effect immediately (not deferred).
+/// `sibling`'s parent first. Takes effect immediately (not deferred). In a template the
+/// instances follow at the next sync, without templateChanged().
 void placeBefore(flecs::entity child, flecs::entity sibling);
 void placeAfter(flecs::entity child, flecs::entity sibling);
 

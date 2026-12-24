@@ -8,8 +8,8 @@
 namespace plum::detail {
 namespace {
 
-// A field of a template's entity: its instances follow.
-void fieldWritten(flecs::entity entity) {
+// A field or the children of a template's entity: its instances follow.
+void templateEdited(flecs::entity entity) {
   if (entity.has(flecs::Prefab)) {
     templateChanged(entity);
   }
@@ -17,7 +17,8 @@ void fieldWritten(flecs::entity entity) {
 
 constexpr TemplateSteps kSteps{.registerComponents = registerBehaviorComponents,
                                .describe = describeTemplates,
-                               .fieldWritten = fieldWritten,
+                               .fieldWritten = templateEdited,
+                               .childrenPlaced = templateEdited,
                                .sync = syncTemplates,
                                .updateBehaviors = updateBehaviors};
 

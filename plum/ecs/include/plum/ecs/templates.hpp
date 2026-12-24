@@ -18,9 +18,9 @@
 //
 // Changes reach instances when the template is synced: UiSystem::update does it at the
 // start of the frame and after the event handlers, for templates marked changed. writeField
-// on a template entity marks it (the Inspector's edits and their undo go through it); after
-// changing a template's entities in code (set<C>, spawn, destruct), call
-// templateChanged(entity). Then, per template entity and instance:
+// on a template entity marks it (the Inspector's edits and their undo go through it), as do
+// placeBefore and placeAfter; after changing a template's entities in code (set<C>, spawn,
+// destruct), call templateChanged(entity). Then, per template entity and instance:
 //
 // - a field (a described member of an editable component) the template changed is written
 //   into instances whose value is still the template's old one; an instance with another

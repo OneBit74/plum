@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "plum/ecs/clone.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -1013,6 +1014,44 @@ TEST_F(TemplatesTest, PartPathsAreThosePartFindsSomethingBy) {
     }
   }
   EXPECT_TRUE(partPaths({}).empty());
+}
+
+TEST_F(TemplatesTest, PlacingATemplatesChildrenReachesItsInstances) {
+  const flecs::entity card = makeTemplate(world, "Rows", LayoutContainer{.direction = LayoutDirection::Column});
+  const auto row = [](flecs::entity parent, const char* name, float height) {
+    const flecs::entity made = spawn(parent, BoxVisual{}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(height)}, Part{name});
+    made.set_name(name);
+    return made;
+  };
+  const flecs::entity one = row(card, "one", 10);
+  const flecs::entity two = row(card, "two", 20);
+  const flecs::entity inner = spawn(card, LayoutContainer{.direction = LayoutDirection::Column}, Part{"inner"});
+  const flecs::entity three = row(inner, "three", 10);
+  const flecs::entity four = row(inner, "four", 20);
+  const flecs::entity instance = instantiate(root, card);
+  frame();
+  frame();
+  const auto y = [&](const char* name) { return part(instance, name).get<Transform2D>().position.y; };
+  EXPECT_LT(y("one"), y("two"));
+  EXPECT_LT(y("three"), y("four"));
+
+  placeAfter(one, two);  // marks the template by itself
+  frame();
+  EXPECT_LT(y("two"), y("one"));
+  placeBefore(four, three);  // in a container inside
+  frame();
+  EXPECT_LT(y("four"), y("three"));
+}
+
+TEST_F(TemplatesTest, AnInstanceWithACopyOfAPartIsReorderedToo) {
+  const flecs::entity card = makeCard();
+  const flecs::entity instance = instantiate(root, card);
+  const flecs::entity copy = cloneSubtree(part(instance, "title"), instance);  // made from the same entity
+  ASSERT_TRUE(copy.has<InstanceOf>());
+  frame();
+  placeAfter(card.lookup("title"), card.lookup("note"));
+  frame();
+  EXPECT_THAT(childrenOf(instance), ElementsAre(part(instance, "note"), part(instance, "title"), copy));
 }
 
 }  // namespace

@@ -8,6 +8,7 @@
 #include "clipping.hpp"
 #include "stacking.hpp"
 #include "text_field_parts.hpp"
+#include "ui_steps.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,6 +30,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/linked.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
@@ -883,7 +885,8 @@ void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
   if (child == sibling || parent.id() == 0) {
     return;
   }
-  if (child.parent() != parent) {
+  const flecs::entity left = child.parent();
+  if (left != parent) {
     child.child_of(parent);
   }
   std::vector<flecs::entity_t> order;
@@ -901,6 +904,12 @@ void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
   const flecs::world world = parent.world().get_world();
   ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
   markLayoutDirty(parent);  // a new order: no event tells layout
+  if (const detail::TemplateSteps* templates = detail::linkedModules().templates; templates != nullptr) {
+    templates->childrenPlaced(parent);  // nor templates
+    if (left != parent && left.id() != 0) {
+      templates->childrenPlaced(left);
+    }
+  }
 }
 
 }  // namespace
