@@ -134,6 +134,7 @@ class UndoGroup {
   UndoGroup& operator=(const UndoGroup&) = delete;
   UndoGroup(UndoGroup&&) = delete;
   UndoGroup& operator=(UndoGroup&&) = delete;
+  // NOLINTNEXTLINE(bugprone-exception-escape): only without memory
   ~UndoGroup() { stack_.endGroup(); }
 
  private:
@@ -231,7 +232,11 @@ inline void UndoStack::beginGroup(std::string label) {
 
 inline void UndoStack::endGroup() {
   assert(groupDepth_ > 0 && "endGroup() without beginGroup()");
-  if (groupDepth_ == 0 || --groupDepth_ > 0) {
+  if (groupDepth_ == 0) {
+    return;
+  }
+  --groupDepth_;
+  if (groupDepth_ > 0) {
     return;
   }
   Step step = std::move(group_);

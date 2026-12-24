@@ -796,7 +796,7 @@ TEST_F(WidgetsTest, SliderKnobFollowsTheValueAndDraggingOrClickingChangesIt) {
   const flecs::entity slider = item(root, {SizeRule::fixed(200), SizeRule::fixed(6)})
                                    .set<plum::Slider>({.value = 25, .min = 0, .max = 100, .step = 5});
   std::vector<float> changes;
-  slider.observe<plum::ValueChanged>([&](plum::ValueChanged& c) { changes.push_back(c.value); });
+  slider.observe<plum::ValueChanged>([&](plum::ValueChanged& c) { changes.push_back(static_cast<float>(c.value)); });
   frame();
   flecs::entity knob;
   slider.children([&](flecs::entity e) { knob = e.has<plum::SliderKnob>() ? e : knob; });

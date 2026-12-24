@@ -79,6 +79,7 @@ void updateTooltips(const flecs::world& world, const IRenderer& renderer) {
     }
     return;
   }
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): what it refers to moves
   const Tooltip tip = owner.get<Tooltip>();
   if (!alive(state.popup)) {
     if (tip.text.empty()) {

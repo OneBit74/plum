@@ -184,6 +184,7 @@ void buildRadioRows(flecs::entity group) {
   for (const flecs::entity c : old) {
     c.destruct();
   }
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): what it refers to moves
   const RadioGroup g = group.get<RadioGroup>();
   const float size = choiceTextSize(group, g.textSize);
   const float side = std::round(size * 1.1F);

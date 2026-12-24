@@ -6,6 +6,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "plum/core/ids.hpp"
@@ -550,7 +551,7 @@ TEST_F(ScrollInteractionTest, AHeldArrowKeyScrollsFasterTheLongerItIsHeld) {
   step({}, {key(plum::Key::Tab)}, 0.0F);
   const auto moved = [&](plum::InputEvent event, float seconds) {
     const float before = state().offset.y;
-    step({}, {event}, seconds);
+    step({}, {std::move(event)}, seconds);
     return state().offset.y - before;
   };
   EXPECT_FLOAT_EQ(moved(key(plum::Key::Down), 1.0F), 10.0F);

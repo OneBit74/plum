@@ -47,7 +47,7 @@ class ThemesChange final : public UndoCommand {
     Theme shown;
   };
   ThemesChange(const flecs::world& app, Snapshot before, Snapshot after)
-      : app_(std::move(app)), before_(std::move(before)), after_(std::move(after)) {}
+      : app_(app), before_(std::move(before)), after_(std::move(after)) {}
   void undo() override { put(before_); }
   void redo() override { put(after_); }
 
@@ -69,7 +69,7 @@ template <typename T, typename Access>
 class ThemeValueChange final : public UndoCommand {
  public:
   ThemeValueChange(const flecs::world& app, std::string theme, std::string value, Access access, T before, T after)
-      : app_(std::move(app)),
+      : app_(app),
         theme_(std::move(theme)),
         value_(std::move(value)),
         access_(access),
@@ -156,7 +156,7 @@ std::string themeCode(std::string_view name, const Theme& theme) {
 
 ThemePanel::ThemePanel(flecs::entity page, const flecs::world& app, UndoStack& history, int& writes, IClipboard* clipboard,
                        float textSize)
-    : app_(std::move(app)), history_(history), writes_(writes), clipboard_(clipboard), size_(textSize) {
+    : app_(app), history_(history), writes_(writes), clipboard_(clipboard), size_(textSize) {
   list_ = spawn(page, Dropdown{.placeholder = "The application's own", .textSize = size_, .maxVisible = 12},
                 Tooltip{.text = "The theme the application shows"});
   list_.observe<SelectionChanged>([this](SelectionChanged& changed) {
@@ -232,7 +232,7 @@ void ThemePanel::addColor(flecs::entity parent, ThemeColor role) {
   hex.ensure<TextVisual>().features = "tnum";
   const flecs::entity picker = spawn(parent, ColorPicker{.size = 150}, Hidden{});
   swatch.observe<Click>([picker](Click&) { setShown(picker, picker.has<Hidden>()); });
-  picker.observe<ColorChanged>([this, name, role](ColorChanged& changed) {
+  picker.observe<ColorChanged>([this, name = std::string{name}, role](ColorChanged& changed) {
     edit(name, changed.color,
          [role](Theme& theme) -> glm::vec4& { return theme.colors[static_cast<std::size_t>(role)]; });
   });

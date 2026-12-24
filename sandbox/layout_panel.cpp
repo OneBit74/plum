@@ -123,7 +123,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   // What the user changes goes into the history; the slider follows the State, also when
   // a step is undone. A drag's values merge into one step.
   slider.observe<ValueChanged>([volumeLevel](ValueChanged& changed) {
-    setState(panelHistory, "Volume", volumeLevel, changed.value, true);
+    setState(panelHistory, "Volume", volumeLevel, static_cast<float>(changed.value), true);
   });
 
   // Undo and Redo buttons named after the step they would undo or redo; each takes half

@@ -36,6 +36,7 @@ TEST(StateTest, SetChangesTheVersionOnlyWhenTheValueChanges) {
 
 TEST(StateTest, CopiesShareOneValueAndMutateAlwaysCounts) {
   State<std::vector<int>> items;
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): what is tested
   const State<std::vector<int>> copy = items;
   EXPECT_TRUE(copy.sameAs(items));
   const std::uint64_t before = items.version();
@@ -265,7 +266,7 @@ class EachTest : public BindingsTest {
   void bindTasks(flecs::entity container) {
     plum::bindEach(
         container, tasks, [](const Task& t) { return t.id; },
-        [this](flecs::entity parent, State<Task> task) {
+        [this](flecs::entity parent, const State<Task>& task) {
           ++made;
           const flecs::entity row = plum::makeLabel(parent, "");
           plum::bindText(row, [this, task] {
@@ -361,7 +362,7 @@ TEST_F(EachTest, TheRowsStayBetweenTheContainersOtherChildren) {
 TEST_F(EachTest, RowsCanFollowTheirIndexAndWriteTheirItemBack) {
   plum::bindEach(
       window, tasks, [](const Task& t) { return t.id; },
-      [](flecs::entity parent, State<Task> task, State<std::size_t> index) {
+      [](flecs::entity parent, const State<Task>& task, const State<std::size_t>& index) {
         const flecs::entity row = plum::makeLabel(parent, "").add<plum::Interactive>();
         plum::bindText(row, [=] {
           return std::to_string(index.get() + 1) + ". " + task.get().title + (task.get().done ? " (done)" : "");
@@ -390,7 +391,7 @@ TEST_F(EachTest, TheListWinsWhenItAndARowChangedTheSameItem) {
   std::vector<State<Task>> items;
   plum::bindEach(
       window, tasks, [](const Task& t) { return t.id; },
-      [&](flecs::entity parent, State<Task> task) {
+      [&](flecs::entity parent, const State<Task>& task) {
         items.push_back(task);
         return plum::makeLabel(parent, "");
       });
@@ -410,7 +411,7 @@ TEST_F(EachTest, EqualKeysMissingRowsAndRowsDeletedElsewhere) {
   tasks.set({{1, "a"}, {1, "b"}, {2, "skip"}});
   plum::bindEach(
       window, tasks, [](const Task& t) { return t.id; },
-      [&](flecs::entity parent, State<Task> task) -> flecs::entity {
+      [&](flecs::entity parent, const State<Task>& task) -> flecs::entity {
         ++made;
         if (task.peek().title == "skip") {
           return {};  // no row for this item

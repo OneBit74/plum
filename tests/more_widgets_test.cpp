@@ -45,7 +45,7 @@ class TabsTest : public MoreWidgetsTest {
     MoreWidgetsTest::SetUp();
     tabs = world.entity().child_of(window()).set<plum::Tabs>({.labels = {"General", "Audio", "Video"}});
     for (int i = 0; i < 3; ++i) {
-      pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40 + (10 * i))}));
+      pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(static_cast<float>(40 + (10 * i)))}));
     }
     tabs.observe<plum::SelectionChanged>([this](plum::SelectionChanged& c) { changes.push_back(c.index); });
     frame();
@@ -166,7 +166,7 @@ class EditableTabsTest : public MoreWidgetsTest {
   void make(plum::Tabs config) {
     tabs = world.entity().child_of(window()).set<plum::Tabs>(std::move(config));
     for (int i = 0; i < 3; ++i) {
-      pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40 + (10 * i))}));
+      pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(static_cast<float>(40 + (10 * i)))}));
     }
     tabs.observe<plum::TabCloseRequested>([this](plum::TabCloseRequested& r) { closeRequests.push_back(r.index); });
     tabs.observe<plum::TabMoved>([this](plum::TabMoved& m) { moves.emplace_back(m.from, m.to); });
@@ -428,7 +428,7 @@ class NumberFieldTest : public MoreWidgetsTest {
   void SetUp() override {
     MoreWidgetsTest::SetUp();
     number = world.entity().child_of(window()).set<plum::NumberField>({.value = 5, .min = 0, .max = 10, .step = 2});
-    number.observe<plum::ValueChanged>([this](plum::ValueChanged& v) { values.push_back(v.value); });
+    number.observe<plum::ValueChanged>([this](plum::ValueChanged& v) { values.push_back(static_cast<float>(v.value)); });
     frame();
     frame();
   }

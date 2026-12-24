@@ -103,7 +103,8 @@ TEST(DamageTest, ManyChangesBecomeAFewAreas) {
   std::vector<Box> before;
   std::vector<Box> after;
   for (int i = 0; i < 100; ++i) {
-    const glm::vec2 at{20.0F + static_cast<float>((i % 10) * 75), 20.0F + static_cast<float>((i / 10) * 55)};
+    const int row = i / 10;
+    const glm::vec2 at{20.0F + static_cast<float>((i % 10) * 75), 20.0F + static_cast<float>(row * 55)};
     before.push_back(box(at, {4, 4}));
     after.push_back(box(at, {5, 5}));
   }

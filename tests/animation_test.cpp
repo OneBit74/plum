@@ -28,7 +28,7 @@ TEST_F(AnimationTest, CallbacksRunEveryUpdateWithTheClock) {
       world.entity()
           .set<plum::Transform2D>({})
           .set<plum::Animated>({[&](flecs::entity e, const plum::AnimationTime& time) {
-            e.ensure<plum::Transform2D>().rotation = time.seconds * 2.0F;
+            e.ensure<plum::Transform2D>().rotation = static_cast<float>(time.seconds * 2.0);
             seen.push_back(time);
           }});
   plum::updateAnimations(world, 1.0F);

@@ -111,7 +111,7 @@ TEST_F(UiSystemTest, AClickReachesAButtonThroughTheWholeFrame) {
 TEST_F(UiSystemTest, AnimationsRunWithTheFrameTime) {
   float seen = -1.0F;
   world.entity().child_of(root).set<plum::Animated>(
-      {.update = [&](flecs::entity, const plum::AnimationTime& time) { seen = time.seconds; }});
+      {.update = [&](flecs::entity, const plum::AnimationTime& time) { seen = static_cast<float>(time.seconds); }});
   ui.update(root, {.seconds = 2.5F}, renderer);
   EXPECT_EQ(seen, 2.5F);
 }

@@ -164,7 +164,7 @@ glm::vec4 masked(glm::vec4 v, int size) {
 
 const Easing& easingOr(const Easing& easing) {
   static const Easing kLinear = ease::linear;
-  return easing ? easing : kLinear;
+  return easing ? easing : kLinear;  // NOLINT(bugprone-return-const-ref-from-parameter): called with members only
 }
 
 void add(flecs::entity e, const AnimatedField& field, std::variant<Tween, Rate, Transition, Spring> spec,

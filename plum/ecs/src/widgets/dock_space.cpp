@@ -323,7 +323,7 @@ bool parseNode(const std::vector<std::string>& tokens, std::size_t& at, SavedNod
   if (at >= tokens.size() || depth > 32) {
     return false;
   }
-  const std::string kind = tokens[at++];
+  const std::string& kind = tokens[at++];
   std::size_t count = 0;
   if (kind == "stack") {
     if (at >= tokens.size()) {

@@ -381,7 +381,7 @@ TEST_F(UndoEcsTest, EachScreenReaderActionIsAStepOfItsOwn) {
   const State<float> volume{50.0F};
   const flecs::entity slider = spawn(root, LayoutItem{.width = SizeRule::fixed(100), .height = SizeRule::fixed(6)},
                                      Slider{.value = 50.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F});
-  slider.observe<ValueChanged>([&](ValueChanged& changed) { setState(stack, "Volume", volume, changed.value, true); });
+  slider.observe<ValueChanged>([&](ValueChanged& changed) { setState(stack, "Volume", volume, static_cast<float>(changed.value), true); });
   frame();
   const AccessActionRequest increment{.action = AccessAction::Increment, .target = slider.id()};
   applyAccessActions(root, {&increment, 1});

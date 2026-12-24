@@ -1304,7 +1304,7 @@ void materialsPage(flecs::entity tabs) {
 
   spawn(p, Slider{.value = 40.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F}, Anchor{"MaterialLevel"})
       .observe<ValueChanged>([glass](ValueChanged& changed) {
-        glass.ensure<MaterialVisual>().p0.x = changed.value / 100.0F;
+        glass.ensure<MaterialVisual>().p0.x = static_cast<float>(changed.value) / 100.0F;
         glass.modified<MaterialVisual>();
         report("material wave %.0f%% full", static_cast<double>(changed.value));
       });

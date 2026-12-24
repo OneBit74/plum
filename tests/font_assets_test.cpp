@@ -25,7 +25,7 @@ fruit::Component<plum::IFontCache> getFonts(plum::IRenderer* renderer, plum::Ass
 class FontAssetsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<plum::SlugFont>) {
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](const std::shared_ptr<plum::SlugFont>&) {
       return plum::testing_support::take(nextId);
     });
     ON_CALL(renderer, removeFont(_)).WillByDefault([this](plum::FontId id) {

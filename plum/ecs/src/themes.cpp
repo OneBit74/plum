@@ -16,7 +16,7 @@ auto entryOf(auto& themes, std::string_view name) { return std::ranges::find(the
 // Changes the component where it is, so that a second change in the same event handler
 // (where flecs defers set()) builds on the first.
 template <typename C>
-void change(const flecs::world& world, auto edit) {
+void change(const flecs::world& world, const auto& edit) {
   edit(world.ensure<C>());
   world.modified<C>();
 }
@@ -169,9 +169,9 @@ bool removeTheme(const flecs::world& world, std::string_view name) {
 }
 
 void keepThemes(const flecs::world& world, SettingsStore& store, std::string key) {
-  const std::vector<NamedTheme> own = themesOf(world).list;
+  std::vector<NamedTheme> own = themesOf(world).list;
   for (const std::string& name : store.get<std::vector<std::string>>(key + "/changed").value_or(std::vector<std::string>{})) {
-    if (const std::optional<std::string> text = store.value(key + "/theme/" + name)) {
+    if (const std::optional<std::string> text = store.value(std::string{key}.append("/theme/").append(name))) {
       const Theme* known = findTheme(world, name);
       setTheme(world, name, decodeTheme(*text, known != nullptr ? *known : Theme::dark()));
     }
@@ -181,7 +181,7 @@ void keepThemes(const flecs::world& world, SettingsStore& store, std::string key
   }
   world.observer<const Themes>()
       .event(flecs::OnSet)
-      .each([&store, own, key = std::move(key)](const Themes& themes) {
+      .each([&store, own = std::move(own), key = std::move(key)](const Themes& themes) {
         std::vector<std::string> changed;
         for (const NamedTheme& entry : themes.list) {
           if (!std::ranges::contains(own, entry)) {

@@ -27,7 +27,7 @@ fruit::Component<plum::IFontCache> getTestFontCacheComponent(plum::IRenderer* re
 class FontCacheTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<plum::SlugFont>) {
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](const std::shared_ptr<plum::SlugFont>&) {
       ++added;
       return plum::testing_support::take(nextId);
     });

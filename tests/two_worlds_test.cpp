@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <map>
+#include <utility>
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
@@ -66,7 +67,7 @@ class TwoWorldsTest : public ::testing::Test {
   // One frame of the application's loop: both worlds updated, then both drawn (the
   // second world's own root has no content and takes no main-window input).
   void frame(PointerState mainPointer = {}) {
-    appUi.update(appRoot, {.pointer = mainPointer}, renderer);
+    appUi.update(appRoot, {.pointer = std::move(mainPointer)}, renderer);
     devUi.update(devRoot, {}, renderer);
   }
   void draw() {

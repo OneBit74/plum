@@ -235,7 +235,7 @@ TEST_F(AccessibilityTest, RequestsActLikeTheUsersInput) {
   const flecs::entity slider = add(window).set<plum::Slider>({.value = 0.5F, .step = 0.1F});
   const flecs::entity field = add(window).set<plum::TextField>({});
   float changed = -1.0F;
-  slider.observe<plum::ValueChanged>([&](plum::ValueChanged& e) { changed = e.value; });
+  slider.observe<plum::ValueChanged>([&](plum::ValueChanged& e) { changed = static_cast<float>(e.value); });
   int edits = 0;
   field.observe<plum::TextChanged>([&] { ++edits; });
   frame();

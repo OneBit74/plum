@@ -205,6 +205,7 @@ float textSizeOf(flecs::entity dropdown) {
 
 // A text in the control: the choice, the arrow.
 flecs::entity controlText(flecs::entity dropdown, std::string text, SizeRule width) {
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): what it refers to moves
   const Dropdown d = dropdown.get<Dropdown>();
   const DrawOrder order = dropdown.has<DrawOrder>() ? dropdown.get<DrawOrder>() : DrawOrder{};
   const flecs::entity part = dropdown.world()
@@ -223,6 +224,7 @@ flecs::entity controlText(flecs::entity dropdown, std::string text, SizeRule wid
 namespace detail {
 
 void setUpDropdown(flecs::entity dropdown) {
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): what it refers to moves
   const Dropdown d = dropdown.get<Dropdown>();
   if (!dropdown.has<BoxVisual>()) {
     dropdown.set<BoxVisual>({});

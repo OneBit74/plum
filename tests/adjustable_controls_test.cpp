@@ -31,7 +31,7 @@ class AdjustableControlsTest : public plum::testing_support::UiFixture {
                  ScrollContainer{.horizontal = true, .smooth = false});
     slider = spawn(list, LayoutItem{SizeRule::fixed(100), SizeRule::fixed(6)}, options, Transform2D{.rotation = turned});
     spawn(list, LayoutItem{SizeRule::fixed(900), SizeRule::fixed(900)});
-    slider.observe<ValueChanged>([this](ValueChanged& changed) { values.push_back(changed.value); });
+    slider.observe<ValueChanged>([this](ValueChanged& changed) { values.push_back(static_cast<float>(changed.value)); });
     frame();
     frame();
     ui.focus().focus(slider);

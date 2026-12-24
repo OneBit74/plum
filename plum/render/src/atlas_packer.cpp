@@ -160,7 +160,9 @@ bool AtlasPacker::remove(const Rect& rect) {
 }
 
 double AtlasPacker::occupancy() const {
-  const auto total = static_cast<double>(width_ / cell_) * static_cast<double>(height_ / cell_);
+  const auto columns = width_ / cell_;  // whole cells
+  const auto rows = height_ / cell_;
+  const auto total = static_cast<double>(columns) * static_cast<double>(rows);
   return static_cast<double>(usedCells_) / total;
 }
 

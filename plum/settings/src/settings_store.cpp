@@ -308,6 +308,7 @@ SettingsStore::SettingsStore(std::unique_ptr<ISettingsBackend> backend) : backen
   }
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): only if the message itself cannot be sent
 SettingsStore::~SettingsStore() {
   try {
     sync();

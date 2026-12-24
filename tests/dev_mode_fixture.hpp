@@ -49,7 +49,7 @@ class DevModeTest : public ::testing::Test {
   }
 
   void frame(std::vector<InputEvent> events = {}, PointerState pointer = {}) {
-    ui.update(root, {.pointer = pointer, .events = events}, renderer);
+    ui.update(root, {.pointer = std::move(pointer), .events = events}, renderer);
     boxes.clear();
     devBoxes.clear();
     viewBoxes.clear();

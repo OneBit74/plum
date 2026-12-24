@@ -19,6 +19,7 @@ namespace plum::detail {
 namespace {
 
 void showInPage(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport) {
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): what it refers to moves
   const NativeWindow config = window.get<NativeWindow>();
   glm::vec2 at = config.position ? fromScreen(root, *config.position)
                                  : glm::vec2{40.0F + (30.0F * static_cast<float>(count))};
@@ -78,6 +79,7 @@ void syncInPageWindows(flecs::entity root, glm::vec2 viewport) {
   });
   const int shown = static_cast<int>(shownWindows.size());
   for (const flecs::entity entity : shownWindows) {
+    // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): what it refers to moves
     const NativeWindow config = entity.get<NativeWindow>();
     InCanvasWindow& inCanvas = entity.ensure<InCanvasWindow>();
     if (inCanvas.title.is_alive() && inCanvas.title.get<TextVisual>().text != config.title) {

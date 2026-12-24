@@ -15,7 +15,7 @@ using namespace plum;
 
 class MessageTest : public ::testing::Test {
  protected:
-  ~MessageTest() override { setMessageHandler({}); }
+  void TearDown() override { setMessageHandler({}); }
 };
 
 TEST_F(MessageTest, GoToStderrUntilTheProgramTakesThem) {
