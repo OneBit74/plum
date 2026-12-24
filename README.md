@@ -54,4 +54,4 @@ in the guide (`docs/GUIDE.md`).
 Fonts, the Slug shader code and the libraries PLUM links have their own licences:
 [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Copyright (c) 2026 OneBit74
+Copyright (c) 2026 Alexander Jung
