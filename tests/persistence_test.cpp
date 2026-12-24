@@ -928,6 +928,8 @@ TEST_F(PersistenceTest, ATextFieldKeepsItsDraftButAPasswordFieldNever) {
   const flecs::entity form = makeWindow(root, {});
   const flecs::entity note = world.entity().child_of(form).set<TextField>({.multiline = true}).set<Persist>({"note"});
   const flecs::entity pin = world.entity().child_of(form).set<TextField>({.password = true}).set<Persist>({"pin"});
+  // Read-only: the program's text, not the user's.
+  world.entity().child_of(form).set<TextField>({.text = "code", .readOnly = true}).set<Persist>({"code"});
   frame(0.0F);
   EXPECT_EQ(note.get<TextField>().text, "half a sentence\nand a line");
   EXPECT_EQ(pin.get<TextField>().text, "");

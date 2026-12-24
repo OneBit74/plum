@@ -43,6 +43,7 @@ struct LayoutInputs {
   DrawOrder scrollOrder;  // the scrollbar tracks follow the container's
   bool hasField{false};
   std::string placeholder;
+  std::optional<std::string> readOnlyText;  // the size of the others does not depend on it
   float fieldSize{0.0F};
   FontId fieldFont{kNoFont};
   std::string fieldFeatures;
@@ -99,7 +100,8 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
     return false;
   }
   return in.hasField == (field != nullptr) &&
-         (field == nullptr || (in.placeholder == field->placeholder && in.fieldSize == sizeIn(*field, themeSize) &&
+         (field == nullptr || (in.placeholder == field->placeholder && in.readOnlyText.has_value() == field->readOnly &&
+                               (!field->readOnly || *in.readOnlyText == field->text) && in.fieldSize == sizeIn(*field, themeSize) &&
                                in.fieldFont == field->font.id() && in.fieldFeatures == field->features &&
                                in.multiline == field->multiline && in.rows == field->rows && in.padding == field->padding));
 }
@@ -141,6 +143,9 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
   if (field != nullptr) {
     in.hasField = true;
     in.placeholder = field->placeholder;
+    if (field->readOnly) {
+      in.readOnlyText = field->text;
+    }
     in.fieldSize = sizeIn(*field, themeSize);
     in.fieldFont = field->font.id();
     in.fieldFeatures = field->features;

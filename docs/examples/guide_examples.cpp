@@ -482,6 +482,21 @@ flecs::entity recipeTextField(flecs::entity root) {
   return panel;
 }
 
+flecs::entity recipeCode(flecs::entity root) {
+  // guide:begin recipe-code
+  const flecs::entity panel = plum::makeWindow(root, {.title = "Code to copy"});
+  plum::spawn(panel, plum::TextField{
+                         .text = "int main() {\n  return 0;  // done\n}",
+                         .multiline = true,
+                         .readOnly = true,
+      // Bytes of the text, [begin, end): two keywords and the comment.
+                         .spans = {{.begin = 0, .end = 3, .role = plum::ThemeColor::Accent},
+                                   {.begin = 15, .end = 21, .role = plum::ThemeColor::Accent},
+                                   {.begin = 26, .end = 33, .role = plum::ThemeColor::TextDim}}});
+  // guide:end
+  return panel;
+}
+
 flecs::entity recipeScrolling(flecs::entity root) {
   // guide:begin recipe-scrolling
   const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "50 rows"});
@@ -1232,6 +1247,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-drag-drop", .title = "Rows reordered by drag and drop", .build = recipeDragAndDrop},
       {.name = "recipe-widgets", .title = "A slider, a dropdown, a reorderable list and a resize grip", .build = recipeWidgets},
       {.name = "recipe-text-field", .title = "A text field that greets on Enter", .build = recipeTextField},
+      {.name = "recipe-code", .title = "Colored code in a read-only text field", .build = recipeCode},
       {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
       {.name = "recipe-links", .title = "A text with a colored word and two links", .build = recipeLinks},
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},

@@ -68,6 +68,14 @@ struct TextField {
   /// Shows one bullet per character and refuses copy and cut. Single-line only (the
   /// update sets `multiline` back to false).
   bool password{false};
+  /// The text can be selected and copied but not changed by the user (your code still can). Every
+  /// key that would change it bubbles on, so Ctrl+Z reaches the program. Such a field fits its
+  /// text, wrapped lines included (`rows` is the least), and has no AcceptsText.
+  bool readOnly{false};
+  /// Parts of `text` in other colors or underlined, e.g. the keywords of code; their fonts and
+  /// addresses are for TextVisual. They stay where they are when the text changes: set them again
+  /// in a TextChanged handler. Not shown in password fields.
+  std::vector<TextSpan> spans{};
 };
 
 /// The caret, selection and undo history of a TextField, and what it shows. Added with the

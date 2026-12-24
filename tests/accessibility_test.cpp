@@ -256,6 +256,23 @@ TEST_F(AccessibilityTest, RequestsActLikeTheUsersInput) {
   EXPECT_EQ(access.tree[box.id()].checked, true);  // and the screen reader hears it at once
 }
 
+TEST_F(AccessibilityTest, AReadOnlyFieldIsReadButNotSet) {
+  const flecs::entity field = add(window).set<plum::TextField>({.text = "code", .multiline = true, .readOnly = true});
+  frame();
+  frame();
+  access.connect();
+  access.actions = {{.action = AccessAction::SetValue, .target = field.id(), .text = "Ada"},
+                    {.action = AccessAction::ReplaceSelectedText, .target = field.id(), .text = "Ada"}};
+  frame();
+  frame();
+  EXPECT_EQ(field.get<plum::TextField>().text, "code");
+  const plum::AccessNode& node = access.tree[field.id()];
+  EXPECT_TRUE(node.readOnly);
+  EXPECT_EQ(node.value, "code");
+  EXPECT_EQ(std::ranges::count(node.actions, AccessAction::SetValue), 0);
+  EXPECT_EQ(std::ranges::count(node.actions, AccessAction::ReplaceSelectedText), 0);
+}
+
 TEST_F(AccessibilityTest, ANumberFieldWithoutLimitsStepsAndIsSet) {
   const flecs::entity number = add(window).set<plum::NumberField>({.value = 3, .step = 2});
   frame();

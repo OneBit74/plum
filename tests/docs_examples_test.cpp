@@ -364,6 +364,16 @@ TEST_F(RecipeTest, ATextFieldGreetsOnEnter) {
   EXPECT_EQ(text(greeting), "Hello, Al!");
 }
 
+TEST_F(RecipeTest, CodeIsSelectedButNotChanged) {
+  build("recipe-code");
+  const flecs::entity code = first([](flecs::entity e) { return e.has<plum::TextField>(); });
+  const std::string before = code.get<plum::TextField>().text;
+  step({press(plum::Key::Tab), plum::TextEvent{U'x'}, press(plum::Key::Backspace)});
+  EXPECT_EQ(code.get<plum::TextField>().text, before);
+  step({plum::KeyEvent{.key = plum::Key::End, .action = plum::KeyAction::Press, .modifiers = {.shift = true}}});
+  EXPECT_EQ(code.get<plum::TextFieldState>().editor.selectedText(), "int main() {");
+}
+
 TEST_F(RecipeTest, TheListScrollsWithTheWheel) {
   build("recipe-scrolling");
   const flecs::entity list = first([](flecs::entity e) { return e.has<plum::ScrollContainer>(); });

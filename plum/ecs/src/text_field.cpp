@@ -83,7 +83,7 @@ void commitComposition(flecs::entity entity, FieldEdit field) {
 }
 
 void compose(FieldEdit field, const TextComposition& composition) {
-  if (field.options.password || (!composing(field) && composition.text.empty())) {
+  if (field.options.password || field.options.readOnly || (!composing(field) && composition.text.empty())) {
     return;
   }
   field.state.composition = composition.text;
@@ -297,7 +297,32 @@ KeyUse clipboardKey(flecs::entity entity, FieldEdit field, const FieldKey& key) 
   return KeyUse::Moved;
 }
 
+// The keys of a field nobody can edit: those that move the caret, select and copy.
+bool worksReadOnly(FieldView field, const FieldKey& key) {
+  switch (key.event.key) {
+    case Key::Left:
+    case Key::Right:
+    case Key::Up:
+    case Key::Down:
+    case Key::Home:
+    case Key::End:
+    case Key::Escape:
+      return true;
+    case Key::A:
+      return key.command || isMacLineKey(key);
+    case Key::E:
+      return isMacLineKey(key);
+    case Key::C:
+      return key.command && field.state.editor.hasSelection();
+    default:
+      return false;
+  }
+}
+
 KeyUse useKey(flecs::entity entity, FieldEdit field, const FieldKey& key) {
+  if (field.options.readOnly && !worksReadOnly(field, key)) {
+    return KeyUse::Unused;
+  }
   if (isMacLineKey(key)) {
     return macLineKey(field, key);
   }
@@ -436,10 +461,14 @@ void syncText(FieldEdit field) {
   TextFieldState& state = field.state;
   if (text != state.synced) {
     if (text != state.editor.text()) {
+      const std::size_t caret = state.editor.caret();
       state.editor.setText(text);
+      if (field.options.readOnly) {
+        state.editor.moveTo(caret, false);  // the reader stays where they are: at first at the start
+      }
       state.composition.clear();
       state.compositionCaret = state.clauseStart = state.clauseEnd = 0;
-      state.revealCaret = true;
+      state.revealCaret = !field.options.readOnly;
       updateShown(field);
     }
     state.synced = text;
@@ -594,7 +623,7 @@ void selectInField(FieldEdit field, std::size_t anchor, std::size_t caret, bool 
 }
 
 bool insertInField(FieldEdit field, std::string_view text) {
-  if (composing(field) || !field.state.editor.insert(text)) {
+  if (composing(field) || field.options.readOnly || !field.state.editor.insert(text)) {
     return false;
   }
   touch(field);
@@ -618,7 +647,19 @@ void registerTextFieldComponents(const flecs::world& world, IClipboard* clipboar
   world.observer<TextField, TextFieldState>("TextFieldText")
       .event(flecs::OnSet)
       .each([](flecs::entity entity, TextField& options, TextFieldState& state) {
-        syncText({options, state, fieldTextSize(entity.world(), options)});
+        const FieldEdit field{options, state, fieldTextSize(entity.world(), options)};
+        syncText(field);
+        if (options.readOnly && composing(field)) {
+          state.composition.clear();
+          state.compositionCaret = state.clauseStart = state.clauseEnd = 0;
+          updateShown(field);
+        }
+        // Nothing is typed into a read-only field: no input method, no keyboard on a screen.
+        if (options.readOnly && !entity.has<NotActivated>()) {
+          entity.remove<AcceptsText>().add<NotActivated>();
+        } else if (!options.readOnly && entity.has<NotActivated>()) {
+          entity.remove<NotActivated>().add<AcceptsText>();
+        }
       });
 
   // FocusManager emits KeyInput/TextInput on the entity itself (entity.emit without
@@ -646,7 +687,7 @@ void registerTextFieldComponents(const flecs::world& world, IClipboard* clipboar
         });
         entity.observe<TextInput>([entity](TextInput& input) {
           const std::optional<FieldEdit> field = editField(entity);
-          if (!field) {
+          if (!field || field->options.readOnly) {
             return;
           }
           input.handled = true;  // a focused field takes all typing
@@ -656,7 +697,7 @@ void registerTextFieldComponents(const flecs::world& world, IClipboard* clipboar
           }
         });
         entity.observe<TextComposition>([entity](TextComposition& composition) {
-          if (const std::optional<FieldEdit> field = editField(entity)) {
+          if (const std::optional<FieldEdit> field = editField(entity); field && !field->options.readOnly) {
             composition.handled = true;
             compose(*field, composition);
           }
@@ -788,9 +829,11 @@ void updateTextFields(const flecs::world& world, const PointerInteraction& inter
     if (field.state.lastActivity < 0.0F) {
       field.state.lastActivity = seconds;
     }
-    field.state.caretVisible = entity.has<Focused>() &&
-                               std::fmod(static_cast<float>(seconds - field.state.lastActivity), kBlinkPeriod) < kBlinkPeriod * 0.5F;
-    if (entity.has<Focused>()) {
+    // Steady in a read-only field: nothing is typed there.
+    const bool blinksOff = !field.options.readOnly &&
+                           std::fmod(static_cast<float>(seconds - field.state.lastActivity), kBlinkPeriod) >= kBlinkPeriod * 0.5F;
+    field.state.caretVisible = entity.has<Focused>() && !blinksOff;
+    if (entity.has<Focused>() && !field.options.readOnly) {
       // The next blink: when the caret turns on or off.
       const float half = kBlinkPeriod * 0.5F;
       requestFrame(world, half - std::fmod(static_cast<float>(seconds - field.state.lastActivity), half));

@@ -207,10 +207,17 @@ class Layouter {
     item.set<Transform2D>(transform);
   }
 
+  // Whether its height depends on the width it gets, by a text of its own.
+  static bool textWraps(flecs::entity entity) {
+    const TextVisual* text = entity.try_get<TextVisual>();
+    const TextField* field = entity.try_get<TextField>();
+    return (text != nullptr && text->wrap) || (field != nullptr && field->readOnly && field->multiline && !field->password);
+  }
+
   void arrangeNow(flecs::entity entity, LayoutNode& node, glm::vec2 size) {
     if (!trial_) {
       entity.set<LayoutRect>({size, sizesOf(node).autoMinimum});
-    } else if (const TextVisual* text = entity.try_get<TextVisual>(); text != nullptr && text->wrap) {
+    } else if (textWraps(entity)) {
       assignTrial(node.trialWidth, size.x);
     }
     const LayoutContainer* stored = entity.try_get<LayoutContainer>();
@@ -793,6 +800,24 @@ class Layouter {
     return needs;
   }
 
+  // Nobody types into it, so it fits its text; as high as the wrapped lines once an arrange
+  // pass gave it a width.
+  Needs readOnlyNeeds(const TextField& field, float size, SlugFont& font, LayoutNode& node) const {
+    const std::string& shown = field.text.empty() ? field.placeholder : field.text;
+    const float width = measureText(font, shown, size, field.features).width + 1.0F;  // the caret at the end
+    const auto rows = static_cast<std::size_t>(field.multiline ? std::max(field.rows, 1) : 1);
+    std::size_t lines = rows;
+    if (field.multiline) {
+      node.wraps = true;
+      const float inner = pass_ == 1 ? std::max(node.trialWidth - (2.0F * field.padding.x), 1.0F) : 0.0F;  // 0: no wrapping
+      lines = std::max(rows, wrapLines(font, shown, size, inner, field.features).size());
+    }
+    // With less room it scrolls.
+    const float lineHeight = detail::textFieldLineHeight(field, size, font.data());
+    return {.size = glm::vec2{width, static_cast<float>(lines) * lineHeight} + (2.0F * field.padding),
+            .minimum = glm::vec2{size, static_cast<float>(rows) * lineHeight} + (2.0F * field.padding)};
+  }
+
   // Sized by the placeholder, never by the typed text: a field that follows its text pushes
   // its neighbours around while typing, and since layout runs before input each frame, its
   // scroll would lag one frame behind its width (visible jitter).
@@ -801,6 +826,9 @@ class Layouter {
     if (!font) {
       node.transient = true;
       return {};
+    }
+    if (field.readOnly && !field.password) {
+      return readOnlyNeeds(field, size, *font, node);
     }
     float placeholder = measureText(*font, field.placeholder, size, field.features).width;
     if (field.multiline) {

@@ -90,7 +90,7 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
       entity.set<PendingScroll>({.offset = glm::max(*offset, glm::vec2{0.0F}), .shown = scroll->offset});
     }
   }
-  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password && !field->readOnly) {
     if (auto text = store.value(detail::persistKey(persist, "text")); text && *text != field->text) {
       TextField& f = entity.ensure<TextField>();
       f.text = std::move(*text);
@@ -122,7 +122,7 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && field->password) {
     store.remove(detail::persistKey(persist, "text"));  // an older version may have saved it
-  } else if (field != nullptr) {
+  } else if (field != nullptr && !field->readOnly) {
     store.setValue(detail::persistKey(persist, "text"), field->text);  // never a password
   }
   eachKindOf(entity, [&](const detail::PersistKind& kind) { kind.save(entity, persist, store); });

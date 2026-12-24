@@ -300,7 +300,9 @@ void describeFocusAndText(const flecs::world& world) {
       .member(&TextField::features, "features")
       .member(&TextField::align, "align")
       .member(&TextField::maxLength, "maxLength")
-      .member(&TextField::password, "password");
+      .member(&TextField::password, "password")
+      .member(&TextField::readOnly, "readOnly")
+      .member(&TextField::spans, "spans");
   markColors(world.component<FocusRingStyle>(), {"color"});
   markColors(world.component<TextField>(),
              {"color", "placeholderColor", "selectionColor", "caretColor", "scrollbarColor"});

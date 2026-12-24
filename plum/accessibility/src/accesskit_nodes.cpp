@@ -378,6 +378,9 @@ accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
   if (n.disabled) {
     accesskit_node_set_disabled(node);
   }
+  if (n.readOnly) {
+    accesskit_node_set_read_only(node);
+  }
   if (n.modal) {
     accesskit_node_set_modal(node);
   }

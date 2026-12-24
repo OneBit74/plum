@@ -64,7 +64,7 @@ addToLibrary({
       Heading: 'heading',
     },
     // Attributes written from a node; cleared before each write, so removed state goes too.
-    attributes: ['role', 'aria-label', 'aria-description', 'aria-placeholder', 'aria-checked', 'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation', 'aria-posinset', 'aria-setsize', 'aria-rowcount', 'aria-colcount', 'aria-rowindex', 'aria-colindex', 'aria-sort', 'aria-multiselectable', 'aria-keyshortcuts', 'tabindex'],
+    attributes: ['role', 'aria-label', 'aria-description', 'aria-placeholder', 'aria-checked', 'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext', 'aria-disabled', 'aria-readonly', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation', 'aria-posinset', 'aria-setsize', 'aria-rowcount', 'aria-colcount', 'aria-rowindex', 'aria-colindex', 'aria-sort', 'aria-multiselectable', 'aria-keyshortcuts', 'tabindex'],
 
     element: function(id) {
       let el = this.nodes.get(id);
@@ -162,6 +162,7 @@ addToLibrary({
       }
       if (node.keyShortcuts) set('aria-keyshortcuts', node.keyShortcuts);
       if (node.disabled) set('aria-disabled', 'true');
+      if (node.readOnly) set('aria-readonly', 'true');
       if (node.modal) set('aria-modal', 'true');
       if (node.multiselectable) set('aria-multiselectable', 'true');
       // Focusable by screen readers and the engine, never by Tab (the engine has its own order).

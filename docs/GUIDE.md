@@ -2247,13 +2247,13 @@ An editable text, single- or multi-line. Adds `Interactive`, `Focusable` and
 of its own it gets the theme's background: `BoxVisual` + `Themed{.box = Field, .radius =
 Control}`; give it a `BoxVisual` for another one.
 Fit size: the placeholder's width (multi-line: at most 12 em, and the placeholder wraps)
-by `rows` lines, never the typed text. `text` is what is typed: read it, set it
+by `rows` lines, never the typed text (a read-only field fits its text). `text` is what is typed: read it, set it
 (followed by `modified<TextField>()`, as with any component), or bind it:
 `bind(e, &TextField::text, name)`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `text` | `std::string` | empty | What is typed; follows every edit. Set from code, the caret goes to its end and the undo history starts anew (no `TextChanged`). |
+| `text` | `std::string` | empty | What is typed; follows every edit. Set from code, the caret goes to its end (read-only: it and the scrolling stay where they are) and the undo history starts anew (no `TextChanged`). |
 | `fontPath` | `std::string` | empty | Font file, as in `TextVisual`. |
 | `font` | `FontHandle` | empty | Font used when `fontPath` is empty; with neither, the default font. |
 | `textSize` | `float` | `0` | Pixels per em; `0` = the theme's `textSize`. |
@@ -2271,6 +2271,18 @@ by `rows` lines, never the typed text. `text` is what is typed: read it, set it
 | `maxLength` | `size_t` | `0` | At most this many characters (code points); pastes are cut to fit. `0`: no limit. |
 | `accepts` | `std::function<bool(char32_t)>` | empty (all) | Filter for typed and pasted characters; others are dropped. Presets: `plum::textFilters::digits`, `decimal`, `hexDigits`. |
 | `password` | `bool` | `false` | One bullet per character; copy and cut are refused. Forces single-line. |
+| `readOnly` | `bool` | `false` | The user can select and copy, not change ([below](#text-to-select-and-copy)). |
+| `spans` | `vector<TextSpan>` | empty | Parts of `text` in other colors or underlined, as in `TextVisual` (`color`, `role`, `underline`; their fonts and addresses are not used). They stay where they are when the text changes: set them again in a `TextChanged` handler, which shows in the same frame. Not used in password fields. |
+
+#### Text to select and copy
+
+`TextField{.readOnly = true}` shows text the user can select and copy but not change, such as code
+or a log. Unlike an editable field it fits its text, wrapped lines included (`rows` is the least;
+with less height, e.g. a fixed one, it scrolls). Its caret does not blink, arrows, Home and End move
+it, and every key that would change the text goes on to the entities around it: Ctrl+Z reaches your
+undo, Page Up and Down scroll the page. It has no `AcceptsText`, so no input method or keyboard on a
+screen opens, and screen readers hear that it is read-only. Your code can still set `text`; `Persist`
+does not save it. See the recipe [Code to select and copy](#code-to-select-and-copy).
 
 **State** (`TextFieldState`): `editor` (`TextEditor`: caret, selection and undo history;
 `editor.selectAll()`, `moveTo()`, `undo()` and `redo()` work in code, and `text` follows with the next
@@ -4984,6 +4996,24 @@ name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
 ```
 
 <img src="images/recipe-text-field.png" width="324" alt="A text field that greets on Enter">
+<!-- /guide-example -->
+
+### Code to select and copy
+
+<!-- guide-example: recipe-code -->
+```cpp
+const flecs::entity panel = plum::makeWindow(root, {.title = "Code to copy"});
+plum::spawn(panel, plum::TextField{
+                       .text = "int main() {\n  return 0;  // done\n}",
+                       .multiline = true,
+                       .readOnly = true,
+    // Bytes of the text, [begin, end): two keywords and the comment.
+                       .spans = {{.begin = 0, .end = 3, .role = plum::ThemeColor::Accent},
+                                 {.begin = 15, .end = 21, .role = plum::ThemeColor::Accent},
+                                 {.begin = 26, .end = 33, .role = plum::ThemeColor::TextDim}}});
+```
+
+<img src="images/recipe-code.png" width="230" alt="Colored code in a read-only text field">
 <!-- /guide-example -->
 
 ### A long list

@@ -149,6 +149,9 @@ in the same commit (see `CLAUDE.md`).
   glyphs of one color on its own (same material, so they join in one batch). Underlines are
   boxes along `ShapedRun::spans`, one per stretch of one color. Looking up a color goes over
   all ranges of the line; without ranges nothing is looked up.
+- **A read-only `TextField`** is sized like a wrapping text: the first measure takes its natural
+  lines, the trial arrange notes the width it got, the second measure wraps to that. Its text is a
+  layout input (`LayoutInputs::readOnlyText`); an editable field's is not, so typing lays out nothing.
 - **Links in a text** (`TextSpan::url`, `links.cpp`). `detail::textAreas` gives the boxes of a byte
   range, one per line, from the same line placement that draws the text. After each layout every
   link's boxes are matched to invisible child entities by (range, number of the box): kept ones

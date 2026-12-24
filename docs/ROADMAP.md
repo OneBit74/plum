@@ -203,7 +203,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 1, 2, 3; 4 and 5 beside them; 6 last.
    1. *Engine pieces the tutorial needs:*
-      - `P1` A read-only `TextField` with color ranges: code to select and copy.
       - `P1` The page's address on the web: reading and setting its `#` part, Back and Forward.
       - `P1` A monospaced font (OFL) in `assets/fonts`.
    2. *Tutorial app* (`tutorial/`, desktop and web):

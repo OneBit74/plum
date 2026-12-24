@@ -26,6 +26,7 @@
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
 
+#include <cctype>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1415,6 +1416,44 @@ void materialsPage(flecs::entity tabs) {
       });
 }
 
+// A read-only field: select with the mouse or Shift+arrows, copy with Ctrl+C; it fits its text.
+// Below it one that can be typed into, whose keywords are colored again after every change.
+std::vector<TextSpan> keywordSpans(const std::string& code) {
+  std::vector<TextSpan> spans;
+  for (const std::string_view word : {"int", "return", "const"}) {
+    for (std::size_t at = code.find(word); at != std::string::npos; at = code.find(word, at + word.size())) {
+      const auto letter = [&code](std::size_t i) { return i < code.size() && std::isalnum(static_cast<unsigned char>(code[i])) != 0; };
+      if ((at == 0 || !letter(at - 1)) && !letter(at + word.size())) {
+        spans.push_back({.begin = static_cast<std::uint32_t>(at), .end = static_cast<std::uint32_t>(at + word.size()), .role = ThemeColor::Accent});
+      }
+    }
+  }
+  return spans;
+}
+
+void codePage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  const std::string code = "int twice(int x) {\n  return 2 * x;\n}";
+  spawn(p,
+        TextField{.text = code, .textSize = kTextSize, .multiline = true, .readOnly = true, .spans = keywordSpans(code)},
+        Anchor{"CodeToRead"},
+        Accessible{.name = "Code to copy"});
+  hint(p, "Read-only: select and copy. Below: keywords are colored as you type.");
+  const std::string own = "const int n = 1;";
+  spawn(p, TextField{.text = own, .textSize = kTextSize, .multiline = true, .rows = 2, .spans = keywordSpans(own)}, Anchor{"CodeToEdit"})
+      .observe<TextChanged>([](flecs::entity self) {
+        TextField& field = self.ensure<TextField>();
+        field.spans = keywordSpans(field.text);
+        report("code with %d keywords", static_cast<int>(field.spans.size()));
+      });
+  // Where the fields are once the page shows (for the browser test).
+  tabs.observe<SelectionChanged>([p](flecs::entity self, SelectionChanged& changed) {
+    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Code") {
+      logAnchorsWhenLaidOut(p);
+    }
+  });
+}
+
 // `reopenClosed`: with every page, also those closed before (in this run or an earlier one).
 flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 28.0F}, .width = SizeRule::fixed(380.0F),
@@ -1422,8 +1461,8 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   const flecs::entity tabs =
       spawn(window,
             Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
-                            "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates", "Materials"},
-                 // Smaller than the pages' text, so fourteen tabs fit above the Widgets window.
+                            "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates", "Materials", "Code"},
+                 // Smaller than the pages' text, so fifteen tabs fit above the Widgets window.
                  .textSize = 12.0F,
                  .vertical = true,
                  .closable = true,
@@ -1471,6 +1510,7 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   dockingPage(tabs);
   templatesPage(tabs);
   materialsPage(tabs);
+  codePage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .textSize = kTextSize})
       .observe<MenuChosen>([root, window](MenuChosen& chosen) {

@@ -509,8 +509,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     }
   });
   await step('split panes share their room by a dragged divider; a tab docks into another stack', async () => {
-    // A card in the Gallery's first page, then back to its tab and down the bar to the last
-    // but two, "Docking": a dock space whose split of 2:3 holds a stack beside a stacked split.
+    // A card in the Gallery's first page, then back to its tab and down the bar to
+    // "Docking": a dock space whose split of 2:3 holds a stack beside a stacked split.
     // The outer divider dragged 30 px to the right gives the left stack more.
     await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
     await expectLine(/sandbox: card 1/, 'card');
@@ -969,6 +969,42 @@ if (results.every((r) => r.startsWith('PASS'))) {
       }
     } finally {
       await evaluated('window.open = window.plumOpen; 0');
+    }
+  });
+  await step('read-only code is selected and copied, not typed into', async () => {
+    await click(GalleryTabs.x - (GalleryTabs.w / 2) + 25, GalleryTabs.y - (GalleryTabs.h / 2) + 12);
+    for (let i = 0; i < 14; ++i) {
+      await key('ArrowDown', 'ArrowDown', 40, '');
+    }
+    await expectLine(/sandbox: gallery Code$/, 'the Code page');
+    const m = await latestLine(/sandbox: anchor CodeToRead (\S+) (\S+) (\S+) (\S+)/, 'anchor CodeToRead');
+    const evaluated = async (expression) =>
+        (await send('Runtime.evaluate', {expression, returnByValue: true})).result?.result?.value;
+    // What is written to the clipboard is kept, the system's clipboard left alone.
+    await evaluated('window.plumCopied = []; Object.defineProperty(navigator, "clipboard", {configurable: true, value: {writeText: (text) => { window.plumCopied.push(text); return Promise.resolve(); }}}); 0');
+    try {
+      await click(+m[1], +m[2]);
+      await type('x');
+      const mac = process.platform === 'darwin';
+      const held = mac ? {key: 'Meta', code: 'MetaLeft', vk: 91, bit: 4} : {key: 'Control', code: 'ControlLeft', vk: 17, bit: 2};
+      const press = (type, k, code, vk, modifiers) =>
+          send('Input.dispatchKeyEvent', {type, key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers});
+      const copy = async (keyName, code, vk) => {
+        await press('keyDown', held.key, held.code, held.vk, held.bit);
+        await press('keyDown', keyName, code, vk, held.bit);
+        await press('keyUp', keyName, code, vk, held.bit);
+        await press('keyUp', held.key, held.code, held.vk, 0);
+        await frames();
+      };
+      await copy('a', 'KeyA', 65);
+      await copy('c', 'KeyC', 67);
+      const copied = await evaluated('window.plumCopied.join("|")');
+      if (copied !== 'int twice(int x) {\n  return 2 * x;\n}') {
+        throw new Error(`copied ${JSON.stringify(copied)}`);
+      }
+      await expectElement('[role=textbox][aria-label="Code to copy"][aria-readonly="true"]', 'the field for screen readers', 10000);
+    } finally {
+      await evaluated('delete navigator.clipboard; 0');
     }
   });
   await step('a middle click on a closable tab closes it', async () => {

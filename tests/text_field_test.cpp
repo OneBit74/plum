@@ -892,4 +892,172 @@ TEST_F(MultilineFieldTest, DrawsOneClippedTextPerLine) {
   EXPECT_FLOAT_EQ(texts[0].clip->min.y, 105.0F);  // vertical padding clips too
 }
 
+class ReadOnlyFieldTest : public TextFieldTest {
+ protected:
+  void SetUp() override {
+    TextFieldTest::SetUp();
+    field.set<LayoutItem>({SizeRule::fit(), SizeRule::fit()});
+    field.set<TextField>({.text = kText, .textSize = 16, .multiline = true, .readOnly = true});
+    frame();
+    frame({key(Key::Tab)});
+  }
+  glm::vec2 at(glm::vec2 local) { return plum::transformPoint(field.get<plum::WorldTransform2D>().matrix, local); }
+
+  static constexpr const char* kText = "one two\nthree";
+};
+
+TEST_F(ReadOnlyFieldTest, TheUserCannotChangeIt) {
+  std::vector<Key> bubbled;
+  root.observe<plum::KeyInput>([&](plum::KeyInput& input) { bubbled.push_back(input.event.key); });
+  int typed = 0;
+  root.observe<plum::TextInput>([&](plum::TextInput&) { ++typed; });
+  clipboard.text = "pasted";
+  field.ensure<plum::TextFieldState>().editor.selectAll();
+  type(U"x");
+  frame({key(Key::Backspace), key(Key::Delete), key(Key::Enter), key(Key::X, true), key(Key::V, true), key(Key::Z, true)});
+  EXPECT_EQ(text(), kText);
+  EXPECT_EQ(changes, 0);
+  EXPECT_EQ(submits, 0);
+  EXPECT_EQ(clipboard.text, "pasted");
+  // All of it is the program's: its undo, say.
+  EXPECT_EQ(typed, 1);
+  EXPECT_THAT(bubbled, ::testing::ElementsAre(Key::Backspace, Key::Delete, Key::Enter, Key::X, Key::V, Key::Z));
+  // The program can.
+  field.ensure<TextField>().text = "new";
+  field.modified<TextField>();
+  frame();
+  EXPECT_EQ(state().editor.text(), "new");
+}
+
+TEST_F(ReadOnlyFieldTest, KeysSelectAndCopy) {
+  frame({key(Key::A, true), key(Key::C, true)});
+  EXPECT_EQ(clipboard.text, kText);
+  frame({key(Key::Home, true), key(Key::Right, true, true), key(Key::C, true)});
+  EXPECT_EQ(clipboard.text, state().editor.selectedText());
+  EXPECT_TRUE(clipboard.text.starts_with("one"));
+}
+
+TEST_F(ReadOnlyFieldTest, ANewTextLeavesTheReaderWhereTheyAre) {
+  EXPECT_EQ(state().editor.caret(), 0U);
+  field.set<LayoutItem>({SizeRule::fixed(120), SizeRule::fixed(40)});
+  std::string log = "a\nb\nc\nd\ne\nf\ng\nh";
+  const auto show = [&] {
+    field.ensure<TextField>().text = log;
+    field.modified<TextField>();
+    frame();
+    frame();
+  };
+  show();
+  EXPECT_EQ(state().scroll.y, 0.0F) << "the start, not the end";
+  frame({key(Key::Down), key(Key::Down), key(Key::Down)});
+  frame();
+  const float scrolled = state().scroll.y;
+  EXPECT_GT(scrolled, 0.0F);
+  log += "\ni";
+  show();
+  EXPECT_EQ(state().scroll.y, scrolled);
+  EXPECT_EQ(state().editor.caret(), 6U);
+}
+
+TEST_F(ReadOnlyFieldTest, ADragSelectsAlsoWhenTurned) {
+  const float line = plum::detail::textFieldLineHeight(field.get<TextField>(), 16, font->data());
+  for (const float turn : {0.0F, 0.7F}) {
+    root.ensure<plum::Transform2D>().rotation = turn;
+    frame();
+    frame({}, at({8.5F, 5.0F + (1.5F * line)}), true);
+    frame({}, at({200.0F, 5.0F + (1.5F * line)}), true);
+    frame({key(Key::C, true)}, at({200.0F, 5.0F + (1.5F * line)}));
+    EXPECT_EQ(clipboard.text, "three") << turn;
+    clipboard.text.clear();
+    time += 5.0F;  // no double click
+  }
+}
+
+TEST_F(ReadOnlyFieldTest, FitsItsText) {
+  const float line = plum::detail::textFieldLineHeight(field.get<TextField>(), 16, font->data());
+  const auto size = [this] { return field.get<plum::LayoutRect>().size; };
+  EXPECT_NEAR(size().x, plum::measureText(*font, "one two", 16).width + 1.0F + 16.0F, 1.0F);
+  EXPECT_NEAR(size().y, (2 * line) + 10.0F, 1.0F);
+  // Another text, another size.
+  field.ensure<TextField>().text = "one two\nthree\nfour";
+  frame();
+  EXPECT_NEAR(size().y, (3 * line) + 10.0F, 1.0F);
+  // Too narrow for its lines: they wrap, and it grows.
+  field.set<LayoutItem>({SizeRule::fixed(62), SizeRule::fit()});
+  frame();
+  frame();
+  EXPECT_EQ(state().lines.size(), 4U);
+  EXPECT_NEAR(size().y, (4 * line) + 10.0F, 1.0F);
+  EXPECT_EQ(state().scrollRange, 0.0F);
+}
+
+TEST_F(ReadOnlyFieldTest, TakesNoTextFromInputMethodsAndItsCaretDoesNotBlink) {
+  EXPECT_FALSE(field.has<plum::AcceptsText>());
+  plum::TextComposition composition{.text = "x"};
+  field.emit<plum::TextComposition>(composition);
+  EXPECT_FALSE(composition.handled);
+  for (int i = 0; i < 12; ++i) {
+    frame();
+    EXPECT_TRUE(state().caretVisible);
+  }
+  // Editable again.
+  field.ensure<TextField>().readOnly = false;
+  field.modified<TextField>();
+  EXPECT_TRUE(field.has<plum::AcceptsText>());
+  type(U"x");
+  EXPECT_EQ(changes, 1);
+}
+
+TEST_F(TextFieldTest, BecomingReadOnlyDropsWhatIsComposed) {
+  frame({key(Key::Tab)});
+  type(U"ab");
+  plum::TextComposition composition{.text = "xy", .caret = 2};
+  field.emit<plum::TextComposition>(composition);
+  field.ensure<TextField>().readOnly = true;
+  field.modified<TextField>();
+  focus.focus({});
+  frame();
+  EXPECT_EQ(text(), "ab");
+  EXPECT_EQ(plum::detail::textFieldDisplayText(view()), "ab");
+}
+
+TEST_F(MultilineFieldTest, PartsOfTheTextHaveTheirColors) {
+  struct Drawn {
+    std::string text;
+    std::vector<plum::TextColorRange> colors;
+  };
+  std::vector<Drawn> texts;
+  std::vector<plum::Box> boxes;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) {
+    texts.push_back({std::string{t.utf8}, {t.colors.begin(), t.colors.end()}});
+  });
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const plum::Box& b) { boxes.push_back(b); });
+  constexpr glm::vec4 kRed{1, 0, 0, 1};
+  constexpr glm::vec4 kGreen{0, 1, 0, 1};
+  type(U"abc\ndef");
+  // Across the line break, and an underlined one.
+  field.ensure<TextField>().spans = {{.begin = 1, .end = 5, .color = kRed}, {.begin = 6, .end = 7, .color = kGreen, .underline = true}};
+  frame();
+  plum::submitDrawables(root, renderer);
+  ASSERT_EQ(texts.size(), 2U);
+  ASSERT_EQ(texts[0].colors.size(), 1U);
+  EXPECT_EQ(texts[0].colors[0].begin, 1U);
+  EXPECT_EQ(texts[0].colors[0].end, 3U);
+  ASSERT_EQ(texts[1].colors.size(), 2U);
+  EXPECT_EQ(texts[1].colors[0].end, 1U);
+  EXPECT_EQ(texts[1].colors[1].begin, 2U);
+  EXPECT_EQ(texts[1].colors[1].color, kGreen);
+  EXPECT_EQ(std::ranges::count_if(boxes, [&](const plum::Box& b) { return b.color == kGreen; }), 1);
+  // While an input method composes in front of a part, it moves along.
+  frame({key(Key::Home, true)});
+  plum::TextComposition composition{.text = "xy", .caret = 2};
+  field.emit<plum::TextComposition>(composition);
+  texts.clear();
+  frame();
+  plum::submitDrawables(root, renderer);
+  ASSERT_EQ(texts.size(), 2U);
+  EXPECT_EQ(texts[0].text, "xyabc");
+  EXPECT_EQ(texts[0].colors.at(0).begin, 3U);
+}
+
 }  // namespace

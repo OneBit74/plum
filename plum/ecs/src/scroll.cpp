@@ -496,6 +496,9 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       if (focusAlive && takenByWidget(focused, pressed)) {
         continue;
       }
+      if (focusAlive && focused.has<TextField>() && (isArrow(pressed) || pressed == Key::Home || pressed == Key::End)) {
+        continue;  // a read-only one: they move its caret
+      }
       if (sidewaysTaken && (pressed == Key::Left || pressed == Key::Right || pressed == Key::Home || pressed == Key::End)) {
         continue;
       }

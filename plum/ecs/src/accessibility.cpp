@@ -73,7 +73,10 @@ AccessDescription describeTextField(flecs::entity e, const TextField& field) {
     d.node.value = field.text;
   }
   d.node.placeholder = field.placeholder;
-  d.node.actions.push_back(AccessAction::SetValue);
+  d.node.readOnly = field.readOnly;
+  if (!field.readOnly) {
+    d.node.actions.push_back(AccessAction::SetValue);
+  }
   return d;
 }
 
@@ -95,7 +98,9 @@ void describeText(flecs::entity e, AccessTexts& texts, AccessNode& node) {
   node.textPlace[2] = world->matrix * glm::vec3{origin, 1.0F};
   node.textSelection = accessSelection(*field, *node.text);
   node.actions.push_back(AccessAction::SetTextSelection);
-  node.actions.push_back(AccessAction::ReplaceSelectedText);
+  if (!field->options.readOnly) {
+    node.actions.push_back(AccessAction::ReplaceSelectedText);
+  }
 }
 
 // The kind of an entity among those added (null: none of them).
@@ -395,7 +400,7 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
       requestFocus(world, e);
       break;
     case AccessAction::SetValue:
-      if (e.has<TextField>()) {
+      if (const TextField* field = e.try_get<TextField>(); field != nullptr && !field->readOnly) {
         e.ensure<TextField>().text = request.text;
         e.modified<TextField>();
         e.emit<TextChanged>();

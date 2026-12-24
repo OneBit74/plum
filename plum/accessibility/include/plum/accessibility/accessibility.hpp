@@ -245,6 +245,7 @@ struct AccessNode {
   std::optional<AccessScroll> scroll{};  // what scrolls (a list, a table, a scroll view)
   bool multiselectable{false};     // list box, tree, grid: several items may be selected at once
   bool disabled{false};
+  bool readOnly{false};            // a text field nobody can type into
   bool modal{false};
   glm::vec2 min{0.0F};  // bounds in logical pixels, window coordinates, y down
   glm::vec2 max{0.0F};

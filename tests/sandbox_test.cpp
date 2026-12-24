@@ -570,6 +570,19 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, CodeIsCopiedAndColoredWhileTyping) {
+  galleryPage(14, "Code");
+  frame();
+  click("CodeToRead");
+  press(Key::A, {.control = true});
+  press(Key::C, {.control = true});
+  EXPECT_EQ(clipboard.text, "int twice(int x) {\n  return 2 * x;\n}");
+  click(at("CodeToEdit", {-1.0F, -1.0F}) + glm::vec2{9.0F, 12.0F});
+  press(Key::Home);
+  type(U"int ");
+  expectReport("code with 3 keywords$");
+}
+
 TEST_F(SandboxTest, TextsWithAFontOfTheirOwnHaveItLoaded) {
   galleryPage(3, "Text");
   frame();

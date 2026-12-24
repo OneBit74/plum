@@ -17,6 +17,7 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree_walk.hpp"
 #include "focus_search.hpp"
@@ -398,7 +399,7 @@ void FocusManager::deliverGamepad(flecs::entity root, flecs::entity modal, const
 // An arrow key for the focused control, which moves the focus if nobody uses it. In a text
 // field at once: a gamepad types nothing, so it need not move a caret, but has to get out.
 void FocusManager::moveByGamepad(flecs::entity root, flecs::entity modal, FocusDirection direction, KeyAction action) {
-  if (alive(focused_) && focused_.has<AcceptsText>()) {
+  if (alive(focused_) && (focused_.has<AcceptsText>() || focused_.has<TextField>())) {
     moveFocus(root, direction);
     return;
   }

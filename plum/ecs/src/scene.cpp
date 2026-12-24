@@ -325,6 +325,72 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
   entity.children([&world](flecs::entity child) { updateSubtree(child, world); });
 }
 
+// The parts of a text in other colors, with the theme's looked up.
+std::vector<TextColorRange> spanColors(std::span<const TextSpan> spans, const Theme& theme) {
+  std::vector<TextColorRange> colors;
+  for (const TextSpan& span : spans) {
+    if (span.role || span.color) {
+      colors.push_back({.begin = span.begin, .end = span.end, .color = span.role ? theme[*span.role] : *span.color});
+    }
+  }
+  return colors;
+}
+
+// Those of `colors` on the bytes [begin, end), counted from `begin`.
+void colorsWithin(std::span<const TextColorRange> colors, std::size_t begin, std::size_t end, std::vector<TextColorRange>& within) {
+  within.clear();
+  for (const TextColorRange& range : colors) {
+    const std::size_t from = std::max<std::size_t>(range.begin, begin);
+    const std::size_t to = std::min<std::size_t>(range.end, end);
+    if (from < to) {
+      within.push_back({.begin = static_cast<std::uint32_t>(from - begin), .end = static_cast<std::uint32_t>(to - begin), .color = range.color});
+    }
+  }
+}
+
+// The color of the byte at `at`: the last range over it.
+glm::vec4 colorAt(std::span<const TextColorRange> colors, std::size_t at, glm::vec4 otherwise) {
+  for (const TextColorRange& range : colors) {
+    if (at >= range.begin && at < range.end) {
+      otherwise = range.color;
+    }
+  }
+  return otherwise;
+}
+
+// Lines under the parts of one visual line that ask for them, each stretch of one color as a
+// box. `start`: the line's first byte in the text, whose shaped line `run` is; `pen`: where it
+// starts on its baseline.
+void underlineSpans(std::span<const TextSpan> spans, float size, std::span<const TextColorRange> colors, glm::vec4 color, const ShapedRun& run,
+                    std::size_t start, std::size_t length, glm::vec2 pen, const Box& like, IRenderer& renderer) {
+  const auto underlined = [&](std::size_t at) {
+    return std::ranges::any_of(spans, [at](const TextSpan& s) { return s.underline && at >= s.begin && at < s.end; });
+  };
+  const float thickness = std::max(1.0F / std::max(renderer.contentScale(), 1.0F), size / 16.0F);
+  const float under = pen.y + (size * 0.12F);
+  for (std::size_t i = 0; i + 1 < run.boundaries.size() && run.boundaries[i] < length;) {
+    const std::size_t from = run.boundaries[i];
+    if (!underlined(start + from)) {
+      ++i;
+      continue;
+    }
+    const glm::vec4 own = colorAt(colors, start + from, color);
+    std::size_t to = i + 1;
+    while (to + 1 < run.boundaries.size() && underlined(start + run.boundaries[to]) &&
+           colorAt(colors, start + run.boundaries[to], color) == own) {
+      ++to;
+    }
+    for (const glm::vec2 part : run.spans(from, run.boundaries[to])) {
+      Box line = like;
+      line.center = {pen.x + ((part.x + part.y) * 0.5F * size), under + (thickness * 0.5F)};
+      line.size = {(part.y - part.x) * size, thickness};
+      line.color = own;
+      renderer.drawBox(line);
+    }
+    i = to;
+  }
+}
+
 // Selection, text (or placeholder) and caret of a laid-out text field, line by line,
 // clipped to the field inside its padding (horizontally only for single-line fields).
 void submitTextField(flecs::entity entity, detail::FieldView field, const LayoutRect& rect,
@@ -375,6 +441,17 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
                       .transform = world, .clip = bounds.rect, .clipId = bounds.id,
                       .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});  // a pill
   }
+  // The colored parts as displayed: a composition stands between them.
+  std::vector<TextSpan> parts;
+  if (!field.options.password) {
+    parts = field.options.spans;
+    for (TextSpan& span : parts) {
+      span.begin = static_cast<std::uint32_t>(detail::textFieldToDisplay(field, span.begin));
+      span.end = static_cast<std::uint32_t>(detail::textFieldToDisplay(field, span.end));
+    }
+  }
+  const std::vector<TextColorRange> partColors = spanColors(parts, theme);
+  std::vector<TextColorRange> inLine;
   const std::size_t selStart = detail::textFieldToDisplay(field, field.state.editor.selectionStart());
   const std::size_t selEnd = detail::textFieldToDisplay(field, field.state.editor.selectionEnd());
   for (std::size_t i = 0; i < lines.size(); ++i) {
@@ -410,7 +487,13 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
       }
     }
     if (!content.empty()) {
-      renderer.drawText({.font = field.options.font.id(), .utf8 = content, .position = {lineLeft, y + ascent}, .size = field.size, .color = colors.text, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
+      colorsWithin(partColors, line.start, line.end, inLine);
+      renderer.drawText({.font = field.options.font.id(), .utf8 = content, .position = {lineLeft, y + ascent}, .size = field.size, .color = colors.text, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features, .colors = inLine});
+      if (!parts.empty()) {
+        underlineSpans(parts, field.size, partColors, colors.text, *slugFont->shape(content, field.options.features), line.start, content.size(), {lineLeft, y + ascent},
+                       {.layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id},
+                       renderer);
+      }
     }
     // What an input method is composing is underlined below the baseline, the clause being
     // converted twice as thick.
@@ -507,60 +590,6 @@ std::optional<glm::vec4> borderColor(flecs::entity entity, const BorderVisual& b
   return color;
 }
 
-// The parts of `text` in other colors, with the theme's looked up.
-std::vector<TextColorRange> spanColors(const TextVisual& text, const Theme& theme) {
-  std::vector<TextColorRange> colors;
-  for (const TextSpan& span : text.spans) {
-    if (span.role || span.color) {
-      colors.push_back({.begin = span.begin, .end = span.end, .color = span.role ? theme[*span.role] : *span.color});
-    }
-  }
-  return colors;
-}
-
-// The color of the byte at `at`: the last range over it.
-glm::vec4 colorAt(std::span<const TextColorRange> colors, std::size_t at, glm::vec4 otherwise) {
-  for (const TextColorRange& range : colors) {
-    if (at >= range.begin && at < range.end) {
-      otherwise = range.color;
-    }
-  }
-  return otherwise;
-}
-
-// Lines under the parts of one visual line that ask for them, each stretch of one color as a
-// box. `start`: the line's first byte in the text, whose shaped line `run` is; `pen`: where it
-// starts on its baseline.
-void underlineSpans(const TextVisual& text, std::span<const TextColorRange> colors, glm::vec4 color, const ShapedRun& run,
-                    std::size_t start, std::size_t length, glm::vec2 pen, const Box& like, IRenderer& renderer) {
-  const auto underlined = [&](std::size_t at) {
-    return std::ranges::any_of(text.spans, [at](const TextSpan& s) { return s.underline && at >= s.begin && at < s.end; });
-  };
-  const float thickness = std::max(1.0F / std::max(renderer.contentScale(), 1.0F), text.size / 16.0F);
-  const float under = pen.y + (text.size * 0.12F);
-  for (std::size_t i = 0; i + 1 < run.boundaries.size() && run.boundaries[i] < length;) {
-    const std::size_t from = run.boundaries[i];
-    if (!underlined(start + from)) {
-      ++i;
-      continue;
-    }
-    const glm::vec4 own = colorAt(colors, start + from, color);
-    std::size_t to = i + 1;
-    while (to + 1 < run.boundaries.size() && underlined(start + run.boundaries[to]) &&
-           colorAt(colors, start + run.boundaries[to], color) == own) {
-      ++to;
-    }
-    for (const glm::vec2 part : run.spans(from, run.boundaries[to])) {
-      Box line = like;
-      line.center = {pen.x + ((part.x + part.y) * 0.5F * text.size), under + (thickness * 0.5F)};
-      line.size = {(part.y - part.x) * text.size, thickness};
-      line.color = own;
-      renderer.drawBox(line);
-    }
-    i = to;
-  }
-}
-
 // One visual line of a text: its bytes and where its pen starts, in the entity's coordinates.
 struct PlacedLine {
   std::size_t start{};
@@ -612,21 +641,12 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
   }
   const std::vector<FontRange> fonts = detail::spanFonts(text, renderer);
   const FontMetrics m = lineMetrics(*font, fonts);
-  const std::vector<TextColorRange> colors = spanColors(text, theme);
+  const std::vector<TextColorRange> colors = spanColors(text.spans, theme);
   std::vector<TextColorRange> inLine;
   std::vector<TextFontRange> fontsInLine;
   for (const PlacedLine& line : placeLines(text, *font, fonts, m, rect)) {
     const std::size_t end = line.start + line.visible.size();
-    inLine.clear();
-    for (const TextColorRange& range : colors) {
-      const std::size_t from = std::max<std::size_t>(range.begin, line.start);
-      const std::size_t to = std::min<std::size_t>(range.end, end);
-      if (from < to) {
-        inLine.push_back({.begin = static_cast<std::uint32_t>(from - line.start),
-                          .end = static_cast<std::uint32_t>(to - line.start),
-                          .color = range.color});
-      }
-    }
+    colorsWithin(colors, line.start, end, inLine);
     fontsInLine.clear();
     for (const TextSpan& span : text.spans) {
       const std::size_t from = std::max<std::size_t>(span.begin, line.start);
@@ -637,7 +657,7 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
     }
     renderer.drawText({.font = text.font.id(), .utf8 = line.visible, .position = line.pen, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .colors = inLine, .fonts = fontsInLine});
     if (!text.spans.empty()) {
-      underlineSpans(text, colors, color, *line.run, line.start, line.visible.size(), line.pen,
+      underlineSpans(text.spans, text.size, colors, color, *line.run, line.start, line.visible.size(), line.pen,
                      {.layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id},
                      renderer);
     }

@@ -86,6 +86,7 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
     flag("selected", n.selected);
     flag("vertical", n.vertical);
     flag("disabled", n.disabled);
+    flag("readOnly", n.readOnly ? std::optional{true} : std::nullopt);
     flag("modal", n.modal);
     flag("multiselectable", n.multiselectable ? std::optional{true} : std::nullopt);
     flag("focusable", std::ranges::find(n.actions, AccessAction::Focus) != n.actions.end() ||
