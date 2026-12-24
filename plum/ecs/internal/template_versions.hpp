@@ -4,7 +4,6 @@
 #pragma once
 
 #include <memory>
-#include <string_view>
 #include <vector>
 
 #include <flecs.h>
@@ -14,6 +13,14 @@ namespace plum::detail {
 /// Tag: instances made below the entity are of the very template given, whatever is shown,
 /// and stay so (a preview). On a template: it does not follow what is shown of its base.
 struct ExactTemplate {};
+
+/// On a version that is for more than the group it is a child of, and on what is read to
+/// replace a version: all its groups, the parent first.
+struct InTemplateGroups {
+  std::vector<flecs::entity_t> groups;
+};
+/// The first group of a template; an invalid entity for regular ones.
+[[nodiscard]] flecs::entity templateGroupOf(flecs::entity templ);
 
 /// The regular templates, then those in groups.
 [[nodiscard]] std::vector<flecs::entity> allTemplatesOf(const flecs::world& world);
@@ -58,9 +65,5 @@ class IntoTemplateGroup {
   flecs::entity group_;
   flecs::entity_t before_{0};
 };
-
-/// The group whose templates come from the files in `directory` (defineTemplates()).
-void setGroupOfFolder(flecs::entity group, std::string_view directory);
-[[nodiscard]] flecs::entity groupOfFolder(const flecs::world& world, std::string_view directory);
 
 }  // namespace plum::detail

@@ -4,6 +4,7 @@
 // from where they are. The variant with the larger number (gallery_total_counter.plum)
 // follows this version, too.
 node("GalleryCounter",
+  groups("Parchment"),
   LayoutContainer{
     .direction = LayoutDirection::Column,
     .padding = {6, 4, 6, 6},

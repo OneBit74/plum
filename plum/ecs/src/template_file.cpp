@@ -51,15 +51,62 @@ std::string TemplateBuilder::nameToMake(const std::string& name) {
          "' (a running application keeps its name)");
     return {};
   }
+  if (templateGroupOf(replaces_).is_valid() == groups_.empty()) {
+    fail(groups_.empty() ? "a template group's version cannot become a regular template while the application runs"
+                         : "a regular template cannot become a template group's version while the application runs");
+    return {};
+  }
   return name + "__update";
 }
 
+bool TemplateBuilder::findGroups(const std::string& name) {
+  for (const std::string& group : groups_) {
+    if (group.empty()) {
+      fail("a template group needs a name");
+      return false;
+    }
+    flecs::entity found = findTemplateGroup(world_, group);
+    if (const flecs::entity there = findGroupTemplate(found, name); there.is_valid() && there != replaces_) {
+      fail("the template group '" + group + "' has a version of '" + name + "'");
+      return false;
+    }
+    if (!found.is_valid()) {
+      found = makeTemplateGroup(world_, group);
+      madeGroups_.push_back(found);
+    }
+    if (!std::ranges::contains(found_, found)) {
+      found_.push_back(found);
+    }
+  }
+  return true;
+}
+
+flecs::entity TemplateBuilder::groupToMakeIn() const {
+  return replaces_.is_valid() || found_.empty() ? flecs::entity{} : found_.front();
+}
+
+void TemplateBuilder::setGroups() {
+  if (root_.is_valid() && (found_.size() > 1 || (replaces_.is_valid() && !found_.empty()))) {
+    InTemplateGroups in;
+    std::ranges::transform(found_, std::back_inserter(in.groups), [](flecs::entity group) { return group.id(); });
+    root_.set<InTemplateGroups>(std::move(in));
+  }
+}
+
+void TemplateBuilder::groupsAt(flecs::entity entity) {
+  if (entity != root_) {
+    fail("groups() belongs to the template, not to an entity in it");
+  }
+}
+
 flecs::entity TemplateBuilder::root(const std::string& name) {
-  if (const std::string made = nameToMake(name); !made.empty()) {
+  if (const std::string made = nameToMake(name); !made.empty() && findGroups(name)) {
+    const IntoTemplateGroup into{groupToMakeIn()};
     root_ = makeTemplate(world_, made);
     if (!root_.is_valid()) {
       fail("a template named '" + name + "' exists");
     }
+    setGroups();
   }
   return root_;
 }
@@ -78,10 +125,15 @@ flecs::entity TemplateBuilder::variant(const std::string& name, const std::strin
     fail("the template would be based on itself");
     return {};
   }
+  if (!findGroups(name)) {
+    return {};
+  }
+  const IntoTemplateGroup into{groupToMakeIn()};
   root_ = makeVariant(world_, made, source);
   if (!root_.is_valid()) {
     fail("a template named '" + name + "' exists");
   }
+  setGroups();
   return root_;
 }
 
@@ -244,6 +296,9 @@ std::expected<flecs::entity, TemplateFileError> TemplateBuilder::finish() {
     if (root_.is_valid()) {
       dropTemplate(root_);
     }
+    for (const flecs::entity group : madeGroups_) {
+      group.destruct();
+    }
     return std::unexpected{error_};
   }
   return root_;
@@ -261,7 +316,16 @@ using Role = detail::SourceNode::Role;
 // What a file says, checked against the reflection but not yet against the templates and
 // parts it names. Building from it cannot fail halfway through a value.
 struct Item {
-  enum class Kind : std::uint8_t { Node, Use, Variant, At, Component, With, Without, Before, Link };
+  enum class Kind : std::uint8_t { Node,
+                                   Use,
+                                   Variant,
+                                   At,
+                                   Component,
+                                   With,
+                                   Without,
+                                   Before,
+                                   Link,
+                                   Groups };
   Kind kind{Kind::Node};
   int line{0};
   std::string name;  // node: part, use: template, variant: its own; else a path
@@ -270,7 +334,7 @@ struct Item {
   std::size_t offset{0};  // with, link
   bool list{false};       // link
   std::shared_ptr<ScratchValue> value{};  // component, with; none for tags
-  std::vector<std::string> paths;  // link
+  std::vector<std::string> paths;  // link; groups: their names
   std::vector<Item> items;
 };
 
@@ -656,6 +720,19 @@ class Parser {
       made.value = std::make_shared<ScratchValue>(world_, field.type);
       value(field.type, made.value->get(), false, Role::Fixed);
       expect(")");
+    } else if (name == "groups") {
+      made.kind = Item::Kind::Groups;
+      node.key = name;
+      if (std::ranges::any_of(in.items, [](const Item& other) { return other.kind == Item::Kind::Groups; })) {
+        fail("groups() twice on one template");
+      }
+      expect("(");
+      opened(false);
+      made.paths.push_back(argument("", Role::Element));
+      while (!accept(")")) {
+        expect(",");
+        made.paths.push_back(argument("", Role::Element));
+      }
     } else if (name == "link") {
       made.kind = Item::Kind::Link;
       const Field field = memberArgument(made.component);
@@ -1041,6 +1118,9 @@ void build(detail::TemplateBuilder& builder, const flecs::world& world, flecs::e
                                    : builder.without(entity, child.name);
         break;
       case Item::Kind::Variant: break;  // only a file's root
+      case Item::Kind::Groups:
+        builder.groupsAt(entity);
+        break;
       case Item::Kind::Component: setComponent(world, entity, child); break;
       case Item::Kind::With:
         if (const flecs::entity target = builder.at(entity, child.name);
@@ -1070,6 +1150,11 @@ std::expected<flecs::entity, TemplateFileError> read(const flecs::world& world, 
   }
   detail::TemplateBuilder builder{world, replaces};
   builder.setLine(file.line);
+  for (const Item& item : file.items) {
+    if (item.kind == Item::Kind::Groups) {
+      builder.inGroups(item.paths);
+    }
+  }
   const flecs::entity root =
       file.kind == Item::Kind::Variant ? builder.variant(file.name, file.part) : builder.root(file.name);
   build(builder, world, root, file);
@@ -1115,11 +1200,15 @@ std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::
   if (!made) {
     return std::unexpected{made.error()};
   }
-  if (const flecs::entity base = baseOf(*made); base.is_valid() && templateGroupOf(templ).is_valid() && base.name() == templ.name()) {
+  if (const flecs::entity base = baseOf(*made); base.is_valid() && detail::templateGroupOf(templ).is_valid() && base.name() == templ.name()) {
     made->add<detail::ExactTemplate>();  // a group's version stays a variant of the regular one
   }
   detail::showVersionsIn(*made);
+  const std::vector<flecs::entity> groups = groupsOfTemplate(*made);
   detail::replaceTemplate(templ, *made);
+  if (!groups.empty() && groups != groupsOfTemplate(templ)) {
+    (void)setGroupsOfTemplate(templ, groups);
+  }
   return {};
 }
 

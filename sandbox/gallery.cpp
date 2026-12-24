@@ -1285,7 +1285,7 @@ void templatesPage(flecs::entity tabs) {
         ornate += part(c, "seal").is_valid() ? 1 : 0;
         titles += (titles.empty() ? "" : ",") + part(c, "title").get<TextVisual>().text;
       });
-      report("templates group %s, %d ornate cards, titles %s", isTemplateGroupEnabled(templateGroupOf(shownTemplate(card))) ? "on" : "off",
+      report("templates group %s, %d ornate cards, titles %s", shownTemplate(card) != card ? "on" : "off",
              ornate, titles.c_str());
       if (!enable && ornate > 0) {
         report("templates group stays: the theme enables it, too");

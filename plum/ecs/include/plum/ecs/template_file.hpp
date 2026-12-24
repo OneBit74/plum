@@ -27,6 +27,12 @@
 //
 // without() and before() also work inside use() and at().
 //
+// A template can be another version of the one of its name, for template groups
+// (template_groups.hpp): it names them, and is shown while one of them is enabled. `use` and
+// `variant` name the regular templates.
+//
+//   variant("Button", "Button", groups("Fantasy", "Medieval"), ...)
+//
 // Compiled in: no parsing and no file at run time; misspelled fields and wrong types are
 // compiler errors in the file:
 //
@@ -38,7 +44,7 @@
 //
 // Read at run time: readTemplate(world, text). It takes components described to the
 // reflection (engine components, reflect<C>()) and only this: node, use, variant, at, with,
-// without, before, link;
+// without, before, link, groups;
 // components with designated initializers, in declaration order; literals, enumerators,
 // infinity, braced values and lists, SizeRule::grow() and its siblings; comments. Other
 // C++ (expressions, helpers such as surface()) compiles but is refused here.
@@ -114,6 +120,8 @@ class TemplateBuilder {
   /// another name, and refused if it used `replaces`.
   explicit TemplateBuilder(const flecs::world& world, flecs::entity replaces = {}) : world_{world}, replaces_{replaces} {}
 
+  /// The template groups the file names, before root() or variant().
+  void inGroups(std::vector<std::string> names) { groups_ = std::move(names); }
   flecs::entity root(const std::string& name);
   flecs::entity variant(const std::string& name, const std::string& base);
   flecs::entity node(flecs::entity parent, const std::string& part);
@@ -142,6 +150,9 @@ class TemplateBuilder {
 
   std::expected<flecs::entity, TemplateFileError> finish();
 
+  /// groups() on `entity`: only the template itself can have it.
+  void groupsAt(flecs::entity entity);
+
   void setLine(int line) { line_ = line; }
   void fail(std::string message);
   [[nodiscard]] bool failed() const { return failed_; }
@@ -157,11 +168,19 @@ class TemplateBuilder {
   };
   // The name the template is made under; empty after an error.
   std::string nameToMake(const std::string& name);
+  // Finds or makes the groups of the template `name`; false after an error.
+  bool findGroups(const std::string& name);
+  // Whether the new template goes into its first group, or is to replace one.
+  [[nodiscard]] flecs::entity groupToMakeIn() const;
+  void setGroups();
 
   flecs::world world_;
   flecs::entity replaces_;
   flecs::entity root_;
   std::vector<Link> links_;
+  std::vector<std::string> groups_;
+  std::vector<flecs::entity> found_;       // the groups
+  std::vector<flecs::entity> madeGroups_;  // those of them that are new
   TemplateFileError error_;
   int line_{0};
   bool failed_{false};
@@ -216,6 +235,9 @@ struct At {
   std::string path;
   std::tuple<Items...> items;
 };
+struct Groups {
+  std::vector<std::string> names;
+};
 template <auto Member>
 struct With {
   std::string path;
@@ -245,6 +267,12 @@ template <class... Items>
 template <class... Items>
 [[nodiscard]] Variant<std::remove_cvref_t<Items>...> variant(const char* name, const char* base, Items&&... items) {
   return {name, base, {std::forward<Items>(items)...}};
+}
+/// The template groups the file's template is a version for.
+template <class... Names>
+  requires(sizeof...(Names) > 0)
+[[nodiscard]] Groups groups(Names... names) {
+  return {{std::string{names}...}};
 }
 /// Leaves out a part of the instance.
 [[nodiscard]] inline WithoutPart without(const char* path) { return {path}; }
@@ -306,6 +334,9 @@ template <class... Items>
 void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::At<Items...>& at);
 template <class... Items>
 void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::Before<Items...>& before);
+inline void applyItem(TemplateBuilder& builder, flecs::entity entity, const template_file::Groups& /*groups*/) {
+  builder.groupsAt(entity);  // taken before the template was made (groupsIn())
+}
 inline void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::WithoutPart& without) {
   builder.without(instance, without.path);
 }
@@ -365,6 +396,20 @@ void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_
   builder.place(place);
 }
 
+// The groups named among the items of a file's template.
+template <class... Items>
+[[nodiscard]] std::vector<std::string> groupsIn(const std::tuple<Items...>& items) {
+  static_assert((0 + ... + (std::is_same_v<Items, template_file::Groups> ? 1 : 0)) <= 1, "groups() twice on one template");
+  std::vector<std::string> names;
+  const auto one = [&](const auto& item) {
+    if constexpr (std::is_same_v<std::remove_cvref_t<decltype(item)>, template_file::Groups>) {
+      names = item.names;
+    }
+  };
+  std::apply([&](const Items&... item) { (one(item), ...); }, items);
+  return names;
+}
+
 }  // namespace detail
 
 /// Makes the template a compiled template file describes (see the top of this header). The
@@ -373,6 +418,7 @@ template <class... Items>
 std::expected<flecs::entity, TemplateFileError> defineTemplate(const flecs::world& world,
                                                                const template_file::Node<Items...>& node) {
   detail::TemplateBuilder builder{world};
+  builder.inGroups(detail::groupsIn(node.items));
   detail::applyItems(builder, builder.root(node.part), node.items);
   return builder.finish();
 }
@@ -380,6 +426,7 @@ template <class... Items>
 std::expected<flecs::entity, TemplateFileError> defineTemplate(const flecs::world& world,
                                                                const template_file::Variant<Items...>& variant) {
   detail::TemplateBuilder builder{world};
+  builder.inGroups(detail::groupsIn(variant.items));
   detail::applyItems(builder, builder.variant(variant.name, variant.base), variant.items);
   return builder.finish();
 }

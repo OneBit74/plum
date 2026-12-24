@@ -317,7 +317,7 @@ TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
   EXPECT_TRUE(says("No unsaved changes"));
 }
 
-TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedAndAskTheProgramForTheirFolder) {
+TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedWithTheNamesOfTheirGroups) {
   write("card.plum", writeTemplate(card).text);
   card.set<TemplateSource>({.directory = path, .file = "card.plum"});
   dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
@@ -325,9 +325,41 @@ TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedAndAskTheProgramForTheirFolder) 
   pressButton("New group");
   pressButton("Add version");
   pressButton("Save");
-  EXPECT_TRUE(says("Saved to card.plum\nin the new folder " + path + "_group"));
-  EXPECT_TRUE(says("defineTemplates(world, folder, group)"));
+  EXPECT_TRUE(says("Saved to card.group.plum"));
+  EXPECT_THAT(content("card.group.plum"), ::testing::HasSubstr("variant(\"Card\", \"Card\", groups(\"Group\")"));
   EXPECT_THAT(templateRows(), ::testing::Contains("Group / Card : Card"));
+
+  // For another group too.
+  const flecs::entity version = findGroupTemplate(findTemplateGroup(world, "Group"), "Card");
+  const auto box = [&] {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each(
+        [&](flecs::entity e, const Checkbox& c) { found = c.label.starts_with("Selected version is for ") ? e : found; });
+    return found;
+  };
+  const auto toggle = [&] {
+    inInspector(ui, [e = box()] { e.emit<Click>({}); });
+    frame();
+    frame();
+  };
+  pressButton("New group");
+  EXPECT_EQ(box().get<Checkbox>().label, "Selected version is for Group2");
+  EXPECT_FALSE(box().get<Checkbox>().checked);
+  toggle();
+  EXPECT_EQ(groupsOfTemplate(version).size(), 2U);
+  EXPECT_TRUE(box().get<Checkbox>().checked);
+  EXPECT_THAT(templateRows(), ::testing::Contains(::testing::StartsWith("Group, Group2 / Card : Card")));
+  EXPECT_TRUE(dev::hasUnsavedChanges(version));
+  undo();
+  frame();
+  EXPECT_EQ(groupsOfTemplate(version).size(), 1U);
+  EXPECT_FALSE(dev::hasUnsavedChanges(version));
+  redo();
+  toggle();
+  EXPECT_EQ(groupsOfTemplate(version).size(), 1U);
+  toggle();
+  pressButton("Save");
+  EXPECT_THAT(content("card.group.plum"), ::testing::HasSubstr("groups(\"Group\", \"Group2\")"));
 }
 
 TEST_F(TemplateSaveTest, WhatWasAppliedIsUnsavedUntilTheTemplateIsSaved) {

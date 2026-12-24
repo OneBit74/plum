@@ -2771,34 +2771,49 @@ group is enabled. See the recipe
 const flecs::entity group = plum::makeTemplateGroup(world, "Medieval");       // priority 0
 plum::makeGroupTemplate(group, "Button", plum::LayoutContainer{...});         // built anew, or
 plum::makeGroupVariant(group, plum::findTemplate(world, "Dialog"));           // a variant of the regular one
-plum::defineTemplates(world, my_medieval_templates(), group);                 // or a folder of files
 
 plum::setThemeTemplateGroups(world, "Castle", {"Medieval"});  // enabled while the theme is used
 plum::enableTemplateGroup(group);                             // or by the program
 ```
 
+In [template files](#template-files) a version names its groups itself, one or several, and
+lies in the same folder as the others:
+
+```cpp
+// PLUM template 1
+variant("Button", "Button", groups("Medieval", "Fantasy"),    // button.medieval.plum
+  with<&Themed::radius>("", ThemeRadius::None))
+```
+
+Groups that do not exist yet are made for the files, with priority 0 and not enabled; the
+program sets another priority with `makeTemplateGroup(world, "Medieval", 5)`, before or after
+the files are read.
+
 | Function | Meaning |
 |---|---|
-| `makeTemplateGroup(world, name, priority)` | A new group, not enabled; invalid when the name is taken. Groups stay as long as the world. |
+| `makeTemplateGroup(world, name, priority)` | The group of this name with this priority (0 when left out); a new one, not enabled, when there is none. Groups stay as long as the world. |
 | `findTemplateGroup(world, name)`, `templateGroupsOf(world)` | A group by name; all of them in the order made. |
 | `enableTemplateGroup(group, enabled)`, `isTemplateGroupEnabled(group)` | The program's own switch; whether the program **or** the theme in use enables the group. |
 | `setThemeTemplateGroups(world, theme, names)` | The groups that go with a named theme (`ecs/themes.hpp`, `NamedTheme::templateGroups`). |
-| `setTemplateGroupPriority(group, priority)`, `renameTemplateGroup(group, name)` | Change a group; a new name goes into the themes that name it. `group.get<TemplateGroup>()` has its priority and whether the program enabled it. |
+| `setTemplateGroupPriority(group, priority)`, `renameTemplateGroup(group, name)` | Change a group; a new name goes into the themes that name it, and into the files of its versions when they are saved. `group.get<TemplateGroup>()` has its priority and whether the program enabled it. |
 | `makeGroupTemplate(group, name, components...)` | The group's version of the template `name`, filled like any template. |
-| `makeGroupVariant(group, regular, components...)` | The group's version as a [variant](#variants-a-template-based-on-another) of the regular template: what it does not change follows that one. In a file of the group: `variant("Button", "Button", ...)`. |
+| `makeGroupVariant(group, regular, components...)` | The group's version as a [variant](#variants-a-template-based-on-another) of the regular template: what it does not change follows that one. In a file: `variant("Button", "Button", groups("Medieval"), ...)`. |
 | `defineTemplates(world, folder, group)` | A [folder of files](#a-folder-of-template-files) as versions of the group. Define the regular templates first. |
-| `findGroupTemplate(group, name)`, `groupTemplatesOf(group)`, `templateGroupOf(template)` | A group's versions; the group of one (invalid for regular templates). `findTemplate` and `templatesOf` give regular templates only. |
+| `findGroupTemplate(group, name)`, `groupTemplatesOf(group)`, `groupsOfTemplate(template)` | A group's versions; the groups of one (none for regular templates). `findTemplate` and `templatesOf` give regular templates only. |
 | `shownTemplate(template)` | The version that instances are made from now. |
-| `templateGroupProblems(world)` | What keeps versions from being shown, as sentences; each is also reported once as a message. |
+| `templateGroupProblems(world)` | What is wrong as sentences: versions that cannot be shown, enabled groups of equal priority with a version of the same template, a group a theme names that does not exist; each is also reported once as a message. |
 
 - **Which version is shown:** the one of the enabled group with the highest priority that has
-  one (of equal priorities, the group made last), else the regular template. It does not
-  depend on the order in which groups were enabled.
+  one, else the regular template, whatever the priority. Of equal priorities it is the first
+  group by name, and `templateGroupProblems` says so: give one a higher priority. It does not
+  depend on the order in which groups were made or enabled.
+- **A version can be for several groups**, and is shown when the group that wins is one of
+  them. A group has one version of a template: a second one is an error of its file.
 - **Every version needs a regular template** of its name. Code and other templates name that
   one: `instantiate(panel, button)` makes an instance of the version shown. Without a regular
   template a version is not shown, and `templateGroupProblems` says so.
 - **When:** at the start of the next `UiSystem::update` (`syncTemplates`), all changes at
-  once. Turning one group off and another on is one switch.
+  once, however many groups were enabled or disabled. Turning one group off and another on is one switch.
 - **What instances keep:** the entities both versions have, found by their `Part` names (else
   by equal contents or place), stay the same entities with their event handlers and state,
   also when they sit somewhere else in the other version. Values an instance changed, and
@@ -2929,7 +2944,7 @@ the compiler reports a misspelled field or a wrong type at its line in the file:
 
 ```cpp
 using namespace plum;
-using namespace plum::template_file;  // node, use, variant, at, with, without, before, link, infinity
+using namespace plum::template_file;  // node, use, variant, at, with, without, before, link, groups, infinity
 const auto card = defineTemplate(world,
 #include "card.plum"
 );
@@ -2949,6 +2964,7 @@ if (!card) {
 | `node("part", ...)`, `node(...)` | An entity with its components and children; the string is its `Part` name (of the outermost one: the template's name). |
 | `use("Template", "part", ...)` | An instance of a template that exists already; `""` for no part name. A component in it replaces the template's whole value. |
 | `variant("Name", "Base", ...)` | Instead of the outermost `node`: a variant of the template `Base`, which exists already. Inside, everything that is allowed in `use`. |
+| `groups("Group", ...)` | On the outermost `node` or `variant` only: the template is the version of these [template groups](#template-groups-other-versions-for-a-theme), not the regular template of its name. `use` and `variant` name regular templates. |
 | `with<&C::field>("part", value)` | One field of a part of that instance (or variant), recorded as an override; `""` is the instance's root. |
 | `at("part", ...)` | Components and children for a part inside that instance. |
 | `without("part")`, `without<C>("part")` | Leaves out a part of that instance with all below it, or the component `C` of one (`""`: of the root). |
@@ -2959,7 +2975,7 @@ if (!card) {
 |---|---|
 | `defineTemplate(world, node(...))`, `defineTemplate(world, variant(...))` | Makes the template of a compiled file. |
 | `readTemplate(world, text)` | Makes the template a text describes. |
-| `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. A variant can get another base, or become a template of its own and back (entities from the old base are then replaced). The name must stay the same. |
+| `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. A variant can get another base, or become a template of its own and back (entities from the old base are then replaced). The name must stay the same, and whether it has `groups`; which ones can change. |
 | `writeTemplate(template)` | `TemplateText{text, lost}`: the template as a file, with the fields that differ from their defaults, and one sentence for everything the file does not hold. |
 
 Both makers return `std::expected<flecs::entity, TemplateFileError>` (`{line, message}`; line
@@ -3030,7 +3046,7 @@ program built before a change shows it.
 | Function | Meaning |
 |---|---|
 | `watchTemplates(world, folder, TemplateWatchConfig{interval, reloaded})` | Follows the folder's files. `reloaded` is called on the UI thread with a `TemplateReload{file, line, error, replacedChanges}` for each changed file; without it a line goes to stderr. |
-| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons, commentsLeft, newFolder}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`), a [group's version](#template-groups-other-versions-for-a-theme) in its group's folder. A group without one gets a new folder beside the first (`newFolder`), which the program has to define. |
+| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons, commentsLeft}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`), a [group's version](#template-groups-other-versions-for-a-theme) in the folder of the regular template (`gallery_card.medieval.plum`). File names mean nothing to the engine. |
 | `hasUnsavedChanges(template)` | Whether the template differs from its file (or has none yet). |
 
 - A file with an error leaves its template as it was, and is tried again when any file
@@ -6103,10 +6119,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     nothing. Versions are listed as `Medieval / Button`, with *(shown)* while instances are
     made from them. What keeps versions from being shown is said below the row. Deleting a
     version brings the regular one back. All of it are undo steps.
-    A group lasts until the application ends: the program has to make it
-    (`makeTemplateGroup`) and define its folder. **Save** writes a version to that folder; for a group
-    without one it makes a folder beside that of the regular templates (`templates_medieval`)
-    and says so.
+    With a version selected, **Selected version is for Medieval** says whether it is one for
+    the chosen group: tick it to share a version between groups, take the tick away for one
+    group less (one has to stay). The groups are saved in the files of their versions, so one
+    made here is there again in the next run once a version is saved; after renaming a group
+    its versions are unsaved. Priority and Enabled are the program's and not in the files.
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an
     override) are highlighted, with **Revert** and **Apply** beside them and **Revert all** and

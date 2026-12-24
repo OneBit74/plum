@@ -103,6 +103,9 @@ class StructureEditor {
   /// copy of `templ` that follows nothing. Invalid when the group has one or there is no
   /// regular one.
   flecs::entity addVersion(flecs::entity group, flecs::entity templ, bool copy);
+  /// Makes a group's version one for `group` too, or no longer; false when it cannot be: the
+  /// group has another one, or it is its only group.
+  bool setInGroup(flecs::entity version, flecs::entity group, bool in);
   /// The template that keeps `templ` from being deleted by using it, or an invalid entity. A
   /// group's version is used by none: without it the regular one is shown.
   [[nodiscard]] static flecs::entity userOf(flecs::entity templ);

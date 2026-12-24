@@ -51,6 +51,7 @@ class TemplatePanel {
   void addGroupRow(const ButtonStyle& style);
   void refreshGroups(const flecs::world& app);
   void addVersion(bool copy);
+  void setInGroup(bool in);
   void renameGroupTo(const std::string& name);
   // Whether there is a chosen group (one can go with an undo).
   [[nodiscard]] bool hasGroup() const;
@@ -66,6 +67,7 @@ class TemplatePanel {
   flecs::entity groupName_;      // a text field
   flecs::entity groupEnabled_;   // a Checkbox
   flecs::entity groupPriority_;  // a NumberField
+  flecs::entity inGroup_;        // a Checkbox, for a selected version
   flecs::entity groupProblems_;
   std::vector<flecs::entity> shownGroups_;  // as listed in groups_
   flecs::entity group_;                     // the chosen one, in the application's world

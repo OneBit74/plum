@@ -20,6 +20,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "template_nodes.hpp"
 #include "template_source.hpp"
 #include "template_apply.hpp"
@@ -120,6 +121,13 @@ class Writer {
       wholeInstance(root_, doc);
     } else {
       nodeItems(root_, doc);
+    }
+    if (const std::vector<flecs::entity> groups = groupsOfTemplate(root_); !groups.empty()) {
+      std::string names;
+      for (const flecs::entity group : groups) {
+        names += (names.empty() ? "" : ", ") + literal(group.name().c_str());
+      }
+      doc.items.insert(doc.items.begin(), Doc{.head = "groups(" + names + ")"});
     }
     std::string text = detail::kTemplateFileHeader + std::to_string(detail::kTemplateFileVersion) + "\n";
     doc.print(text, 0, 0, 0);

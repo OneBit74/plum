@@ -26,6 +26,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "template_apply.hpp"
 #include "template_types.hpp"
 #include "template_versions.hpp"
@@ -1133,6 +1134,7 @@ void registerTemplateComponents(const flecs::world& world) {
   world.component<TemplateOverrides>();
   world.component<TemplateSource>();
   world.component<TemplateRegistry>();
+  world.component<detail::InTemplateGroups>();
 }
 
 bool detail::redirectReferences(const flecs::world& world, const ValueLocation& value,
@@ -1470,7 +1472,10 @@ bool renameTemplate(flecs::entity templ, std::string_view name) {
   const flecs::world world = templ.world();
   const std::string text{name};
   if (text.empty() || templ.parent().lookup(text.c_str()).is_valid() ||
-      std::ranges::any_of(versions, [&](flecs::entity v) { return v.parent().lookup(text.c_str()).is_valid(); })) {
+      std::ranges::any_of(versions, [&](flecs::entity version) {
+        return std::ranges::any_of(groupsOfTemplate(version),
+                                   [&](flecs::entity group) { return findGroupTemplate(group, text).is_valid(); });
+      })) {
     return false;
   }
   templ.set_name(text.c_str());

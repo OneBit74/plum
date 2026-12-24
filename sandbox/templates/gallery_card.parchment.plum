@@ -1,9 +1,10 @@
 // PLUM template 1
 // The Gallery's card while the theme "Parchment" is used (scroll_list.cpp) or the Templates
 // page's Ornate button is on: the version of the template group "Parchment" of
-// ../templates/gallery_card.plum. Built differently, with the title inside a frame; the part
+// gallery_card.plum. Built differently, with the title inside a frame; the part
 // "title" is the same one, so the cards keep the titles they have of their own.
 node("GalleryCard",
+  groups("Parchment"),
   LayoutItem{.width = SizeRule::fixed(96)},
   LayoutContainer{
     .direction = LayoutDirection::Column,

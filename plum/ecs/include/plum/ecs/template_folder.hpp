@@ -49,9 +49,5 @@ struct TemplateProblem {
 /// each with its TemplateSource. Returns the files that made none: a taken name, a missing
 /// template or part, templates that use each other. Not from event handlers.
 std::vector<TemplateProblem> defineTemplates(const flecs::world& world, const TemplateFolder& folder);
-/// The same into a template group (template_groups.hpp): each file is the group's version of
-/// the regular template of its name. `use` and `variant` name regular templates, so
-/// `variant("Button", "Button", ...)` changes the regular one; define those first.
-std::vector<TemplateProblem> defineTemplates(const flecs::world& world, const TemplateFolder& folder, flecs::entity group);
 
 }  // namespace plum

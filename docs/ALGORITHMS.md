@@ -1049,10 +1049,12 @@ in the same commit (see `CLAUDE.md`).
   failed while something succeeds (`applyInOrder`), since one may refer to what another adds.
   Cost: a snapshot of the template and a pass over the world's instances per change.
 - **Template groups** (`template_groups.cpp`; `switchInstances` in `templates.cpp`). Every
-  version is a template of its own (a prefab tree under `plum.templateGroups.<group>`). Marks,
+  version is a template of its own (a prefab tree under `plum.templateGroups.<group>`, of the
+  first of its groups; a list on it, `InTemplateGroups`, when there are several, so finding a
+  group's version is a lookup by name in it and then in each other group). Marks,
   no polling: enabling a group and `OnSet` of `Theme`/`Themes` mark that the enabled groups
   may differ; new, removed and nested templates mark that versions may. A marked sync sorts
-  the enabled groups (priority, then the later one) and stops if they are the same as before
+  the enabled groups (priority, then name) and stops if they are the same as before
   and no template changed. Else each regular template with versions gets the first enabled
   group's version that does not contain itself (a depth-first search over names, following all
   versions of each), and the instances of all its other versions, found in one pass over the

@@ -280,7 +280,7 @@ class Merger {
             return previous != nullptr && roleOf(e) == Role::Attribute && keyOf(e) == previous->key;
           },
                                   fixed);
-          if (!part.key.starts_with("component ") && !part.key.starts_with("without ")) {
+          if (!part.key.starts_with("component ") && !part.key.starts_with("without ") && part.key != "groups") {
             // It may be about a component of the entity: behind all of them.
             at = std::max(at, behind([&](const Entry& e) {
                             return roleOf(e) == Role::Attribute && keyOf(e).starts_with("component ");

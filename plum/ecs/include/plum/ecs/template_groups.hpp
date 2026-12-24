@@ -12,9 +12,13 @@
 //   plum::setThemeTemplateGroups(world, "Parchment", {"Fantasy"});  // with a theme, and / or
 //   plum::enableTemplateGroup(fantasy);                             // by the program
 //
+// In template files (template_file.hpp) a version names its groups, which are made when there
+// are none of these names: variant("Button", "Button", groups("Fantasy"), ...). A version can
+// be for several groups.
+//
 // Which version is shown: that of the enabled group with the highest priority that has one
-// (of the same priority: the group made last), else the regular one. It depends only on what
-// is enabled, not on the order. A group is enabled while the program enabled it or the theme
+// (of the same priority: the first by name, which is reported), else the regular one. It
+// depends only on what is enabled, not on any order. A group is enabled while the program enabled it or the theme
 // in use names it. All changes of a frame are applied together at the start of
 // UiSystem::update (syncTemplates()); nothing is done in frames without any.
 //
@@ -49,8 +53,9 @@ struct TemplateGroup {
   bool enabled{false};  // by the program; see isTemplateGroupEnabled() for whether it is
 };
 
-/// A new group of templates, not enabled. Returns an invalid entity when the name is empty or
-/// taken. Groups stay as long as the world. Not from event handlers.
+/// The group of templates named `name`, with this priority; a new one, not enabled, when there
+/// is none (a template file may have made it). Returns an invalid entity when the name is
+/// empty. Groups stay as long as the world. Not from event handlers.
 flecs::entity makeTemplateGroup(const flecs::world& world, std::string_view name, int priority = 0);
 /// The group named `name`, or an invalid entity.
 [[nodiscard]] flecs::entity findTemplateGroup(const flecs::world& world, std::string_view name);
@@ -78,16 +83,20 @@ template <class... Components>
 flecs::entity makeGroupVariant(flecs::entity group, flecs::entity regular, Components&&... components);
 /// The group's version of the template named `name`, or an invalid entity.
 [[nodiscard]] flecs::entity findGroupTemplate(flecs::entity group, std::string_view name);
-/// The group's templates, in the order they were made (templatesOf() has the regular ones).
+/// The group's templates, first those that name it first (templatesOf() has the regular ones).
 [[nodiscard]] std::vector<flecs::entity> groupTemplatesOf(flecs::entity group);
 
-/// The group a template belongs to; an invalid entity for regular ones.
-[[nodiscard]] flecs::entity templateGroupOf(flecs::entity templ);
+/// The groups a template is a version for; none for regular ones.
+[[nodiscard]] std::vector<flecs::entity> groupsOfTemplate(flecs::entity templ);
+/// Makes a group's version one for all of `groups`, and for no others. False, and nothing
+/// changes, for a regular template, without groups, and when one of them has another version.
+bool setGroupsOfTemplate(flecs::entity templ, const std::vector<flecs::entity>& groups);
 /// The version of `templ` (any of them) that instances are made from now.
 [[nodiscard]] flecs::entity shownTemplate(flecs::entity templ);
 
-/// What keeps versions from being shown, as of the last update: no regular template of the
-/// name, a template that would contain itself, a theme that names a group there is not. Each
+/// What is wrong with the groups, as of the last update: versions that are not shown (no
+/// regular template of the name, a template that would contain itself), versions of enabled
+/// groups with the same priority, a theme that names a group there is not. Each
 /// is also reported once as a message (plum/core/message.hpp).
 [[nodiscard]] std::vector<std::string> templateGroupProblems(const flecs::world& world);
 

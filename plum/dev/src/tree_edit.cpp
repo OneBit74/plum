@@ -368,6 +368,19 @@ class GroupRename final : public UndoCommand {
   std::string after_;
 };
 
+class VersionGroups final : public UndoCommand {
+ public:
+  VersionGroups(flecs::entity version, std::vector<flecs::entity> before, std::vector<flecs::entity> after)
+      : version_(version), before_(std::move(before)), after_(std::move(after)) {}
+  void undo() override { (void)setGroupsOfTemplate(version_, before_); }
+  void redo() override { (void)setGroupsOfTemplate(version_, after_); }
+
+ private:
+  flecs::entity version_;
+  std::vector<flecs::entity> before_;
+  std::vector<flecs::entity> after_;
+};
+
 // What a group is set to. Consecutive changes of its priority merge.
 class GroupChange final : public UndoCommand {
  public:
@@ -627,7 +640,7 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
     for (const flecs::entity templ : templatesOf(app)) {
       // Nor into another version of itself.
       const bool fits = !inside.is_valid() || (!usesTemplate(templ, inside) && !detail::usesAnyVersion(templ, inside) &&
-                                               (!templateGroupOf(inside).is_valid() || templ.name() != inside.name()));
+                                               (groupsOfTemplate(inside).empty() || templ.name() != inside.name()));
       templates.push_back({.label = templ.name().c_str(), .enabled = fits});
     }
   }
@@ -909,7 +922,7 @@ bool StructureEditor::setGroupPriority(flecs::entity group, int priority) {
 
 bool StructureEditor::renameGroup(flecs::entity group, const std::string& name) {
   const std::string before = group.name().c_str();
-  // As for templates: it becomes part of a folder's name.
+  // As for templates: it becomes part of files' names.
   if (!isPlainName(name) || !renameTemplateGroup(group, name)) {
     return false;
   }
@@ -939,9 +952,25 @@ flecs::entity StructureEditor::addVersion(flecs::entity group, flecs::entity tem
   return made;
 }
 
+bool StructureEditor::setInGroup(flecs::entity version, flecs::entity group, bool in) {
+  const std::vector<flecs::entity> before = groupsOfTemplate(version);
+  std::vector<flecs::entity> after = before;
+  std::erase(after, group);
+  if (in) {
+    after.push_back(group);
+  }
+  if ((in && std::ranges::contains(before, group)) || after == before || !setGroupsOfTemplate(version, after)) {
+    return false;
+  }
+  ++writes_;
+  history_.push(std::string{version.name().c_str()} + (in ? " also for group " : " no longer for group ") + group.name().c_str(),
+                counted<VersionGroups>(writes_, version, before, std::move(after)));
+  return true;
+}
+
 flecs::entity StructureEditor::userOf(flecs::entity templ) {
   flecs::world app = templ.world();
-  if (templateGroupOf(templ).is_valid() && findTemplate(app, templ.name().c_str()).is_valid()) {
+  if (!groupsOfTemplate(templ).empty() && findTemplate(app, templ.name().c_str()).is_valid()) {
     return {};
   }
   for (const flecs::entity other : detail::allTemplatesOf(app)) {

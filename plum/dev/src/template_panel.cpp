@@ -29,14 +29,17 @@ namespace plum::dev {
 namespace {
 constexpr float kLookEvery = 0.5F;  // seconds between looks at what is unsaved
 
-// "Button", in a template group "Fantasy / Button".
+// "Button", for template groups "Fantasy, Rounded / Button".
 std::string labelOf(flecs::entity templ) {
-  const flecs::entity group = templateGroupOf(templ);
-  return (group.is_valid() ? std::string{group.name().c_str()} + " / " : "") + templ.name().c_str();
+  std::string groups;
+  for (const flecs::entity group : groupsOfTemplate(templ)) {
+    groups += (groups.empty() ? "" : ", ") + std::string{group.name().c_str()};
+  }
+  return (groups.empty() ? "" : groups + " / ") + templ.name().c_str();
 }
 // Without a regular template of its name no version is shown.
 bool isShownVersion(flecs::entity templ) {
-  return templateGroupOf(templ).is_valid() && shownTemplate(templ) == templ &&
+  return !groupsOfTemplate(templ).empty() && shownTemplate(templ) == templ &&
          findTemplate(templ.world(), templ.name().c_str()).is_valid();
 }
 }  // namespace
@@ -164,7 +167,7 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
       group_ = shownGroups_[static_cast<std::size_t>(changed.index)];
     }
   });
-  button(first, "New group", "A template group without templates, not enabled", [this] {
+  button(first, "New group", "A template group without templates, not enabled. It is kept in the files of its versions", [this] {
     if (root_.is_alive()) {
       group_ = editor_.addGroup(root_.world());
     }
@@ -172,7 +175,7 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
   groupRow_ = spawn(page_, row, Hidden{});
   groupName_ = spawn(groupRow_, TextField{.textSize = style.textSize, .placeholder = "Group name"},
                      LayoutItem{SizeRule::fixed(110.0F), SizeRule::fit()},
-                     Tooltip{.text = "The group's name; Enter renames it, also in the themes. Code that looks for the "
+                     Tooltip{.text = "The group's name; Enter renames it, also in the themes, and in the files of its versions once they are saved. Code that looks for the "
                                      "old name (findTemplateGroup) has to be changed too."});
   const auto rename = [this] { renameGroupTo(groupName_.get<TextField>().text); };
   groupName_.observe<TextSubmitted>(rename);
@@ -202,6 +205,9 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
          "The group's version of the selected template, as a copy: to be built another way, it "
          "follows nothing",
          [this] { addVersion(true); });
+  inGroup_ = spawn(page_, Checkbox{.textSize = style.textSize}, Hidden{},
+                   Tooltip{.text = "Whether the selected version is one for the group chosen above; it can be for several"});
+  inGroup_.observe<Toggled>([this](Toggled& toggled) { setInGroup(toggled.on); });
   groupProblems_ = makeLabel(page_, "", style.textSize, ThemeColor::TextDim);
   groupProblems_.ensure<TextVisual>().wrap = true;
   groupProblems_.add<Hidden>();
@@ -228,6 +234,17 @@ void TemplatePanel::addVersion(bool copy) {
   } else {
     say("There is no regular template called " + name);
   }
+}
+
+void TemplatePanel::setInGroup(bool in) {
+  if (!hasGroup() || !current_.is_valid() || editor_.setInGroup(current_, group_, in)) {
+    return;
+  }
+  const flecs::entity other = findGroupTemplate(group_, current_.name().c_str());
+  say(in && other.is_valid() ? labelOf(other) + " is there already"
+                             : "It is for no other group: delete the version instead");
+  inGroup_.ensure<Checkbox>().checked = !in;
+  inGroup_.modified<Checkbox>();
 }
 
 void TemplatePanel::renameGroupTo(const std::string& name) {
@@ -270,6 +287,7 @@ void TemplatePanel::refreshGroups(const flecs::world& app) {
   setText(groupProblems_, problems);
   setShown(groupProblems_, !problems.empty());
   if (!group_.is_valid()) {
+    setShown(inGroup_, false);
     namedGroup_ = {};
     return;
   }
@@ -287,6 +305,16 @@ void TemplatePanel::refreshGroups(const flecs::world& app) {
     changed.checked = settings.enabled;
     changed.label = label;
     groupEnabled_.modified<Checkbox>();
+  }
+  const std::vector<flecs::entity> groupsOfCurrent = groupsOfTemplate(current_);
+  setShown(inGroup_, !groupsOfCurrent.empty());
+  const bool in = std::ranges::contains(groupsOfCurrent, group_);
+  const std::string question = "Selected version is for " + name;
+  if (const Checkbox& box = inGroup_.get<Checkbox>(); box.checked != in || box.label != question) {
+    Checkbox& changed = inGroup_.ensure<Checkbox>();
+    changed.checked = in;
+    changed.label = question;
+    inGroup_.modified<Checkbox>();
   }
   if (static_cast<int>(groupPriority_.get<NumberField>().value) != settings.priority) {
     groupPriority_.ensure<NumberField>().value = settings.priority;
@@ -308,8 +336,9 @@ void TemplatePanel::refresh(const flecs::world& app, flecs::entity selected, int
   root_ = templateScope(app);
   selected_ = selected;
   if (const flecs::entity before = std::exchange(current_, templateHolding(selected)); before != current_) {
-    if (const flecs::entity group = templateGroupOf(current_); group.is_valid()) {
-      group_ = group;  // its version was selected
+    if (const std::vector<flecs::entity> groups = groupsOfTemplate(current_);
+        !groups.empty() && !std::ranges::contains(groups, group_)) {
+      group_ = groups.front();  // its version was selected
     }
   }
   const std::vector<std::uint64_t>& expanded = tree_.get<TreeView>().expanded;
@@ -479,11 +508,6 @@ void TemplatePanel::save(bool force) {
   }
   for (const std::string& reason : result.reasons) {
     text += "\n" + reason;
-  }
-  if (!result.newFolder.empty()) {
-    text += "\nin the new folder " + result.newFolder +
-            ". The program has to define it for the group: plum_add_templates() in CMake, then "
-            "defineTemplates(world, folder, group)";
   }
   if (!result.commentsLeft.empty()) {
     text += "\nComments left beside what was removed:";

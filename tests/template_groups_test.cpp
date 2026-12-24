@@ -19,7 +19,6 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_file.hpp"
-#include "plum/ecs/template_folder.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/themes.hpp"
@@ -112,7 +111,7 @@ TEST_F(TemplateGroupsTest, InstancesFollowAGroupAndComeBack) {
 TEST_F(TemplateGroupsTest, TheHighestEnabledPriorityIsShownWhateverTheOrder) {
   const flecs::entity high = makeTemplateGroup(world, "High", 5);
   const flecs::entity low = makeTemplateGroup(world, "Low", -1);
-  const flecs::entity later = makeTemplateGroup(world, "Later");
+  const flecs::entity later = makeTemplateGroup(world, "Another");
   makeOrnate(fantasy, "fantasy");
   makeOrnate(high, "high");
   makeOrnate(low, "low");
@@ -125,7 +124,13 @@ TEST_F(TemplateGroupsTest, TheHighestEnabledPriorityIsShownWhateverTheOrder) {
   EXPECT_EQ(text(one, "label"), "low") << "the next one, not the regular one";
   enableTemplateGroup(later);
   show(fantasy);
-  EXPECT_EQ(text(one, "label"), "later") << "of the same priority the group made last";
+  EXPECT_EQ(text(one, "label"), "later") << "of the same priority the first by name";
+  EXPECT_THAT(templateGroupProblems(world),
+              ElementsAre(HasSubstr("\"Another\" and \"Fantasy\" have the same priority and both a version of \"Button\"")));
+  setTemplateGroupPriority(later, 1);
+  frame();
+  EXPECT_EQ(text(one, "label"), "later");
+  EXPECT_THAT(templateGroupProblems(world), IsEmpty()) << "settled, though the order is the same";
   show(later, false);
   EXPECT_EQ(text(one, "label"), "fantasy");
   EXPECT_THAT(templateGroupsOf(world), ElementsAre(fantasy, high, low, later));
@@ -441,8 +446,8 @@ TEST_F(TemplateGroupsTest, RenamingKeepsTheVersions) {
   frame();
   EXPECT_EQ(findGroupTemplate(fantasy, "Knob"), ornate);
   EXPECT_EQ(templateOf(one), ornate);
-  EXPECT_EQ(templateGroupOf(ornate), fantasy);
-  EXPECT_FALSE(templateGroupOf(button).is_valid());
+  EXPECT_THAT(groupsOfTemplate(ornate), ElementsAre(fantasy));
+  EXPECT_THAT(groupsOfTemplate(button), IsEmpty());
 }
 
 TEST_F(TemplateGroupsTest, ATemplateIsWrittenAsItIsWithoutTheGroup) {
@@ -505,6 +510,8 @@ TEST_F(TemplateGroupsTest, AGroupIsRenamedAndGetsAnotherPriority) {
   frame();
   EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Fantasy");
 
+  EXPECT_EQ(makeTemplateGroup(world, "Fantasy", 6), fantasy) << "there already";
+  EXPECT_FALSE(makeTemplateGroup(world, "").is_valid());
   EXPECT_FALSE(renameTemplateGroup(fantasy, "High")) << "taken";
   EXPECT_FALSE(renameTemplateGroup(fantasy, ""));
   EXPECT_TRUE(renameTemplateGroup(fantasy, "Medieval"));
@@ -515,26 +522,95 @@ TEST_F(TemplateGroupsTest, AGroupIsRenamedAndGetsAnotherPriority) {
   EXPECT_THAT(templateGroupProblems(world), IsEmpty());
 }
 
-TEST_F(TemplateGroupsTest, FilesOfAFolderGoIntoAGroup) {
-  static constexpr auto kDefine = [](const flecs::world& w) {
-    return readTemplate(w, R"(variant("Button", "Button", without("icon"), at("label", TextVisual{.text = "Rune"})))");
-  };
-  static constexpr std::array<CompiledTemplate, 1> kFiles{{{"button.plum", kDefine}}};
-  EXPECT_THAT(defineTemplates(world, TemplateFolder{.directory = {}, .files = kFiles}, fantasy), IsEmpty());
-  const flecs::entity version = findGroupTemplate(fantasy, "Button");
-  ASSERT_TRUE(version.is_valid());
+TEST_F(TemplateGroupsTest, AVersionCanBeForSeveralGroups) {
+  const flecs::entity rounded = makeTemplateGroup(world, "Rounded");
+  const flecs::entity plain = makeTemplateGroup(world, "Plain");
+  const flecs::entity ornate = makeOrnate(fantasy);
+  const flecs::entity other = makeOrnate(plain, "Plain");
+  EXPECT_FALSE(setGroupsOfTemplate(button, {fantasy})) << "a regular one";
+  EXPECT_FALSE(setGroupsOfTemplate(ornate, {}));
+  EXPECT_FALSE(setGroupsOfTemplate(ornate, {fantasy, plain})) << "has another one";
+  ASSERT_TRUE(setGroupsOfTemplate(ornate, {fantasy, rounded}));
+  EXPECT_THAT(groupsOfTemplate(ornate), ElementsAre(fantasy, rounded));
+  EXPECT_EQ(findGroupTemplate(rounded, "Button"), ornate);
+  EXPECT_THAT(groupTemplatesOf(rounded), ElementsAre(ornate));
+  EXPECT_FALSE(makeGroupVariant(rounded, button).is_valid()) << "it has one";
+  EXPECT_FALSE(makeGroupTemplate(rounded, "Button").is_valid()) << "it has one";
+
+  const flecs::entity one = instantiate(root, button);
+  show(rounded);
+  EXPECT_EQ(templateOf(one), ornate);
+  show(fantasy);  // the same version for both: nothing to decide
+  EXPECT_THAT(templateGroupProblems(world), IsEmpty());
+  show(rounded, false);
+  EXPECT_EQ(templateOf(one), ornate);
+  show(fantasy, false);
+  EXPECT_EQ(templateOf(one), button);
+
+  // A new name for all versions must be free in every group.
+  makeGroupTemplate(rounded, "Key");
+  EXPECT_FALSE(renameTemplate(button, "Key"));
+  EXPECT_STREQ(ornate.name(), "Button");
+
+  // Another first group: it moves, and stays the same template.
+  show(rounded);
+  ASSERT_TRUE(setGroupsOfTemplate(ornate, {rounded}));
+  frame();
+  EXPECT_EQ(templateOf(one), ornate);
+  EXPECT_FALSE(findGroupTemplate(fantasy, "Button").is_valid());
+  ASSERT_TRUE(setGroupsOfTemplate(ornate, {fantasy}));
+  frame();
+  EXPECT_EQ(templateOf(one), button) << "Rounded has none any more";
+  EXPECT_THAT(groupsOfTemplate(other), ElementsAre(plain));
+  // A copy is a template of its own.
+  ASSERT_TRUE(setGroupsOfTemplate(ornate, {fantasy, rounded}));
+  EXPECT_THAT(groupsOfTemplate(makeTemplateFrom(ornate, "Copy")), IsEmpty());
+}
+
+TEST_F(TemplateGroupsTest, FilesNameTheirGroups) {
+  const auto made = readTemplate(
+      world, R"(variant("Button", "Button", groups("Medieval", "Fantasy"), without("icon"), at("label", TextVisual{.text = "Rune"})))");
+  ASSERT_TRUE(made.has_value()) << made.error().message;
+  const flecs::entity medieval = findTemplateGroup(world, "Medieval");
+  ASSERT_TRUE(medieval.is_valid()) << "made for the file";
+  EXPECT_EQ(medieval.get<TemplateGroup>().priority, 0);
+  EXPECT_EQ(findGroupTemplate(fantasy, "Button"), *made);
   EXPECT_EQ(findTemplate(world, "Button"), button);
   EXPECT_THAT(templatesOf(world), ElementsAre(button));
-  EXPECT_THAT(groupTemplatesOf(fantasy), ElementsAre(version));
+  EXPECT_THAT(writeTemplate(*made).text, HasSubstr("variant(\"Button\", \"Button\",\n  groups(\"Medieval\", \"Fantasy\"),"));
+  EXPECT_THAT(writeTemplate(*made).lost, IsEmpty());
   const flecs::entity one = instantiate(root, button);
   show(fantasy);
   EXPECT_EQ(text(one, "label"), "Rune");
   // Read again while it is shown.
-  ASSERT_TRUE(updateTemplate(version, R"(variant("Button", "Button", at("label", TextVisual{.text = "Sigil"})))"));
+  ASSERT_TRUE(updateTemplate(*made, R"(variant("Button", "Button", groups("Fantasy"), at("label", TextVisual{.text = "Sigil"})))"));
   frame();
-  EXPECT_EQ(baseOf(version), button);
+  EXPECT_EQ(baseOf(*made), button);
+  EXPECT_THAT(groupsOfTemplate(*made), ElementsAre(fantasy));
   EXPECT_EQ(text(one, "label"), "Sigil");
   EXPECT_EQ(text(one, "icon"), "Icon");
+
+  // Compiled ones say the same.
+  using namespace plum::template_file;
+  const auto compiled = defineTemplate(world, node("Button", groups("Medieval", "Compiled"), node("label", TextVisual{.text = "C"})));
+  ASSERT_TRUE(compiled.has_value());
+  EXPECT_THAT(groupsOfTemplate(*compiled), ElementsAre(medieval, findTemplateGroup(world, "Compiled")));
+  EXPECT_FALSE(defineTemplate(world, node("Outer", node("in", groups("Fantasy")))).has_value());
+
+  // Mistakes; a group only they name is not made.
+  const auto error = [&](std::string_view file) {
+    const auto read = readTemplate(world, file);
+    return read ? std::string{"none"} : read.error().message;
+  };
+  EXPECT_THAT(error(R"(node("Button", groups("New", "Fantasy")))"), HasSubstr("the template group 'Fantasy' has a version of 'Button'"));
+  EXPECT_THAT(error(R"(node("Outer", groups("New"), use("Missing", "")))"), HasSubstr("no template 'Missing'"));
+  EXPECT_THAT(error(R"(node("Outer", groups("New"), groups("New")))"), HasSubstr("twice"));
+  EXPECT_THAT(error(R"(node("Outer", node("in", groups("New"))))"), HasSubstr("belongs to the template"));
+  EXPECT_NE(error(R"(node("Outer", groups()))"), "none");
+  EXPECT_FALSE(findTemplateGroup(world, "New").is_valid());
+  EXPECT_FALSE(findTemplate(world, "Outer").is_valid());
+  EXPECT_FALSE(updateTemplate(button, R"(node("Button", groups("New")))").has_value());
+  EXPECT_FALSE(updateTemplate(*made, R"(node("Button"))").has_value());
 }
 
 // An ordinary edit had the same mistake: a part that moves out of an entity that goes was
