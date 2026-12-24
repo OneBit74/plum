@@ -220,10 +220,8 @@ TEST_F(WindowsReaderTest, AButtonIsFoundAndPressed) {
 }
 
 TEST_F(WindowsReaderTest, TextAndTreesAreRead) {
-  TextField field{};
-  field.editor.setText("one two");
   spawn(root, Transform2D{}, LayoutContainer{}, LayoutItem{SizeRule::fixed(136), SizeRule::fixed(30)},
-        Accessible{.name = "Title"}, std::move(field));
+        Accessible{.name = "Title"}, TextField{.text = "one two"});
   spawn(root, Transform2D{.position = {0, 50}},
         TreeView{.items = {{.key = 1, .label = "Fruit", .hasChildren = true},
                            {.key = 2, .label = "Apple", .depth = 1},
