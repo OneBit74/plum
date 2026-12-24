@@ -1,0 +1,23 @@
+GLFW 3.4, Wayland: a window's fractional scale and viewport objects go with the window.
+_glfwDestroyWindowWayland leaves both. A scale the compositor had sent before it knew of the
+end (it sends one to each new window and when its output's scale changes) then reached
+fractionalScaleHandlePreferredScale with the freed window, which writes into it and calls
+what it finds there: a crash now and then when a program closes a window and goes on.
+
+Test: WaylandTest.AClosedWindowGetsNoScaleAnyMore (tools/wayland-test.sh).
+
+--- a/src/wl_window.c
++++ b/src/wl_window.c
+@@ -2248,6 +2248,12 @@
+ 
+     if (window->wl.egl.window)
+         wl_egl_window_destroy(window->wl.egl.window);
++
++    if (window->wl.fractionalScale)
++        wp_fractional_scale_v1_destroy(window->wl.fractionalScale);
++
++    if (window->wl.scalingViewport)
++        wp_viewport_destroy(window->wl.scalingViewport);
+ 
+     if (window->wl.surface)
+         wl_surface_destroy(window->wl.surface);

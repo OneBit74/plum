@@ -456,8 +456,15 @@ class BgfxRenderer : public IRenderer {
       }
       contentVersions_.erase(*surfaces_[indexOf(id)].image);
     }
+    const bool window = surfaces_[indexOf(id)].kind == SurfaceKind::Window;
     release(surfaces_[indexOf(id)]);
     surfaces_[indexOf(id)] = Surface{};
+    if (window) {
+      // At once, presenting nothing: bgfx would release the swap chain at the end of its next
+      // frame, when the window is gone, and after it made that of a new window. On Wayland that
+      // one can have the old one's address; bgfx crashed there on Vulkan (docs/NOTES.md).
+      bgfx::frame(BGFX_FRAME_FLUSH);
+    }
     if (current_ == id) {
       current_ = kMainSurface;
     }

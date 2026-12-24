@@ -219,6 +219,23 @@ TEST_F(WaylandTest, AnOwnerMayGoFirst) {
   EXPECT_TRUE(framesUntil([] { return !windowField("wayland tool", "app_id", false).empty(); }));
 }
 
+// What the compositor had sent a window when it was closed must not reach it any more
+// (nix/glfw-wayland-closed-window.patch). The next window gets its memory.
+TEST_F(WaylandTest, AClosedWindowGetsNoScaleAnyMore) {
+  for (int i = 0; i < 6; ++i) {
+    openTool({.title = "wayland tool", .width = 200, .height = 160});
+    EXPECT_TRUE(framesUntil([] { return !windowField("wayland tool", "app_id", false).empty(); }));
+    swaymsg(i % 2 == 0 ? "output '*' scale 1.5" : "output '*' scale 1");  // not read yet
+    renderer->removeSurface(toolSurface);
+    tool.reset();
+    openTool({.title = "wayland next", .width = 200, .height = 160});
+    frame();
+    renderer->removeSurface(toolSurface);
+    tool.reset();
+    frame();
+  }
+}
+
 TEST_F(WaylandTest, FullScreenAndBack) {
   EXPECT_TRUE(framesUntil([] { return !windowField("wayland main", "app_id", false).empty(); }));
   const std::vector<Monitor> monitors = system->monitors();
