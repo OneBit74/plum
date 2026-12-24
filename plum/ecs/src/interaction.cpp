@@ -575,6 +575,9 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
   if (pressedOn.has<TracksPointer>()) {
     tracking_ = pressedOn;
     emitHeld(at, false);
+    if (!alive(pressedOn)) {
+      return;  // an observer deleted it
+    }
   }
   if (const Draggable* draggable = pressedOn.try_get<Draggable>()) {
     const flecs::entity moved = alive(draggable->target) ? draggable->target : pressedOn;
@@ -667,7 +670,7 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
     }
     liftCarried();
     dragHandle_.emit<DragStart>({dragTarget_, dragStartPosition_, dragPressPointer_});
-    if (!alive(dragTarget_) || !dragTarget_.has<Transform2D>()) {
+    if (!alive(dragHandle_) || !alive(dragTarget_) || !dragTarget_.has<Transform2D>()) {
       endDrag();  // an observer deleted it
       return;
     }

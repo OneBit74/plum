@@ -1939,7 +1939,7 @@ it opened (see [`Modal`](#modal)).
 
 | Tag | Kind | Meaning |
 |---|---|---|
-| `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. |
+| `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. Removed while the entity has the focus, the focus goes. |
 | `OutOfTabOrder` | tag | On a `Focusable`: clicks and `requestFocus` focus it, Tab and Shift+Tab pass over it (HTML's `tabindex="-1"`). Radio groups and tab bars use it to be one Tab stop. |
 | `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
@@ -2598,11 +2598,11 @@ State back, the slider follows through its binding, and nothing records that aga
 |---|---|
 | `push(label, command, mergeable)` | Records a change already made as a step (or into the open group). A new step drops what could be redone. |
 | `perform(label, command, mergeable)` | Makes the change (`command->redo()`), then records it. |
-| `undo()`, `redo()` | One step back or forward (a step's commands are undone in reverse order); false when there is none or a group is open. Changes recorded while undoing or redoing are ignored. |
+| `undo()`, `redo()` | One step back or forward (a step's commands are undone in reverse order); false when there is none, a group is open, or a command being undone or redone calls it. Changes recorded while undoing or redoing are ignored. When a command throws, what the step already did is put back, the position stays and the exception reaches the caller; the step can be tried again. |
 | `beginGroup(label)`/`endGroup()`, `UndoGroup{stack, label}` | Everything pushed in between is one step; nested groups add to the outermost; an empty group adds nothing. |
 | `endMerge()` | The next mergeable push starts a new step (see below). |
 | `markClean()`, `clean()` | Marks the saved position: `clean()` is true while the stack is back there (for an unsaved-changes mark). |
-| `setLimit(steps)`, `clear()` | Keep at most `steps` steps (0: no limit) by dropping the oldest; forget all. |
+| `setLimit(steps)`, `clear()` | Keep at most `steps` steps (0: no limit) by dropping the oldest; forget all. Called by a command being undone or redone, they act once its step is done. |
 | `canUndo()`, `canRedo()`, `undoLabel()`, `redoLabel()` | `State`s for menus and buttons (`bindText`, `bindShown`, `bindWith`), kept current. |
 | `UndoCommand` | Your own changes: `undo()`, `redo()`, and optionally `absorb(next)` to merge a later change of the same thing. |
 | `setState(stack, label, state, value, mergeable)`, `StateChange<T>` | A `State` change as a step (nothing when the value is the same). |
@@ -3387,6 +3387,12 @@ field's caret as readers are told it, and a list that scrolls as a reader asks.
 layout (`UiSystem` does both): it sets new widgets up (their parts, components and observers), places their parts
 and lays out dropdown popups.
 
+A widget may be deleted at any time, also while its list or menu is open: that closes in the
+next update. Removing only its component (`entity.remove<Dropdown>()`) closes it too and ends
+what it does; its parts stay, without effect, and work again when the component is added back.
+Deleting single parts of a widget is not useful but does no harm; checkboxes, switches, radio
+groups, color pickers and tables make lost parts anew.
+
 #### Building blocks: `makeWindow`, `makeLabel`, `makeButton`
 
 Functions that create configured entities and return them, to set more on:
@@ -3778,7 +3784,7 @@ frame.
 | `alpha` | `bool` | `true` | Shows the alpha bar and uses `#RRGGBBAA`. |
 | `size` | `float` | `160` | Width of the field and bars, height of the field. |
 
-**State** (`ColorPickerState`): `hsv`, `shown` and the part entities. Helpers: `hsvToRgb`, `rgbToHsv`,
+**State** (`ColorPickerState`): `hsv`, `shown` and the part entities (`entry` is the row of `swatch` and `hex`). Helpers: `hsvToRgb`, `rgbToHsv`,
 `colorToHex`, `colorFromHex`.
 
 <!-- guide-example: color-picker -->
@@ -6137,7 +6143,9 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
   delivers an event while it walks its lists of observers and the storage of the entity
   the event is on. Inside a handler, do not create observers for the same event (building
   a dialog with buttons from a button's `Click`) and do not delete an ancestor of the
-  entity the event is on (closing a window from its own button): both crash. Queue such
+  entity the event is on (closing a window from its own button): both crash. So does
+  deleting the entity itself through a captured handle; `self.destruct()` with the
+  handler's `self` parameter is fine. Queue such
   work with `plum::afterEvents(world, [=] { ... })` (`ecs/after_events.hpp`);
   `UiSystem::update` runs the queue at its end, outside every handler (by hand:
   `runAfterEvents(world)`). Setting components, adding tags such as `Hidden`, and changes

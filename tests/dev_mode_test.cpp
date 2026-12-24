@@ -496,6 +496,49 @@ TEST_F(DevModeTest, SelectModeWorksInTheApplicationsNativeWindows) {
   EXPECT_EQ(dev::selected(ui), box);
 }
 
+// The application closes a window that the Inspector points at, also in the middle of a drag.
+TEST_F(DevModeTest, AnApplicationWindowMayCloseWhileTheInspectorPointsAtIt) {
+  for (const bool dragging : {false, true}) {
+    SCOPED_TRACE(dragging ? "dragging a handle" : "selected");
+    const flecs::entity tools = makeNativeWindow(world, {.title = "Tools", .size = {300, 200}});
+    const flecs::entity box = spawn(tools, BoxVisual{}, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(50)});
+    dev::setEnabled(ui, true);
+    dev::setSelectMode(ui, true);
+    dev::select(ui, box);
+    frame();
+    frame();
+    testing_support::FakeWindow* os = nullptr;
+    for (testing_support::FakeWindow* made : system.made) {
+      os = made->config.title == "Tools" ? made : os;
+    }
+    ASSERT_NE(os, nullptr);
+    const std::optional<glm::vec2> right = dev::handlePosition(ui, dev::Handle::Right);
+    ASSERT_TRUE(right);
+    os->pointerState = {.position = *right, .primaryDown = dragging, .inside = true};
+    frame();
+    os->pointerState.position += glm::vec2{20, 0};
+    frame();
+    EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(dragging ? 70 : 50));
+    tools.destruct();
+    frame();
+    frame({press(Key::Right), press(Key::Escape)});
+    frame();
+    EXPECT_FALSE(dev::selected(ui).is_valid() && dev::selected(ui).is_alive());
+    EXPECT_FALSE(dev::hovered(ui).is_valid() && dev::hovered(ui).is_alive());
+    EXPECT_TRUE(dev::isEnabled(ui));
+    while (dev::undoStack(ui)->undo()) {
+    }
+    // The Inspector goes on with the rest.
+    const flecs::entity other = spawn(root, BoxVisual{.size = {40, 40}});
+    dev::select(ui, other);
+    frame();
+    EXPECT_EQ(dev::selected(ui), other);
+    EXPECT_GT(devBoxes[kMainSurface], 0);
+    other.destruct();
+    frame();
+  }
+}
+
 TEST_F(DevModeTest, EscapeAndArrowKeysAreTheInspectorsInNativeWindowsToo) {
   const flecs::entity tools = makeNativeWindow(world, {.title = "Tools", .size = {300, 200}});
   const flecs::entity box =

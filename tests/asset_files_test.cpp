@@ -64,7 +64,7 @@ struct AssetFilesTest : ::testing::Test {
     ON_CALL(renderer, contentScale()).WillByDefault([this] { return scale; });
     ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{400, 300}));
     ON_CALL(renderer, addImage(_)).WillByDefault([this](const ImageData& image) {
-      if (image.width == rejectedWidth) {
+      if (image.width == rejectedWidth || imagesLeft-- == 0) {
         throw std::invalid_argument{"too large"};
       }
       liveImages[testing_support::next(lastImage)] = {image.width, image.height};
@@ -107,6 +107,7 @@ struct AssetFilesTest : ::testing::Test {
   NiceMock<testing_support::MockRenderer> renderer;
   float scale{1.0F};
   std::uint32_t rejectedWidth{0};
+  int imagesLeft{-1};  // how many more the renderer takes (below 0: all)
   ImageId lastImage{0};
   FontId lastFont{0};
   std::map<ImageId, glm::uvec2> liveImages;
@@ -145,6 +146,28 @@ TEST_F(AssetFilesTest, AnImageThatCannotBeReadAgainStays) {
   EXPECT_EQ(a.id(), before);
   EXPECT_EQ(a.size(), glm::uvec2(4, 2));
   EXPECT_EQ(images->load("images/a.png"), a);
+}
+
+TEST_F(AssetFilesTest, AFileSharedByTwoImagesIsReadAgainForBothOrNeither) {
+  put("images/density.png", "images/a.png");
+  put("images/density@2x.png", "images/a@2x.png");
+  const ImageHandle ordinary = images->load("images/a.png");
+  const ImageHandle fine = images->load("images/a@2x.png");
+  const ImageId first = ordinary.id(2.0F);
+  const ImageId second = fine.id(2.0F);
+  ASSERT_NE(first, second);
+  const std::map<ImageId, glm::uvec2> before = liveImages;
+  put("images/icon-128.png", "images/a@2x.png");
+  imagesLeft = 1;
+  EXPECT_ANY_THROW((void)images->reload("images/a@2x.png"));
+  EXPECT_EQ(liveImages, before) << "the one that was added is removed again";
+  EXPECT_EQ(ordinary.id(2.0F), first);
+  EXPECT_EQ(fine.id(2.0F), second);
+  imagesLeft = -1;
+  EXPECT_TRUE(images->reload("images/a@2x.png"));
+  EXPECT_EQ(liveImages.at(ordinary.id(2.0F)), glm::uvec2(128, 128));
+  EXPECT_EQ(liveImages.at(fine.id(2.0F)), glm::uvec2(128, 128));
+  EXPECT_EQ(liveImages.size(), before.size());
 }
 
 TEST_F(AssetFilesTest, WhatNobodyHoldsIsNotRead) {

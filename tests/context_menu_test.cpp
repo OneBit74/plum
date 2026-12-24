@@ -209,6 +209,24 @@ TEST_F(ContextMenuTest, ItIsAskedForFromInsideAndNotFromBehindAModal) {
   EXPECT_FALSE(popup().is_valid());
 }
 
+TEST_F(ContextMenuTest, HidingItsOwnerOrWhatIsAroundItClosesIt) {
+  const flecs::entity panel = world.entity().child_of(root).set<Transform2D>({});
+  row.child_of(panel);
+  for (const flecs::entity hidden : {row, panel}) {
+    plum::openContextMenu(row, {120, 120});
+    frame();
+    ASSERT_TRUE(popup().is_alive());
+    const flecs::entity shown = popup();
+    hidden.add<plum::Hidden>();
+    frame();
+    EXPECT_FALSE(shown.is_alive());
+    EXPECT_FALSE(row.get<plum::ContextMenuState>().open);
+    hidden.remove<plum::Hidden>();
+    frame();
+    EXPECT_FALSE(row.get<plum::ContextMenuState>().open) << "shown again it stays closed";
+  }
+}
+
 }  // namespace
 
 // --- Separators and submenus ---

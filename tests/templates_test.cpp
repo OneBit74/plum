@@ -388,6 +388,29 @@ TEST_F(TemplatesTest, ADeletedTemplateLeavesItsInstancesAsPlainEntities) {
   EXPECT_FALSE(findTemplate(world, "Card").is_valid());
 }
 
+TEST_F(TemplatesTest, ATemplateDeletedWithChangesNotYetPassedOnLeavesItsInstancesAsTheyWere) {
+  const flecs::entity card = makeCard();
+  const flecs::entity bar = makeTemplate(world, "Bar", LayoutContainer{});
+  const flecs::entity a = instantiate(root, card);
+  const flecs::entity b = instantiate(root, bar);
+  frame();
+  part(card, "title").ensure<TextVisual>().text = "Never seen";
+  templateChanged(card);
+  spawn(bar, TextVisual{.text = "New"});
+  templateChanged(bar);
+  card.destruct();
+  frame();
+  EXPECT_THAT(texts(a), ElementsAre("Title", "Note"));
+  EXPECT_THAT(texts(b), ElementsAre("New")) << "the others follow";
+  frame();
+  // Another one of the name is another template.
+  const flecs::entity again = makeCard();
+  part(again, "title").ensure<TextVisual>().text = "Other";
+  templateChanged(again);
+  frame();
+  EXPECT_THAT(texts(a), ElementsAre("Title", "Note"));
+}
+
 TEST_F(TemplatesTest, AnEntityBecomesATemplateAndItsFirstInstance) {
   const flecs::entity panel = spawn(root, LayoutContainer{}, BoxVisual{.color = {1, 0, 0, 1}}, Persist{"panel"});
   const flecs::entity first = spawn(panel, TextVisual{.text = "First"}, Part{"first"});

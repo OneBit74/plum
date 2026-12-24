@@ -155,14 +155,26 @@ flecs::entity createPopup(flecs::entity menu, std::size_t level) {
       const flecs::entity text = menu.world().entity().child_of(row).add<WidgetPart>().set<LayoutItem>({}).set<TextVisual>({.text = shortcut, .size = style.size});
       styleText(text, std::nullopt, ThemeColor::Text);
     }
-    onClick(row, [menu, level, i](flecs::entity) { activate(menu, level, i); });
+    onClick(row, [menu, level, i](flecs::entity) {
+      if (widgetOf<ContextMenu>(menu) != nullptr) {  // else the menu goes in the next update
+        activate(menu, level, i);
+      }
+    });
   }
   if (level == 0) {
     // The top menu has the keyboard (presses on submenus leave it there: KeepsFocus).
     popup.add<Focusable>().add<NoFocusRing>();
-    popup.observe<KeyInput>([menu](KeyInput& input) { onMenuKey(menu, input); });
+    popup.observe<KeyInput>([menu](KeyInput& input) {
+      if (widgetOf<ContextMenu>(menu) != nullptr) {
+        onMenuKey(menu, input);
+      }
+    });
     // Focus went elsewhere (a click outside, Tab): close without taking it back.
-    popup.observe<FocusLost>([menu] { closeMenu(menu, false); });
+    popup.observe<FocusLost>([menu] {
+      if (widgetOf<ContextMenu>(menu) != nullptr) {
+        closeMenu(menu, false);
+      }
+    });
     requestFocus(menu.world(), popup);
   }
   return popup;
@@ -540,12 +552,43 @@ void setUpContextMenu(flecs::entity menu) {
     return;  // opened by its bar
   }
   menu.observe<ContextRequested>([menu](ContextRequested& request) {
-    if (menu.get<ContextMenu>().items.empty()) {
+    if (!menu.has<ContextMenu>() || menu.get<ContextMenu>().items.empty()) {
       return;
     }
     openContextMenu(menu, request.position);
     request.handled = true;
   });
+}
+
+void closeOrphanedMenus(const flecs::world& world) {
+  std::vector<std::pair<flecs::entity, flecs::entity>> orphans;  // and their owners
+  std::vector<flecs::entity> barless;
+  world.each([&](flecs::entity e, const ContextMenuPopup& popup) {
+    if (widgetOf<ContextMenu>(popup.owner) == nullptr) {
+      orphans.emplace_back(e, popup.owner);
+    } else if (const MenuBarTitle* title = popup.owner.try_get<MenuBarTitle>();
+               title != nullptr && widgetOf<MenuBar>(title->bar) == nullptr) {
+      barless.push_back(popup.owner);
+    }
+  });
+  for (const auto& [popup, owner] : orphans) {
+    const bool focused = popup.has<Focused>();
+    popup.destruct();
+    if (const ContextMenuState* state = alive(owner) ? owner.try_get<ContextMenuState>() : nullptr; state != nullptr) {
+      if (focused && alive(state->restoreFocus)) {
+        requestFocus(world, state->restoreFocus);
+      }
+    }
+  }
+  // Only now: an owner has a popup per open level, and the focus was in the first one's.
+  for (const auto& [popup, owner] : orphans) {
+    if (alive(owner) && owner.has<ContextMenuState>()) {
+      owner.set<ContextMenuState>({});  // not open again if it is given a menu again
+    }
+  }
+  for (const flecs::entity title : barless) {
+    closeMenu(title, true);
+  }
 }
 
 void updateContextMenu(flecs::entity menu, const IRenderer& renderer) {

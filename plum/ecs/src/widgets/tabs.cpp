@@ -67,6 +67,9 @@ void showSelected(flecs::entity tabs) {
 }
 
 void select(flecs::entity tabs, int index) {
+  if (widgetOf<Tabs>(tabs) == nullptr) {
+    return;
+  }
   Tabs& t = tabs.ensure<Tabs>();
   const int count = static_cast<int>(t.labels.size());
   if (count == 0) {
@@ -84,6 +87,9 @@ void select(flecs::entity tabs, int index) {
 
 template <typename Request>
 void request(flecs::entity tabs, Request event) {
+  if (widgetOf<Tabs>(tabs) == nullptr) {
+    return;
+  }
   event.tabs = tabs;
   tabsHome(tabs).emit<Request>(event);
 }
@@ -296,12 +302,12 @@ void makeCloseButton(flecs::entity tabs, flecs::entity tab, float size) {
 // Released far from the bar: asks to move the tab to the bar under the pointer, or into a
 // window of its own. Asked after the events, when a reorder has been applied.
 void onTabReleased(flecs::entity tabs, flecs::entity bar, flecs::entity self, const DragEnd& end) {
-  if (!tornOff(bar, end.pointer)) {
+  if (widgetOf<Tabs>(tabs) == nullptr || !tornOff(bar, end.pointer)) {
     return;
   }
   const glm::vec2 screen = toScreen(self, end.pointer);
   afterEvents(self.world(), [tabs, self, screen] {
-    if (!alive(self) || !alive(tabs) || !self.has<Tab>()) {
+    if (!alive(self) || widgetOf<Tabs>(tabs) == nullptr || !self.has<Tab>()) {
       return;
     }
     const int index = self.get<Tab>().index;
@@ -326,7 +332,7 @@ void onTabReleased(flecs::entity tabs, flecs::entity bar, flecs::entity self, co
 void moveSelectedTab(flecs::entity tabs, flecs::entity bar, int by) {
   const flecs::entity moved = tabAt(bar, tabs.get<Tabs>().selected);
   afterEvents(tabs.world(), [tabs, bar, moved, by] {
-    if (!alive(tabs) || !alive(bar) || !alive(moved) || moved.parent() != bar) {
+    if (widgetOf<Tabs>(tabs) == nullptr || !alive(bar) || !alive(moved) || moved.parent() != bar) {
       return;
     }
     const flecs::entity other = tabAt(bar, moved.get<Tab>().index + by);
@@ -341,7 +347,7 @@ void moveSelectedTab(flecs::entity tabs, flecs::entity bar, int by) {
 // Arrow keys move along the bar (selecting, and taking focus along), with Ctrl+Shift they
 // move the tab itself if it is reorderable; Delete asks to close a closable tab.
 void onTabKey(flecs::entity tabs, flecs::entity bar, flecs::entity self, KeyInput& input) {
-  if (input.event.action == KeyAction::Release) {
+  if (input.event.action == KeyAction::Release || widgetOf<Tabs>(tabs) == nullptr) {
     return;
   }
   const Tabs& current = tabs.get<Tabs>();
@@ -575,7 +581,7 @@ void setUpTabs(flecs::entity tabs) {
   }
   // A tab dropped elsewhere in the bar (reorderable tabs).
   bar.observe<Reordered>([tabs, bar](Reordered& reordered) {
-    if (alive(reordered.moved) && reordered.moved.has<Tab>()) {
+    if (widgetOf<Tabs>(tabs) != nullptr && alive(reordered.moved) && reordered.moved.has<Tab>()) {
       applyTabOrder(tabs, bar, reordered.moved);
     }
   });

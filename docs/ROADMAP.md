@@ -173,7 +173,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` No browser-test step for structure editing.
       - `P3` A text field's typed text as a field (it lives in `TextEditor`).
       - `P3` Arrays as rows instead of JSON.
-      - `P3` Removing a widget component leaves the parts it made and adding it back makes new ones (widgets could delete their parts on removal).
+      - `P3` Removing a widget component leaves the parts it made on the screen, without effect; adding it back uses them again (widgets could delete their parts on removal).
    6. *Render view* (chunk 10):
       - `P3` It redraws the subtree (no render to texture, so no pixel peeking or pixel grid when zoomed in; see 3.2).
       - `P3` Panning by Space needs the focus in the view (a click there first).

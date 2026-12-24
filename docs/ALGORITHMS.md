@@ -1111,6 +1111,9 @@ in the same commit (see `CLAUDE.md`).
 - **Steps** live in a deque with a position: steps before it can be undone, after it
   redone; a new step erases those after the position. The limit drops from the front
   (O(1) per step). A step is a label and a list of commands; undo runs them backwards.
+  A step is applied whole or not at all: when a command throws, those before it are
+  reverted. The deque does not change meanwhile: `clear` and `setLimit` from a command
+  wait for the end of its step, `undo` and `redo` from one are refused.
 - **Groups** collect pushes into one pending step while a depth counter is above zero;
   inner groups only count. The step is added when the outermost group ends, if not empty.
 - **Merging** is explicit: a mergeable push asks the last command of the newest step

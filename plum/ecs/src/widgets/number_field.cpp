@@ -76,6 +76,9 @@ namespace {
 
 // Applies what was typed; text that is not a number goes back to the value.
 void apply(flecs::entity number) {
+  if (widgetOf<NumberField>(number) == nullptr) {
+    return;
+  }
   const flecs::entity field = fieldOf(number);
   if (!alive(field)) {
     return;
@@ -90,7 +93,11 @@ void apply(flecs::entity number) {
 
 flecs::entity stepper(flecs::entity number, const char* text, double steps, float size) {
   const flecs::entity button = makeButton(number, text, {.textSize = size, .padding = {9, 3, 9, 3}}).add<WidgetPart>();
-  onClick(button, [number, steps](flecs::entity) { stepNumber(number, steps); });
+  onClick(button, [number, steps](flecs::entity) {
+    if (widgetOf<NumberField>(number) != nullptr) {
+      stepNumber(number, steps);
+    }
+  });
   return button;
 }
 
@@ -177,7 +184,7 @@ void setUpNumberField(flecs::entity number) {
   field.observe<PointerHeld>([number](PointerHeld& held) { onFieldHeld(number, held); });
   // Up/Down are not used by a single-line field, so they bubble here.
   number.observe<KeyInput>([number](KeyInput& input) {
-    if (input.event.action == KeyAction::Release) {
+    if (input.event.action == KeyAction::Release || !number.has<NumberField>()) {
       return;
     }
     switch (input.event.key) {
@@ -192,7 +199,8 @@ void setUpNumberField(flecs::entity number) {
           return;
         }
         break;
-      default: return;
+      default:
+        return;
     }
     input.handled = true;
   });

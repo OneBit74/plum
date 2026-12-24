@@ -1265,8 +1265,16 @@ void setUpTreeView(flecs::entity tree) {
   tree.set<TreeViewSeen>({});  // now, for the same reason
   tree.set<TreeDrag>({});
   tree.add<TreeViewReady>();
-  tree.observe<KeyInput>([](flecs::entity self, KeyInput& input) { onTreeKey(self, input); });
-  tree.observe<TextInput>([](flecs::entity self, TextInput& input) { onTreeText(self, input); });
+  tree.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
+    if (self.has<TreeView>()) {
+      onTreeKey(self, input);
+    }
+  });
+  tree.observe<TextInput>([](flecs::entity self, TextInput& input) {
+    if (self.has<TreeView>()) {
+      onTreeText(self, input);
+    }
+  });
 }
 
 void updateTreeView(flecs::entity tree) {

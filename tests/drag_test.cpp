@@ -446,4 +446,96 @@ TEST_F(DragTest, PlaceBeforeAndAfterReorderSiblings) {
   EXPECT_EQ(order(), (std::vector<flecs::entity>{a, d, b, c}));
 }
 
+// --- What a drag holds goes away while it runs ---
+
+TEST_F(DragTest, APressWhoseReleaseWasLostStartsOver) {
+  const flecs::entity a = box(root, {50, 50}).set<Draggable>({});
+  const flecs::entity b = box(root, {200, 50}).add<plum::Interactive>();
+  int clicks = 0;
+  int ends = 0;
+  a.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  a.observe<plum::DragEnd>([&](plum::DragEnd&) { ++ends; });
+  b.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  frame({50, 50}, true);
+  frame({80, 50}, true);
+  ASSERT_TRUE(a.has<plum::Dragging>());
+  // Two presses, no release between them.
+  plum::updateWorldTransforms(root);
+  interaction.update(root, PointerState{.position = {200, 50}, .primaryDown = true, .inside = true, .buttonEvents = {{.down = true, .position = {200, 50}}}});
+  EXPECT_FALSE(a.has<plum::Pressed>());
+  EXPECT_FALSE(a.has<plum::Dragging>());
+  EXPECT_FALSE(a.has<plum::BeingDragged>());
+  EXPECT_EQ(ends, 1);
+  EXPECT_TRUE(b.has<plum::Pressed>());
+  frame({200, 50}, false);
+  EXPECT_FALSE(b.has<plum::Pressed>());
+  EXPECT_EQ(clicks, 1) << "b's";
+}
+
+// Handlers may delete what is dragged, or the handle it is dragged by, at every step.
+TEST_F(DragTest, HandlersMayDeleteTheTargetOrTheHandle) {
+  enum class On { Held,
+                  Start,
+                  Move,
+                  Unsnapped,
+                  SnapEnter,
+                  DropEnter,
+                  Drop,
+                  End };
+  for (const On when : {On::Held, On::Start, On::Move, On::Unsnapped, On::SnapEnter, On::DropEnter, On::Drop, On::End}) {
+    for (const bool theHandle : {false, true}) {
+      SCOPED_TRACE(::testing::Message() << "step " << static_cast<int>(when) << (theHandle ? ", handle" : ", target"));
+      // Apart from each other: flecs cannot delete an ancestor of the entity an event is on.
+      const flecs::entity target = box(root, {300, 300});
+      const flecs::entity handle = box(root, {50, 50}).set<Draggable>({.target = target, .dropKind = "d"}).add<plum::TracksPointer>();
+      const flecs::entity from = world.entity().child_of(root).set<Transform2D>({.position = {300, 300}}).set<plum::SnapPoint>({.radius = 5});
+      const flecs::entity to = world.entity().child_of(root).set<Transform2D>({.position = {340, 300}}).set<plum::SnapPoint>({.radius = 5});
+      const flecs::entity drop = box(root, {90, 50}, {30, 30}).set<plum::DropTarget>({.accepts = "d"});
+      target.add<plum::SnappedTo>(from);
+      int ran = 0;
+      const auto at = [&, handle, target](On step, flecs::entity self) {
+        if (step == when) {
+          ++ran;
+          const flecs::entity gone = theHandle ? handle : target;
+          if (gone == self) {
+            self.destruct();  // not by way of another handle: flecs is walking its observers
+          } else if (gone.is_alive()) {
+            gone.destruct();
+          }
+        }
+      };
+      handle.observe<plum::PointerHeld>([at](flecs::entity self, plum::PointerHeld&) { at(On::Held, self); });
+      handle.observe<plum::DragStart>([at](flecs::entity self, plum::DragStart&) { at(On::Start, self); });
+      handle.observe<plum::DragMove>([at](flecs::entity self, plum::DragMove&) { at(On::Move, self); });
+      handle.observe<plum::DragEnd>([at](flecs::entity self, plum::DragEnd&) { at(On::End, self); });
+      from.observe<plum::Unsnapped>([at](flecs::entity self, plum::Unsnapped&) { at(On::Unsnapped, self); });
+      to.observe<plum::SnapEnter>([at](flecs::entity self, plum::SnapEnter&) { at(On::SnapEnter, self); });
+      drop.observe<plum::DragEnter>([at](flecs::entity self, plum::DragEnter&) { at(On::DropEnter, self); });
+      drop.observe<plum::Drop>([at](flecs::entity self, plum::Drop&) { at(On::Drop, self); });
+      frame({50, 50}, true);
+      frame({70, 50}, true);
+      frame({90, 50}, true);
+      frame({90, 50}, false);
+      frame({90, 50}, false);
+      EXPECT_GT(ran, 0);
+      EXPECT_FALSE((theHandle ? handle : target).is_alive());
+      const flecs::entity left = theHandle ? target : handle;
+      EXPECT_TRUE(left.is_alive());
+      EXPECT_FALSE(left.has<plum::Dragging>());
+      EXPECT_FALSE(left.has<plum::BeingDragged>());
+      EXPECT_FALSE(to.has<plum::SnapHovered>());
+      EXPECT_FALSE(drop.has<plum::DropHovered>());
+      // The next drag is one like any other.
+      const flecs::entity next = box(root, {500, 500}).set<Draggable>({});
+      frame({500, 500}, true);
+      frame({520, 500}, true);
+      frame({520, 500}, false);
+      EXPECT_EQ(positionOf(next), glm::vec2(520, 500));
+      for (const flecs::entity e : {left, from, to, drop, next}) {
+        e.destruct();
+      }
+    }
+  }
+}
+
 }  // namespace

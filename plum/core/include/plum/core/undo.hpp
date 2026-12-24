@@ -73,16 +73,20 @@ class UndoStack {
   void endGroup();
 
   /// Undoes the step before the position (its commands in reverse order); false if there
-  /// is none or a group is open.
+  /// is none, a group is open, or a command being undone or redone calls it. When a command
+  /// throws, those of the step already undone are redone, the position stays, and the
+  /// exception goes on to the caller: the step can be tried again.
   bool undo();
-  /// Redoes the step after the position; false if there is none or a group is open.
+  /// Redoes the step after the position; false and exceptions as with undo().
   bool redo();
 
   /// Marks the current position as saved: clean() is true while the stack is back there.
   void markClean();
-  /// Forgets every step (and the saved position, unless the stack was clean).
+  /// Forgets every step (and the saved position, unless the stack was clean). Called by a
+  /// command being undone or redone: once its step is done.
   void clear();
   /// At most `steps` steps are kept; older ones are dropped (0: no limit, the default).
+  /// Called by a command being undone or redone, it drops them once its step is done.
   void setLimit(std::size_t steps);
 
   [[nodiscard]] std::size_t undoCount() const { return position_; }
@@ -106,6 +110,8 @@ class UndoStack {
   };
 
   void addStep(Step step);
+  void apply(std::size_t index, bool undoing);
+  void endApplying();
   void publish();
 
   std::deque<Step> steps_;
@@ -117,6 +123,7 @@ class UndoStack {
   std::size_t limit_{0};
   bool mergeOpen_{false};
   bool applying_{false};
+  bool clearAsked_{false};  // clear() while applying: the step's commands are still in use
   int groupDepth_{0};
   Step group_;
   State<bool> canUndo_{false};
@@ -248,34 +255,61 @@ inline void UndoStack::endGroup() {
 }
 
 inline bool UndoStack::undo() {
-  if (groupDepth_ > 0 || position_ == 0) {
+  if (applying_ || groupDepth_ > 0 || position_ == 0) {
     return false;
   }
-  mergeOpen_ = false;
-  --position_;
-  applying_ = true;
-  std::vector<std::unique_ptr<UndoCommand>>& commands = steps_[position_].commands;
-  for (auto it = commands.rbegin(); it != commands.rend(); ++it) {
-    (*it)->undo();
-  }
-  applying_ = false;
-  publish();
+  apply(position_ - 1, true);
   return true;
 }
 
 inline bool UndoStack::redo() {
-  if (groupDepth_ > 0 || position_ == steps_.size()) {
+  if (applying_ || groupDepth_ > 0 || position_ == steps_.size()) {
     return false;
   }
+  apply(position_, false);
+  return true;
+}
+
+// Undoes or redoes a step: all of it, or nothing when a command throws. `steps_` stays as it
+// is meanwhile: whatever a command asks of the stack is refused, ignored or done afterwards.
+inline void UndoStack::apply(std::size_t index, bool undoing) {
+  const std::vector<std::unique_ptr<UndoCommand>>& commands = steps_[index].commands;
+  const std::size_t before = position_;
+  const auto run = [&](std::size_t i, bool back) {
+    UndoCommand& command = *commands[undoing ? commands.size() - 1 - i : i];
+    back ? command.undo() : command.redo();
+  };
   mergeOpen_ = false;
   applying_ = true;
-  for (const std::unique_ptr<UndoCommand>& command : steps_[position_].commands) {
-    command->redo();
+  position_ = undoing ? index : index + 1;
+  std::size_t done = 0;
+  try {
+    for (; done < commands.size(); ++done) {
+      run(done, undoing);
+    }
+  } catch (...) {
+    while (done > 0) {
+      --done;
+      try {
+        run(done, !undoing);
+      } catch (...) {
+        continue;  // the others still go back; the caller hears of the first failure
+      }
+    }
+    position_ = before;
+    endApplying();
+    throw;
   }
+  endApplying();
+}
+
+inline void UndoStack::endApplying() {
   applying_ = false;
-  ++position_;
-  publish();
-  return true;
+  if (std::exchange(clearAsked_, false)) {
+    clear();
+  } else {
+    setLimit(limit_);  // a command may have set another; publishes
+  }
 }
 
 inline void UndoStack::markClean() {
@@ -285,6 +319,10 @@ inline void UndoStack::markClean() {
 }
 
 inline void UndoStack::clear() {
+  if (applying_) {
+    clearAsked_ = true;
+    return;
+  }
   const bool wasClean = cleanAt_ == position_;
   steps_.clear();
   position_ = 0;
@@ -295,6 +333,9 @@ inline void UndoStack::clear() {
 
 inline void UndoStack::setLimit(std::size_t steps) {
   limit_ = steps;
+  if (applying_) {
+    return;  // endApplying() drops them
+  }
   while (limit_ > 0 && steps_.size() > limit_) {
     // Drop from the undo end first, then from the redo end.
     if (position_ > 0) {

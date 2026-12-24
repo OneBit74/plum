@@ -40,6 +40,7 @@ add_executable(plum_tests
   snap_test.cpp
   stacking_test.cpp
   widgets_test.cpp
+  widget_removal_test.cpp
   line_break_test.cpp
   slug_font_data_test.cpp
   text_composition_test.cpp

@@ -154,6 +154,7 @@ struct ColorPickerState {
   glm::vec3 hsv{0.0F};
   glm::vec4 shown{-1.0F};  // the color the parts show (to notice changes from code)
   flecs::entity field{}, fieldMarker{}, hueBar{}, hueMarker{}, alphaBar{}, alphaFill{}, alphaMarker{}, swatch{}, hex{};
+  flecs::entity entry{};  // the row of swatch and hex
 };
 /// Emitted on a ColorPicker when the user changed its color.
 struct ColorChanged {

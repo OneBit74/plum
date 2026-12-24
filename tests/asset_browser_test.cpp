@@ -228,6 +228,37 @@ TEST_F(AssetBrowserTest, FoldersAreReadWhenExpandedAndFollowTheDisk) {
   EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  new.png"}));
 }
 
+TEST_F(AssetBrowserTest, ACollapsedFolderHidesWhatIsInItAndOpensAsItWas) {
+  registerCaches();
+  open();
+  const flecs::entity tree = dev::assetTree(*ui);
+  const auto toggle = [&](std::string_view label, bool expanded) {
+    const std::vector<TreeItem> items = tree.get<TreeView>().items;
+    const auto item = std::ranges::find(items, label, &TreeItem::label);
+    ASSERT_NE(item, items.end());
+    setTreeExpanded(tree, item->key, expanded);
+    tree.emit<TreeToggled>({.key = item->key, .expanded = expanded});
+    frame();
+    frame();
+  };
+  write("images/more/deep.png", "");
+  toggle("images", true);
+  toggle("more", true);
+  const std::vector<std::string> all = rows();
+  ASSERT_TRUE(std::ranges::contains(all, std::string{"    deep.png"}));
+  toggle("images", false);
+  EXPECT_THAT(rows(), ElementsAre("fonts", "images", "readme.txt"));
+  frame(1.1F);
+  EXPECT_THAT(rows(), ElementsAre("fonts", "images", "readme.txt")) << "also after a look at the disk";
+  toggle("images", true);
+  EXPECT_EQ(rows(), all);
+  // Deleted while it is collapsed.
+  toggle("images", false);
+  fs::remove_all(folder / "images");
+  frame(1.1F);
+  EXPECT_THAT(rows(), ElementsAre("fonts", "readme.txt"));
+}
+
 TEST_F(AssetBrowserTest, EveryRowHasTheIconOfItsKind) {
   registerCaches();
   write("click.wav", "");

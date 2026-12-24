@@ -113,6 +113,24 @@ TEST_F(TooltipTest, TheInnermostTooltipAroundTheHoveredEntityCounts) {
   EXPECT_EQ(popups().front().get<TooltipPopup>().owner, inner);
 }
 
+TEST_F(TooltipTest, HiddenFromCodeItStaysAwayUntilThePointerComesBack) {
+  plum::hideTooltip(world);  // none shown
+  frame(0.0F, over);
+  frame(0.1F, over);
+  frame(1.0F, over);
+  ASSERT_EQ(popups().size(), 1U);
+  plum::hideTooltip(world);
+  frame(1.1F, over);
+  EXPECT_TRUE(popups().empty());
+  frame(3.0F, over);
+  EXPECT_TRUE(popups().empty());
+  frame(3.1F, away);
+  frame(3.2F, over);
+  frame(3.3F, over);
+  frame(4.0F, over);
+  EXPECT_EQ(popups().size(), 1U);
+}
+
 TEST_F(TooltipTest, GoesWithItsOwner) {
   frame(0.0F, over);
   frame(0.1F, over);

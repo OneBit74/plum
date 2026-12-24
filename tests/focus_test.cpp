@@ -306,4 +306,32 @@ TEST_F(FocusTest, NoFocusRingHidesTheRing) {
   EXPECT_FALSE(focus.ring().has<plum::Hidden>());
 }
 
+TEST_F(FocusTest, AnEntityThatIsNoLongerFocusableLosesTheFocus) {
+  const flecs::entity a = field({50, 50});
+  const flecs::entity b = field({150, 50});
+  int lost = 0;
+  int keys = 0;
+  a.observe<plum::FocusLost>([&] { ++lost; });
+  a.observe<plum::KeyInput>([&](plum::KeyInput&) { ++keys; });
+  frame({press(Key::Tab)});
+  ASSERT_TRUE(a.has<Focused>());
+  a.remove<Focusable>();
+  frame({press(Key::A)});
+  EXPECT_FALSE(a.has<Focused>());
+  EXPECT_FALSE(focus.focused().is_valid());
+  EXPECT_EQ(lost, 1);
+  EXPECT_EQ(keys, 0);
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), b);
+}
+
+// Code can give the focus to anything; it keeps it.
+TEST_F(FocusTest, AnEntityThatNeverWasFocusableKeepsTheFocusItWasGiven) {
+  const flecs::entity a = world.entity().child_of(root).set<Transform2D>({});
+  focus.focus(a);
+  frame({});
+  frame({});
+  EXPECT_EQ(focus.focused(), a);
+}
+
 }  // namespace
