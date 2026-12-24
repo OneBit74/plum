@@ -212,6 +212,8 @@ void describeInteraction(const flecs::world& world) {
   as<Interactive>(world, kEditable);
   as<TracksPointer>(world, kEditable);
   as<TakesWheel>(world, kEditable);
+  as<PointerShape>(world, kValue);
+  as<PointerCursor>(world, kEditable).member(&PointerCursor::shape, "shape");
   as<StateFrom>(world, kEditable).member(&StateFrom::source, "source");
   as<Draggable>(world, kEditable)
       .member(&Draggable::target, "target")
@@ -246,7 +248,7 @@ void describeInteraction(const flecs::world& world) {
   events<Click, MiddleClick, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop,
          FilesDropped, SnapEnter, SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction>(world);
   internal<PointerPosition, AfterEventsQueue>(world);
-  inGroup<Interactive, TracksPointer, TakesWheel, StateFrom, Draggable, DropTarget, FileDropTarget, SnapPoint, SnapAnchor>(
+  inGroup<Interactive, TracksPointer, TakesWheel, PointerCursor, StateFrom, Draggable, DropTarget, FileDropTarget, SnapPoint, SnapAnchor>(
       world, ComponentGroup::Input);
   inGroup<Modal>(world, ComponentGroup::PopupsAndWindows);
 }

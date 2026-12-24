@@ -48,6 +48,9 @@ in the same commit (see `CLAUDE.md`).
   (layer, stack) below which nothing is hit. A file drop that hits a covering context or
   nothing goes to the nearest `FileDropTarget` among the ancestors of that context (or the
   root), up to the modal.
+- **Pointer shape** (`pointerShapeOf`): from the held entity, else the hovered one, up to the
+  nearest `PointerCursor` or the stacking context. A resize shape's direction goes through the
+  entity's world matrix and is rounded to the nearest of the four there are (45° apart).
 - **Event bubbling** (`bubble`): emits on the entity, then each ancestor (time proportional
   to the entity's depth), until a handler sets `handled` or the modal is reached.
 

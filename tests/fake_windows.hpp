@@ -109,6 +109,7 @@ class FakeWindow final : public plum::IWindow {
   void focus() override { ++focused; }
   void setTextInput(const std::optional<plum::TextInputArea>& area) override { textInput = area; }
   void cancelComposition() override { ++cancelled; }
+  void setPointerShape(plum::PointerShape shape) override { pointerShape = shape; }
 
   plum::WindowConfig config;
   plum::NativeWindowHandle handle;
@@ -122,6 +123,7 @@ class FakeWindow final : public plum::IWindow {
   int focused{0};
   std::optional<plum::TextInputArea> textInput;  // where text is typed (unset: input methods off)
   int cancelled{0};                              // compositions dropped
+  std::optional<plum::PointerShape> pointerShape;  // unset: never told
   glm::vec2 minimum{0.0F};
   glm::vec2 place;  // on screen
   bool maximized{false};

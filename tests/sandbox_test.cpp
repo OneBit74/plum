@@ -582,6 +582,17 @@ TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {
   EXPECT_LE(at("TextSizes", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
 }
 
+TEST_F(SandboxTest, ThePointerShapesFitTheLayoutPage) {
+  galleryPage(5, "Layout");
+  frame();
+  const glm::vec2 end = at("PointerShapes", {1.0F, 1.0F});
+  const glm::vec2 page = at("GalleryTabs", {1.0F, 1.0F});
+  EXPECT_LE(end.x, page.x);
+  EXPECT_LE(end.y + 12.0F, page.y);  // the turned one sticks out of the row
+  click(at("PointerShapes", {-1.0F, 0.0F}) + glm::vec2{8, 0});
+  expectReport("pointer hand$");
+}
+
 TEST_F(SandboxTest, TheImageForFineScreensFitsTheShapesPage) {
   galleryPage(2, "Shapes");
   frame();

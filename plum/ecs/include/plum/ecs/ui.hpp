@@ -140,6 +140,7 @@ struct WindowInput {
   // Input methods: whether the window has them on, and the entity whose text it composes.
   std::optional<bool> textInput;  // unset: not told yet
   flecs::entity composing;
+  PointerShape shape{PointerShape::Arrow};
 };
 }  // namespace detail
 
@@ -204,6 +205,10 @@ class UiSystem {
   [[nodiscard]] bool wantsPointer(flecs::entity root, const PointerState& pointer) const;
   /// Whether the main window's focus is where text is typed: keys are not the program's then.
   [[nodiscard]] bool wantsText() const;
+  /// The shape the pointer has over the main window's scene as of the last update()
+  /// (PointerCursor). UiSystem gives it to the window itself; a program that owns the window
+  /// sets it while wantsPointer().
+  [[nodiscard]] PointerShape pointerShape() const { return main_.shape; }
 
   /// For on-demand frames: the seconds until the UI needs its next frame (0: right away,
   /// infinity: only on input), from what this update saw moving (see requestFrame()), or 0
@@ -287,6 +292,7 @@ class UiSystem {
   static bool endInput(std::vector<Frame>& frames);
   static void placeFollowers(const flecs::world& world);
   static void updateTextInput(std::vector<Frame>& frames);
+  static void updatePointerShape(std::vector<Frame>& frames);
   [[nodiscard]] bool accessConnected() const;
   void sendAccessTrees(flecs::entity root, IRenderer& renderer);
   void saveSettings(const flecs::world& world, double seconds);

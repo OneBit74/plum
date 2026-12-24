@@ -307,6 +307,10 @@ void updateSplitPane(flecs::entity split) {
       if (const SplitDivider& now = divider.get<SplitDivider>(); now.before != between.before || now.after != between.after) {
         divider.set<SplitDivider>(between);
       }
+      const PointerShape shape = s.vertical ? PointerShape::ResizeVertical : PointerShape::ResizeHorizontal;
+      if (const PointerCursor* cursor = divider.try_get<PointerCursor>(); cursor == nullptr || cursor->shape != shape) {
+        divider.set<PointerCursor>({shape});
+      }
       order.push_back(divider.id());
     }
   }

@@ -35,6 +35,7 @@
 #include <numeric>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -332,6 +333,21 @@ void layoutPage(flecs::entity tabs) {
   }
   spawn(box, ResizeHandle{.min = {120.0F, 0.0F}, .max = {280.0F, 0.0F}})
       .observe<DragEnd>([box](DragEnd&) { report("layout box %.0f wide", box.get<LayoutRect>().size.x); });
+
+  // The mouse pointer's shape over each (PointerCursor). The turned one has the resize shape
+  // of the grip above, along the way it is turned.
+  hint(p, "Hover: the pointer's shape. The last one is turned, and so is its shape.");
+  const flecs::entity shapes = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+                                     Anchor{"PointerShapes"});
+  for (const auto& [name, shape, turn] :
+       {std::tuple{"hand", PointerShape::Hand, 0.0F}, std::tuple{"cross", PointerShape::Crosshair, 0.0F},
+        std::tuple{"move", PointerShape::Move, 0.0F}, std::tuple{"no", PointerShape::NotAllowed, 0.0F},
+        std::tuple{"size", PointerShape::ResizeHorizontal, 0.785F}}) {
+    const flecs::entity chip = makeButton(shapes, name, {.role = ThemeColor::Raised, .textSize = 12.0F, .padding = {6, 2, 6, 2}});
+    chip.set<PointerCursor>({shape});
+    chip.ensure<Transform2D>().rotation = turn;
+    chip.observe<Click>([name](Click&) { report("pointer %s", name); });
+  }
 }
 
 // Text alignment, an input method's field, lines that break without spaces, small sizes, a

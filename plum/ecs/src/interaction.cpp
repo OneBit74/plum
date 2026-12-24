@@ -2,9 +2,11 @@
 #include "plum/ecs/interaction.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -19,6 +21,7 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
 #include "ascii.hpp"
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
@@ -264,6 +267,7 @@ void registerInteractionComponents(const flecs::world& world) {
   world.component<SnapLeave>();
   world.component<Snapped>();
   world.component<Unsnapped>();
+  world.component<PointerCursor>();
   world.component<TracksPointer>();
   world.component<PointerHeld>();
   world.component<TakesWheel>();
@@ -280,6 +284,55 @@ void registerInteractionComponents(const flecs::world& world) {
   if (!world.has<PointerPosition>()) {
     world.set<PointerPosition>({});  // present from the start: writing it is never structural
   }
+}
+
+namespace {
+
+// A Resize shape as it looks on an entity placed by `world`: the nearest of the four.
+PointerShape turned(PointerShape shape, const glm::mat3& world) {
+  glm::vec2 along{0.0F};
+  switch (shape) {
+    case PointerShape::ResizeHorizontal:
+      along = {1.0F, 0.0F};
+      break;
+    case PointerShape::ResizeDownRight:
+      along = {1.0F, 1.0F};
+      break;
+    case PointerShape::ResizeVertical:
+      along = {0.0F, 1.0F};
+      break;
+    case PointerShape::ResizeDownLeft:
+      along = {-1.0F, 1.0F};
+      break;
+    default:
+      return shape;
+  }
+  along = glm::mat2{world} * along;
+  if (along == glm::vec2{0.0F}) {
+    return shape;  // scaled to nothing
+  }
+  constexpr std::array kByEighths{PointerShape::ResizeHorizontal, PointerShape::ResizeDownRight,
+                                  PointerShape::ResizeVertical, PointerShape::ResizeDownLeft};
+  const int eighths = static_cast<int>(std::lround(std::atan2(along.y, along.x) / (std::numbers::pi_v<float> / 4.0F)));
+  return kByEighths.at(static_cast<std::size_t>((eighths + 8) % 4));  // both ends of a line are one direction
+}
+
+}  // namespace
+
+PointerShape pointerShapeOf(flecs::entity entity) {
+  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (const PointerCursor* cursor = e.try_get<PointerCursor>()) {
+      const WorldTransform2D* placement = e.try_get<WorldTransform2D>();
+      return placement != nullptr ? turned(cursor->shape, placement->matrix) : cursor->shape;
+    }
+    if (e.has<TextField>()) {
+      return PointerShape::Text;
+    }
+    if (e.has<StackingContext>()) {
+      break;  // a popup is not part of what it was opened from
+    }
+  }
+  return PointerShape::Arrow;
 }
 
 std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* renderer) {

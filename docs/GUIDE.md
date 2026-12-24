@@ -1032,6 +1032,8 @@ Whose input it is, for the game's own controls:
 - `ui.wantsPointer(root, pointer)`: the pointer is over a window or control, a press begun
   there is still held, or a modal is open.
 - `ui.wantsText()`: the focus is in a text field, so letters are not for the game.
+- `ui.pointerShape()`: what the mouse pointer looks like over the UI (see
+  [`PointerCursor`](#pointercursor)), for the window you own.
 
 **In the game's world.** A [`UiTexture`](#ui-in-a-texture) drawn on a mesh:
 
@@ -1802,6 +1804,30 @@ tags and emits the pointer events (see [Events](#events)).
 | `CarriedByDrag` | written by `PointerInteraction` | While a drag lasts, on what it carries without it being part of the dragged subtree: items snapped to a point inside it (and items snapped onto those), and `PathThrough` entities running through any of them. They draw lifted like the dragged subtree, so a dragged node never covers its own wire ends and wires. |
 | `SnapHovered` | written by `PointerInteraction` | On the `SnapPoint` a drag currently snaps to. State colors show it like `DropHovered` (the `dropTarget` color). |
 | `(SnappedTo, point)` | relationship, added by `PointerInteraction` | On an item released on a `SnapPoint` (exclusive: one point per item); the item follows the point. Remove it to let the item go. |
+
+#### `PointerCursor`
+
+**data** · `ecs/interaction.hpp`
+
+The mouse pointer's shape over the entity and what is inside it, up to a descendant with a
+`PointerCursor` of its own. Something there has to be `Interactive`. While the primary button
+holds an entity its shape stays, wherever the pointer goes.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `shape` | `PointerShape` | `Arrow` | `Arrow`, `Hand` (links), `Text`, `Crosshair`, `Move`, `NotAllowed`, `ResizeHorizontal`, `ResizeVertical`, `ResizeDownRight` (a bottom-right corner), `ResizeDownLeft`. The `Resize` shapes name a direction in the entity's own coordinates and turn with it. |
+
+```cpp
+card.set<plum::PointerCursor>({plum::PointerShape::Hand});
+```
+
+Text fields have `Text`, the dividers of `SplitPane`, `DockSpace` and `TableView` and the
+`ResizeHandle` their resize shapes by themselves; buttons keep the arrow, as desktop programs do.
+A window or popup inside the entity (a `StackingContext`) does not take its shape.
+
+`UiSystem` gives the shape to the window (`IWindow::setPointerShape`) while the pointer is in it.
+In a game that owns its window, set `ui.pointerShape()` yourself while `ui.wantsPointer()`. Over
+an entity that shows a `UiTexture` the texture's own shapes do not count.
 
 #### `Draggable`
 

@@ -180,7 +180,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Panning by Space needs the focus in the view (a click there first).
       - `P3` Popups that belong to the selection but live elsewhere are not shown.
    7. *Split panes and dock space* (chunk 11):
-      - `P3` The pointer shape does not change over split panes' dividers.
       - `P3` No collapsing a pane by dragging past its minimum.
       - `P3` Windows torn off a dock space's stacks are not kept across a restart (they come back docked; also the Inspector's panels).
       - `P3` The Inspector's dock has no browser-test step (the browser test runs the in-page Inspector in its docked layout).
@@ -194,7 +193,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Texts that are not laid out are picked by their lines, with start alignment for right-to-left text approximated.
       - `P3` A skewed world transform (non-uniform scale under a turn) is outlined without its skew, and a skewed parent makes a turn follow the pointer only approximately.
       - `P3` Chrome keeps Ctrl+Shift+C for its own developer tools.
-      - `P3` The pointer shape does not change over handles.
+      - `P3` The pointer shape does not change over handles (the arrow; their hits are the Inspector's own, not `PointerCursor`).
       - `P3` A laid-out entity turns about its origin only (layout owns its position, so its pivot cannot move), and Alt-scaling it scales about its origin (layout places it, so the opposite corner cannot stay).
       - `P3` Turning an in-page window makes its keep-in-view move it (its upright bounds grow).
       - `P3` An entity sized by its visual (`BoxVisual::size`, no `LayoutRect`; images excepted) can only be scaled, not resized.
@@ -204,7 +203,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 1, 2, 3; 4 and 5 beside them; 6 last.
    1. *Engine pieces the tutorial needs:*
-      - `P1` Mouse pointer shapes: hand, text, resize (none are set now).
       - `P1` Styled text: ranges of a `TextVisual` with their own color, font and underline, wrapped as one paragraph.
       - `P1` Links: a text range or an entity that opens a URL (`http`, `https`, `mailto`) by mouse and keyboard, with roles for links and headings for screen readers.
       - `P1` A read-only `TextField` with color ranges: code to select and copy.

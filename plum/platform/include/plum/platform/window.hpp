@@ -208,6 +208,21 @@ struct TextInputArea {
   friend bool operator==(const TextInputArea&, const TextInputArea&) = default;
 };
 
+/// What the mouse pointer looks like, as the system draws it. The Resize shapes name the
+/// direction of their arrows; ResizeDownRight is the one for a bottom-right corner.
+enum class PointerShape : std::uint8_t {
+  Arrow,
+  Hand,  // over a link
+  Text,  // over text to select or edit
+  Crosshair,
+  Move,
+  NotAllowed,
+  ResizeHorizontal,
+  ResizeDownRight,
+  ResizeVertical,
+  ResizeDownLeft,
+};
+
 /// Which window system a NativeWindowHandle is of.
 enum class NativeWindowKind : std::uint8_t {
   Default,  // the platform's; X11 on Linux
@@ -274,6 +289,11 @@ class IWindow {
   virtual void setTextInput(const std::optional<TextInputArea>& /*area*/) {}
   /// Drops the text being composed, without any event: whoever showed it has dealt with it.
   virtual void cancelComposition() {}
+
+  /// The shape of the mouse pointer while it is over the window. UiSystem calls it every
+  /// frame the pointer is in the window. Does nothing where there is no pointer; a shape the
+  /// system lacks becomes the arrow.
+  virtual void setPointerShape(PointerShape /*shape*/) {}
 
   // Placing and managing the window (dialogs, tool panels, tear-off tabs). Screen
   // coordinates are the window system's: logical points on macOS and in browsers, physical

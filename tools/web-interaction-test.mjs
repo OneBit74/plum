@@ -364,6 +364,18 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await tap(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 2x/, 'tap');
   });
+  await step('the pointer has the shape of what it is over', async () => {
+    const cursor = async () =>
+        (await send('Runtime.evaluate', {expression: 'getComputedStyle(document.getElementById(\'canvas\')).cursor', returnByValue: true}))
+            .result?.result?.value;
+    for (const [{x, y}, expected] of [[NameField, 'text'], [OK, 'default'], [NameField, 'text']]) {
+      await move(x, y);
+      if ((await cursor()) !== expected) {
+        throw new Error(`the cursor is ${await cursor()}, not ${expected}`);
+      }
+    }
+    await move(OK.x, OK.y);
+  });
   await step('typing into a text field and Enter submit it', async () => {
     await click(NameField.x, NameField.y);
     await type('hi');

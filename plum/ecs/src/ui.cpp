@@ -219,6 +219,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   }
   placeFollowers(world);
   updateTextInput(frames);
+  updatePointerShape(frames);
   sendMenus(world, mainWindow_ != nullptr ? mainWindow_ : input.window);
   sendAccessTrees(root, renderer);
   if (settings_ != nullptr) {
@@ -432,6 +433,22 @@ void UiSystem::placeFollowers(const flecs::world& world) {
 // Input methods: on in each window while what has its focus takes text (no password field),
 // with the caret's place for their candidate lists. A composition whose field already took
 // what was shown (the user pressed the mouse or went elsewhere) is dropped.
+void UiSystem::updatePointerShape(std::vector<Frame>& frames) {
+  for (Frame& frame : frames) {
+    // Outside it is somebody else's: another UiSystem (an in-page Inspector) may share the window.
+    if (!frame.pointer.inside && !frame.blocked) {
+      continue;
+    }
+    detail::WindowInput& input = *frame.input;
+    const flecs::entity held = input.pointer.pressed();
+    const bool holds = held.id() != 0 && held.is_alive();
+    input.shape = frame.blocked ? PointerShape::Arrow : pointerShapeOf(holds ? held : input.pointer.hovered());
+    if (frame.window != nullptr) {
+      frame.window->setPointerShape(input.shape);
+    }
+  }
+}
+
 void UiSystem::updateTextInput(std::vector<Frame>& frames) {
   for (Frame& frame : frames) {
     if (frame.window == nullptr || !frame.root.is_alive()) {

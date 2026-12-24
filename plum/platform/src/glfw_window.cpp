@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <memory>
 #include <optional>
@@ -88,6 +89,10 @@ EM_JS(void, plum_window_inner_size, (int* width, int* height), {
   HEAP32[height >> 2] = window.innerHeight;
 });
 
+EM_JS(void, plum_set_cursor, (const char* cursor), {
+  Module['canvas'].style.cursor = UTF8ToString(cursor);
+});
+
 EM_JS(void, plum_write_clipboard, (const char* text), {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(UTF8ToString(text)).catch(() => {});
@@ -100,6 +105,62 @@ void onGlfwError(int code, const char* description) {
 }
 
 class GlfwWindow;
+
+#if !defined(__EMSCRIPTEN__)
+constexpr std::size_t kPointerShapes = static_cast<std::size_t>(PointerShape::ResizeDownLeft) + 1;
+
+int glfwCursorShape(PointerShape shape) {
+  switch (shape) {
+    case PointerShape::Arrow:
+      return GLFW_ARROW_CURSOR;
+    case PointerShape::Hand:
+      return GLFW_POINTING_HAND_CURSOR;
+    case PointerShape::Text:
+      return GLFW_IBEAM_CURSOR;
+    case PointerShape::Crosshair:
+      return GLFW_CROSSHAIR_CURSOR;
+    case PointerShape::Move:
+      return GLFW_RESIZE_ALL_CURSOR;
+    case PointerShape::NotAllowed:
+      return GLFW_NOT_ALLOWED_CURSOR;
+    case PointerShape::ResizeHorizontal:
+      return GLFW_RESIZE_EW_CURSOR;
+    case PointerShape::ResizeDownRight:
+      return GLFW_RESIZE_NWSE_CURSOR;
+    case PointerShape::ResizeVertical:
+      return GLFW_RESIZE_NS_CURSOR;
+    case PointerShape::ResizeDownLeft:
+      return GLFW_RESIZE_NESW_CURSOR;
+  }
+  return GLFW_ARROW_CURSOR;
+}
+#else
+const char* cssCursor(PointerShape shape) {
+  switch (shape) {
+    case PointerShape::Arrow:
+      return "default";
+    case PointerShape::Hand:
+      return "pointer";
+    case PointerShape::Text:
+      return "text";
+    case PointerShape::Crosshair:
+      return "crosshair";
+    case PointerShape::Move:
+      return "move";
+    case PointerShape::NotAllowed:
+      return "not-allowed";
+    case PointerShape::ResizeHorizontal:
+      return "ew-resize";
+    case PointerShape::ResizeDownRight:
+      return "nwse-resize";
+    case PointerShape::ResizeVertical:
+      return "ns-resize";
+    case PointerShape::ResizeDownLeft:
+      return "nesw-resize";
+  }
+  return "default";
+}
+#endif
 
 // GLFW itself: initialized once for all windows, polled once per frame for all of them.
 class GlfwWindowSystem final : public IWindowSystem {
@@ -193,6 +254,19 @@ class GlfwWindowSystem final : public IWindowSystem {
   void setMain(GlfwWindow* window) { main_ = window; }
   void wakeMain() const;  // a frame soon, for what arrived without being a window's input
   void setFileDialogs(detail::FileDialogs* dialogs) { dialogs_ = dialogs; }  // null: they go
+#if !defined(__EMSCRIPTEN__)
+  // Made at the first use, for all windows; null (the arrow) where the system has no such
+  // shape. glfwTerminate() destroys them.
+  [[nodiscard]] GLFWcursor* cursor(PointerShape shape) {
+    std::optional<GLFWcursor*>& made = cursors_.at(static_cast<std::size_t>(shape));
+    if (!made) {
+      glfwSetErrorCallback(nullptr);  // a missing shape is nothing to report
+      made = glfwCreateStandardCursor(glfwCursorShape(shape));
+      glfwSetErrorCallback(onGlfwError);
+    }
+    return *made;
+  }
+#endif
   std::string applicationId;  // of the windows made from now on, see WindowConfig
 
  private:
@@ -207,6 +281,9 @@ class GlfwWindowSystem final : public IWindowSystem {
 
   std::vector<GlfwWindow*> windows_;  // live windows, the main window first
   GlfwWindow* main_{nullptr};
+#if !defined(__EMSCRIPTEN__)
+  std::array<std::optional<GLFWcursor*>, kPointerShapes> cursors_{};
+#endif
   detail::FileDialogs* dialogs_{nullptr};
   void* trackingTimer_{nullptr};      // see setModalLoopFrame()
   std::uint64_t monitorChanges_{0};
@@ -579,6 +656,17 @@ class GlfwWindow final : public IWindow, public IClipboard {
     detail::setTextInput(window_, TextInputArea{.position = area->position / scale, .size = area->size / scale});
   }
   void cancelComposition() override { detail::cancelComposition(window_); }
+  void setPointerShape(PointerShape shape) override {
+    if (shape == shape_) {
+      return;
+    }
+    shape_ = shape;
+#if defined(__EMSCRIPTEN__)
+    plum_set_cursor(cssCursor(shape));  // GLFW's port has no cursors
+#else
+    glfwSetCursor(window_, system_->cursor(shape));
+#endif
+  }
   [[nodiscard]] bool isMaximized() const override {
     // macOS reports a window in full screen as zoomed: that is not being maximized.
     const bool zoomed = glfwGetWindowAttrib(window_, GLFW_MAXIMIZED) == GLFW_TRUE && !actuallyFullscreen();
@@ -866,6 +954,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::atomic<bool> woken_{false};  // wake() since the last poll (set from any thread)
   bool closeAsked_{false};  // requestClose() since the last poll
   bool contentLost_{true};  // refresh, resize, restore since takeContentLost(); nothing shown yet
+  PointerShape shape_{PointerShape::Arrow};
   [[maybe_unused]] bool occluded_{true};  // not on screen at the last poll (macOS occlusion state)
   std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> middle_;

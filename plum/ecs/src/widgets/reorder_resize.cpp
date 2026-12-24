@@ -56,6 +56,11 @@ void setUpHandle(flecs::entity handle) {
   if (!handle.has<BoxVisual>()) {
     handle.set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Border});
   }
+  if (const ResizeHandle& resize = handle.get<ResizeHandle>(); !handle.has<PointerCursor>()) {
+    handle.set<PointerCursor>({!resize.vertical     ? PointerShape::ResizeHorizontal
+                               : !resize.horizontal ? PointerShape::ResizeVertical
+                                                    : PointerShape::ResizeDownRight});
+  }
   handle.set<Draggable>({.threshold = 0.0F}).add<Floating>().add<HandleReady>();
   handle.observe<DragMove>([handle](DragMove& move) {
     if (!handle.has<ResizeHandle>()) {

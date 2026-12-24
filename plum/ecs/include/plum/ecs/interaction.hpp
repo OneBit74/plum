@@ -27,6 +27,15 @@ struct Hovered {};
 /// has not been released yet.
 struct Pressed {};
 
+/// The mouse pointer's shape over this entity and what is inside it, up to a descendant with
+/// one of its own; it keeps it while the entity is held, wherever the pointer goes. The
+/// entity under the pointer counts, so it or something inside it has to be Interactive. A
+/// Resize shape turns with the entity: it names the direction in the entity's own coordinates.
+/// Text fields have PointerShape::Text without it; everything else has the arrow.
+struct PointerCursor {
+  PointerShape shape{PointerShape::Arrow};
+};
+
 /// State colors (InteractiveColors, Themed::interactive) follow `source`'s state instead of
 /// the entity's own: a part that looks hovered or pressed while the control around it is
 /// (a checkbox's box, a switch's track).
@@ -343,6 +352,11 @@ struct VisualArea {
 /// nothing is drawn there.
 [[nodiscard]] flecs::entity pickVisual(flecs::entity root, glm::vec2 point, const IRenderer* renderer = nullptr);
 
+/// The pointer's shape over `entity`: that of the nearest PointerCursor on it or around it (a
+/// text field without one: Text), up to the window it is in. Arrow without one and for an
+/// invalid entity.
+[[nodiscard]] PointerShape pointerShapeOf(flecs::entity entity);
+
 /// The Mac convention that Ctrl+click is a right click. With ShortcutStyle::Mac, filter()
 /// turns primary presses made with Ctrl held into secondaryPresses (context requests) and
 /// removes them, their releases and the held button from the state, so nothing else (clicks,
@@ -378,6 +392,8 @@ class PointerInteraction {
   void update(flecs::entity root, const PointerState& pointer);
 
   [[nodiscard]] flecs::entity hovered() const { return hovered_; }
+  /// What the primary button holds, or an invalid entity.
+  [[nodiscard]] flecs::entity pressed() const { return pressed_; }
   /// Whether the primary button went down in the last update(), and on what (an invalid
   /// entity when it went down over nothing interactive).
   [[nodiscard]] bool pressedThisFrame() const { return pressedThisFrame_; }

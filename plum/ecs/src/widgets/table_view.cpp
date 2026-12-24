@@ -283,7 +283,8 @@ flecs::entity makeHeaderCell(flecs::entity header, int column) {
   parts.title = makeLabel(clip, "").add<WidgetPart>();
   parts.arrow = spawn(cell, WidgetPart{}, LayoutItem{.shrink = 0.0F}, Hidden{});
   // Over the column's edge, so partly over the next one.
-  parts.divider = spawn(cell, WidgetPart{}, floatingAt({0, 0}), TableDivider{}, BoxVisual{.color = glm::vec4{0.0F}, .pivot = {0, 0}}, above);
+  parts.divider = spawn(cell, WidgetPart{}, floatingAt({0, 0}), TableDivider{}, PointerCursor{PointerShape::ResizeHorizontal},
+                        BoxVisual{.color = glm::vec4{0.0F}, .pivot = {0, 0}}, above);
   spawn(parts.divider, WidgetPart{}, TableDividerLine{}, Transform2D{.position = {kGrabBefore - 1.0F, 0.0F}},
         BoxVisual{.size = {1.0F, 0.0F}, .pivot = {0, 0}}, Themed{.box = ThemeColor::Border, .interactive = true},
         StateFrom{parts.divider}, above);
