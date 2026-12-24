@@ -6,6 +6,34 @@ User guide (components, frame loop, recipes): [docs/GUIDE.md](docs/GUIDE.md).
 
 Cross-platform 2D engine. Code lives in the `plum::` namespace, headers under `<plum/...>`, CMake targets `plum_*`, build options and environment variables `PLUM_*`. Stack: C++26, nix, CMake, bgfx, GLFW, glm, flecs, Tracy, Fruit, gtest.
 
+## Why PLUM?
+
+Desktop toolkits rarely fit into a game, and game UIs rarely make a good desktop program.
+PLUM does both with one C++ library. You get what desktop users expect: tables, trees, docking,
+menu bars, several native windows, undo, input methods and screen reader support. You also get
+what games need: everything drawn on the GPU, custom shaders, gamepad navigation, animation, and
+UI inside your own bgfx renderer or on a texture in the world. Text is drawn from its curves, so
+it stays sharp at any size and angle. A table of 100,000 rows takes about 0.6 ms of CPU time per
+frame while scrolling (Apple M4), and an idle program can stop drawing. The UI is plain
+[flecs](https://github.com/SanderMertens/flecs) entities and components, so you extend it the way
+you build it, and in development builds the Inspector (F12) lets you pick and edit elements while
+the program runs. The same code builds for macOS, Linux, Windows and the browser.
+
+How it compares:
+
+- **Qt** is far more mature and has many more widgets. PLUM is smaller, its UI code needs
+  no moc step, and its MPL-2.0 licence allows static linking in closed programs.
+- **Dear ImGui** is quicker to drop in for debug tools. PLUM keeps its UI between frames, and adds
+  layout, theming, animation and accessibility for the interface your users see.
+- **Electron** gives you the web's ecosystem, and a copy of Chromium in every program. PLUM
+  programs are native C++ without a browser engine, and still run in a browser as WebAssembly.
+- **RmlUi** brings HTML and CSS to games. In PLUM the UI is typed C++, or template files that
+  reload while you develop, and windows, file dialogs and screen readers are included.
+
+PLUM is young: the API may still change before 1.0. macOS is the most tested platform; Windows and
+Linux builds pass their tests but have seen little real hardware, and embedding, UI in textures and
+custom shaders are marked [experimental](docs/GUIDE.md#what-stays-compatible).
+
 ## Build
 
     mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev   # a GC root for the shell
