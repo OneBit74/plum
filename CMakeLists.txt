@@ -71,6 +71,12 @@ if(NOT PROJECT_IS_TOP_LEVEL)
   set(PLUM_NOTICES "${PLUM_NOTICES}" PARENT_SCOPE)  # for plum_package() in the project that added this one
 endif()
 
+if(EMSCRIPTEN)
+  # nixpkgs pairs Emscripten with a Binaryen one version newer than the one it names, which
+  # Emscripten allows in its own CI; every link would warn. flake.lock pins both.
+  add_link_options(-Wno-version-check)
+endif()
+
 enable_testing()
 
 add_subdirectory(plum)

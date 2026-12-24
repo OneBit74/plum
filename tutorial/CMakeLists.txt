@@ -2,7 +2,7 @@
 # The tutorial without its window: tests/tutorial_test.cpp runs it too. The lessons' texts are
 # compiled in (#embed in lessons.cpp).
 add_library(tutorial_scene STATIC
-  markdown.cpp lessons.cpp tutorial.cpp lessons/01_what_a_ui_is.cpp lessons/03_entities_and_components.cpp)
+  logo.cpp markdown.cpp lessons.cpp tutorial.cpp lessons/01_what_a_ui_is.cpp lessons/03_entities_and_components.cpp)
 target_include_directories(tutorial_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tutorial_scene PUBLIC plum_ecs plum_settings todo_scene)
 plum_target_defaults(tutorial_scene)
@@ -23,6 +23,8 @@ if(EMSCRIPTEN)
   set_target_properties(tutorial PROPERTIES SUFFIX ".html" LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
   target_link_options(tutorial PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 --profiling-funcs
     "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+  # The plum on the loading page and the browser's tab.
+  configure_file(${PROJECT_SOURCE_DIR}/sandbox/icon/plum.svg plum.svg COPYONLY)
 endif()
 
 # The program of lesson 2, as the lesson shows it.

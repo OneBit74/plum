@@ -23,6 +23,7 @@
 #include "plum/ecs/widgets.hpp"
 
 #include "lessons.hpp"
+#include "logo.hpp"
 #include "markdown.hpp"
 
 namespace tutorial {
@@ -247,7 +248,10 @@ void Tutorial::buildList(flecs::entity parent) const {
   const flecs::entity list = spawn(parent, LayoutContainer{.padding = {12, 20, 12, 16}, .gap = 4, .align = LayoutAlign::Stretch},
                                    LayoutItem{.width = SizeRule::fixed(250), .shrink = 0}, surface(ThemeColor::Surface));
   bindShown(list, [narrow = narrow_] { return !narrow.get(); });
-  const flecs::entity name = spawn(list, LayoutContainer{.padding = {10, 0, 0, 12}});
+  LayoutContainer heading = row(10);
+  heading.padding = {8, 0, 0, 14};
+  const flecs::entity name = spawn(list, heading);
+  addLogo(name, 38);
   const flecs::entity title = makeLabel(name, "Learn PLUM", 19.0F);
   title.ensure<TextVisual>().fontPath = kStrongFont;
   title.modified<TextVisual>();
@@ -267,6 +271,7 @@ void Tutorial::buildMenu(flecs::entity parent) const {
   bar.padding = {12, 8, 12, 8};
   const flecs::entity menu = spawn(parent, bar, surface(ThemeColor::Surface));
   bindShown(menu, [narrow = narrow_] { return narrow.get(); });
+  addLogo(menu, 28);
   Dropdown chooser{.placeholder = "Lessons"};
   for (const Lesson& lesson : lessons()) {
     chooser.options.push_back(std::to_string(chooser.options.size() + 1) + ". " + parseLesson(lesson.markdown).title());
