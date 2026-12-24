@@ -56,6 +56,8 @@ enum class AccessRole : std::uint8_t {
   Cell,      // in a Table
   GridCell,  // in a Grid
   ColumnHeader,
+  Link,     // opens an address
+  Heading,  // of a part of a text; screen readers jump from one to the next
 };
 
 /// The role as text ("Button"), for logs, tests and the browser's adapter.
@@ -107,6 +109,10 @@ enum class AccessRole : std::uint8_t {
       return "Row";
     case AccessRole::Cell:
       return "Cell";
+    case AccessRole::Link:
+      return "Link";
+    case AccessRole::Heading:
+      return "Heading";
     case AccessRole::GridCell:
       return "GridCell";
     case AccessRole::ColumnHeader:

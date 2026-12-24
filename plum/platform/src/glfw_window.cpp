@@ -31,6 +31,7 @@
 #include "glfw_native.hpp"
 #include "file_dialogs.hpp"
 #include "system_menu.hpp"
+#include "open_url.hpp"
 #include "text_input.hpp"
 #include "window_system_choice.hpp"
 #if defined(__EMSCRIPTEN__)
@@ -1100,6 +1101,19 @@ class GlfwSystemMenu final : public ISystemMenu {
   std::unique_ptr<ISystemMenu> menu_;
 };
 
+class SystemUrlOpener final : public IUrlOpener {
+ public:
+  INJECT(SystemUrlOpener()) = default;
+  bool open(std::string_view url) override {
+    if (!isOpenableUrl(url)) {
+      detail::say(MessageLevel::Warning, "platform", "not opened, only http, https and mailto addresses are: %.*s",
+                  static_cast<int>(std::min<std::size_t>(url.size(), 200)), url.data());
+      return false;
+    }
+    return detail::openWithSystem(std::string{url});
+  }
+};
+
 }  // namespace
 
 #if defined(__EMSCRIPTEN__)
@@ -1108,7 +1122,8 @@ extern "C" EMSCRIPTEN_KEEPALIVE void plum_paste_codepoint(void* window, unsigned
 }
 #endif
 
-fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem, IFileDialogs, ISystemMenu>
+fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem, IFileDialogs, ISystemMenu,
+                 IUrlOpener>
 getWindowComponent() {
   // IWindow and IClipboard bind to the same GlfwWindow instance (the main window).
   return fruit::createComponent()
@@ -1116,7 +1131,8 @@ getWindowComponent() {
       .bind<IClipboard, GlfwWindow>()
       .bind<IWindowSystem, GlfwWindowSystem>()
       .bind<IFileDialogs, GlfwFileDialogs>()
-      .bind<ISystemMenu, GlfwSystemMenu>();
+      .bind<ISystemMenu, GlfwSystemMenu>()
+      .bind<IUrlOpener, SystemUrlOpener>();
 }
 
 }  // namespace plum

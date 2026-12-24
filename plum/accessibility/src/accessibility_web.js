@@ -22,22 +22,49 @@ addToLibrary({
     focusing: false,    // true while the engine moves focus (focus events are its own)
     actions: [],        // "c <id>" / "f <id>" lines for plum_a11y_take
     roles: {
-      Dialog: 'dialog', Group: 'group', Image: 'img', Button: 'button', CheckBox: 'checkbox',
-      Switch: 'switch', RadioGroup: 'radiogroup', RadioButton: 'radio', Slider: 'slider',
-      SpinButton: 'spinbutton', ProgressIndicator: 'progressbar', ComboBox: 'combobox',
-      ListBox: 'listbox', ListBoxOption: 'option', Menu: 'menu', MenuBar: 'menubar', MenuItem: 'menuitem',
-      MenuItemCheckBox: 'menuitemcheckbox', TabList: 'tablist', Tab: 'tab', TabPanel: 'tabpanel',
-      TextInput: 'textbox', MultilineTextInput: 'textbox', PasswordInput: 'textbox',
-      ScrollView: 'group', ColorWell: 'group', Tooltip: 'tooltip', Tree: 'tree', TreeItem: 'treeitem',
-      Splitter: 'separator', List: 'list', ListItem: 'listitem', Table: 'table', Grid: 'grid',
-      Row: 'row', Cell: 'cell', GridCell: 'gridcell', ColumnHeader: 'columnheader',
+      Dialog: 'dialog',
+      Group: 'group',
+      Image: 'img',
+      Button: 'button',
+      CheckBox: 'checkbox',
+      Switch: 'switch',
+      RadioGroup: 'radiogroup',
+      RadioButton: 'radio',
+      Slider: 'slider',
+      SpinButton: 'spinbutton',
+      ProgressIndicator: 'progressbar',
+      ComboBox: 'combobox',
+      ListBox: 'listbox',
+      ListBoxOption: 'option',
+      Menu: 'menu',
+      MenuBar: 'menubar',
+      MenuItem: 'menuitem',
+      MenuItemCheckBox: 'menuitemcheckbox',
+      TabList: 'tablist',
+      Tab: 'tab',
+      TabPanel: 'tabpanel',
+      TextInput: 'textbox',
+      MultilineTextInput: 'textbox',
+      PasswordInput: 'textbox',
+      ScrollView: 'group',
+      ColorWell: 'group',
+      Tooltip: 'tooltip',
+      Tree: 'tree',
+      TreeItem: 'treeitem',
+      Splitter: 'separator',
+      List: 'list',
+      ListItem: 'listitem',
+      Table: 'table',
+      Grid: 'grid',
+      Row: 'row',
+      Cell: 'cell',
+      GridCell: 'gridcell',
+      ColumnHeader: 'columnheader',
+      Link: 'link',
+      Heading: 'heading',
     },
     // Attributes written from a node; cleared before each write, so removed state goes too.
-    attributes: ['role', 'aria-label', 'aria-description', 'aria-placeholder', 'aria-checked',
-                 'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax',
-                 'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation',
-                 'aria-posinset', 'aria-setsize', 'aria-rowcount', 'aria-colcount', 'aria-rowindex', 'aria-colindex',
-                 'aria-sort', 'aria-multiselectable', 'aria-keyshortcuts', 'tabindex'],
+    attributes: ['role', 'aria-label', 'aria-description', 'aria-placeholder', 'aria-checked', 'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation', 'aria-posinset', 'aria-setsize', 'aria-rowcount', 'aria-colcount', 'aria-rowindex', 'aria-colindex', 'aria-sort', 'aria-multiselectable', 'aria-keyshortcuts', 'tabindex'],
 
     element: function(id) {
       let el = this.nodes.get(id);
@@ -84,7 +111,10 @@ addToLibrary({
       // Not among the attributes cleared below: a region has to be live before its text changes.
       const live = node.live || null;
       if (el.getAttribute('aria-live') !== live) {
-        if (live) el.setAttribute('aria-live', live); else el.removeAttribute('aria-live');
+        if (live)
+          el.setAttribute('aria-live', live);
+        else
+          el.removeAttribute('aria-live');
       }
       for (const name of this.attributes) {
         el.removeAttribute(name);

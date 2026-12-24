@@ -585,7 +585,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 |---|---|
 | `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`, `UndoStack`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
-| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. `ISystemMenu`: the system's menu bar (macOS); `platform/menu.hpp`: menu items and shortcuts. |
+| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. `ISystemMenu`: the system's menu bar (macOS); `platform/menu.hpp`: menu items and shortcuts. `IUrlOpener`: opens a web or mail address in the user's browser. |
 | `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS, Windows, Linux) and a hidden copy of the tree in the page (web). |
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), line breaking (libunibreak), UTF-8, text layout and editing (`TextEditor`). |
@@ -641,7 +641,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 
 | Service | Fruit component | Needs |
 |---|---|---|
-| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs`, `ISystemMenu` | `getWindowComponent()` | `WindowConfig` |
+| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs`, `ISystemMenu`, `IUrlOpener` | `getWindowComponent()` | `WindowConfig` |
 | `IRenderer` | `getRendererComponent()`, or `getRendererComponentWith(ColorBlending)` (see [Color blending](#color-blending)) | `IWindow` |
 | `IRenderer`, `IEmbeddedRenderer` (same object) | `getEmbeddedRendererComponent()`, see [Embedding in a game](#embedding-in-a-game) | `EmbeddedRendererConfig`, a running bgfx |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
@@ -2197,6 +2197,15 @@ The systems differ:
 
 In tests, `tests/fake_file_dialogs.hpp` shows an `IFileDialogs` that the test answers. See the recipe
 [Opening and saving files](#opening-and-saving-files).
+
+### Opening web addresses
+
+`IUrlOpener::open(url)` (`platform/url_opener.hpp`, from `getWindowComponent()`) hands an address
+to the user's browser or mail program; on the web it opens a new tab. Only `http`, `https` and
+`mailto` addresses in plain ASCII are opened (`isOpenableUrl(url)` tells): anything else could
+start a program when the address comes from someone else's text. It returns false, with a
+warning, for the others and when the system has nothing to open it with. On the web call it soon
+after a click or key, or the browser blocks the tab. Linux needs `xdg-open`.
 
 ### Text fields
 

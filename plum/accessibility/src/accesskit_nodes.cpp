@@ -94,6 +94,10 @@ accesskit_role roleOf(AccessRole role) {
       return ACCESSKIT_ROLE_GRID_CELL;
     case AccessRole::ColumnHeader:
       return ACCESSKIT_ROLE_COLUMN_HEADER;
+    case AccessRole::Link:
+      return ACCESSKIT_ROLE_LINK;
+    case AccessRole::Heading:
+      return ACCESSKIT_ROLE_HEADING;
     case AccessRole::Unknown:
       break;
   }
