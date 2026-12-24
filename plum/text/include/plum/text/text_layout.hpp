@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -19,7 +20,7 @@ struct GlyphQuad {
   glm::vec2 emMin{};      // em coords at the bottom-left corner
   glm::vec2 emMax{};      // em coords at the top-right corner
   const SlugGlyph* glyph{};
-  std::uint8_t font{};  // chain index: 0 = the laid-out font, n = its fallback n - 1
+  std::uint8_t font{};  // SlugFont::glyphFont: 0 = the laid-out font, then its fallbacks, then the ranges
   std::uint32_t cluster{};  // byte offset in the text of the first character it came from
   float darkening{};    // stem darkening (see stemDarkening()); 0: the exact coverage
 };
@@ -81,9 +82,14 @@ struct TextMetrics {
   float lineHeight{};  // (ascender - descender + line gap) * size
 };
 
-/// Measures UTF-8 text exactly as layoutText() places it (shaped, line by line).
+/// The metrics of the lines of a text in `font` with parts in other fonts: all its lines are as
+/// high as the highest of them needs, so the lines of one text are evenly spaced.
+[[nodiscard]] FontMetrics lineMetrics(const SlugFont& font, std::span<const FontRange> fonts);
+
+/// Measures UTF-8 text exactly as layoutText() places it (shaped, line by line). `fonts`: parts
+/// in other fonts (see SlugFont::shape), in bytes of `utf8`.
 [[nodiscard]] TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm,
-                                      std::string_view features = {});
+                                      std::string_view features = {}, std::span<const FontRange> fonts = {});
 
 /// Lays out UTF-8 text starting at `origin` (pen position on the first baseline, pixels,
 /// y down). Each line ('\n' starts the next, one line height lower) is shaped by
@@ -97,6 +103,7 @@ struct TextMetrics {
                                                 glm::vec2 origin, float pixelsPerEm,
                                                 float minScale = 1.0F,
                                                 std::string_view features = {},
-                                                const VerticalFit& fit = {});
+                                                const VerticalFit& fit = {},
+                                                std::span<const FontRange> fonts = {});
 
 }  // namespace plum

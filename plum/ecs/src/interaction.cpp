@@ -11,6 +11,7 @@
 #include <tuple>
 #include <utility>
 
+#include "text_spans.hpp"
 #include "plum/core/file.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -88,9 +89,10 @@ std::optional<VisualArea> textArea(const TextVisual& text, const IRenderer& rend
   if (font == nullptr || text.text.empty()) {
     return std::nullopt;
   }
-  const FontMetrics& m = font->metrics();
+  const std::vector<FontRange> fonts = detail::spanFonts(text, renderer);
+  const FontMetrics m = lineMetrics(*font, fonts);
   const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
-  const std::vector<TextLine> lines = wrapLines(*font, text.text, text.size, 0.0F, text.features);
+  const std::vector<TextLine> lines = wrapLines(*font, text.text, text.size, 0.0F, text.features, fonts);
   float width = 0.0F;
   for (const TextLine& line : lines) {
     width = std::max(width, line.width);

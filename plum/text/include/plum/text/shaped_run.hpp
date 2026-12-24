@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -10,13 +11,25 @@
 
 namespace plum {
 
+class SlugFont;
+
+/// Another font for the bytes [begin, end) of a text. The font is not kept alive.
+struct FontRange {
+  std::uint32_t begin{};
+  std::uint32_t end{};
+  SlugFont* font{};
+};
+
+/// The parts of `fonts` in the bytes [start, end) of the text, counted from `start`.
+[[nodiscard]] std::vector<FontRange> fontsWithin(std::span<const FontRange> fonts, std::size_t start, std::size_t end);
+
 /// One positioned glyph of shaped text. Units are em; y is up.
 struct ShapedGlyph {
   std::uint32_t glyph{};    // glyph index in the font (not a code point)
   std::uint32_t cluster{};  // byte offset of the first character this glyph came from
   float advance{};          // pen movement after the glyph
   glm::vec2 offset{0.0F};   // drawn at pen + offset
-  std::uint8_t font{};      // 0: the shaped font; n: its fallback n - 1 (SlugFont::chainFont)
+  std::uint8_t font{};      // 0: the shaped font, else a fallback or a range's (SlugFont::glyphFont)
   bool rtl{false};          // from a right-to-left run
 };
 

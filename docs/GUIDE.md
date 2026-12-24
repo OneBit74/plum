@@ -1410,7 +1410,7 @@ baseline sits below the rect's top-left corner. Holds its font alive.
 | `features` | `std::string` | empty | OpenType features, comma-separated: `"tnum"` (equal-width digits), `"-calt"` (no contextual alternates), `"ss01"`... |
 | `align` | `TextAlign` | `Start` | `Start`, `Left`, `Center`, `Right`, `End`. `Start`/`End` follow the paragraph direction, so right-to-left text aligns right by default. Places each line inside the `LayoutRect`, or around the pen when not laid out. |
 | `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width, [where the text allows it](#line-breaking). Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
-| `spans` | `std::vector<TextSpan>` | empty | Parts with their own color or underlined, see below. |
+| `spans` | `std::vector<TextSpan>` | empty | Parts with their own color, underline or font, see below. |
 
 A `TextSpan` gives a part of the text its own look; the text still wraps as one paragraph:
 
@@ -1425,11 +1425,17 @@ label.set<TextVisual>({.text = "Press Save to keep it", .wrap = true,
 | `color` | optional color | unset | The part's color; unset, the text's. |
 | `role` | optional `ThemeColor` | unset | A color of the theme instead of `color`; follows a theme change. |
 | `underline` | `bool` | `false` | A line under the part, in the part's color. |
+| `fontPath` | `std::string` | empty | The part's font file, loaded like the text's. |
+| `font` | `FontHandle` | empty | The part's font when `fontPath` is empty. With neither, the text's font. |
 
-Where spans overlap, the last one that sets a color counts. Spans change neither the size of
-the text nor its shaping: a ligature has the color of its first character. Changing `text`
-leaves the spans where they are, so set both. Without the ECS, `Text::colors` colors parts of
-one `drawText`.
+Where spans overlap, the last one that sets a color counts, and the last one that sets a font.
+Colors and underlines change neither the size of the text nor its shaping: a ligature has the
+color of its first character. A part in another font has the text's `size`; characters its
+font lacks come from the text's font. No line ends where only the font changes, and all lines
+are as high as the highest font needs. Bold and italic are fonts of their own.
+
+Changing `text` leaves the spans where they are, so set both. Without the ECS, `Text::colors`
+and `Text::fonts` do the same for one `drawText`.
 
 #### `PathVisual`
 

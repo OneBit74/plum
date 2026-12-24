@@ -523,12 +523,20 @@ class BgfxRenderer : public IRenderer {
     const float scale = minScale(text.transform) * current().contentScale;
     // Text that is only moved is fitted to the pixel rows. Zoomed and turned text stays
     // exact: fitted, it would wobble while the zoom or the angle changes.
+    std::vector<FontRange> ranges;
+    for (const TextFontRange& range : text.fonts) {
+      if (indexOf(range.font) < fonts_.size() && fonts_[indexOf(range.font)].font != nullptr) {
+        ranges.push_back({range.begin, range.end, fonts_[indexOf(range.font)].font.get()});
+      } else {
+        warnOnce("part of a text with an unknown or removed font drawn in the text's font");
+      }
+    }
     const VerticalFit fit = isTranslation(text.transform)
                                 ? fitVertically(font.metrics(), text.size, current().contentScale, text.transform[2][1])
                                 : VerticalFit{};
-    std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position, text.size, scale, text.features, fit);
+    std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position, text.size, scale, text.features, fit, ranges);
     if (text.colors.empty()) {
-      addColored(font, glyphs, text, text.color, scale);
+      addColored(font, glyphs, ranges, text, text.color, scale);
       return;
     }
     // One submission per stretch of glyphs of one color; equal materials join again in the batch.
@@ -539,7 +547,7 @@ class BgfxRenderer : public IRenderer {
       while (end < glyphs.size() && colorAt(text, glyphs[end].cluster) == color) {
         ++end;
       }
-      addColored(font, std::span{glyphs}.subspan(first, end - first), text, color, scale);
+      addColored(font, std::span{glyphs}.subspan(first, end - first), ranges, text, color, scale);
       first = end;
     }
   }
@@ -555,23 +563,23 @@ class BgfxRenderer : public IRenderer {
   }
 
   // Glyphs of `text`, laid out with `font`, in one color.
-  void addColored(SlugFont& font, std::span<GlyphQuad> glyphs, const Text& text, const glm::vec4& color, float scale) {
+  void addColored(SlugFont& font, std::span<GlyphQuad> glyphs, std::span<const FontRange> ranges, const Text& text, const glm::vec4& color, float scale) {
     // Darkening fades with the size on screen, so it applies while zooming as well.
     const float darkening = std::clamp(
         stemDarkening(text.size * scale) + (blending_ == ColorBlending::Linear ? linearBlendingWeight(color) : 0.0F), -1.0F, 1.0F);
     for (GlyphQuad& quad : glyphs) {
       quad.darkening = darkening;
     }
-    if (font.fallbacks().empty()) {
+    if (font.fallbacks().empty() && ranges.empty()) {
       list().addGlyphs(glyphs, color, text.layer, text.z,
                        static_cast<MaterialId>(kFirstFontMaterial + indexOf(text.font)), text.transform,
                        text.clip, text.stack, text.clipId);
       return;
     }
-    // Fallback glyphs live in their own font's textures: one submission per font.
+    // Glyphs of fallbacks and ranges live in their own font's textures: one submission per font.
     std::vector<GlyphQuad> group;
-    const std::size_t chained = std::min<std::size_t>(font.fallbacks().size(), 254);  // as shaping uses them
-    for (std::size_t i = 0; i <= chained; ++i) {
+    const std::size_t last = std::min<std::size_t>(font.fallbacks().size() + ranges.size(), 255);  // as shaping uses them
+    for (std::size_t i = 0; i <= last; ++i) {
       const auto index = static_cast<std::uint8_t>(i);
       group.clear();
       for (const GlyphQuad& quad : glyphs) {
@@ -582,7 +590,7 @@ class BgfxRenderer : public IRenderer {
       if (group.empty()) {
         continue;
       }
-      const std::optional<FontId> id = index == 0 ? std::optional<FontId>{text.font} : idOf(font.chainFont(index));
+      const std::optional<FontId> id = index == 0 ? std::optional<FontId>{text.font} : idOf(font.glyphFont(index, ranges));
       if (!id) {
         warnOnce("fallback font not added to the renderer; its glyphs are skipped");
         continue;

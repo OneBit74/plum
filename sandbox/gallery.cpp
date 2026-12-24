@@ -388,8 +388,8 @@ void textPage(flecs::entity tabs) {
             kTextSize)
       .ensure<TextVisual>()
       .wrap = true;
-  // Parts of one text with their own color and underline (TextSpan): they wrap with it.
-  const std::string styled = "Parts of a text: colored, underlined, both at once.";
+  // Parts of one text with their own color, underline and font (TextSpan): they wrap with it.
+  const std::string styled = "Parts of a text: colored, underlined, both at once, 1234 in another font.";
   const auto part = [&styled](std::string_view words, std::optional<ThemeColor> role, bool underline) {
     const auto begin = static_cast<std::uint32_t>(styled.find(words));
     return TextSpan{.begin = begin, .end = begin + static_cast<std::uint32_t>(words.size()), .role = role, .underline = underline};
@@ -397,7 +397,8 @@ void textPage(flecs::entity tabs) {
   TextVisual& parts = makeLabel(narrow, styled, kTextSize).set<Anchor>({"StyledText"}).ensure<TextVisual>();
   parts.wrap = true;
   parts.spans = {part("colored", ThemeColor::Accent, false), part("underlined", std::nullopt, true),
-                 part("both at once", ThemeColor::Accent, true)};
+                 part("both at once", ThemeColor::Accent, true), part("1234", std::nullopt, false)};
+  parts.spans.back().fontPath = "fonts/NotoSansArabic-Regular.ttf";  // it has other digits than Inter
   spawn(narrow, ResizeHandle{.min = {90.0F, 0.0F}, .max = {250.0F, 0.0F}})
       .observe<DragEnd>([narrow](DragEnd&) { report("wrapped text %.0f wide", narrow.get<LayoutRect>().size.x); });
   // Small sizes: fitted to the screen's pixel rows, most visible at 1x (PLUM_CONTENT_SCALE=1).

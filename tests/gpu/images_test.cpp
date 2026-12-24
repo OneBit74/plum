@@ -183,6 +183,23 @@ TEST_F(ImagesGpuTest, PartsOfATextHaveTheirOwnColors) {
   EXPECT_GT(bars[3].g, 250);
 }
 
+TEST_F(ImagesGpuTest, PartsOfATextHaveTheirOwnFonts) {
+  const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  const FontId inter = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "Inter-Regular.ttf"}));
+  const FontId other = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "NotoSansArabic-Regular.ttf"}));  // has digits
+  const auto draw = [&](FontId font, std::vector<TextFontRange> parts) {
+    return capture({}, [&] {
+      renderer->drawText({.font = font, .utf8 = "247", .position = {20, 80}, .size = 40, .color = {1, 1, 1, 1}, .fonts = parts});
+    });
+  };
+  const Screenshot plain = draw(inter, {});
+  const Screenshot whole = draw(inter, {{.begin = 0, .end = 3, .font = other}});
+  EXPECT_NE(whole.rgba, plain.rgba);
+  EXPECT_NE(draw(inter, {{.begin = 1, .end = 2, .font = other}}).rgba, whole.rgba);
+  // An unknown font: the text's.
+  EXPECT_EQ(draw(inter, {{.begin = 0, .end = 3, .font = static_cast<FontId>(9999)}}).rgba, plain.rgba);
+}
+
 // What the renderer itself does (the caches call it when the last handle goes).
 TEST_F(ImagesGpuTest, ARemovedFontDrawsWhatIsQueuedAndThenNothing) {
   const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";

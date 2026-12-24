@@ -99,8 +99,11 @@ class SlugFont {
   /// A soft hyphen (U+00AD) shows only as the last character: where a line was broken at it.
   /// Results are cached per string and features; the shared pointer stays valid however
   /// the cache changes.
-  [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8,
-                                                       std::string_view features = {});
+  /// `fonts`: parts in other fonts (the last one over a character counts), which still belong
+  /// to one line: direction and line breaks come from all of it. A character such a font lacks
+  /// comes from this font and its fallbacks.
+  [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8, std::string_view features = {},
+                                                       std::span<const FontRange> fonts = {});
   /// Hits and misses of shape()'s cache since the font was made or the last reset.
   [[nodiscard]] ShapeCacheStats shapeCacheStats() const;
   void resetShapeCacheStats();
@@ -113,6 +116,9 @@ class SlugFont {
   [[nodiscard]] const std::vector<std::shared_ptr<SlugFont>>& fallbacks() const;
   /// Font `index` of the chain: 0 = this font, n = fallbacks()[n - 1] (null if none).
   [[nodiscard]] SlugFont* chainFont(std::uint8_t index);
+  /// The font of a ShapedGlyph::font from shape() with the same `fonts`: behind the chain come
+  /// the ranges' (null if there is none).
+  [[nodiscard]] SlugFont* glyphFont(std::uint8_t index, std::span<const FontRange> fonts);
   /// Whether this font itself has a glyph for the code point (not counting fallbacks).
   [[nodiscard]] bool hasGlyph(char32_t codepoint) const;
 

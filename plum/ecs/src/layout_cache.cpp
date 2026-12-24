@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "text_spans.hpp"
 #include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
@@ -30,6 +31,7 @@ struct LayoutInputs {
   std::string text;
   float textSize{0.0F};
   FontId textFont{kNoFont};
+  std::vector<detail::SpanFont> spanFonts;
   std::string textFeatures;
   bool wrap{false};
   std::optional<glm::vec2> imageSize;
@@ -83,7 +85,8 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
   }
   if (in.hasText != (text != nullptr) ||
       (text != nullptr && (in.text != text->text || in.textSize != text->size || in.textFont != text->font.id() ||
-                           in.textFeatures != text->features || in.wrap != text->wrap))) {
+                           in.textFeatures != text->features || in.wrap != text->wrap ||
+                           !detail::sameSpanFonts(in.spanFonts, text->spans)))) {
     return false;
   }
   if (in.imageSize.has_value() != (image != nullptr) || (image != nullptr && *in.imageSize != image->size)) {
@@ -116,6 +119,11 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
     in.text = text->text;
     in.textSize = text->size;
     in.textFont = text->font.id();
+    for (const TextSpan& span : text->spans) {
+      if (span.font) {
+        in.spanFonts.push_back({span.begin, span.end, span.font.id()});
+      }
+    }
     in.textFeatures = text->features;
     in.wrap = text->wrap;
   }

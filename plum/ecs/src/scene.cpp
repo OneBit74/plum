@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/scene.hpp"
 
+#include "text_spans.hpp"
 #include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/frames.hpp"
@@ -581,20 +582,22 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
       return;
     }
   }
-  const FontMetrics& m = font->metrics();
+  const std::vector<FontRange> fonts = detail::spanFonts(text, renderer);
+  const FontMetrics m = lineMetrics(*font, fonts);
   const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
   const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;
   const float top = rect != nullptr ? m.ascender * text.size : 0.0F;
   const std::vector<TextLine> lines =
-      wrapLines(*font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features);
+      wrapLines(*font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features, fonts);
   const std::vector<TextColorRange> colors = spanColors(text, theme);
   std::vector<TextColorRange> inLine;
+  std::vector<TextFontRange> fontsInLine;
   for (std::size_t i = 0; i < lines.size(); ++i) {
     // Without the spaces a wrap broke after: they do not count for alignment, and drawn in
     // right-to-left text they would stand left of the line and push it to the right.
     const std::string_view visible =
         withoutTrailingSpaces(std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start));
-    const auto run = font->shape(visible, text.features);
+    const auto run = font->shape(visible, text.features, fontsWithin(fonts, lines[i].start, lines[i].start + visible.size()));
     const glm::vec2 pen{alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size),
                         top + (static_cast<float>(i) * lineHeight)};
     inLine.clear();
@@ -607,7 +610,15 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
                           .color = range.color});
       }
     }
-    renderer.drawText({.font = text.font.id(), .utf8 = visible, .position = pen, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .colors = inLine});
+    fontsInLine.clear();
+    for (const TextSpan& span : text.spans) {
+      const std::size_t from = std::max<std::size_t>(span.begin, lines[i].start);
+      const std::size_t to = std::min<std::size_t>(span.end, lines[i].start + visible.size());
+      if (from < to && span.font && renderer.font(span.font.id()) != nullptr) {
+        fontsInLine.push_back({.begin = static_cast<std::uint32_t>(from - lines[i].start), .end = static_cast<std::uint32_t>(to - lines[i].start), .font = span.font.id()});
+      }
+    }
+    renderer.drawText({.font = text.font.id(), .utf8 = visible, .position = pen, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .colors = inLine, .fonts = fontsInLine});
     if (!text.spans.empty()) {
       underlineSpans(text, colors, color, *run, lines[i].start, visible.size(), pen,
                      {.layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id},
@@ -868,7 +879,14 @@ void registerSceneComponents(const flecs::world& world) {
   world.component<FontAssets>();
   world.observer<TextVisual>("ResolveTextFont")
       .event(flecs::OnSet)
-      .each([](flecs::entity entity, TextVisual& text) { resolveFont(entity, text.fontPath, text.font); });
+      .each([](flecs::entity entity, TextVisual& text) {
+        resolveFont(entity, text.fontPath, text.font);
+        for (TextSpan& span : text.spans) {
+          if (!span.fontPath.empty()) {  // else the text's font, not the default one
+            resolveFont(entity, span.fontPath, span.font);
+          }
+        }
+      });
   world.observer<TextField>("ResolveTextFieldFont")
       .event(flecs::OnSet)
       .each([](flecs::entity entity, TextField& field) { resolveFont(entity, field.fontPath, field.font); });

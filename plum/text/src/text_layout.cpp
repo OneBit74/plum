@@ -60,15 +60,29 @@ float linearBlendingWeight(const glm::vec4& color) {
   return glm::mix(kLinearWeightDark, kLinearWeightLight, lightness);
 }
 
+FontMetrics lineMetrics(const SlugFont& font, std::span<const FontRange> fonts) {
+  FontMetrics m = font.metrics();
+  for (const FontRange& range : fonts) {
+    if (range.font != nullptr) {
+      const FontMetrics& other = range.font->metrics();
+      m.ascender = std::max(m.ascender, other.ascender);
+      m.descender = std::min(m.descender, other.descender);
+      m.lineGap = std::max(m.lineGap, other.lineGap);
+    }
+  }
+  return m;
+}
+
 TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm,
-                        std::string_view features) {
-  const FontMetrics& m = font.metrics();
+                        std::string_view features, std::span<const FontRange> fonts) {
+  const FontMetrics m = lineMetrics(font, fonts);
   TextMetrics metrics;
   metrics.lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
   metrics.ascent = m.ascender * pixelsPerEm;
   std::size_t lines = 0;
   forEachLine(utf8, [&](std::string_view line, std::size_t) {
-    metrics.width = std::max(metrics.width, font.shape(line, features)->width * pixelsPerEm);
+    const auto start = static_cast<std::size_t>(line.data() - utf8.data());
+    metrics.width = std::max(metrics.width, font.shape(line, features, fontsWithin(fonts, start, start + line.size()))->width * pixelsPerEm);
     ++lines;
   });
   metrics.height = static_cast<float>(lines) * metrics.lineHeight;
@@ -77,22 +91,23 @@ TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm
 
 std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::vec2 origin,
                                   float pixelsPerEm, float minScale, std::string_view features,
-                                  const VerticalFit& fit) {
+                                  const VerticalFit& fit, std::span<const FontRange> fonts) {
   std::vector<GlyphQuad> quads;
   if (pixelsPerEm <= 0.0F || minScale <= 0.0F) {
     return quads;  // nothing visible (or a degenerate transform)
   }
-  const FontMetrics& m = font.metrics();
+  const FontMetrics m = lineMetrics(font, fonts);
   const float lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
   const float heightPerEm = pixelsPerEm * fit.stretch;
   const float dilationEm = kGlyphDilationPixels / (pixelsPerEm * minScale);
 
   forEachLine(utf8, [&](std::string_view line, std::size_t index) {
-    const auto run = font.shape(line, features);
     const auto lineStart = static_cast<std::uint32_t>(line.data() - utf8.data());
+    const std::vector<FontRange> ranges = fontsWithin(fonts, lineStart, lineStart + line.size());
+    const auto run = font.shape(line, features, ranges);
     glm::vec2 pen{origin.x, fitBaseline(origin.y + (static_cast<float>(index) * lineHeight), fit)};
     for (const ShapedGlyph& shaped : run->glyphs) {
-      SlugFont* source = font.chainFont(shaped.font);
+      SlugFont* source = font.glyphFont(shaped.font, ranges);
       const SlugGlyph* glyph = source != nullptr ? source->data().findGlyph(shaped.glyph) : nullptr;
       if (glyph != nullptr && !glyph->empty) {
         const glm::vec4& b = glyph->bounds;
@@ -106,6 +121,10 @@ std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::ve
         quad.screenMax = {at.x + (quad.emMax.x * pixelsPerEm), at.y - (quad.emMin.y * heightPerEm)};
         quad.glyph = glyph;
         quad.font = shaped.font;
+        if (const std::size_t chain = 1 + std::min<std::size_t>(font.fallbacks().size(), 254); shaped.font >= chain) {
+          // Counted in the whole text's ranges, not in this line's.
+          quad.font = static_cast<std::uint8_t>(chain + static_cast<std::size_t>(std::ranges::find(fonts, source, &FontRange::font) - fonts.begin()));
+        }
         quad.cluster = lineStart + shaped.cluster;
         quads.push_back(quad);
       }

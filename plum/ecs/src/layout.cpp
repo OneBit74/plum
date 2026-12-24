@@ -8,6 +8,7 @@
 #include <span>
 #include <vector>
 
+#include "text_spans.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
@@ -773,7 +774,8 @@ class Layouter {
       return {};
     }
     // Shaped like drawing; builds the glyphs it needs (measures real glyphs, not .notdef).
-    const TextMetrics metrics = measureText(*font, text.text, text.size, text.features);
+    const std::vector<FontRange> fonts = detail::spanFonts(text, renderer_, &node.transient);
+    const TextMetrics metrics = measureText(*font, text.text, text.size, text.features, fonts);
     const glm::vec2 natural{metrics.width, metrics.height};
     if (!text.wrap) {
       return {.size = natural, .minimum = natural};
@@ -781,10 +783,10 @@ class Layouter {
     node.wraps = true;
     // It can get as narrow as its widest word; with a width from the last arrange pass, its
     // height is that of the wrapped lines.
-    Needs needs{.size = natural, .minimum = {narrowestWrap(*font, text.text, text.size, text.features), natural.y}};
+    Needs needs{.size = natural, .minimum = {narrowestWrap(*font, text.text, text.size, text.features, fonts), natural.y}};
     if (pass_ == 1) {
       const float width = std::max(node.trialWidth, needs.minimum.x);
-      const auto lines = wrapLines(*font, text.text, text.size, width, text.features);
+      const auto lines = wrapLines(*font, text.text, text.size, width, text.features, fonts);
       needs.size = {std::min(width, metrics.width), static_cast<float>(lines.size()) * metrics.lineHeight};
       needs.minimum.y = needs.size.y;
     }

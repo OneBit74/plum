@@ -129,4 +129,16 @@ std::vector<glm::vec2> ShapedRun::spans(std::size_t from, std::size_t to) const 
   return merged;
 }
 
+std::vector<FontRange> fontsWithin(std::span<const FontRange> fonts, std::size_t start, std::size_t end) {
+  std::vector<FontRange> within;
+  for (const FontRange& range : fonts) {
+    const std::size_t from = std::max<std::size_t>(range.begin, start);
+    const std::size_t to = std::min<std::size_t>(range.end, end);
+    if (from < to && range.font != nullptr) {
+      within.push_back({static_cast<std::uint32_t>(from - start), static_cast<std::uint32_t>(to - start), range.font});
+    }
+  }
+  return within;
+}
+
 }  // namespace plum

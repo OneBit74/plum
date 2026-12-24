@@ -402,6 +402,88 @@ TEST_F(FallbackTest, ChangingTheChainReshapes) {
   EXPECT_EQ(font->shape(shin)->glyphs[0].glyph, 0U);  // .notdef again
 }
 
+// --- Parts in other fonts ---
+
+// The Arabic font has digits and spaces of other widths than Inter, but no Latin letters.
+class FontRangeTest : public TextLayoutTest {
+ protected:
+  static std::unique_ptr<plum::SlugFont> load(const char* name) {
+    return std::make_unique<plum::SlugFont>(plum::FontFace{kFonts / name});
+  }
+  [[nodiscard]] plum::FontRange part(std::uint32_t begin, std::uint32_t end) const { return {begin, end, other.get()}; }
+  std::unique_ptr<plum::SlugFont> other = load("NotoSansArabic-Regular.ttf");
+};
+
+TEST_F(FontRangeTest, APartIsShapedInItsFontSpacesIncluded) {
+  const std::vector parts{part(2, 5)};  // "1 2"
+  const auto run = font->shape("a 1 2 d", {}, parts);
+  ASSERT_EQ(run->glyphs.size(), 7U);
+  for (const plum::ShapedGlyph& g : run->glyphs) {
+    const bool inside = g.cluster >= 2 && g.cluster < 5;
+    EXPECT_EQ(font->glyphFont(g.font, parts), inside ? other.get() : font.get()) << g.cluster;
+  }
+  EXPECT_FLOAT_EQ(run->width, font->shape("a ")->width + other->shape("1 2")->width + font->shape(" d")->width);
+  EXPECT_NE(run->width, font->shape("a 1 2 d")->width) << "the plain text is kept apart";
+}
+
+TEST_F(FontRangeTest, NoLineEndsWhereOnlyTheFontChanges) {
+  // The number and the letter behind it, one word, stay together.
+  const std::string text = "Hello 1234m more";
+  const std::vector parts{part(6, 10)};
+  const float upToNumber = font->shape("Hello ")->width + other->shape("1234")->width;
+  const auto lines = plum::wrapLines(*font, text, 20.0F, (upToNumber * 20.0F) + 1.0F, {}, parts);
+  ASSERT_GE(lines.size(), 2U);
+  EXPECT_EQ(lines[0].end, 6U);
+  EXPECT_FLOAT_EQ(plum::narrowestWrap(*font, "a 1234m b", 20.0F, {}, std::vector{part(2, 6)}),
+                  (other->shape("1234")->width + font->shape("m")->width) * 20.0F);
+}
+
+TEST_F(FontRangeTest, ARightToLeftPhraseAcrossTwoFontsKeepsItsOrder) {
+  // shalom olam, the second word in a font of its own: it still stands left of the first.
+  const auto first = load("NotoSansHebrew-Regular.ttf");
+  const auto second = load("NotoSansHebrew-Regular.ttf");
+  const std::string text = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D";
+  const auto run = first->shape(text, {}, std::vector{plum::FontRange{9, 17, second.get()}});
+  EXPECT_TRUE(run->rtl);
+  EXPECT_EQ(run->glyphs.front().cluster, 15U);  // the last letter is leftmost
+  EXPECT_EQ(run->glyphs.back().cluster, 0U);
+  EXPECT_LT(run->caretAt(10), run->caretAt(2));
+}
+
+TEST_F(FontRangeTest, CharactersThePartsFontLacksComeFromTheTexts) {
+  const auto hebrew = load("NotoSansHebrew-Regular.ttf");
+  const std::vector parts{plum::FontRange{0, 2, hebrew.get()}};
+  const auto run = font->shape("ab", {}, parts);
+  EXPECT_EQ(font->glyphFont(run->glyphs[0].font, parts), font.get());
+  EXPECT_NE(run->glyphs[0].glyph, 0U);
+}
+
+TEST_F(FontRangeTest, TheLastPartWinsAndThePartsAreCountedPerLine) {
+  const auto third = load("Inter-Regular.otf");
+  const std::vector parts{part(0, 5), plum::FontRange{3, 5, third.get()}};
+  const auto quads = plum::layoutText(*font, "12\n34", {0, 0}, 20.0F, 1.0F, {}, {}, parts);
+  ASSERT_EQ(quads.size(), 4U);
+  EXPECT_EQ(font->glyphFont(quads[0].font, parts), other.get());
+  EXPECT_EQ(font->glyphFont(quads[2].font, parts), third.get());
+  EXPECT_EQ(font->glyphFont(quads[3].font, parts), third.get());
+}
+
+TEST_F(FontRangeTest, AReloadedFontShapesItsPartsAnew) {
+  const std::vector parts{part(0, 1)};
+  EXPECT_FLOAT_EQ(font->shape("7", {}, parts)->width, other->shape("7")->width);
+  other->reload(plum::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"});  // no digits
+  EXPECT_FLOAT_EQ(font->shape("7", {}, parts)->width, font->shape("7")->width);
+}
+
+TEST_F(FontRangeTest, LinesAreAsHighAsTheHighestFontNeeds) {
+  const std::vector parts{part(0, 1)};
+  const plum::FontMetrics both = plum::lineMetrics(*font, parts);
+  EXPECT_EQ(both.ascender, std::max(font->metrics().ascender, other->metrics().ascender));
+  EXPECT_EQ(both.descender, std::min(font->metrics().descender, other->metrics().descender));
+  const plum::TextMetrics m = plum::measureText(*font, "a\nb", 20.0F, {}, parts);
+  EXPECT_FLOAT_EQ(m.height, 2.0F * (both.ascender - both.descender + both.lineGap) * 20.0F);
+}
+
 // --- Bidi (right-to-left text) ---
 
 // Hebrew words, UTF-8.

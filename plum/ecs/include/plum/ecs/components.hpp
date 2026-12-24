@@ -181,6 +181,8 @@ struct TextSpan {
   std::optional<glm::vec4> color{};  // straight alpha; unset: the text's
   std::optional<ThemeColor> role{};  // the theme's color, instead of `color`
   bool underline{false};             // in the part's color
+  std::string fontPath{};            // loaded like TextVisual::fontPath; empty: `font`
+  FontHandle font{};                 // empty: the text's; characters it lacks come from the text's
 };
 
 /// Text whose pen starts on the baseline at the entity's origin.
@@ -200,8 +202,8 @@ struct TextVisual {
   /// Laid out only: break lines to fit the rect's width (at spaces; overlong words split).
   /// Layout then sizes the text by its wrapped height; its minimum width is its widest word.
   bool wrap{false};
-  /// Parts in other colors or underlined. They change neither shaping nor layout. Changing
-  /// `text` leaves them where they are: set both.
+  /// Parts in other colors or fonts, or underlined; the text wraps as one paragraph with them.
+  /// Changing `text` leaves them where they are: set both.
   std::vector<TextSpan> spans{};
 };
 

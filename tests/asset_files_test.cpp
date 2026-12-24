@@ -22,6 +22,7 @@
 #include "plum/assets/image_cache.hpp"
 #include "plum/dev/asset_files.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
@@ -259,6 +260,20 @@ TEST_F(AssetFilesTest, FontsWithAFallbackShapeAnewWhenItChanges) {
   EXPECT_EQ(liveFonts.size(), 2U);
 }
 
+TEST_F(AssetFilesTest, APartOfATextHasItsOwnFontFile) {
+  put("fonts/NotoSansCJK-Regular.otf", "fonts/part.ttf");
+  const FontHandle text = fonts->load("fonts/text.ttf");
+  const flecs::world world;
+  registerSceneComponents(world);
+  registerFontAssets(world, *fonts, "fonts/text.ttf");
+  const flecs::entity label = world.entity().set<TextVisual>(
+      {.text = "one two", .spans = {{.begin = 0, .end = 3, .fontPath = "fonts/part.ttf"}, {.begin = 4, .end = 7, .underline = true}}});
+  const TextVisual& visual = label.get<TextVisual>();
+  EXPECT_EQ(visual.font, text);
+  EXPECT_EQ(visual.spans[0].font, fonts->load("fonts/part.ttf"));
+  EXPECT_FALSE(visual.spans[1].font) << "a part without a font has the text's, not the default";
+}
+
 TEST_F(AssetFilesTest, AFontThatCannotBeReadAgainStays) {
   const FontHandle text = fonts->load("fonts/text.ttf");
   const FontId before = text.id();
@@ -340,6 +355,27 @@ TEST_F(AssetWatchTest, AChangedImageIsLaidOutAndDrawnAnew) {
   EXPECT_THAT(drawn, ElementsAre(_, _));
   EXPECT_THAT(drawn, Not(Contains(old)));
   EXPECT_THAT(settle(), IsEmpty()) << "once";
+}
+
+TEST_F(AssetWatchTest, ATextIsLaidOutAnewWhenTheFontOfAPartChanges) {
+  put("fonts/NotoSansArabic-Regular.ttf", "fonts/part.ttf");  // has digits, of other widths
+  const flecs::entity text = spawn(root, TextVisual{.text = "1234 is a number", .size = 20}, LayoutItem{});
+  frame();
+  const float plain = text.get<LayoutRect>().size.x;
+  text.ensure<TextVisual>().spans = {{.begin = 0, .end = 4, .fontPath = "fonts/part.ttf"}};
+  text.modified<TextVisual>();
+  frame();
+  const float styled = text.get<LayoutRect>().size.x;
+  EXPECT_NE(styled, plain);
+  text.ensure<TextVisual>().spans[0].color = glm::vec4{1, 0, 0, 1};
+  text.modified<TextVisual>();
+  frame();
+  EXPECT_EQ(text.get<LayoutRect>().size.x, styled);
+  watch();
+  put("fonts/Inter-Regular.ttf", "fonts/part.ttf");
+  EXPECT_THAT(next(), ElementsAre("fonts/part.ttf"));
+  frame();
+  EXPECT_FLOAT_EQ(text.get<LayoutRect>().size.x, plain) << "the part's file is the text's font now";
 }
 
 TEST_F(AssetWatchTest, AChangedFontIsLaidOutAnew) {

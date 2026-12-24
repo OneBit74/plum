@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -264,13 +265,17 @@ struct Item {
 // it: the first of all). Spaces join a run only between two characters of it (else they stay
 // with the first font: a space between a right-to-left word and Latin text must not move to
 // the RTL run's far end); combining marks stay with their base.
+// `wanted`: per character the font of a range that covers it, which goes first (also for
+// spaces, whose width differs in monospaced fonts); -1: none.
 template <typename Has>
-std::vector<int> chooseFonts(std::u32string_view codepoints, int fonts, const Has& has) {
+std::vector<int> chooseFonts(std::u32string_view codepoints, int fonts, const std::vector<int>& wanted, const Has& has) {
   constexpr int kNeutral = -1;
   std::vector<int> fontOf(codepoints.size(), 0);
   for (std::size_t i = 0; i < codepoints.size(); ++i) {
     const char32_t c = codepoints[i];
-    if (c == U' ') {
+    if (!wanted.empty() && wanted[i] >= 0 && has(wanted[i], c)) {
+      fontOf[i] = wanted[i];
+    } else if (c == U' ') {
       fontOf[i] = kNeutral;
     } else if (Shaper::isMark(c) && i > 0 && fontOf[i - 1] >= 0 && has(fontOf[i - 1], c)) {
       fontOf[i] = fontOf[i - 1];
@@ -301,6 +306,10 @@ std::vector<int> chooseFonts(std::u32string_view codepoints, int fonts, const Ha
   return fontOf;
 }
 
+std::size_t utf8Length(char32_t c) { return c < 0x80 ? 1 : c < 0x800 ? 2
+                                                       : c < 0x10000 ? 3
+                                                                     : 4; }
+
 // Items of one font and one level each, in logical order; `end` and `start` in UTF-8 bytes.
 std::vector<Item> splitItems(std::u32string_view codepoints, const std::vector<int>& fontOf,
                              const std::vector<std::uint8_t>& levels) {
@@ -308,7 +317,7 @@ std::vector<Item> splitItems(std::u32string_view codepoints, const std::vector<i
   std::size_t byte = 0;
   for (std::size_t i = 0; i < codepoints.size(); ++i) {
     const char32_t c = codepoints[i];
-    const std::size_t length = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    const std::size_t length = utf8Length(c);
     const auto font = static_cast<std::uint8_t>(fontOf[i]);
     if (!items.empty() && items.back().font == font && items.back().level == levels[i]) {
       items.back().end = byte + length;
@@ -452,6 +461,10 @@ struct SlugFont::Impl {
   Shaper shaper;  // reads face's bytes, so declared after face (destroyed before it)
   std::unordered_map<std::string, std::shared_ptr<const ShapedRun>> runs;
   std::vector<std::shared_ptr<SlugFont>> fallbacks;
+  // Names this font in the keys of other fonts' runs (FontRange): never used twice, and
+  // another one after reload(). Fonts are used by one thread at a time, but not all by the same.
+  std::uint64_t identity{nextIdentity.fetch_add(1, std::memory_order_relaxed)};
+  static inline std::atomic<std::uint64_t> nextIdentity{1};
   std::uint64_t version{1};
   std::uint64_t shapeHits{};
   std::uint64_t shapeMisses{};
@@ -514,10 +527,22 @@ void SlugFont::resetShapeCacheStats() {
 
 bool SlugFont::ensureGlyphs(std::string_view utf8) { return ensureGlyphs(decodeUtf8(utf8)); }
 
-std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::string_view features) {
+std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::string_view features,
+                                                 std::span<const FontRange> ranges) {
   Impl& impl = *impl_;
-  // Key: features, a separator that cannot occur in either, then the text.
-  std::string key{features};
+  // Key: the ranges if any (behind a byte no features start with), the features, a separator
+  // that cannot occur in either, then the text.
+  std::string key;
+  if (!ranges.empty()) {
+    key += '\x01';
+    const auto add = [&key](std::uint64_t value) { key.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+    add(ranges.size());
+    for (const FontRange& range : ranges) {
+      add((std::uint64_t{range.begin} << 32U) | range.end);
+      add(range.font != nullptr ? range.font->impl_->identity : 0);
+    }
+  }
+  key += features;
   key += '\0';
   key += utf8;
   if (const auto it = impl.runs.find(key); it != impl.runs.end()) {
@@ -544,8 +569,27 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
 
   const std::u32string codepoints = decodeUtf8(shown);
   const int fonts = 1 + static_cast<int>(std::min<std::size_t>(impl.fallbacks.size(), 254));
-  const std::vector<int> fontOf = chooseFonts(codepoints, fonts, [this](int font, char32_t c) {
-    return chainFont(static_cast<std::uint8_t>(font))->hasGlyph(c);
+  std::vector<int> wanted;
+  if (!ranges.empty()) {
+    wanted.reserve(codepoints.size());
+    std::size_t byte = 0;
+    for (const char32_t c : codepoints) {
+      const auto last = std::ranges::find_if(ranges.rbegin(), ranges.rend(), [byte](const FontRange& range) {
+        return range.font != nullptr && byte >= range.begin && byte < range.end;
+      });
+      // By the font's first range: neighbouring ranges of one font are shaped together.
+      int index = -1;
+      if (last != ranges.rend()) {
+        index = last->font == this
+                    ? 0
+                    : fonts + static_cast<int>(std::ranges::find(ranges, last->font, &FontRange::font) - ranges.begin());
+      }
+      wanted.push_back(index <= 255 ? index : -1);
+      byte += utf8Length(c);
+    }
+  }
+  const std::vector<int> fontOf = chooseFonts(codepoints, fonts, wanted, [&](int font, char32_t c) {
+    return glyphFont(static_cast<std::uint8_t>(font), ranges)->hasGlyph(c);
   });
   // Bidi: direction runs (right-to-left words, numbers inside them...).
   bool rtlParagraph = false;
@@ -557,12 +601,12 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
     items.push_back({0, shown.size(), 0, 0});
   }
   for (const Item& item : items) {
-    SlugFont& font = *chainFont(item.font);
+    SlugFont& font = *glyphFont(item.font, ranges);
     font.impl_->shaper.shapeItem(shown, item.start, item.end - item.start, features, item.font,
                                  (item.level & 1U) != 0, run->glyphs);
   }
   for (const ShapedGlyph& g : run->glyphs) {
-    chainFont(g.font)->impl_->buildGlyph(g.glyph);
+    glyphFont(g.font, ranges)->impl_->buildGlyph(g.glyph);
   }
   run->rtl = rtlParagraph;
   run->computeCarets(utf8);
@@ -589,6 +633,14 @@ SlugFont* SlugFont::chainFont(std::uint8_t index) {
     return this;
   }
   return index <= impl_->fallbacks.size() ? impl_->fallbacks[index - 1].get() : nullptr;
+}
+
+SlugFont* SlugFont::glyphFont(std::uint8_t index, std::span<const FontRange> fonts) {
+  const std::size_t chain = 1 + std::min<std::size_t>(impl_->fallbacks.size(), 254);
+  if (index < chain) {
+    return chainFont(index);
+  }
+  return index - chain < fonts.size() ? fonts[index - chain].font : nullptr;
 }
 
 bool SlugFont::hasGlyph(char32_t codepoint) const { return impl_->face.glyphIndex(codepoint) != 0; }

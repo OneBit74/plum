@@ -149,6 +149,12 @@ in the same commit (see `CLAUDE.md`).
   glyphs of one color on its own (same material, so they join in one batch). Underlines are
   boxes along `ShapedRun::spans`, one per stretch of one color. Looking up a color goes over
   all ranges of the line; without ranges nothing is looked up.
+- **Parts in other fonts** (`TextSpan::font`, `FontRange`). They join the choice of fallback
+  fonts: a character in a range takes the range's font if that has it (spaces too), else the
+  chain's. So a line is one `ShapedRun` whatever its fonts, and direction, line breaks and
+  carets come from all of it. `ShapedGlyph::font` counts on behind the chain (`glyphFont`).
+  The cache key gets the ranges with each font's *identity*, a number never used twice and new
+  after `reload()`; runs do not own the fonts, which could otherwise keep each other alive.
 - **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
   and script, rules P2/P3, W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing runs per line).
   Not implemented: explicit embeddings and isolates, W4–W6, L3/L4.

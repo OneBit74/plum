@@ -12,7 +12,8 @@ struct TextSpan {
   std::uint32_t end{};
   std::optional<glm::vec4> color{};    // unset: the text's
   std::optional<ThemeColor> role{};    // a theme color instead
-  std::string fontPath{};              // empty: the text's font
+  std::string fontPath{};              // empty: `font`
+  FontHandle font{};                   // empty: the text's font
   bool underline{false};
 };
 // TextVisual gets: std::vector<TextSpan> spans{};
@@ -31,31 +32,30 @@ struct TextSpan {
   changing a color costs no shaping and no layout. `Text` (the renderer's) gets color ranges;
   `drawText` picks a glyph's color by its cluster, as vertices have a color each already. A
   ligature takes the color of its first character.
-- **Fonts split a line into segments**, each shaped by its own font with the cache there is.
-- **Breaks come from the whole line**, not from the segments: between `code` and the comma after
-  it no line may end. The segments' pieces are joined where the line's text allows no break.
+- **Fonts join the choice of fallback fonts** in `SlugFont::shape`: a character in a range takes
+  the range's font if that has it, else the text's chain. (Planned at first: a segment per font,
+  put together afterwards. This is less code and has no limits with right-to-left text.)
+- **Breaks come from the whole line**: between `code` and the comma after it no line may end.
 - **Line height** is that of the highest font used in the text, the same for all its lines; all
-  segments stand on one baseline.
+  fonts stand on one baseline.
 - **Underlines** are boxes along `ShapedRun::spans()`, so they follow right-to-left runs. They
   are one physical pixel or more thick and break with the line.
 - **Without spans nothing changes**: the present path stays, byte for byte in its cost.
 
-One function lays a styled paragraph out (lines, segments, their x), and measuring, drawing and
-finding what is under the pointer all use it, so they cannot disagree.
+Measuring, drawing and finding what is under the pointer all shape with the same ranges, so they
+cannot disagree.
 
 `std::optional<std::size_t> textOffsetAt(flecs::entity, glm::vec2 point)`: the character under a
 window point, through the inverse of the entity's world transform. Links are built on it.
 
 ## Limits
 
-- Segments of different fonts are ordered by the paragraph's direction. Bidi inside one segment
-  is right; a right-to-left phrase that spans two fonts is not reordered as a whole.
 - Bold and italic are fonts by path; none are made from the regular one.
 
 ## Steps
 
-1. Color ranges and underlines (renderer, `TextVisual`), which colored code needs.
-2. Fonts by range: segments, breaks across them, layout.
+1. Color ranges and underlines (renderer, `TextVisual`), which colored code needs. Built.
+2. Fonts by range: shaping, line height, layout. Built.
 3. `textOffsetAt`, then links (roadmap 6.1, next point).
 
 Each with unit tests; 1 also with a GPU test, 2 with wrapped, right-to-left and turned cases.

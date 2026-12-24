@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -134,14 +135,16 @@ struct TextLine {
 /// punctuation)..., never at a no-break space, and at a soft hyphen (U+00AD), which then
 /// shows. Spaces at a line's end stay on it, also past maxWidth. A word wider than maxWidth
 /// on its own is split between characters. Widths come from the shaped text, and the places
-/// are kept with it: wrapping cached text only adds up its words. Always returns at least one line.
+/// are kept with it: wrapping cached text only adds up its words. `fonts`: parts in other fonts,
+/// in bytes of `text` (see SlugFont::shape). Always returns at least one line.
 [[nodiscard]] std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text,
                                               float pixelsPerEm, float maxWidth,
-                                              std::string_view features = {});
+                                              std::string_view features = {},
+                                              std::span<const FontRange> fonts = {});
 
 /// The smallest maxWidth (pixels) at which wrapLines() splits no word: its widest one.
 [[nodiscard]] float narrowestWrap(SlugFont& font, std::string_view text, float pixelsPerEm,
-                                  std::string_view features = {});
+                                  std::string_view features = {}, std::span<const FontRange> fonts = {});
 
 /// Index of the line showing the caret at `offset` (at a soft wrap: the next line's start).
 [[nodiscard]] std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset);

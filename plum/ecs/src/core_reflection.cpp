@@ -77,7 +77,8 @@ void describeScene(const flecs::world& world) {
       .member(&TextSpan::end, "end")
       .member(&TextSpan::color, "color")
       .member(&TextSpan::role, "role")
-      .member(&TextSpan::underline, "underline");
+      .member(&TextSpan::underline, "underline")
+      .member(&TextSpan::fontPath, "fontPath");
   reflectVector<TextSpan>(world);
   as<TextVisual>(world, kEditable)
       .member(&TextVisual::fontPath, "fontPath")

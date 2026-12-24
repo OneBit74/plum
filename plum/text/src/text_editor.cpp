@@ -363,12 +363,12 @@ class ParagraphWrapper {
 }  // namespace
 
 std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pixelsPerEm,
-                                float maxWidth, std::string_view features) {
+                                float maxWidth, std::string_view features, std::span<const FontRange> fonts) {
   PLUM_ZONE_SCOPED;
   std::vector<TextLine> lines;
   for (std::size_t start = 0;;) {
     const std::size_t end = std::min(text.find('\n', start), text.size());
-    const std::shared_ptr<const ShapedRun> run = font.shape(text.substr(start, end - start), features);
+    const std::shared_ptr<const ShapedRun> run = font.shape(text.substr(start, end - start), features, fontsWithin(fonts, start, end));
     const float width = run->width * pixelsPerEm;
     if (maxWidth <= 0.0F || width <= maxWidth + kRoomSlack) {
       lines.push_back({start, end, width});
@@ -382,11 +382,12 @@ std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pix
   }
 }
 
-float narrowestWrap(SlugFont& font, std::string_view text, float pixelsPerEm, std::string_view features) {
+float narrowestWrap(SlugFont& font, std::string_view text, float pixelsPerEm, std::string_view features,
+                    std::span<const FontRange> fonts) {
   float widest = 0.0F;
   for (std::size_t start = 0; start <= text.size();) {
     const std::size_t end = std::min(text.find('\n', start), text.size());
-    widest = std::max(widest, font.shape(text.substr(start, end - start), features)->widestPiece);
+    widest = std::max(widest, font.shape(text.substr(start, end - start), features, fontsWithin(fonts, start, end))->widestPiece);
     start = end + 1;
   }
   return widest * pixelsPerEm;

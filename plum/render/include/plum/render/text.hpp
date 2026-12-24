@@ -22,6 +22,13 @@ struct TextColorRange {
   glm::vec4 color{1.0F};  // straight RGBA
 };
 
+/// Another font for the bytes [begin, end) of a Text.
+struct TextFontRange {
+  std::uint32_t begin{};
+  std::uint32_t end{};
+  FontId font{};
+};
+
 /// A run of text in window pixels (origin top-left, y down).
 struct Text {
   FontId font{};
@@ -48,6 +55,9 @@ struct Text {
   /// change the shaping: a ligature has the color of its first character. Only read during
   /// IRenderer::drawText.
   std::span<const TextColorRange> colors{};
+  /// Parts in other fonts, the last one over a character counting; characters such a font lacks
+  /// come from `font`. Only read during IRenderer::drawText.
+  std::span<const TextFontRange> fonts{};
 };
 
 }  // namespace plum
