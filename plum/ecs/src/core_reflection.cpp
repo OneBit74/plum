@@ -69,7 +69,16 @@ void describeScene(const flecs::world& world) {
       .member(&ImageVisual::pivot, "pivot")
       .member(&ImageVisual::uv, "uv")
       .member(&ImageVisual::slices, "slices");
+  as<ThemeColor>(world, kValue);
+  reflectOptional<ThemeColor>(world);
   as<TextAlign>(world, kValue);
+  as<TextSpan>(world, kValue)
+      .member(&TextSpan::begin, "begin")
+      .member(&TextSpan::end, "end")
+      .member(&TextSpan::color, "color")
+      .member(&TextSpan::role, "role")
+      .member(&TextSpan::underline, "underline");
+  reflectVector<TextSpan>(world);
   as<TextVisual>(world, kEditable)
       .member(&TextVisual::fontPath, "fontPath")
       .member(&TextVisual::text, "text")
@@ -77,7 +86,8 @@ void describeScene(const flecs::world& world) {
       .member(&TextVisual::color, "color")
       .member(&TextVisual::features, "features")
       .member(&TextVisual::align, "align")
-      .member(&TextVisual::wrap, "wrap");
+      .member(&TextVisual::wrap, "wrap")
+      .member(&TextVisual::spans, "spans");
   as<ColorStop>(world, kValue).member(&ColorStop::offset, "offset").member(&ColorStop::color, "color");
   as<WidthStop>(world, kValue).member(&WidthStop::offset, "offset").member(&WidthStop::width, "width");
   reflectVector<ColorStop>(world);
@@ -125,9 +135,7 @@ void describeScene(const flecs::world& world) {
   as<WidgetPart>(world, kComputed);
   internal<MakesParts>(world);
   as<Button>(world, kComputed).member(&Button::label, "label");
-  as<ThemeColor>(world, kValue);
   as<ThemeRadius>(world, kValue);
-  reflectOptional<ThemeColor>(world);
   reflectOptional<ThemeRadius>(world);
   world.component<decltype(Theme::colors)>().array<glm::vec4>(static_cast<std::int32_t>(ThemeColor::Count));
   as<Theme>(world, kEditable)
@@ -150,6 +158,7 @@ void describeScene(const flecs::world& world) {
   markColors(world.component<InteractiveColors>(), {"normal", "hovered", "pressed", "dropTarget", "dragging"});
   markColors(world.component<ImageVisual>(), {"tint"});
   markColors(world.component<TextVisual>(), {"color"});
+  markColors(world.component<TextSpan>(), {"color"});
   markColors(world.component<ColorStop>(), {"color"});
   markColors(world.component<Stroke>(), {"color"});
   markColors(world.component<PathVisual>(), {"fill"});

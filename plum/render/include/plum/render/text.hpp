@@ -2,9 +2,9 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
-
 #include <optional>
+#include <span>
+#include <string_view>
 
 #include <glm/glm.hpp>
 
@@ -14,6 +14,13 @@ namespace plum {
 
 /// A font registered with the renderer (see IRenderer::addFont).
 enum class FontId : std::uint16_t {};
+
+/// Another color for the bytes [begin, end) of a Text.
+struct TextColorRange {
+  std::uint32_t begin{};
+  std::uint32_t end{};
+  glm::vec4 color{1.0F};  // straight RGBA
+};
 
 /// A run of text in window pixels (origin top-left, y down).
 struct Text {
@@ -37,6 +44,10 @@ struct Text {
   /// OpenType features in HarfBuzz syntax, comma separated: "tnum" (tabular digits),
   /// "-liga" (no ligatures), "ss01", "cv05=2"... Empty: the font's defaults.
   std::string_view features{};
+  /// Parts in other colors than `color`; where they overlap the last one counts. They do not
+  /// change the shaping: a ligature has the color of its first character. Only read during
+  /// IRenderer::drawText.
+  std::span<const TextColorRange> colors{};
 };
 
 }  // namespace plum

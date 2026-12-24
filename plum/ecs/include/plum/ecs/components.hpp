@@ -19,6 +19,7 @@
 #include "plum/render/path_chain.hpp"
 #include "plum/render/stroke.hpp"
 #include "plum/render/text.hpp"
+#include "plum/ecs/theme.hpp"
 
 namespace plum {
 
@@ -172,6 +173,16 @@ enum class TextAlign : std::uint8_t { Start, Left, Center, Right, End };
   return 0.0F;
 }
 
+/// A part of a TextVisual that looks different: the bytes [begin, end) of its text. Where parts
+/// overlap, the last one that sets something counts. What lies past the text is left out.
+struct TextSpan {
+  std::uint32_t begin{};
+  std::uint32_t end{};
+  std::optional<glm::vec4> color{};  // straight alpha; unset: the text's
+  std::optional<ThemeColor> role{};  // the theme's color, instead of `color`
+  bool underline{false};             // in the part's color
+};
+
 /// Text whose pen starts on the baseline at the entity's origin.
 /// The font: `fontPath` (loaded through the IFontCache registered with
 /// registerFontAssets() whenever the component is set), else `font` given directly, else
@@ -189,6 +200,9 @@ struct TextVisual {
   /// Laid out only: break lines to fit the rect's width (at spaces; overlong words split).
   /// Layout then sizes the text by its wrapped height; its minimum width is its widest word.
   bool wrap{false};
+  /// Parts in other colors or underlined. They change neither shaping nor layout. Changing
+  /// `text` leaves them where they are: set both.
+  std::vector<TextSpan> spans{};
 };
 
 /// A Path (render/path.hpp: lines, Beziers, B-splines, circles) drawn in the entity's own

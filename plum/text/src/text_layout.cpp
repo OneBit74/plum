@@ -89,6 +89,7 @@ std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::ve
 
   forEachLine(utf8, [&](std::string_view line, std::size_t index) {
     const auto run = font.shape(line, features);
+    const auto lineStart = static_cast<std::uint32_t>(line.data() - utf8.data());
     glm::vec2 pen{origin.x, fitBaseline(origin.y + (static_cast<float>(index) * lineHeight), fit)};
     for (const ShapedGlyph& shaped : run->glyphs) {
       SlugFont* source = font.chainFont(shaped.font);
@@ -105,6 +106,7 @@ std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::ve
         quad.screenMax = {at.x + (quad.emMax.x * pixelsPerEm), at.y - (quad.emMin.y * heightPerEm)};
         quad.glyph = glyph;
         quad.font = shaped.font;
+        quad.cluster = lineStart + shaped.cluster;
         quads.push_back(quad);
       }
       pen.x += shaped.advance * pixelsPerEm;

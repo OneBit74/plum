@@ -369,6 +369,92 @@ TEST_F(LayoutTest, WrappedLinesAreDrawnOneBelowTheOther) {
               120.0F, 1e-3F);
 }
 
+// Texts and boxes drawn, with the ranges copied: they are only valid during the call.
+struct DrawnText {
+  std::string text;
+  glm::vec2 position{};
+  std::vector<plum::TextColorRange> colors;
+};
+
+class TextSpansTest : public LayoutTest {
+ protected:
+  void SetUp() override {
+    LayoutTest::SetUp();
+    ON_CALL(renderer, drawText(_)).WillByDefault([this](const plum::Text& t) {
+      texts.push_back({std::string{t.utf8}, t.position, {t.colors.begin(), t.colors.end()}});
+    });
+    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const plum::Box& b) { boxes.push_back(b); });
+  }
+  flecs::entity draw(plum::TextVisual text, float width = 400.0F) {
+    const flecs::entity column = container({}, {.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch});
+    column.set<LayoutItem>({SizeRule::fixed(width), SizeRule::fit()});
+    const flecs::entity label = item(column, {}).set<plum::TextVisual>(std::move(text));
+    layout(column, {800, 600});
+    texts.clear();
+    boxes.clear();
+    plum::renderScene(column, renderer);
+    return label;
+  }
+  [[nodiscard]] float widthOf(std::string_view text) const { return plum::measureText(*font, text, 20).width; }
+
+  static constexpr glm::vec4 kRed{1, 0, 0, 1};
+  static constexpr glm::vec4 kBlue{0, 0, 1, 1};
+  std::vector<DrawnText> texts;
+  std::vector<plum::Box> boxes;
+};
+
+TEST_F(TextSpansTest, AWrappedSpanColorsItsPartOfEachLine) {
+  // "Cancel Hello" is red; the break comes in the middle of it.
+  draw({.text = "Hello Cancel Hello", .size = 20, .wrap = true, .spans = {{.begin = 6, .end = 18, .color = kRed}}},
+       widthOf("Hello Cancel ") + 1.0F);
+  ASSERT_EQ(texts.size(), 2U);
+  ASSERT_EQ(texts[0].colors.size(), 1U);
+  EXPECT_EQ(texts[0].colors[0].begin, 6U);
+  EXPECT_EQ(texts[0].colors[0].end, 12U);  // without the space the line broke at
+  EXPECT_EQ(texts[0].colors[0].color, kRed);
+  ASSERT_EQ(texts[1].colors.size(), 1U);
+  EXPECT_EQ(texts[1].colors[0].begin, 0U);  // counted from the line's start
+  EXPECT_EQ(texts[1].colors[0].end, 5U);
+}
+
+TEST_F(TextSpansTest, AThemeRoleIsLookedUpWhenDrawn) {
+  draw({.text = "Hello", .size = 20, .spans = {{.begin = 0, .end = 5, .color = kRed, .role = plum::ThemeColor::Accent}}});
+  ASSERT_EQ(texts.size(), 1U);
+  ASSERT_EQ(texts[0].colors.size(), 1U);
+  EXPECT_EQ(texts[0].colors[0].color, plum::Theme::dark()[plum::ThemeColor::Accent]);
+}
+
+TEST_F(TextSpansTest, UnderlinesRunUnderTheirPartInItsColor) {
+  draw({.text = "Hello Cancel", .size = 20, .spans = {{.begin = 6, .end = 12, .color = kRed, .underline = true}}});
+  ASSERT_EQ(boxes.size(), 1U);
+  const float left = widthOf("Hello Cancel") - widthOf("Cancel");
+  EXPECT_NEAR(boxes[0].center.x - (boxes[0].size.x * 0.5F), left, 0.5F);
+  EXPECT_NEAR(boxes[0].size.x, widthOf("Cancel"), 0.5F);
+  EXPECT_GT(boxes[0].center.y, texts.at(0).position.y);  // below the baseline
+  EXPECT_EQ(boxes[0].color, kRed);
+}
+
+TEST_F(TextSpansTest, TheLastSpanWinsAndAnUnderlineChangesColorWithIt) {
+  draw({.text = "Hello Cancel", .size = 20, .color = kBlue, .spans = {{.begin = 0, .end = 12, .underline = true}, {.begin = 6, .end = 12, .color = kRed}}});
+  ASSERT_EQ(boxes.size(), 2U);
+  EXPECT_EQ(boxes[0].color, kBlue);
+  EXPECT_EQ(boxes[1].color, kRed);
+  EXPECT_NEAR(boxes[0].center.x + (boxes[0].size.x * 0.5F), boxes[1].center.x - (boxes[1].size.x * 0.5F), 1e-3F);
+}
+
+TEST_F(TextSpansTest, SpansPastTheTextOrInsideACharacterDoNoHarm) {
+  // The umlaut is two bytes, 1 and 2.
+  draw({.text = "H\u00E4l", .size = 20, .spans = {{.begin = 2, .end = 900, .color = kRed, .underline = true}, {.begin = 50, .end = 60, .underline = true}, {.begin = 3, .end = 1, .underline = true}}});
+  ASSERT_EQ(texts.size(), 1U);
+  EXPECT_LE(texts[0].colors.at(0).end, 4U);
+  ASSERT_EQ(boxes.size(), 1U);
+}
+
+TEST_F(TextSpansTest, SpansDoNotChangeTheSize) {
+  const glm::vec2 plain = size(draw({.text = "Hello Cancel", .size = 20}));
+  EXPECT_EQ(size(draw({.text = "Hello Cancel", .size = 20, .spans = {{.begin = 2, .end = 7, .color = kRed, .underline = true}}})), plain);
+}
+
 TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {
   plum::registerScrollComponents(world);
   const flecs::entity list = container({}, {.direction = LayoutDirection::Column});

@@ -527,14 +527,43 @@ class BgfxRenderer : public IRenderer {
                                 ? fitVertically(font.metrics(), text.size, current().contentScale, text.transform[2][1])
                                 : VerticalFit{};
     std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position, text.size, scale, text.features, fit);
+    if (text.colors.empty()) {
+      addColored(font, glyphs, text, text.color, scale);
+      return;
+    }
+    // One submission per stretch of glyphs of one color; equal materials join again in the batch.
+    std::size_t first = 0;
+    while (first < glyphs.size()) {
+      const glm::vec4 color = colorAt(text, glyphs[first].cluster);
+      std::size_t end = first + 1;
+      while (end < glyphs.size() && colorAt(text, glyphs[end].cluster) == color) {
+        ++end;
+      }
+      addColored(font, std::span{glyphs}.subspan(first, end - first), text, color, scale);
+      first = end;
+    }
+  }
+
+  static glm::vec4 colorAt(const Text& text, std::uint32_t byte) {
+    glm::vec4 color = text.color;
+    for (const TextColorRange& range : text.colors) {
+      if (byte >= range.begin && byte < range.end) {
+        color = range.color;
+      }
+    }
+    return color;
+  }
+
+  // Glyphs of `text`, laid out with `font`, in one color.
+  void addColored(SlugFont& font, std::span<GlyphQuad> glyphs, const Text& text, const glm::vec4& color, float scale) {
     // Darkening fades with the size on screen, so it applies while zooming as well.
     const float darkening = std::clamp(
-        stemDarkening(text.size * scale) + (blending_ == ColorBlending::Linear ? linearBlendingWeight(text.color) : 0.0F), -1.0F, 1.0F);
+        stemDarkening(text.size * scale) + (blending_ == ColorBlending::Linear ? linearBlendingWeight(color) : 0.0F), -1.0F, 1.0F);
     for (GlyphQuad& quad : glyphs) {
       quad.darkening = darkening;
     }
     if (font.fallbacks().empty()) {
-      list().addGlyphs(glyphs, text.color, text.layer, text.z,
+      list().addGlyphs(glyphs, color, text.layer, text.z,
                        static_cast<MaterialId>(kFirstFontMaterial + indexOf(text.font)), text.transform,
                        text.clip, text.stack, text.clipId);
       return;
@@ -558,7 +587,7 @@ class BgfxRenderer : public IRenderer {
         warnOnce("fallback font not added to the renderer; its glyphs are skipped");
         continue;
       }
-      list().addGlyphs(group, text.color, text.layer, text.z,
+      list().addGlyphs(group, color, text.layer, text.z,
                        static_cast<MaterialId>(kFirstFontMaterial + indexOf(*id)), text.transform, text.clip,
                        text.stack, text.clipId);
     }

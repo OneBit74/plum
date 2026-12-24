@@ -20,6 +20,7 @@ struct GlyphQuad {
   glm::vec2 emMax{};      // em coords at the top-right corner
   const SlugGlyph* glyph{};
   std::uint8_t font{};  // chain index: 0 = the laid-out font, n = its fallback n - 1
+  std::uint32_t cluster{};  // byte offset in the text of the first character it came from
   float darkening{};    // stem darkening (see stemDarkening()); 0: the exact coverage
 };
 

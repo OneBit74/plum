@@ -160,6 +160,29 @@ TEST_F(ChangedFilesGpuTest, AFontReadAgainIsDrawnAnew) {
   EXPECT_EQ(capture().rgba, after.rgba);
 }
 
+TEST_F(ImagesGpuTest, PartsOfATextHaveTheirOwnColors) {
+  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"}));
+  const std::array colors{TextColorRange{.begin = 1, .end = 3, .color = {1, 0, 0, 1}}, TextColorRange{.begin = 2, .end = 3, .color = {0, 0, 1, 1}}};
+  const Screenshot shot = capture({}, [&] {
+    renderer->drawText({.font = font, .utf8 = "||||", .position = {20, 80}, .size = 60, .color = {0, 1, 0, 1}, .colors = colors});
+  });
+  std::vector<glm::ivec3> bars;  // the color of each bar's middle, from left to right
+  bool inside = false;
+  for (float x = 10.5F; x < 200.0F; x += 0.5F) {
+    const glm::ivec3 c = at(shot, {x, 60.0F});
+    const bool full = std::max({c.r, c.g, c.b}) > 250 && c.r + c.g + c.b < 300;
+    if (full && !inside) {
+      bars.push_back(c);
+    }
+    inside = full;
+  }
+  ASSERT_EQ(bars.size(), 4U);
+  EXPECT_GT(bars[0].g, 250);
+  EXPECT_GT(bars[1].r, 250);
+  EXPECT_GT(bars[2].b, 250);  // the last range over it counts
+  EXPECT_GT(bars[3].g, 250);
+}
+
 // What the renderer itself does (the caches call it when the last handle goes).
 TEST_F(ImagesGpuTest, ARemovedFontDrawsWhatIsQueuedAndThenNothing) {
   const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";

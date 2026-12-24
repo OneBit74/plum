@@ -72,6 +72,14 @@ TEST_F(TextLayoutTest, AdvancesThePenAndSkipsEmptyGlyphs) {
   EXPECT_NEAR(quads[2].screenMin.x - quads[0].screenMin.x, shapedWidth("Hi ", kSize), 1e-3F);
 }
 
+TEST_F(TextLayoutTest, GlyphsKnowTheirPlaceInTheText) {
+  const auto quads = plum::layoutText(*font, "Hi\nAb", {0.0F, 0.0F}, 20.0F);
+  ASSERT_EQ(quads.size(), 4U);
+  EXPECT_EQ(quads[1].cluster, 1U);
+  EXPECT_EQ(quads[2].cluster, 3U);  // counted from the text's start, not the line's
+  EXPECT_EQ(quads[3].cluster, 4U);
+}
+
 TEST_F(TextLayoutTest, MapsEmSpaceToPixelsWithDilation) {
   constexpr float kSize = 32.0F;
   const glm::vec2 origin{10.0F, 100.0F};

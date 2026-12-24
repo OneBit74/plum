@@ -144,6 +144,11 @@ in the same commit (see `CLAUDE.md`).
 - **Font fallback.** A line is split into items by the first font of the chain that has
   each character (spaces join a run only between two of its characters, combining marks
   stay with their base); each item is shaped with its own font.
+- **Parts in other colors** (`TextSpan`, `Text::colors`). The line is shaped as a whole; each
+  `GlyphQuad` keeps the byte offset of its cluster, and `drawText` submits every stretch of
+  glyphs of one color on its own (same material, so they join in one batch). Underlines are
+  boxes along `ShapedRun::spans`, one per stretch of one color. Looking up a color goes over
+  all ranges of the line; without ranges nothing is looked up.
 - **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
   and script, rules P2/P3, W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing runs per line).
   Not implemented: explicit embeddings and isolates, W4–W6, L3/L4.
