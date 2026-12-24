@@ -22,6 +22,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/table_view.hpp"
 #include "plum/ecs/modal.hpp"
@@ -458,7 +459,7 @@ TEST(TemplateFileTest, EveryEditableEngineComponentCanBeWrittenWithDesignatedIni
   expectFits<Transform2D, DrawOrder, StackingContext, ClipsChildren, Hidden, LayoutItem, LayoutContainer, Floating,
              ScrollContainer, BoxVisual, MaterialVisual, BorderVisual, GradientVisual, ShadowVisual, ImageVisual, TextVisual,
              PathVisual, PathThrough, PathImageVisual, ChainVisual, AtlasPageVisual, Theme, Themed,
-             InteractiveColors, Interactive, TracksPointer, TakesWheel, PointerCursor, StateFrom, Draggable, DropTarget,
+             InteractiveColors, Interactive, TracksPointer, TakesWheel, PointerCursor, Link, StateFrom, Draggable, DropTarget,
              FileDropTarget, SnapPoint, SnapAnchor, Focusable, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle,
              KeyboardShortcuts, FocusNavigation, TextField, NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown,
              ColorPicker, ProgressBar, TreeView, ListView, TableView, Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren,

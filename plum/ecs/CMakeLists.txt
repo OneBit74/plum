@@ -26,6 +26,7 @@ add_library(plum_ui_core STATIC
   src/layout.cpp
   src/layout_cache.cpp
   src/linked.cpp
+  src/links.cpp
   src/modal.cpp
   src/native_window.cpp
   src/native_window_host.cpp

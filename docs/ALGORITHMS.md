@@ -149,6 +149,10 @@ in the same commit (see `CLAUDE.md`).
   glyphs of one color on its own (same material, so they join in one batch). Underlines are
   boxes along `ShapedRun::spans`, one per stretch of one color. Looking up a color goes over
   all ranges of the line; without ranges nothing is looked up.
+- **Links in a text** (`TextSpan::url`, `links.cpp`). `detail::textAreas` gives the boxes of a byte
+  range, one per line, from the same line placement that draws the text. After each layout every
+  link's boxes are matched to invisible child entities by (range, number of the box): kept ones
+  are moved, missing ones made, the rest deleted. Picking and focus then see ordinary entities.
 - **Parts in other fonts** (`TextSpan::font`, `FontRange`). They join the choice of fallback
   fonts: a character in a range takes the range's font if that has it (spaces too), else the
   chain's. So a line is one `ShapedRun` whatever its fonts, and direction, line breaks and

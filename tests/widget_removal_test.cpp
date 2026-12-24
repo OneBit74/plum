@@ -17,6 +17,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/list_view.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/table_view.hpp"
@@ -68,6 +69,9 @@ const std::vector<Case>& cases() {
       caseOf<ScrollContainer>("ScrollContainer", [](flecs::entity e) {
         e.set<ScrollContainer>({});
         spawn(e, LayoutItem{SizeRule::fixed(100), SizeRule::fixed(900)}, BoxVisual{});
+      }),
+      caseOf<detail::TextLinks>("TextLinks", [](flecs::entity e) {
+        e.set<TextVisual>({.text = "a link", .spans = {linkSpan(2, 6, "https://a.example")}});
       }),
       caseOf<Tabs>("Tabs", [](flecs::entity e) {
         e.set<Tabs>({.labels = {"a", "b"}, .closable = true, .reorderable = true, .detachable = true});

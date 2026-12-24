@@ -371,6 +371,18 @@ TEST_F(RecipeTest, TheListScrollsWithTheWheel) {
   EXPECT_GT(list.get<plum::ScrollState>().offset.y, 0.0F);
 }
 
+TEST_F(RecipeTest, TheProgramTakesItsOwnLink) {
+  build("recipe-links");
+  const flecs::entity status = first([](flecs::entity e) {
+    const plum::TextVisual* t = e.try_get<plum::TextVisual>();
+    return t != nullptr && t->text == "No link used yet";
+  });
+  step({press(plum::Key::Tab), press(plum::Key::Enter)});  // the manual: the browser's
+  EXPECT_EQ(text(status), "No link used yet");
+  step({press(plum::Key::Tab), press(plum::Key::Enter)});
+  EXPECT_EQ(text(status), "Ctrl+S saves");
+}
+
 TEST_F(RecipeTest, FontsByPathAreLoadedAndShared) {
   build("recipe-fonts");
   const std::vector<flecs::entity> texts = all(root, [](flecs::entity e) {

@@ -570,6 +570,38 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, TextsWithAFontOfTheirOwnHaveItLoaded) {
+  galleryPage(3, "Text");
+  frame();
+  const auto ascender = [](const FontHandle& font) { return font.font() != nullptr ? font.font()->metrics().ascender : 0.0F; };
+  int found = 0;
+  world.each([&](flecs::entity, const TextVisual& text) {
+    if (text.fontPath == "fonts/NotoSansHebrew-Regular.ttf") {
+      ++found;
+      EXPECT_GT(ascender(text.font), 1.0F) << "Inter's is lower";
+    }
+    for (const TextSpan& span : text.spans) {
+      if (!span.fontPath.empty()) {
+        ++found;
+        EXPECT_GT(ascender(span.font), 1.0F);
+      }
+    }
+  });
+  EXPECT_EQ(found, 2);
+}
+
+TEST_F(SandboxTest, LinksInATextOpenAPageOrTheAboutBox) {
+  galleryPage(3, "Text");
+  frame();
+  click(at("TextLinks", {-1.0F, 0.0F}) + glm::vec2{70.0F, 0.0F});
+  expectReport("link https://example.com/$");
+  click(at("TextLinks", {-1.0F, 0.0F}) + glm::vec2{170.0F, 0.0F});
+  expectReport("link sandbox:about$");
+  frame();
+  press(Key::Escape);
+  expectReport("about closed \\(escape\\)$");
+}
+
 TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {
   galleryPage(3, "Text");
   frame();

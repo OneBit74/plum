@@ -56,7 +56,7 @@ window point, through the inverse of the entity's world transform. Links are bui
 
 1. Color ranges and underlines (renderer, `TextVisual`), which colored code needs. Built.
 2. Fonts by range: shaping, line height, layout. Built.
-3. `textOffsetAt` (built), then links (roadmap 6.1).
+3. `textOffsetAt` and links (both built).
 
 Each with unit tests; 1 also with a GPU test, 2 with wrapped, right-to-left and turned cases.
 The guide's `TextVisual` section, a recipe and the Gallery's Text page show them.

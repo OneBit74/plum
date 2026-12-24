@@ -183,6 +183,7 @@ struct TextSpan {
   bool underline{false};             // in the part's color
   std::string fontPath{};            // loaded like TextVisual::fontPath; empty: `font`
   FontHandle font{};                 // empty: the text's; characters it lacks come from the text's
+  std::string url{};                 // not empty: the part is a link (links.hpp)
 };
 
 /// Text whose pen starts on the baseline at the entity's origin.

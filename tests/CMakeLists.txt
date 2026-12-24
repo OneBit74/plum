@@ -29,7 +29,7 @@ add_executable(plum_tests
   image_cache_test.cpp
   image_data_test.cpp
   interaction_test.cpp
-  pointer_shape_test.cpp url_opener_test.cpp
+  links_test.cpp pointer_shape_test.cpp url_opener_test.cpp
   layout_test.cpp
   scene_test.cpp
   material_test.cpp

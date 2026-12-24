@@ -13,6 +13,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
@@ -345,7 +346,7 @@ void FocusManager::deliverKey(flecs::entity root, flecs::entity modal, const Key
                          !focused_.has<detail::NotActivated>();
   if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
     Click click{.modifiers = key.modifiers};
-    bubble(focused_, click, modal);
+    detail::sendClick(focused_, click, modal);
   }
 }
 

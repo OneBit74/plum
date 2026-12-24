@@ -14,6 +14,7 @@
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -122,6 +123,7 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard)
   registerFocusComponents(world);
   registerTextFieldComponents(world, clipboard);
   registerScrollComponents(world);
+  registerLinkComponents(world);
   if (modules_.widgets != nullptr) {
     modules_.widgets->registerComponents(world);
   }
@@ -161,6 +163,9 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   const flecs::world world = root.world();
   // Before anything is updated: widgets do not reuse entities for other items while it is on.
   detail::setAccessConnected(world, accessConnected());
+  if (opener_ != nullptr) {
+    world.set<detail::UrlOpenerRef>({opener_});
+  }
   updateWorldState(root, input.seconds, renderer);
   syncNativeWindows(root, renderer);
   textures_->sync(world, renderer);
@@ -651,6 +656,7 @@ void UiSystem::layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRe
       break;
     }
   }
+  detail::placeTextLinks(world);
   for (const flecs::entity window : windows) {
     if (window.is_alive()) {  // a handler may have deleted a native window this frame
       updateWorldTransforms(window);

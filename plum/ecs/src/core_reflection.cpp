@@ -12,6 +12,7 @@
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -78,7 +79,8 @@ void describeScene(const flecs::world& world) {
       .member(&TextSpan::color, "color")
       .member(&TextSpan::role, "role")
       .member(&TextSpan::underline, "underline")
-      .member(&TextSpan::fontPath, "fontPath");
+      .member(&TextSpan::fontPath, "fontPath")
+      .member(&TextSpan::url, "url");
   reflectVector<TextSpan>(world);
   as<TextVisual>(world, kEditable)
       .member(&TextVisual::fontPath, "fontPath")
@@ -224,6 +226,7 @@ void describeInteraction(const flecs::world& world) {
   as<TakesWheel>(world, kEditable);
   as<PointerShape>(world, kValue);
   as<PointerCursor>(world, kEditable).member(&PointerCursor::shape, "shape");
+  as<Link>(world, kEditable).member(&Link::url, "url");
   as<StateFrom>(world, kEditable).member(&StateFrom::source, "source");
   as<Draggable>(world, kEditable)
       .member(&Draggable::target, "target")
@@ -256,9 +259,9 @@ void describeInteraction(const flecs::world& world) {
       .member(&Modal::closeOnOutsideClick, "closeOnOutsideClick")
       .member(&Modal::dim, "dim");
   events<Click, MiddleClick, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop,
-         FilesDropped, SnapEnter, SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction>(world);
-  internal<PointerPosition, AfterEventsQueue>(world);
-  inGroup<Interactive, TracksPointer, TakesWheel, PointerCursor, StateFrom, Draggable, DropTarget, FileDropTarget, SnapPoint, SnapAnchor>(
+         FilesDropped, SnapEnter, SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction, LinkOpened>(world);
+  internal<PointerPosition, AfterEventsQueue, detail::TextLinks, detail::TextLinkPart, detail::UrlOpenerRef>(world);
+  inGroup<Interactive, TracksPointer, TakesWheel, PointerCursor, Link, StateFrom, Draggable, DropTarget, FileDropTarget, SnapPoint, SnapAnchor>(
       world, ComponentGroup::Input);
   inGroup<Modal>(world, ComponentGroup::PopupsAndWindows);
 }

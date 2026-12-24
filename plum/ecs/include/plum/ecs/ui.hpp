@@ -33,6 +33,7 @@
 #include "plum/platform/host_input.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/platform/menu.hpp"
+#include "plum/platform/url_opener.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
 #include "plum/settings/settings_store.hpp"
@@ -235,6 +236,10 @@ class UiSystem {
   void setFileDialogs(IFileDialogs* dialogs);
   [[nodiscard]] IFileDialogs* fileDialogs() const { return dialogs_; }
 
+  /// Opens the addresses of links (Link, TextSpan::url) that no handler of LinkOpened took
+  /// (null: they only warn; `opener` outlives this).
+  void setUrlOpener(IUrlOpener* opener) { opener_ = opener; }
+
   /// The system's menu bar (null: none; `menu` outlives this). Where there is one (macOS) it
   /// shows the MenuBar of the window with the keyboard, whose entity is Hidden then; elsewhere
   /// every MenuBar is in its window.
@@ -315,6 +320,7 @@ class UiSystem {
   detail::WindowInput main_;
   IFileDialogs* dialogs_{nullptr};
   ISystemMenu* menu_{nullptr};
+  IUrlOpener* opener_{nullptr};
   UiPoster poster_;  // the world's
   IWindowSystem* system_{nullptr};
   IWindow* mainWindow_{nullptr};

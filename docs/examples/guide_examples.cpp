@@ -22,6 +22,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/selection.hpp"
 #include "plum/ecs/modal.hpp"
@@ -503,6 +504,28 @@ flecs::entity recipeFonts(flecs::entity root) {
   plum::spawn(panel, plum::TextVisual{.text = "Inter, the default font", .size = 20});
   // A specific font by path (loaded once, shared, released with the last entity using it):
   plum::spawn(panel, plum::TextVisual{.fontPath = "fonts/NotoSansHebrew-Regular.ttf", .text = "שלום", .size = 28});
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeLinks(flecs::entity root) {
+  // guide:begin recipe-links
+  const flecs::entity panel = plum::makeWindow(root, {.title = "Styled text and links"});
+  // Spans are bytes of the text, [begin, end).
+  plum::spawn(panel, plum::TextVisual{
+                         .text = "Save writes the file. Read the manual or see the shortcuts.",
+                         .size = 16,
+                         .spans = {{.begin = 0, .end = 4, .role = plum::ThemeColor::Danger},
+                                   plum::linkSpan(31, 37, "https://example.com/manual"),
+                                   plum::linkSpan(45, 58, "app:shortcuts")}});
+  const flecs::entity status = plum::makeLabel(panel, "No link used yet");
+  // The program's own links: taken here. The others open in the browser.
+  panel.observe<plum::LinkOpened>([status](plum::LinkOpened& link) {
+    if (link.url == "app:shortcuts") {
+      link.handled = true;
+      status.ensure<plum::TextVisual>().text = "Ctrl+S saves";
+    }
+  });
   // guide:end
   return panel;
 }
@@ -1210,6 +1233,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-widgets", .title = "A slider, a dropdown, a reorderable list and a resize grip", .build = recipeWidgets},
       {.name = "recipe-text-field", .title = "A text field that greets on Enter", .build = recipeTextField},
       {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
+      {.name = "recipe-links", .title = "A text with a colored word and two links", .build = recipeLinks},
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
       {.name = "recipe-images", .title = "Images by path, the missing-image placeholder and a frame of nine slices", .build = recipeImages},
       {.name = "recipe-materials", .title = "Two battery bars drawn by a shader", .build = recipeMaterials},

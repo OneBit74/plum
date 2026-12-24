@@ -15,6 +15,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -115,6 +116,16 @@ std::optional<AccessDescription> describeCoreKind(flecs::entity e) {
   if (const TextField* field = e.try_get<TextField>()) {
     return describeTextField(e, *field);
   }
+  if (e.has<Link>()) {
+    const auto* part = e.try_get<detail::TextLinkPart>();
+    if (part == nullptr) {
+      return accessPressed(e, AccessRole::Link, firstText(e));
+    }
+    if (const TextVisual* text = e.parent().try_get<TextVisual>(); text != nullptr && part->piece == 0 && part->begin < text->text.size()) {
+      return accessPressed(e, AccessRole::Link, text->text.substr(part->begin, part->end - part->begin));
+    }
+    return std::nullopt;
+  }
   if (e.has<Button>()) {
     return accessPressed(e, AccessRole::Button, firstText(e));
   }
@@ -129,7 +140,9 @@ std::optional<AccessDescription> describeCoreKind(flecs::entity e) {
     return accessPressed(e, AccessRole::Button, firstText(e));
   }
   if (const TextVisual* text = e.try_get<TextVisual>(); text != nullptr && !text->text.empty()) {
-    return accessLeaf(e, AccessRole::Label, text->text);
+    AccessDescription label = accessLeaf(e, AccessRole::Label, text->text);
+    label.leaf = !e.has<detail::TextLinks>();  // its links are nodes of their own
+    return label;
   }
   return std::nullopt;
 }
@@ -375,7 +388,7 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
   switch (request.action) {
     case AccessAction::Click: {
       Click click{.position = centerOf(e)};
-      bubble(e, click);
+      detail::sendClick(e, click);
       break;
     }
     case AccessAction::Focus:

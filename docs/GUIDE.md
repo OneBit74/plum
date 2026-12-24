@@ -684,7 +684,7 @@ its UI (see [Embedding in a game](#embedding-in-a-game)).
 
 ```cpp
 fruit::Component<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                 plum::IClipboard, plum::IFileDialogs, plum::ISystemMenu, plum::IImageCache, plum::IFontCache,
+                 plum::IClipboard, plum::IFileDialogs, plum::ISystemMenu, plum::IUrlOpener, plum::IImageCache, plum::IFontCache,
                  plum::IAccessibility, plum::SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
@@ -705,7 +705,7 @@ getRootComponent() {
 
 int main() {
   fruit::Injector<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                  plum::IClipboard, plum::IFileDialogs, plum::ISystemMenu, plum::IImageCache, plum::IFontCache,
+                  plum::IClipboard, plum::IFileDialogs, plum::ISystemMenu, plum::IUrlOpener, plum::IImageCache, plum::IFontCache,
                   plum::IAccessibility, plum::SettingsStore>
       injector(getRootComponent);
   plum::IWindow* window = injector.get<plum::IWindow*>();
@@ -725,6 +725,8 @@ int main() {
   ui.setFileDialogs(injector.get<plum::IFileDialogs*>());
   // On a Mac a MenuBar's menus go into the system's menu bar.
   ui.setSystemMenu(injector.get<plum::ISystemMenu*>());
+  // Links open in the user's browser.
+  ui.setUrlOpener(injector.get<plum::IUrlOpener*>());
   // Persistent States, Persist entities and the main window's place are saved as they
   // change (see "Settings kept between runs").
   plum::SettingsStore* settings = injector.get<plum::SettingsStore*>();
@@ -1427,6 +1429,7 @@ label.set<TextVisual>({.text = "Press Save to keep it", .wrap = true,
 | `underline` | `bool` | `false` | A line under the part, in the part's color. |
 | `fontPath` | `std::string` | empty | The part's font file, loaded like the text's. |
 | `font` | `FontHandle` | empty | The part's font when `fontPath` is empty. With neither, the text's font. |
+| `url` | `std::string` | empty | Makes the part a [link](#links). `linkSpan(begin, end, url)` also gives it a link's look. |
 
 Where spans overlap, the last one that sets a color counts, and the last one that sets a font.
 Colors and underlines change neither the size of the text nor its shaping: a ligature has the
@@ -1438,7 +1441,8 @@ are as high as the highest font needs. Bold and italic are fonts of their own.
 byte offset where it starts, or nothing beside the text: with `Click::position` it tells which
 span was clicked.
 
-Changing `text` leaves the spans where they are, so set both. Without the ECS, `Text::colors`
+Changing `text` leaves the spans where they are, so set both. After changing spans or
+`fontPath` in place, call `entity.modified<TextVisual>()`: that loads fonts and makes links. Without the ECS, `Text::colors`
 and `Text::fonts` do the same for one `drawText`.
 
 #### `PathVisual`
@@ -1984,6 +1988,28 @@ points plus half its stroke.
 A drag updates the target's `WorldTransform2D` in the same frame (through
 `updateWorldTransforms(entity, parentWorld)`, which recomputes one subtree), so dragged
 things do not lag a frame behind the pointer.
+
+### Links
+
+`Link{url}` (`ecs/links.hpp`, **data**) makes an entity a link, e.g. a label, an image or a
+button; `TextSpan::url` makes words of a text one. Both open with a click, Enter or Space, are
+Tab stops, show the hand pointer (unless the entity has a `PointerCursor`) and are links for
+screen readers. A link that wraps is clicked on each of its lines and is one Tab stop.
+
+| Component | Field | Type | Default | Meaning |
+|---|---|---|---|---|
+| `Link` | `url` | `std::string` | empty | The address. Adds `Interactive` and `Focusable`. |
+
+A link used sends `LinkOpened{url, handled}` on it, which bubbles: a text or a window hears of
+all links in it. A `Click` handler that sets `handled` keeps the link from being used; a `Click`
+the program emits itself does not use it. Unless a `LinkOpened` handler sets `handled`, the address goes to the `IUrlOpener` given to
+`ui.setUrlOpener(...)`, which opens only `http`, `https` and `mailto`
+([Opening web addresses](#opening-web-addresses)). So a program takes its own addresses
+(`"app:shortcuts"`) and may ask before it opens others. See the recipe
+[Styled text and links](#styled-text-and-links).
+
+For headings of a longer text set `Accessible{.role = AccessRole::Heading}`: screen readers
+jump from one to the next.
 
 ### Keyboard focus
 
@@ -4513,6 +4539,7 @@ itself; capture only the other entities the callback changes.
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar (nor a dock space's stack). `detachTab()` gives it a window. Requests of a dock space's stacks arrive at the `DockSpace`. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user moved tab `from` to position `to`, by dragging or by Ctrl+Shift+arrow (labels, pages and selection already follow). |
+| `LinkOpened` | links (`Link`, `TextSpan::url`) | A link was used; bubbles, after the frame's other events. Unless `handled` is set, its `url` opens in the browser (`links.hpp`). |
 | `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a gamepad button going down (likewise), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
 | `AnimationFinished{field}` | field animations | A `Tween` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
 
@@ -5074,6 +5101,31 @@ for (int i = 0; i < 50; ++i) {
 ```
 
 <img src="images/recipe-scrolling.png" width="264" alt="A list of 50 rows in a scroll container">
+<!-- /guide-example -->
+
+### Styled text and links
+
+<!-- guide-example: recipe-links -->
+```cpp
+const flecs::entity panel = plum::makeWindow(root, {.title = "Styled text and links"});
+// Spans are bytes of the text, [begin, end).
+plum::spawn(panel, plum::TextVisual{
+                       .text = "Save writes the file. Read the manual or see the shortcuts.",
+                       .size = 16,
+                       .spans = {{.begin = 0, .end = 4, .role = plum::ThemeColor::Danger},
+                                 plum::linkSpan(31, 37, "https://example.com/manual"),
+                                 plum::linkSpan(45, 58, "app:shortcuts")}});
+const flecs::entity status = plum::makeLabel(panel, "No link used yet");
+// The program's own links: taken here. The others open in the browser.
+panel.observe<plum::LinkOpened>([status](plum::LinkOpened& link) {
+  if (link.url == "app:shortcuts") {
+    link.handled = true;
+    status.ensure<plum::TextVisual>().text = "Ctrl+S saves";
+  }
+});
+```
+
+<img src="images/recipe-links.png" width="524" alt="A text with a colored word and two links">
 <!-- /guide-example -->
 
 ### Fonts in the scene

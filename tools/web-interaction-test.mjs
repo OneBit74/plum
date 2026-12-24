@@ -940,6 +940,37 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('F12', 'F12', 123);
     await expectLine(/sandbox: dev mode off/, 'F12');
   });
+  await step('a link in a text opens a new tab, and one of the program does not', async () => {
+    const evaluated = async (expression) =>
+        (await send('Runtime.evaluate', {expression, returnByValue: true})).result?.result?.value;
+    // No page is to open: what would is kept.
+    await evaluated('window.plumOpened = []; window.plumOpen = window.open; window.open = (...args) => { window.plumOpened.push(args.join(\' \')); return null; }; 0');
+    try {
+      await click(GalleryTabs.x - (GalleryTabs.w / 2) + 25, GalleryTabs.y - (GalleryTabs.h / 2) + 12);
+      for (let i = 0; i < 3; ++i) {
+        await key('ArrowDown', 'ArrowDown', 40, '');
+      }
+      await expectLine(/sandbox: gallery Text$/, 'the Text page');
+      const m = await latestLine(/sandbox: anchor TextLinks (\S+) (\S+) (\S+) (\S+)/, 'anchor TextLinks');
+      const left = +m[1] - (+m[3] / 2);
+      await click(left + 70, +m[2]);
+      await expectLine(/sandbox: link https:\/\/example.com\/$/, 'the link');
+      await frames();
+      const opened = await evaluated('window.plumOpened.join("|")');
+      if (opened !== 'https://example.com/ _blank noopener') {
+        throw new Error(`opened "${opened}"`);
+      }
+      await click(left + 170, +m[2]);
+      await expectLine(/sandbox: link sandbox:about$/, 'the program\'s link');
+      await key('Escape', 'Escape', 27, '');
+      await expectLine(/sandbox: about closed/, 'the about box closed');
+      if ((await evaluated('window.plumOpened.length')) !== 1) {
+        throw new Error('the program\'s own link went to the browser');
+      }
+    } finally {
+      await evaluated('window.open = window.plumOpen; 0');
+    }
+  });
   await step('a middle click on a closable tab closes it', async () => {
     // The first tab of the Gallery's vertical bar.
     const at = [GalleryTabs.x - (GalleryTabs.w / 2) + 25, GalleryTabs.y - (GalleryTabs.h / 2) + 12];

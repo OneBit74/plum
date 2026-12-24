@@ -36,6 +36,7 @@
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/native_window.hpp"

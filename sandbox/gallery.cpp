@@ -48,6 +48,7 @@
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/reflection.hpp"
@@ -351,6 +352,8 @@ void layoutPage(flecs::entity tabs) {
   }
 }
 
+void openAbout(flecs::entity root);
+
 // Text alignment, an input method's field, lines that break without spaces, styled parts, small sizes, a
 // font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
@@ -402,6 +405,7 @@ void textPage(flecs::entity tabs) {
   parts.spans = {part("colored", ThemeColor::Accent, false), part("underlined", std::nullopt, true),
                  part("both at once", ThemeColor::Accent, true), part("1234", std::nullopt, false)};
   parts.spans.back().fontPath = "fonts/NotoSansArabic-Regular.ttf";  // it has other digits than Inter
+  styledLabel.modified<TextVisual>();                                   // loads the font
   // A click tells the part it hit.
   styledLabel.observe<Click>([styledLabel](Click& click) {
     const TextVisual& shown = styledLabel.get<TextVisual>();
@@ -411,6 +415,27 @@ void textPage(flecs::entity tabs) {
   });
   spawn(narrow, ResizeHandle{.min = {90.0F, 0.0F}, .max = {250.0F, 0.0F}})
       .observe<DragEnd>([narrow](DragEnd&) { report("wrapped text %.0f wide", narrow.get<LayoutRect>().size.x); });
+  // Links inside a text: the first opens in the browser, the second is the program's own.
+  // Tab goes from one to the next, Enter opens.
+  const std::string sentence = "Links: a web page, the about box.";
+  const auto link = [&sentence](std::string_view words, std::string url) {
+    const auto begin = static_cast<std::uint32_t>(sentence.find(words));
+    return linkSpan(begin, begin + static_cast<std::uint32_t>(words.size()), std::move(url));
+  };
+  const flecs::entity links = makeLabel(p, sentence, kTextSize);
+  links.set<Anchor>({"TextLinks"}).ensure<TextVisual>().spans = {link("a web page", "https://example.com/"), link("the about box", "sandbox:about")};
+  links.modified<TextVisual>();
+  links.observe<LinkOpened>([links](LinkOpened& event) {
+    report("link %s", event.url.c_str());
+    if (event.url == "sandbox:about") {
+      event.handled = true;
+      flecs::entity top = links;
+      while (top.parent().id() != 0) {
+        top = top.parent();
+      }
+      openAbout(top);
+    }
+  });
   // Small sizes: fitted to the screen's pixel rows, most visible at 1x (PLUM_CONTENT_SCALE=1).
   const flecs::entity sizes = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10}, Anchor{"TextSizes"});
   for (const int size : {10, 11, 12, 13, 14}) {
@@ -419,11 +444,18 @@ void textPage(flecs::entity tabs) {
   // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
   // right-to-left line, so Start is the right edge.
   const flecs::entity fonts = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
-  makeLabel(fonts, "Inter .otf (fontPath)", kTextSize).ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
-  TextVisual& hebrew = makeLabel(fonts, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize)
-                           .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                           .ensure<TextVisual>();
-  hebrew.fontPath = "fonts/NotoSansHebrew-Regular.ttf";
+  const flecs::entity otf = makeLabel(fonts, "Inter .otf (fontPath)", kTextSize);
+  otf.ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
+  otf.modified<TextVisual>();  // loads it
+  const flecs::entity hebrew = makeLabel(fonts, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize);
+  hebrew.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().fontPath = "fonts/NotoSansHebrew-Regular.ttf";
+  hebrew.modified<TextVisual>();
+  // Where the links are once the page shows (for the browser test).
+  tabs.observe<SelectionChanged>([p](flecs::entity self, SelectionChanged& changed) {
+    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Text") {
+      logAnchorsWhenLaidOut(p);
+    }
+  });
 }
 
 // A small modal: Escape, OK or a click outside close it.

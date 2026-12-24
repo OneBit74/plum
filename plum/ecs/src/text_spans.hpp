@@ -55,4 +55,8 @@ inline bool sameSpanFonts(const std::vector<SpanFont>& kept, const std::vector<T
   return i == kept.size();
 }
 
+// Where the bytes [begin, end) of `entity`'s text are, in its own coordinates (x, y, width,
+// height): one area per line they are on, more across changes of direction.
+std::vector<glm::vec4> textAreas(flecs::entity entity, std::size_t begin, std::size_t end);
+
 }  // namespace plum::detail

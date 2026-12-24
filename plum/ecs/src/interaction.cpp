@@ -19,6 +19,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/links.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
@@ -329,6 +330,9 @@ PointerShape pointerShapeOf(flecs::entity entity) {
     }
     if (e.has<TextField>()) {
       return PointerShape::Text;
+    }
+    if (e.has<Link>()) {
+      return PointerShape::Hand;
     }
     if (e.has<StackingContext>()) {
       break;  // a popup is not part of what it was opened from
@@ -688,7 +692,7 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at, const KeyModi
     pressed_.remove<Pressed>();
     if (!dragged && pick(root, at) == pressed_) {
       Click click{.position = at, .modifiers = modifiers};
-      bubble(pressed_, click, activeModal(root));  // not past a modal
+      detail::sendClick(pressed_, click, activeModal(root));  // not past a modal
     }
   }
   pressed_ = flecs::entity{};
