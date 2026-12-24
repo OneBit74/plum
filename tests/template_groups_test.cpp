@@ -400,7 +400,7 @@ TEST_F(TemplateGroupsTest, ThemesTheUserAddedKeepTheirGroups) {
   }
   keepThemes(world, store);
   const Themes& themes = themesOf(world);
-  const auto mine = std::ranges::find(themes.list, "Mine", &NamedTheme::name);
+  const auto mine = std::ranges::find(themes.list, std::string{"Mine"}, &NamedTheme::name);
   ASSERT_NE(mine, themes.list.end());
   EXPECT_THAT(mine->templateGroups, ElementsAre("Fantasy"));
 }
