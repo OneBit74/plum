@@ -21,10 +21,12 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/template_file.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "file_watcher.hpp"
 #include "template_merge.hpp"
+#include "template_versions.hpp"
 
 namespace plum::dev {
 namespace {
@@ -102,8 +104,8 @@ bool hasComments(std::string_view text) {
   return false;
 }
 
-// "GalleryCard": gallery_card.plum
-std::string fileNameFor(std::string_view name) {
+// "GalleryCard": gallery_card
+std::string wordsOf(std::string_view name) {
   std::string file;
   bool wordEnded = false;
   for (const char c : name) {
@@ -114,6 +116,14 @@ std::string fileNameFor(std::string_view name) {
     }
     file += upper ? static_cast<char>(c - 'A' + 'a') : plain ? c : '_';
     wordEnded = plain;
+  }
+  return file;
+}
+// gallery_card.plum, for a group's version gallery_card.fantasy.plum
+std::string fileNameFor(flecs::entity templ) {
+  std::string file = wordsOf(templ.name().c_str());
+  for (const flecs::entity group : groupsOfTemplate(templ)) {
+    file += "." + wordsOf(group.name().c_str());
   }
   return file + ".plum";
 }
@@ -133,7 +143,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
 
   void start() {
     flecs::world world{world_};
-    for (const flecs::entity templ : templatesOf(world)) {
+    for (const flecs::entity templ : detail::allTemplatesOf(world)) {
       if (const TemplateSource* source = templ.try_get<TemplateSource>();
           source != nullptr && source->directory == directory_) {
         files_[source->file].templ = templ;
@@ -199,7 +209,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     TemplateSave result;
     std::vector<std::string>& reasons = result.reasons;
     const auto known = std::ranges::find(files_, templ, [](const auto& f) { return f.second.templ; });
-    result.file = known != files_.end() ? known->first : fileNameFor(templ.name().c_str());
+    result.file = known != files_.end() ? known->first : fileNameFor(templ);
     const fs::path path = pathOfName(directory_) / pathOfName(result.file);
     const std::optional<std::string> onDisk = readFile(path);
     std::string text = written.text;
@@ -282,7 +292,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     PLUM_ZONE_SCOPED;
     std::set<std::string> edited;
     for (auto& [name, file] : files_) {
-      if (file.templ.is_valid() && file.templ.is_alive() && writeTemplate(file.templ).text != file.saved) {
+      if (file.templ.is_valid() && file.templ.is_alive() && unsaved(file.templ)) {
         edited.insert(name);
       }
     }
@@ -338,7 +348,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
         }
         for (const auto& [other, user] : files_) {
           if (other != name && user.problem.empty() && !edited.contains(other) && user.templ.is_valid() &&
-              user.templ.is_alive() && !std::ranges::contains(next, other) && usesTemplate(user.templ, file.templ)) {
+              user.templ.is_alive() && !std::ranges::contains(next, other) && detail::usesAnyVersion(user.templ, file.templ)) {
             next.push_back(other);
           }
         }
@@ -372,7 +382,6 @@ class Folder : public std::enable_shared_from_this<Folder> {
     file.saved = writeTemplate(file.templ).text;
     return error;
   }
-
   void tell(const TemplateReload& report) const {
     if (config_.reloaded) {
       config_.reloaded(report);
@@ -433,8 +442,14 @@ TemplateSave saveTemplate(flecs::entity templ, const SaveOptions& options) {
   if (folders.empty()) {
     return {.status = SaveStatus::Failed, .file = {}, .reasons = {"not a template, or no folder is watched"}};
   }
-  const std::shared_ptr<Folder> own = folderOf(folders, templ);
-  return (own != nullptr ? own : folders.front())->save(templ, options.force);
+  const detail::RegularTemplates regular{templ};
+  if (const std::shared_ptr<Folder> own = folderOf(folders, templ)) {
+    return own->save(templ, options.force);
+  }
+  // A new file: a group's version beside the regular template's.
+  const std::shared_ptr<Folder> regulars =
+      groupsOfTemplate(templ).empty() ? nullptr : folderOf(folders, findTemplate(templ.world(), templ.name().c_str()));
+  return (regulars != nullptr ? regulars : folders.front())->save(templ, options.force);
 }
 
 bool hasUnsavedChanges(flecs::entity templ) {

@@ -91,7 +91,23 @@ class StructureEditor {
   flecs::entity variant(flecs::entity entity);
   /// Renames a template; false when the name cannot be used.
   bool rename(flecs::entity templ, const std::string& name);
-  /// The template that keeps `templ` from being deleted by using it, or an invalid entity.
+  /// A new template group, not enabled, named "Group" or so.
+  flecs::entity addGroup(const flecs::world& app);
+  /// Enables a group as the program would, or takes that back; false when it is so already.
+  bool enableGroup(flecs::entity group, bool enabled);
+  /// False when the group has this priority.
+  bool setGroupPriority(flecs::entity group, int priority);
+  /// False when the name cannot be used.
+  bool renameGroup(flecs::entity group, const std::string& name);
+  /// The group's version of `templ` (any version of it): a variant of the regular one, or a
+  /// copy of `templ` that follows nothing. Invalid when the group has one or there is no
+  /// regular one.
+  flecs::entity addVersion(flecs::entity group, flecs::entity templ, bool copy);
+  /// Makes a group's version one for `group` too, or no longer; false when it cannot be: the
+  /// group has another one, or it is its only group.
+  bool setInGroup(flecs::entity version, flecs::entity group, bool in);
+  /// The template that keeps `templ` from being deleted by using it, or an invalid entity. A
+  /// group's version is used by none: without it the regular one is shown.
   [[nodiscard]] static flecs::entity userOf(flecs::entity templ);
   /// Gives a field of an instance its template's value again; false when it has it.
   bool revert(flecs::entity entity, flecs::entity component, const std::string& field);

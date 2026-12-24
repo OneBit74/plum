@@ -137,6 +137,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    1. *Templates and variants* (chunks 12, 15, 18):
       - `P3` Choosing another base for a variant, or another template for an instance, in the Inspector (a file can change its base).
       - `P3` A variant and its base side by side in the render view.
+      - `P3` Template groups: what an instance in the scene changed on a part the other version lacks is lost, and the place of what was added between its parts can change (instances in templates keep both).
       - `P3` Values of undescribed components do not follow a template change (only their adding and removing).
       - `P3` Deleting a template leaves its instances as plain entities, and leaves its file.
       - `P3` A template change in code needs `templateChanged` (no automatic detection, for its cost on every `set`).

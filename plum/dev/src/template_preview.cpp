@@ -12,6 +12,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
 #include "tree_edit.hpp"
+#include "template_versions.hpp"
 
 namespace plum::dev {
 namespace {
@@ -44,7 +45,7 @@ flecs::entity TemplatePreview::standInFor(UiSystem& ui, flecs::entity target) {
       holder_.has<LayoutContainer>() != inContainer) {
     drop(ui);
     template_ = templ;
-    holder_ = target.world().entity(kPreviewName).set<Transform2D>({}).add<BehaviorsOff>();
+    holder_ = target.world().entity(kPreviewName).set<Transform2D>({}).add<BehaviorsOff>().add<detail::ExactTemplate>();
     if (inContainer) {
       compose(holder_, LayoutContainer{.align = LayoutAlign::Start}, LayoutItem{SizeRule::fit(), SizeRule::fit()});
     }

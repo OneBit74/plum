@@ -12,6 +12,7 @@
 
 #include <flecs.h>
 
+#include "template_versions.hpp"
 #include "value_json.hpp"
 
 namespace plum::detail {
@@ -45,5 +46,46 @@ using Copies = std::vector<std::pair<flecs::entity, flecs::entity>>;
 flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent, Copies& copies);
 /// Whether a copy of `source` in the template `into` would put the template into itself.
 [[nodiscard]] bool wouldNest(flecs::entity source, flecs::entity into);
+
+// --- Versions of templates in groups (template_groups.cpp) ---
+
+/// Where a template made now goes: templateScope(), or the group files are being read into.
+[[nodiscard]] flecs::entity scopeForNew(const flecs::world& world);
+/// Whether entities can be made and used at once: not inside an event handler, where a new
+/// one has no components yet.
+[[nodiscard]] bool canMake(const flecs::world& world);
+/// The version of `templ` that instances in the scene are made from.
+[[nodiscard]] flecs::entity shownVersion(flecs::entity templ);
+/// The version of `templ` outside groups; `templ` when there is none.
+[[nodiscard]] flecs::entity regularVersion(flecs::entity templ);
+/// The versions in groups of a template that is in none.
+[[nodiscard]] std::vector<flecs::entity> versionsInGroups(flecs::entity templ);
+/// Applies the groups that are enabled now; whether anything changed. Nearly free when no
+/// group, theme or template changed.
+bool showGroupTemplates(const flecs::world& world);
+/// Whether `instance`, of the version `from`, is to follow what is shown: not a version that
+/// is a variant of the regular template of its own name, and not below ExactTemplate.
+[[nodiscard]] bool followsShownVersion(flecs::entity instance, flecs::entity from);
+
+struct ShownVersion {
+  flecs::entity shown;
+  std::vector<flecs::entity> others;  // the other versions
+};
+/// Makes the instances of the `others` instances of `shown` (templates.cpp); with `below`
+/// only those there, with `templatesOnly` not those in the scene.
+bool switchInstances(const flecs::world& world, const std::vector<ShownVersion>& versions, flecs::entity below = {},
+                     bool templatesOnly = false);
+/// Of the templates of which a group's version is shown.
+[[nodiscard]] std::vector<ShownVersion> versionsShown(const flecs::world& world);
+/// Until the same call with false, groups are not applied (showGroupTemplates()). False when
+/// that holds already.
+bool holdGroups(const flecs::world& world, bool hold);
+/// Makes the instances in `templ`, which was read from a file, those of what is shown.
+void showVersionsIn(flecs::entity templ);
+/// What was set aside and remembered for the instance `from` now is for `to`, which takes its
+/// place, as `target` does for the entities in it.
+void moveParked(flecs::entity from, flecs::entity to, const std::function<flecs::entity(flecs::entity)>& target);
+/// The entities of the version `to` that are ones of `from` (template_update.cpp).
+[[nodiscard]] std::unordered_map<flecs::entity_t, flecs::entity> pairVersions(flecs::entity from, flecs::entity to);
 
 }  // namespace plum::detail

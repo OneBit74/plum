@@ -998,7 +998,7 @@ in the same commit (see `CLAUDE.md`).
   `EcsQueryMatchPrefab`, so instances inside other templates count, grouped by the templates
   marked in that round and made only when one of them did change) and each is mapped template entity -> instance entity by a
   walk below its root that stops at other instances of the same template. Per instance, in
-  this order: entities of removed template entities are deleted; added template entities
+  this order: entities that stay but move out of a removed one are put aside; entities of removed template entities are deleted; added template entities
   are copied under their parent's instance entity (with their new descendants only), and
   what they refer to elsewhere in the template becomes the instance's (`pointIntoInstance`;
   added components likewise);
@@ -1048,6 +1048,37 @@ in the same commit (see `CLAUDE.md`).
   Several changes: removals, added entities, added components, fields, then again what
   failed while something succeeds (`applyInOrder`), since one may refer to what another adds.
   Cost: a snapshot of the template and a pass over the world's instances per change.
+- **Template groups** (`template_groups.cpp`; `switchInstances` in `templates.cpp`). Every
+  version is a template of its own (a prefab tree under `plum.templateGroups.<group>`, of the
+  first of its groups; a list on it, `InTemplateGroups`, when there are several, so finding a
+  group's version is a lookup by name in it and then in each other group). Marks,
+  no polling: enabling a group and `OnSet` of `Theme`/`Themes` mark that the enabled groups
+  may differ; new, removed and nested templates mark that versions may. A marked sync sorts
+  the enabled groups (priority, then name) and stops if they are the same as before
+  and no template changed. Else each regular template with versions gets the first enabled
+  group's version that does not contain itself (a depth-first search over names, following all
+  versions of each), and the instances of all its other versions, found in one pass over the
+  world's `InstanceOf`, change over. Per pair of versions: their entities are paired
+  (`pairVersions`, the matching of the template update below, after entities that come from
+  the same one of a common base); the old version's snapshot is rewritten with the new one's
+  entities where paired and compared with the new one's snapshot. Per instance: `InstanceOf`
+  is set to the paired entities and the difference is applied as in the sync, except that own
+  values win over equal ones and keep their component. In an instance inside a template,
+  entities that go are moved below a hidden prefab and remembered by template entity with that
+  entity's snapshot (`ParkedParts`); when a version has the entity again, the snapshot joins
+  the "before" side, so it is moved back and gets what changed meanwhile. What was added
+  among such an instance's children stands before the inherited sibling that followed it,
+  which the other version may lack: so the order is remembered (`KnownOrder`, by template
+  entity and the children that had), and when the template's entity has these children again,
+  or the most of them, additions go before what followed them then. Templates in which
+  something changed over are synced with the same rules before the next one is looked at.
+  Definitions are read (`writeTemplate`, copies) while the instances in templates are changed
+  back to the regular versions (`RegularTemplates`): the same switch, restricted to prefabs,
+  there and back. The snapshots from before are kept and put back wherever a template is not
+  as it was, so the scene gets exactly the edits it had not got yet.
+  Cost: two snapshots' comparison and one matching per pair of versions, and per instance its
+  walk and the difference: for values as an edit, for structure the copying and deleting of
+  entities (about 0.1 ms for 16).
 - **Template update** (`updateTemplate`, `ecs/src/template_update.cpp`). The text is built as
   a template of its own under another name (so an error changes nothing; uses of the
   template being replaced are refused as cycles), then the existing tree is made equal to

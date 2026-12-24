@@ -60,6 +60,7 @@ add_executable(plum_tests
   behaviors_test.cpp
   template_file_test.cpp
   template_folder_test.cpp
+  template_groups_test.cpp
   template_merge_test.cpp
   split_pane_test.cpp
   dock_space_test.cpp

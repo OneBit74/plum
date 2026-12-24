@@ -8,6 +8,7 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/template_folder.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "sandbox.hpp"
@@ -35,14 +36,17 @@ Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& servi
   reflect<ClickCounter>(world, ComponentRole::Editable, "Sandbox").member(&ClickCounter::clicks, "clicks");
   // The template files of sandbox/templates, compiled in. With dev tools the running
   // sandbox follows the files in the source tree: change gallery_card.plum and the
-  // Gallery's cards change.
+  // Gallery's cards change. Those named *.parchment.plum are versions for the template group
+  // "Parchment", shown while the theme of that name is used (scroll_list.cpp) or the
+  // Templates page's Ornate button is on.
+  const auto reloaded = [](const dev::TemplateReload& reload) {
+    report("template file %s %s", reload.file.c_str(),
+           reload.error.empty() ? "taken" : ("line " + std::to_string(reload.line) + ": " + reload.error).c_str());
+  };
   for (const TemplateProblem& problem : defineTemplates(world, sandbox_templates())) {
     report("template file %s: %s", problem.file.c_str(), problem.message.c_str());
   }
-  dev::watchTemplates(world, sandbox_templates(), {.reloaded = [](const dev::TemplateReload& reload) {
-    report("template file %s %s", reload.file.c_str(),
-           reload.error.empty() ? "taken" : ("line " + std::to_string(reload.line) + ": " + reload.error).c_str());
-  }});
+  dev::watchTemplates(world, sandbox_templates(), {.reloaded = reloaded});
   uiSystem = &ui;
   registerImageAssets(world, *services.images);
   // Text in the scene without a font of its own uses this one.

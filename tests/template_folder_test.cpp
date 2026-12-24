@@ -25,6 +25,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_folder.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -397,6 +398,95 @@ TEST_F(TemplateWatchTest, AVariantFollowsTheFileOfItsBase) {
   // The base loses the label: the variant's file does not fit any more.
   write("button.plum", R"(node("Button", node("icon", Hidden{})))");
   EXPECT_THAT(next(2), ElementsAre("a_danger.plum:1: no part 'label'", "button.plum ok"));
+}
+
+// The files of a template group, and those of templates that use what it switches.
+TEST_F(TemplateWatchTest, FilesOfAGroupAreFollowedAndSaved) {
+  write("button.plum", kButton);
+  write("button.fantasy.plum",
+        R"(node("Button", groups("Fantasy"), node("frame", node("label", TextVisual{.text = "Rune"}))))");
+  watch();
+  reports.clear();
+  const flecs::entity button = findTemplate(world, "Button");
+  const flecs::entity group = findTemplateGroup(world, "Fantasy");
+  ASSERT_TRUE(group.is_valid()) << "made for the file";
+  const flecs::entity version = findGroupTemplate(group, "Button");
+  ASSERT_TRUE(version.is_valid());
+  const flecs::entity instance = instantiate(world.entity(), button);
+  enableTemplateGroup(group);
+  syncTemplates(world);
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Rune");
+  write("button.fantasy.plum",
+        R"(node("Button", groups("Fantasy"), node("frame", node("label", TextVisual{.text = "Sigil"}))))");
+  EXPECT_THAT(next(), ElementsAre("button.fantasy.plum ok"));
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Sigil");
+
+  ASSERT_TRUE(writeField<TextVisual>(part(version, "label"), "text", "\"Glyph\""));
+  EXPECT_TRUE(dev::hasUnsavedChanges(version));
+  EXPECT_FALSE(dev::hasUnsavedChanges(button));
+  EXPECT_EQ(dev::saveTemplate(version).status, dev::SaveStatus::Saved);
+  EXPECT_THAT(content("button.fantasy.plum"), HasSubstr("Glyph"));
+  EXPECT_EQ(content("button.plum"), kButton);
+
+  // One that contains a switched template is written with the regular one.
+  write("bar.plum", R"(node("Bar", use("Button", "ok", with<&TextVisual::text>("label", "OK"))))");
+  EXPECT_THAT(next(), ElementsAre("bar.plum ok"));
+  const flecs::entity bar = findTemplate(world, "Bar");
+  syncTemplates(world);
+  EXPECT_FALSE(dev::hasUnsavedChanges(bar));
+  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Unchanged);
+  EXPECT_EQ(part(bar, "ok.label").get<TextVisual>().text, "OK");
+  EXPECT_EQ(templateOf(part(bar, "ok")), version) << "still shown";
+  spawn(bar, TextVisual{.text = "More"}, Part{"more"});
+  templateChanged(bar);
+  EXPECT_TRUE(dev::hasUnsavedChanges(bar));
+  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Saved);
+  EXPECT_THAT(content("bar.plum"), HasSubstr("use(\"Button\", \"ok\", with<&TextVisual::text>(\"label\", \"OK\"))"));
+  EXPECT_THAT(content("bar.plum"), HasSubstr("More"));
+  EXPECT_FALSE(dev::hasUnsavedChanges(bar));
+
+  // The file names other groups, among them a new one; it cannot become the regular one.
+  write("button.fantasy.plum", R"(node("Button", groups("Rounded", "Fantasy"), node("label", TextVisual{.text = "Both"})))");
+  EXPECT_THAT(next(), ElementsAre("button.fantasy.plum ok"));
+  const flecs::entity rounded = findTemplateGroup(world, "Rounded");
+  EXPECT_THAT(groupsOfTemplate(version), ElementsAre(rounded, group));
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Both");
+  write("button.fantasy.plum", kButton);
+  EXPECT_THAT(next(), ElementsAre(HasSubstr("cannot become a regular template")));
+  EXPECT_THAT(groupsOfTemplate(version), ElementsAre(rounded, group));
+}
+
+TEST_F(TemplateWatchTest, ANewVersionIsSavedBesideTheRegularTemplate) {
+  write("widgets/button.plum", kButton);
+  watch();
+  reports.clear();
+  const flecs::entity button = findTemplate(world, "Button");
+  const flecs::entity group = makeTemplateGroup(world, "HighFantasy");
+  const flecs::entity version = makeGroupVariant(group, button);
+  ASSERT_TRUE(writeField<TextVisual>(part(version, "label"), "text", "\"Rune\""));
+  enableTemplateGroup(group);
+  syncTemplates(world);
+  EXPECT_TRUE(dev::hasUnsavedChanges(version));
+  const dev::TemplateSave saved = dev::saveTemplate(version);
+  EXPECT_EQ(saved.status, dev::SaveStatus::Saved) << ::testing::PrintToString(saved.reasons);
+  EXPECT_EQ(saved.file, "button.high_fantasy.plum");
+  EXPECT_THAT(content(saved.file), HasSubstr("variant(\"Button\", \"Button\", groups(\"HighFantasy\"), "));
+  EXPECT_THAT(content(saved.file), HasSubstr("Rune"));
+  EXPECT_FALSE(dev::hasUnsavedChanges(version));
+  EXPECT_EQ(content("widgets/button.plum"), kButton);
+
+  // The names of its groups are part of the file, comments beside them stay.
+  write(saved.file,
+        "variant(\"Button\", \"Button\",\n  // For whom.\n  groups(\"HighFantasy\"),\n"
+        "  with<&TextVisual::text>(\"label\", \"Rune\"))\n");
+  EXPECT_THAT(next(), ElementsAre("button.high_fantasy.plum ok"));
+  ASSERT_TRUE(renameTemplateGroup(group, "Medieval"));
+  EXPECT_TRUE(dev::hasUnsavedChanges(version));
+  ASSERT_TRUE(setGroupsOfTemplate(version, {group, makeTemplateGroup(world, "Plain")}));
+  EXPECT_EQ(dev::saveTemplate(version).status, dev::SaveStatus::Saved);
+  EXPECT_EQ(content(saved.file),
+            "variant(\"Button\", \"Button\",\n  // For whom.\n  groups(\"Medieval\", \"Plain\"),\n"
+            "  with<&TextVisual::text>(\"label\", \"Rune\"))\n");
 }
 
 TEST_F(TemplateWatchTest, ChangesAreSavedBackToTheFile) {

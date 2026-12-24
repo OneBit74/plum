@@ -48,6 +48,7 @@
 #include "plum/ecs/table_view.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_folder.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"

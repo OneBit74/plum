@@ -77,7 +77,9 @@ void watchTemplates(const flecs::world& world, const TemplateFolder& folder, Tem
 
 /// Writes `templ` to the file it came from, if it was changed since; a template without a
 /// file gets one in the first watched folder ("GalleryCard": gallery_card.plum), which the
-/// next build compiles in. Only the parts of the text that changed are replaced: comments
+/// next build compiles in; a version for template groups (template_groups.hpp) the folder of
+/// the regular template ("button.fantasy.plum"). Templates in it are written as the regular
+/// ones, whatever a group shows. Only the parts of the text that changed are replaced: comments
 /// and formatting stay. The result is read again before it is written; where the changes
 /// cannot be placed in the text, the file is written anew. It refuses when something would be
 /// lost (see SaveOptions). Outside event handlers.

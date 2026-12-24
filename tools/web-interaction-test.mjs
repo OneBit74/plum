@@ -909,7 +909,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(themeTab.x, themeTab.y);
     const newTheme = await anchorOf('InspectorNewTheme');
     await click(newTheme.x, newTheme.y);
-    await expectLine(/sandbox: theme New theme of 4/, 'a theme added in the Theme panel');
+    await expectLine(/sandbox: theme New theme of 5/, 'a theme added in the Theme panel');
     await pause(300);
     await shoot('theme');
     // Dragged by its title, then closed by its own button where it went: both reach the

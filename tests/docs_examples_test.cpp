@@ -28,7 +28,9 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/behaviors.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
+#include "plum/ecs/themes.hpp"
 #include "plum/ecs/table_view.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
@@ -263,6 +265,19 @@ TEST_F(RecipeTest, AVariantFollowsItsBaseExceptForWhatItChanges) {
   EXPECT_EQ(text(plum::part(tags[1], "name")), "Urgent");
   EXPECT_EQ(text(plum::part(tags[1], "mark")), "!");
   EXPECT_FALSE(plum::part(tags[0], "mark").is_valid());
+}
+
+TEST_F(RecipeTest, AThemeBuildsTheNamePlatesAnotherWay) {
+  const flecs::entity row = build("recipe-template-groups");
+  const auto plates = all(row, [](flecs::entity e) { return plum::instanceRoot(e) == e; });
+  ASSERT_EQ(plates.size(), 2U);
+  EXPECT_TRUE(plum::part(plates[0], "ribbon").is_valid());
+  EXPECT_EQ(text(plum::part(plates[1], "name")), "Grace");
+  plum::useTheme(world, "Light");
+  frame();
+  EXPECT_FALSE(plum::part(plates[0], "ribbon").is_valid());
+  EXPECT_EQ(plum::templateOf(plates[0]), plum::findTemplate(world, "NamePlate"));
+  EXPECT_EQ(text(plum::part(plates[1], "name")), "Grace");
 }
 
 TEST_F(RecipeTest, EachStepperCountsThroughItsBehavior) {

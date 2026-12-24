@@ -21,6 +21,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/themes.hpp"
 #include "plum/ecs/ui.hpp"
@@ -270,6 +271,63 @@ TEST_F(ThemePanelTest, AThemeIsCopiedAsCode) {
             "plum::Theme theme = plum::Theme::light();\n"
             "theme.controlRadius = 0.0F;\n"
             "plum::setTheme(world, \"A \\\"b\\\"\", theme);\n");
+  EXPECT_THAT(dev::themeCode("A", light, {"Fantasy", "Round"}),
+              ::testing::EndsWith("plum::setTheme(world, \"A\", theme);\n"
+                                  "plum::setThemeTemplateGroups(world, \"A\", {\"Fantasy\", \"Round\"});\n"));
+}
+
+TEST_F(ThemePanelTest, AThemesTemplateGroupsAreChosen) {
+  const auto box = [&](const std::string& label) {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Checkbox& c) { found = c.label == label ? e : found; });
+    return found;
+  };
+  const auto toggle = [&](const std::string& label) {
+    const flecs::entity e = box(label);
+    ASSERT_TRUE(e.is_valid()) << label;
+    act([e] { e.emit<Click>({}); });
+  };
+  const auto groups = [&] { return themesOf(world).list.front().templateGroups; };
+  const flecs::entity fantasy = makeTemplateGroup(world, "Fantasy");
+  makeTemplateGroup(world, "Round");
+  frame();
+  frame();
+  ASSERT_TRUE(box("Fantasy").is_valid());
+  EXPECT_FALSE(box("Fantasy").get<Checkbox>().checked);
+  toggle("Round");
+  toggle("Fantasy");
+  EXPECT_THAT(groups(), ElementsAre("Round", "Fantasy"));
+  EXPECT_TRUE(isTemplateGroupEnabled(fantasy));
+  EXPECT_TRUE(box("Fantasy").get<Checkbox>().checked);
+  undo();
+  frame();
+  EXPECT_THAT(groups(), ElementsAre("Round"));
+  EXPECT_FALSE(isTemplateGroupEnabled(fantasy));
+  EXPECT_FALSE(box("Fantasy").get<Checkbox>().checked);
+  redo();
+  toggle("Round");
+  EXPECT_THAT(groups(), ElementsAre("Fantasy"));
+  press("Copy C++");
+  EXPECT_THAT(clipboard.text, ::testing::HasSubstr("setThemeTemplateGroups(world, \"Dark\", {\"Fantasy\"})"));
+
+  // Another theme shows its own, also a name without a group.
+  setThemeTemplateGroups(world, "Light", {"Gone"});
+  act([list = dev::themeList(ui)] { list.emit<SelectionChanged>({1}); });
+  EXPECT_FALSE(box("Fantasy").get<Checkbox>().checked);
+  ASSERT_TRUE(box("Gone (there is none)").is_valid());
+  EXPECT_TRUE(box("Gone (there is none)").get<Checkbox>().checked);
+  toggle("Gone (there is none)");
+  EXPECT_FALSE(box("Gone (there is none)").is_valid());
+
+  // One the program set itself is in no list.
+  Theme own = Theme::light();
+  own.set(ThemeColor::Accent, kRed);
+  world.set<Theme>(own);
+  frame();
+  frame();
+  toggle("Fantasy");
+  EXPECT_FALSE(box("Fantasy").get<Checkbox>().checked);
+  EXPECT_THAT(groups(), ElementsAre("Fantasy"));
 }
 
 }  // namespace

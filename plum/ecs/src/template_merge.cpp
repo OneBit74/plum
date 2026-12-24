@@ -11,6 +11,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/templates.hpp"
 #include "template_source.hpp"
+#include "templates_detail.hpp"
 
 namespace plum::detail {
 namespace {
@@ -279,7 +280,7 @@ class Merger {
             return previous != nullptr && roleOf(e) == Role::Attribute && keyOf(e) == previous->key;
           },
                                   fixed);
-          if (!part.key.starts_with("component ") && !part.key.starts_with("without ")) {
+          if (!part.key.starts_with("component ") && !part.key.starts_with("without ") && part.key != "groups") {
             // It may be about a component of the entity: behind all of them.
             at = std::max(at, behind([&](const Entry& e) {
                             return roleOf(e) == Role::Attribute && keyOf(e).starts_with("component ");
@@ -552,14 +553,6 @@ class Merger {
   std::vector<std::string> lost_;
   std::vector<std::string> left_;
 };
-
-// Not inside an event handler, where a new entity has no components yet.
-bool canMake(const flecs::world& world) {
-  const flecs::entity probe = world.entity().set<Part>({});
-  const bool made = probe.has<Part>();
-  probe.destruct();
-  return made;
-}
 
 }  // namespace
 
