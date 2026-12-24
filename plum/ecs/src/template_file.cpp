@@ -67,7 +67,7 @@ bool TemplateBuilder::findGroups(const std::string& name) {
     }
     flecs::entity found = findTemplateGroup(world_, group);
     if (const flecs::entity there = findGroupTemplate(found, name); there.is_valid() && there != replaces_) {
-      fail("the template group '" + group + "' has a version of '" + name + "'");
+      fail(std::string{"the template group '"}.append(group).append("' has a version of '").append(name).append("'"));
       return false;
     }
     if (!found.is_valid()) {

@@ -37,13 +37,13 @@ struct Case {
 };
 
 template <typename Widget>
-Case caseOf(std::string name, std::function<void(flecs::entity)> add) {
-  return {.name = std::move(name), .add = std::move(add), .remove = [](flecs::entity e) { e.remove<Widget>(); }, .has = [](flecs::entity e) { return e.has<Widget>(); }, .component = [](const flecs::world& world) -> flecs::entity { return world.component<Widget>(); }};
+Case caseOf(const std::string& name, const std::function<void(flecs::entity)>& add) {
+  return {.name = name, .add = add, .remove = [](flecs::entity e) { e.remove<Widget>(); }, .has = [](flecs::entity e) { return e.has<Widget>(); }, .component = [](const flecs::world& world) -> flecs::entity { return world.component<Widget>(); }};
 }
 
 template <typename Widget>
-Case caseOf(std::string name, Widget widget) {
-  return caseOf<Widget>(std::move(name), std::function<void(flecs::entity)>{[widget = std::move(widget)](flecs::entity e) { e.set<Widget>(widget); }});
+Case caseOf(const std::string& name, Widget widget) {
+  return caseOf<Widget>(name, std::function<void(flecs::entity)>{[widget = std::move(widget)](flecs::entity e) { e.set<Widget>(widget); }});
 }
 
 void addPages(flecs::entity e) {
@@ -239,7 +239,6 @@ TEST_P(WidgetRemovalTest, DeletingTheEntityTakesWhatItOpenedAlong) {
 // The parts are entities like others: code that walks the tree (or the Inspector) can delete
 // one of them.
 TEST_P(WidgetRemovalTest, DeletingAnyOfItsPartsIsNoCrash) {
-  const std::string name = GetParam().name;
   const auto parts = [this] {
     std::vector<flecs::entity> found;
     const std::function<void(flecs::entity)> collect = [&](flecs::entity at) {

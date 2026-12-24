@@ -1702,6 +1702,7 @@ void detail::RegularTemplates::begin(const flecs::world& world) {
   switchInstances(world, regular, {}, true);
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): only without memory
 detail::RegularTemplates::~RegularTemplates() {
   if (shown_ == nullptr) {
     return;

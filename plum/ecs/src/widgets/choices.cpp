@@ -246,9 +246,9 @@ void buildRadioRows(flecs::entity group) {
     onClick(row, [](flecs::entity self) { selectRadio(self.parent(), self.get<RadioOption>().index); });
     // Arrow keys choose the next or previous option (wrapping) and take focus along.
     row.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
-      const RadioGroup* group = widgetOf<RadioGroup>(self.parent());
-      if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{} || group == nullptr ||
-          group->options.empty()) {
+      const RadioGroup* radio = widgetOf<RadioGroup>(self.parent());
+      if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{} || radio == nullptr ||
+          radio->options.empty()) {
         return;
       }
       int step = 0;
@@ -266,7 +266,7 @@ void buildRadioRows(flecs::entity group) {
       }
       input.handled = true;
       const flecs::entity owner = self.parent();
-      const int count = static_cast<int>(group->options.size());
+      const int count = static_cast<int>(radio->options.size());
       const int target = (self.get<RadioOption>().index + step + count) % count;
       selectRadio(owner, target);
       owner.children([&](flecs::entity other) {

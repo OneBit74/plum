@@ -15,6 +15,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -500,6 +501,7 @@ TEST_F(DevModeTest, SelectModeWorksInTheApplicationsNativeWindows) {
 TEST_F(DevModeTest, AnApplicationWindowMayCloseWhileTheInspectorPointsAtIt) {
   for (const bool dragging : {false, true}) {
     SCOPED_TRACE(dragging ? "dragging a handle" : "selected");
+    const auto madeBefore = static_cast<std::ptrdiff_t>(system.made.size());  // the last round's window is gone
     const flecs::entity tools = makeNativeWindow(world, {.title = "Tools", .size = {300, 200}});
     const flecs::entity box = spawn(tools, BoxVisual{}, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(50)});
     dev::setEnabled(ui, true);
@@ -508,7 +510,7 @@ TEST_F(DevModeTest, AnApplicationWindowMayCloseWhileTheInspectorPointsAtIt) {
     frame();
     frame();
     testing_support::FakeWindow* os = nullptr;
-    for (testing_support::FakeWindow* made : system.made) {
+    for (testing_support::FakeWindow* made : system.made | std::views::drop(madeBefore)) {
       os = made->config.title == "Tools" ? made : os;
     }
     ASSERT_NE(os, nullptr);

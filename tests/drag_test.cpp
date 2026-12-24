@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -474,14 +475,14 @@ TEST_F(DragTest, APressWhoseReleaseWasLostStartsOver) {
 
 // Handlers may delete what is dragged, or the handle it is dragged by, at every step.
 TEST_F(DragTest, HandlersMayDeleteTheTargetOrTheHandle) {
-  enum class On { Held,
-                  Start,
-                  Move,
-                  Unsnapped,
-                  SnapEnter,
-                  DropEnter,
-                  Drop,
-                  End };
+  enum class On : std::uint8_t { Held,
+                                 Start,
+                                 Move,
+                                 Unsnapped,
+                                 SnapEnter,
+                                 DropEnter,
+                                 Drop,
+                                 End };
   for (const On when : {On::Held, On::Start, On::Move, On::Unsnapped, On::SnapEnter, On::DropEnter, On::Drop, On::End}) {
     for (const bool theHandle : {false, true}) {
       SCOPED_TRACE(::testing::Message() << "step " << static_cast<int>(when) << (theHandle ? ", handle" : ", target"));

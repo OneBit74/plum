@@ -350,7 +350,7 @@ void ThemePanel::refreshGroups(const std::string& current) {
     groupNames_ = names;
     for (const std::string& name : names) {
       const flecs::entity box = spawn(groupList_, Checkbox{.textSize = size_});
-      box.observe<Toggled>([this, name](Toggled& toggled) { enableGroup(name, toggled.on); });
+      box.observe<Toggled>([this, name = name](Toggled& toggled) { enableGroup(name, toggled.on); });
       groupBoxes_.push_back(box);
     }
   }
