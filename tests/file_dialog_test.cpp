@@ -133,6 +133,22 @@ TEST_F(FileDialogTest, CancelClosesItAtOnceAndALateAnswerIsNoResult) {
   EXPECT_TRUE(dialogs->isOpen());
 }
 
+// The answer is on its way to the UI thread when the program cancels.
+TEST_F(FileDialogTest, CancelledAfterTheAnswerButBeforeItArrivedIsCancelledOnce) {
+  dialogs->open({}, note());
+  shown.answers[0]({.outcome = FileDialogOutcome::Chosen, .paths = {"/x/a.png"}});
+  dialogs->cancel();
+  dialogs->open({}, note());
+  frame();
+  frame();
+  EXPECT_EQ(outcomes, (Outcomes{FileDialogOutcome::Cancelled}));
+  EXPECT_TRUE(shown.delivered.empty());
+  EXPECT_TRUE(dialogs->isOpen()) << "the next one is not touched";
+  shown.answers[1]({.outcome = FileDialogOutcome::Chosen, .paths = {"/x/b.png"}});
+  frame();
+  EXPECT_EQ(outcomes, (Outcomes{FileDialogOutcome::Cancelled, FileDialogOutcome::Chosen}));
+}
+
 TEST_F(FileDialogTest, TheSystemGetsOwnersOfItsOwnKindOnly) {
   int something = 0;
   FakeWindow owner{WindowConfig{}};

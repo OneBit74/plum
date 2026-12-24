@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <numbers>
 #include <string>
 
@@ -157,6 +158,44 @@ TEST_F(ChangedFilesGpuTest, AFontReadAgainIsDrawnAnew) {
   text(10, "fonts/NotoSansCJK-Regular.otf");
   rest();
   EXPECT_EQ(capture().rgba, after.rgba);
+}
+
+// What the renderer itself does (the caches call it when the last handle goes).
+TEST_F(ImagesGpuTest, ARemovedFontDrawsWhatIsQueuedAndThenNothing) {
+  const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  const FontId first = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "Inter-Regular.ttf"}));
+  const FontId kept = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "Inter-Regular.ttf"}));
+  const auto draw = [&](FontId font, float y) {
+    renderer->drawText({.font = font, .utf8 = "HHHH", .position = {10, y}, .size = 40, .color = {1, 1, 1, 1}});
+  };
+  const auto lit = [&](const Screenshot& shot, int from, int to) {
+    int count = 0;
+    for (int y = from; y < to; ++y) {
+      for (int x = 10; x < 120; ++x) {
+        count += at(shot, {(static_cast<float>(x) + 0.5F), static_cast<float>(y) + 0.5F}).r > 200 ? 1 : 0;
+      }
+    }
+    return count;
+  };
+  const int before = lit(capture({}, [&] { draw(first, 60); }), 20, 70);
+  ASSERT_GT(before, 100);
+  bool removed = false;
+  const Screenshot queued = capture({}, [&] {
+    if (!removed) {
+      draw(first, 60);
+      removed = renderer->removeFont(first);
+    }
+  });
+  EXPECT_TRUE(removed);
+  EXPECT_EQ(lit(queued, 20, 70), before) << "text queued before still draws";
+  EXPECT_EQ(renderer->font(first), nullptr);
+  EXPECT_FALSE(renderer->removeFont(first)) << "once";
+  const Screenshot after = capture({}, [&] {
+    draw(first, 60);
+    draw(kept, 160);
+  });
+  EXPECT_EQ(lit(after, 20, 70), 0);
+  EXPECT_EQ(lit(after, 120, 170), before) << "the other font stays";
 }
 
 }  // namespace

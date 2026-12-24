@@ -408,6 +408,27 @@ TEST_F(MenuBarTest, QuitClosesTheWindowUnlessTheProgramHandlesIt) {
   EXPECT_TRUE(window.asked);
 }
 
+TEST_F(MenuBarTest, DisablingAnOpenMenuClosesIt) {
+  const flecs::entity typing = field("abc");
+  click(center(title(0)));
+  frame();
+  ASSERT_EQ(open(), std::vector<int>{0});
+  bar.ensure<MenuBar>().menus[0].enabled = false;
+  frame();
+  frame();
+  EXPECT_TRUE(open().empty());
+  EXPECT_EQ(popups(), 0U);
+  EXPECT_TRUE(typing.has<Focused>()) << "the keyboard goes back";
+  click(center(title(0)));
+  frame();
+  EXPECT_TRUE(open().empty());
+  bar.ensure<MenuBar>().menus[0].enabled = true;
+  frame();
+  click(center(title(0)));
+  frame();
+  EXPECT_EQ(open(), std::vector<int>{0});
+}
+
 TEST_F(MenuBarTest, MenusChangeWhileTheProgramRuns) {
   click(center(title(3)));
   frame();
