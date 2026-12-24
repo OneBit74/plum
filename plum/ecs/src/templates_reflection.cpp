@@ -18,7 +18,9 @@ void describeTemplates(const flecs::world& world) {
       .member(&OverriddenField::field, "field");
   reflectVector<OverriddenField>(world);
   as<TemplateOverrides>(world, kComputed).member(&TemplateOverrides::fields, "fields");
-  as<Behaviors>(world, kEditable).member(&Behaviors::names, "names");
+  as<PartAlias>(world, kValue).member(&PartAlias::name, "name").member(&PartAlias::part, "part");
+  reflectVector<PartAlias>(world);
+  as<Behaviors>(world, kEditable).member(&Behaviors::names, "names").member(&Behaviors::aliases, "aliases");
   as<BehaviorErrors>(world, kComputed).member(&BehaviorErrors::messages, "messages");
   internal<AttachedBehaviors, BehaviorsOff>(world);
   inGroup<Part, Behaviors>(world, ComponentGroup::Other);

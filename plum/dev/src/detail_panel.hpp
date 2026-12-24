@@ -19,6 +19,7 @@
 
 #include "plum/core/undo.hpp"
 #include "plum/ecs/templates.hpp"
+#include "behavior_parts.hpp"
 #include "field_editors.hpp"
 #include "tree_edit.hpp"
 
@@ -49,9 +50,8 @@ class DetailPanel {
   void refresh(double seconds);
 
   /// The editor of `path` of `component` (see FieldEditor); invalid when not shown.
-  [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const {
-    return fields_.editor(component, path);
-  }
+  /// "aliases.value" of Behaviors: the list of what its behaviors' part "value" can be.
+  [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const;
   /// The panel's area.
   [[nodiscard]] flecs::entity panel() const { return panel_; }
   /// The "Add component" dropdown (invalid while nothing is shown).
@@ -163,6 +163,7 @@ class DetailPanel {
   const void* targetTable_{nullptr};    // its archetype when the sections were built
   bool built_{false};
   FieldEditors fields_;
+  BehaviorPartRows parts_;  // below the fields of Behaviors
   std::vector<std::unique_ptr<Section>> sections_;
   // Components whose sections are folded (kept between entities), and kTagsKey, kComputedKey.
   std::set<flecs::entity_t> folded_;

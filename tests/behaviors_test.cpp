@@ -392,6 +392,104 @@ node("Counter", Behaviors{.names = {"counter"}},
   EXPECT_THAT(compiled->get<Behaviors>().names, ElementsAre("counter"));
 }
 
+TEST_F(BehaviorsTest, AnAliasNamesThePartThatIsMeant) {
+  registerCounter();
+  const flecs::entity counter = makeCounter();
+  part(counter, "value").set<Part>({"total"});
+  const flecs::entity a = instantiate(root, counter);
+  EXPECT_EQ(runs, 0);
+  EXPECT_TRUE(a.has<BehaviorErrors>());
+
+  ASSERT_TRUE(writeField<Behaviors>(counter, "aliases", R"([{"name": "value", "part": "total"}])"));
+  EXPECT_EQ(behaviorPart(counter, "value"), part(counter, "total")) << "on the template too";
+  EXPECT_THAT(behaviorProblems(counter), IsEmpty());
+  frame();
+  EXPECT_EQ(runs, 1) << "the instances made before";
+  EXPECT_FALSE(a.has<BehaviorErrors>());
+  click(part(a, "add"));
+  EXPECT_EQ(text(part(a, "total")), "1");
+  EXPECT_FALSE(part(a, "value").is_valid()) << "an alias is the behaviors' only";
+  frame();
+  EXPECT_EQ(runs, 1) << "nothing changed";
+
+  ASSERT_TRUE(writeField<Behaviors>(counter, "aliases", "[]"));
+  frame();
+  EXPECT_TRUE(a.has<BehaviorErrors>());
+  EXPECT_THAT(part(a, "total").get<Bindings>().list, IsEmpty()) << "detached";
+}
+
+TEST_F(BehaviorsTest, AnAliasWinsOverThePartOfThatNameAlsoWhenItNamesNone) {
+  registerCounter();
+  const flecs::entity counter = makeCounter();
+  spawn(counter, TextVisual{.text = "-"}, Part{"total"});
+  counter.set<Behaviors>({.names = {"counter"}, .aliases = {{.name = "value", .part = ""}, {.name = "value", .part = "total"}}});
+  const flecs::entity a = instantiate(root, counter);
+  frame();
+  EXPECT_EQ(text(part(a, "total")), "0") << "the first alias says nothing";
+  EXPECT_EQ(text(part(a, "value")), "-");
+
+  a.set<Behaviors>({.names = {"counter"}, .aliases = {{.name = "value", .part = "gone"}, {.name = "reset", .part = "gone"}}});
+  frame();
+  EXPECT_FALSE(behaviorPart(a, "value").is_valid());
+  ASSERT_TRUE(a.has<BehaviorErrors>());
+  EXPECT_THAT(a.get<BehaviorErrors>().messages,
+              ElementsAre("behavior \"counter\" needs the part \"value\", which is missing (its alias \"gone\" names no part)"));
+}
+
+TEST_F(BehaviorsTest, AliasesReachIntoNestedInstancesAndCanStandForThem) {
+  struct Form {
+    PartRef save{"save.label"};
+    PartRef title{"title"};
+  };
+  std::vector<std::string> seen;
+  behavior<Form>(world, "form", [&](flecs::entity, const Form& parts) { seen = {text(parts.save), text(parts.title)}; });
+  const flecs::entity button = makeTemplate(world, "Button");
+  spawn(button, TextVisual{.text = "Go"}, Part{"text"});
+  const flecs::entity form = makeTemplate(
+      world, "Form", Behaviors{.names = {"form"}, .aliases = {{.name = "save.label", .part = "ok.text"}, {.name = "title", .part = "ok.text"}}});
+  instantiate(form, button, Part{"ok"});
+  instantiate(root, form);
+  EXPECT_THAT(seen, ElementsAre("Go", "Go"));
+}
+
+TEST_F(BehaviorsTest, AVariantIsFittedWithAliasesAndFollowsTheNamesOfItsBase) {
+  registerCounter();
+  int looks = 0;
+  behavior<NoParts>(world, "look", [&](flecs::entity, const NoParts&) { ++looks; });
+  const flecs::entity counter = makeCounter();
+  constexpr const char* kText = R"(// PLUM template 1
+variant("Total", "Counter",
+  without("value"),
+  with<&Behaviors::aliases>("", {{.name = "value", .part = "total"}}),
+  node("total", TextVisual{}))
+)";
+  const auto read = readTemplate(world, kText);
+  ASSERT_TRUE(read) << read.error().message;
+  EXPECT_THAT(read->get<Behaviors>().aliases, ElementsAre(PartAlias{.name = "value", .part = "total"}));
+  EXPECT_THAT(behaviorProblems(*read), IsEmpty());
+  const TemplateText written = writeTemplate(*read);
+  EXPECT_THAT(written.lost, IsEmpty());
+  EXPECT_THAT(written.text, HasSubstr("with<&Behaviors::aliases>(\"\", {{.name = \"value\", .part = \"total\"}})"));
+  const flecs::entity a = instantiate(root, *read);
+  frame();
+  click(part(a, "add"));
+  EXPECT_EQ(text(part(a, "total")), "1");
+
+  ASSERT_TRUE(writeField<Behaviors>(counter, "names", R"(["counter", "look"])"));
+  frame();
+  frame();
+  EXPECT_EQ(looks, 1) << "the base's names, with the variant's aliases";
+  EXPECT_THAT(a.get<Behaviors>().aliases, ElementsAre(PartAlias{.name = "value", .part = "total"}));
+  EXPECT_FALSE(a.has<BehaviorErrors>());
+
+  using namespace plum::template_file;
+  const auto compiled = defineTemplate(world, variant("Compiled", "Counter", without("value"),
+                                                      with<&Behaviors::aliases>("", {{.name = "value", .part = "total"}}),
+                                                      node("total", TextVisual{})));
+  ASSERT_TRUE(compiled);
+  EXPECT_THAT(behaviorProblems(*compiled), IsEmpty());
+}
+
 TEST_F(BehaviorsTest, ABehaviorMayDeleteItsInstanceLater) {
   behavior<NoParts>(world, "once", [](flecs::entity e, const NoParts&) {
     e.observe<Click>([e](Click&) { afterEvents(e.world(), [e] { e.destruct(); }); });

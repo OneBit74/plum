@@ -1101,7 +1101,9 @@ struct CounterParts {
 
 // Counters: the template says how they look, the behavior it names what they do. Break
 // takes the name off the template's part "value": the behavior is detached from both and
-// says what is missing, until the name is back.
+// says what is missing, until the name is back. The third is a variant
+// (templates/gallery_total_counter.plum) whose number is the part "total": an alias tells the
+// behavior, so Break does not concern it.
 void addCounters(flecs::entity p) {
   const flecs::world world = p.world();
   behavior<CounterParts>(world, "counter", [](flecs::entity, const CounterParts& parts) {
@@ -1114,7 +1116,7 @@ void addCounters(flecs::entity p) {
     parts.less->observe<Click>([step](Click&) { step(-1); });
     parts.more->observe<Click>([step](Click&) { step(1); });
   });
-  hint(p, "Counters: the template names a behavior, code that finds the parts it needs. Break renames one.");
+  hint(p, "Counters: the template names a behavior, code that finds the parts it needs. Break renames one; the variant beside it has an alias for it.");
   const flecs::entity row = spawn(
       p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
   const flecs::entity counter = findTemplate(world, "GalleryCounter");
@@ -1132,6 +1134,7 @@ void addCounters(flecs::entity p) {
       report("counters %s", errors != nullptr ? errors->messages.front().c_str() : "work");
     });
   });
+  instantiate(row, findTemplate(world, "GalleryTotalCounter"));
 }
 
 // Templates: cards that are instances of one template, from the template file

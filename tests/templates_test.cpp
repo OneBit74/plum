@@ -973,4 +973,23 @@ TEST_F(ApplyTest, AVariantsFileLosesWhatItsBasesFileGets) {
   EXPECT_THAT(writeTemplate(card).text, ::testing::HasSubstr("node(\"mark\""));
 }
 
+TEST_F(TemplatesTest, PartPathsAreThosePartFindsSomethingBy) {
+  const flecs::entity inner = makeTemplate(world, "PathInner");
+  spawn(inner, Part{"label"});
+  const flecs::entity outer = makeTemplate(world, "PathOuter");
+  const flecs::entity group = spawn(outer, LayoutContainer{});  // without a name: looked through
+  spawn(group, Part{"title"});
+  spawn(outer, Part{"title"});  // the second of a name is not found
+  instantiate(outer, inner, Part{"save"});
+  instantiate(outer, inner);  // nothing leads into it
+  const std::vector<std::string> expected{"title", "save", "save.label"};
+  for (const flecs::entity e : {outer, instantiate(root, outer), makeVariant(world, "PathVariant", outer)}) {
+    EXPECT_EQ(partPaths(e), expected);
+    for (const std::string& path : partPaths(e)) {
+      EXPECT_TRUE(part(e, path).is_valid()) << path;
+    }
+  }
+  EXPECT_TRUE(partPaths({}).empty());
+}
+
 }  // namespace

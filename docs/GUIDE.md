@@ -2665,6 +2665,7 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `templateChanged(entity)` | Marks the template holding `entity` as changed. `writeField` on a template's entity does it (the Inspector's edits, their undo); after `set<C>()`, `spawn`, `destruct` or a new child order on a template's entities in code, call it. |
 | `syncTemplates(world)` | Brings the instances of changed templates up to date; `UiSystem::update` calls it at the start of the frame and after the event handlers (changes there show in the same frame). Not from event handlers. |
 | `part(instance, "name")`, `part(instance, "save.label")` | The instance's entity marked `Part{name}`; nested instances' parts only through a dotted path. Works on a template too. |
+| `partPaths(instance)` | Every path `part` finds something by, in the order of the tree. For tools. |
 | `templateOf(entity)`, `instanceRoot(entity)`, `isTemplateEntity(entity)` | The template an entity was made from; the root of its instance; whether it belongs to a template. |
 | `isOverridden<C>(entity, field)`, `revertOverride<C>(entity, field)` | Whether a field differs from the template (recorded, or another value now; a position layout wrote is none); give it the template's value again. |
 
@@ -2781,7 +2782,7 @@ plum::instantiate(panel, search);                     // the behavior has run on
 
 | Component | Kind | Meaning |
 |---|---|---|
-| `Behaviors{names}` | data | The behaviors of the entity, usually a template's root; they find their parts below it. Also works on an entity of no template, and on one instance (`instantiate(panel, search, Behaviors{{...}})` replaces the template's list). |
+| `Behaviors{names, aliases}` | data | The behaviors of the entity, usually a template's root; they find their parts below it. `aliases` (`PartAlias{name, part}`): which part is meant where the code asks for `name`, see below. Also works on an entity of no template, and on one instance (`instantiate(panel, search, Behaviors{{...}})` replaces the template's list). |
 | `BehaviorsOff` | tag | Behaviors on the entity and below do not run and report nothing: for previews. Set it before the instances are made. |
 | `BehaviorErrors{messages}` | written by the engine | On an entity some of whose behaviors cannot run: why. Shown in the Inspector; gone when all run. |
 
@@ -2790,6 +2791,7 @@ plum::instantiate(panel, search);                     // the behavior has run on
 | `behavior<Contract>(world, name, run)` | Registers `run(entity, const Contract&)`. `Contract` is a struct whose members are all `PartRef{"name"}` or `PartRef{"name", PartRef::Optional}` (an empty struct: no parts). A `PartRef` converts to its entity, and `->` calls the entity. False when the name is empty or taken. Register before making instances; those made earlier get it in the next frame. |
 | `behaviorProblems(entity)` | The missing parts and unknown names (`BehaviorProblem{entity, behavior, part, message}`) at `entity` and below. Works on a template, so a test or the start of the application can check that templates and code fit: `for (auto t : templatesOf(world)) behaviorProblems(t)`. |
 | `behaviorNames(world)`, `behaviorParts(world, name)` | What is registered, and the parts of a contract (`BehaviorPart{name, optional}`), for tools. |
+| `behaviorPart(entity, name)` | The part the behaviors of `entity` get for `name`, its aliases counted; invalid when there is none. `part(entity, name)` knows no aliases. |
 | `updateBehaviors(world)` | Runs behaviors that are due; `UiSystem::update` calls it after `syncTemplates`. |
 
 - **When:** at the end of `instantiate`, after the components given to it are set; values the
@@ -2798,6 +2800,24 @@ plum::instantiate(panel, search);                     // the behavior has run on
   update. Inner instances come before those around them. Never on a template itself.
 - **A missing part:** the behavior does not run at all, the entity gets `BehaviorErrors`, and
   the message goes to stderr once per template. It runs as soon as the part is there.
+- **Parts with other names:** when a template, a variant for instance, has what the code needs
+  under another name, an alias says so and nothing is renamed. In the Inspector, select the
+  template (or the variant, or one instance): below the fields of its `Behaviors` are the
+  parts the code asks for, those missing in red, each with a list of the parts there are. In
+  a file:
+
+  ```cpp
+  variant("TotalCounter", "Counter",
+    without("value"),
+    with<&Behaviors::aliases>("", {{.name = "value", .part = "total"}}),
+    node("total", TextVisual{.size = 24}))
+  ```
+
+  Both sides may be paths (`"actions.go"`, a part of a nested instance), `name` exactly as the
+  contract has it. An alias holds for all behaviors of the entity and wins over a part of that
+  name, also when the part it names is missing (the message then names the alias). The names
+  of the base's behaviors and a variant's aliases are fields of their own, so the variant
+  still follows the base's `names`; it has one list of aliases, its own or the base's.
 - **Template changes while running** (a reloaded file, an Inspector edit): when an instance
   gets other parts or names, the behavior is detached and run again; other changes leave it
   alone. Detaching removes what the behavior added below its entity while it ran: event

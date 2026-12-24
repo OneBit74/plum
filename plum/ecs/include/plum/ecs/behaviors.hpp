@@ -30,6 +30,12 @@
 // (shown by the Inspector) and the message is printed to stderr once. It runs as soon as
 // the parts are there.
 //
+// A template whose parts have other names, a variant for instance, is fitted to the code
+// with aliases, without renaming anything (the Inspector offers them as lists):
+//
+//   variant("BigCounter", "Counter", without("value"), node("total", ...),
+//     with<&Behaviors::aliases>("", {{.name = "value", .part = "total"}}))
+//
 // When a template change (a reloaded file, an Inspector edit) gives an instance other
 // parts or names, the behaviors concerned are detached and run again. Detaching removes
 // what the behavior added below its entity while it ran: event handlers, bindings (with
@@ -52,10 +58,19 @@
 
 namespace plum {
 
+/// Another name for a part: where a behavior asks for `name`, it gets the part `part`.
+struct PartAlias {
+  std::string name;  // as in the contract ("value", "save.label")
+  std::string part;  // as for part(): "total", "footer.total"; empty: the alias does nothing
+  bool operator==(const PartAlias&) const = default;
+};
+
 /// The behaviors of an entity, usually a template's root, by the names given to behavior().
-/// They find their parts below the entity.
+/// They find their parts below the entity, by the names their code uses; `aliases` says which
+/// part is meant where the template calls it something else.
 struct Behaviors {
   std::vector<std::string> names;
+  std::vector<PartAlias> aliases{};
 };
 
 /// Tag: Behaviors on the entity and below it do not run (a preview of a template, which must
@@ -68,7 +83,7 @@ struct BehaviorErrors {
   std::vector<std::string> messages;
 };
 
-/// A part a behavior uses, as a member of its contract: found with part(entity, name), so
+/// A part a behavior uses, as a member of its contract: found with behaviorPart(entity, name), so
 /// "save.label" reaches into a nested instance. In the behavior it stands for the entity.
 struct PartRef {
   enum Need : std::uint8_t { Required, Optional };
@@ -110,6 +125,11 @@ bool behavior(const flecs::world& world, std::string_view name, Run run);
 [[nodiscard]] std::vector<std::string> behaviorNames(const flecs::world& world);
 /// The parts the behavior `name` uses; empty when there is none of that name.
 [[nodiscard]] std::vector<BehaviorPart> behaviorParts(const flecs::world& world, std::string_view name);
+
+/// The part the behaviors of `entity` get for `name`: the one its first alias for `name`
+/// stands for, else part(entity, name). An alias wins over a part of that name, also when
+/// what it stands for is missing. Invalid when there is none. Works on templates too.
+[[nodiscard]] flecs::entity behaviorPart(flecs::entity entity, std::string_view name);
 
 /// What keeps the behaviors of `entity` and the entities below it from running. Works on
 /// templates too, so an application or a test can check them without making instances.

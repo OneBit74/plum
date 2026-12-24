@@ -145,7 +145,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Entities a scene instance lacks or has more than its template are not marked in the entity tree (the detail panel lists them).
       - `P3` Deleting an entity of a template and undoing it makes new copies in the instances (their handlers and own values there are gone).
       - `P3` Two entities added to an instance that refer to each other cannot be applied to the template (neither can go first).
-      - `P3` The parts a behavior needs are listed only when missing; the part name is typed in the detail panel (no list of expected names).
    2. *Behaviors* (chunk 14):
       - `P3` No hook for a behavior to undo what it did outside its entity when it is detached (handlers elsewhere, posted tasks).
       - `P3` A contract cannot ask for a component on a part (only that the part exists).

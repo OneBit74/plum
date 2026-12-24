@@ -968,6 +968,63 @@ TEST_F(TemplateEditTest, ADeletedTemplatesNameTakenMeanwhileGetsANumber) {
   EXPECT_EQ(findTemplate(world, "Card"), other);
 }
 
+TEST_F(TemplateEditTest, ThePartsBehaviorsAskForAreChosenFromThoseThereAre) {
+  struct Parts {
+    PartRef heading{"heading"};
+    PartRef bar{"bar"};
+    PartRef icon{"icon", PartRef::Optional};
+  };
+  std::vector<flecs::entity> headings;
+  behavior<Parts>(world, "b", [&](flecs::entity, const Parts& parts) { headings.push_back(parts.heading); });
+  const flecs::entity inner = makeTemplate(world, "Inner");
+  spawn(inner, TextVisual{.text = "Inner"}, Part{"label"});
+  instantiate(card, inner, Part{"nested"});
+  card.set<Behaviors>({.names = {"b"}});
+  templateChanged(card);
+  const flecs::entity variant = makeVariant(world, "Fitted", card);
+  const flecs::entity shown = instantiate(root, variant);
+  frame();
+  EXPECT_TRUE(headings.empty());
+
+  chooseInTree(variant);
+  EXPECT_TRUE(says("needs the part \"heading\""));
+  const auto list = [&](const char* name) { return dev::detailEditor(ui, world.component<Behaviors>(), "aliases." + std::string{name}); };
+  ASSERT_TRUE(list("heading").is_valid());
+  EXPECT_TRUE(list("icon").is_valid()) << "optional ones too";
+  EXPECT_FALSE(list("other").is_valid());
+  EXPECT_EQ(list("heading").get<Dropdown>().options,
+            (std::vector<std::string>{"by its name", "title", "bar", "nested", "nested.label"}));
+  EXPECT_EQ(list("heading").get<Dropdown>().selected, 0);
+
+  const auto choose = [&](const char* name, int index) {
+    inInspector(ui, [e = list(name), index] { e.emit<SelectionChanged>({.index = index}); });
+    frame();
+    frame();
+  };
+  choose("heading", 1);
+  EXPECT_EQ(variant.get<Behaviors>().aliases, (std::vector<PartAlias>{{.name = "heading", .part = "title"}}));
+  EXPECT_TRUE(card.get<Behaviors>().aliases.empty()) << "the variant only";
+  EXPECT_EQ(list("heading").get<Dropdown>().selected, 1);
+  EXPECT_FALSE(says("needs the part"));
+  ASSERT_FALSE(headings.empty());
+  EXPECT_EQ(headings.back(), part(shown, "title"));
+
+  choose("heading", 4);
+  EXPECT_EQ(headings.back(), part(shown, "nested.label"));
+  undo();
+  EXPECT_EQ(headings.back(), part(shown, "title"));
+  choose("heading", 0);
+  EXPECT_TRUE(variant.get<Behaviors>().aliases.empty());
+  EXPECT_TRUE(says("needs the part \"heading\""));
+
+  // An alias for a part that is gone is still shown, and what it stood for can be chosen anew.
+  writeField<Behaviors>(variant, "aliases", R"([{"name": "heading", "part": "old"}])");
+  chooseInTree(card);
+  chooseInTree(variant);
+  EXPECT_EQ(list("heading").get<Dropdown>().selected, -1);
+  EXPECT_EQ(list("heading").get<Dropdown>().placeholder, "old (missing)");
+}
+
 TEST_F(TemplateEditTest, TheRenderViewShowsAnInstanceWhoseHandlesEditTheTemplate) {
   int runs = 0;
   struct Parts {

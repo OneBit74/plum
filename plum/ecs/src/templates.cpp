@@ -1287,6 +1287,32 @@ flecs::entity part(flecs::entity instance, std::string_view path) {
   return {};
 }
 
+std::vector<std::string> partPaths(flecs::entity instance) {
+  std::vector<std::string> paths;
+  if (!instance.is_valid() || !instance.is_alive()) {
+    return paths;
+  }
+  std::unordered_set<std::string> seen;  // part() finds the first of a path
+  const auto visit = [&](this const auto& self, flecs::entity parent, const std::string& scope) -> void {
+    parent.children([&](flecs::entity child) {
+      const Part* named = child.try_get<Part>();
+      const bool reachable = named != nullptr && !named->name.empty() && !named->name.contains('.');
+      const std::string path = reachable ? scope + named->name : std::string{};
+      const bool first = reachable && seen.insert(path).second;
+      if (first) {
+        paths.push_back(path);
+      }
+      if (!isInstanceRoot(child) && !child.has<Template>()) {
+        self(child, scope);
+      } else if (first) {
+        self(child, path + ".");  // a nested instance's parts by way of its name
+      }
+    });
+  };
+  visit(instance, "");
+  return paths;
+}
+
 std::unordered_set<flecs::entity_t> detail::nodesOf(flecs::entity root) {
   std::unordered_set<flecs::entity_t> nodes;
   const auto visit = [&](this const auto& self, flecs::entity entity) -> void {

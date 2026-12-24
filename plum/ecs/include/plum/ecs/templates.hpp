@@ -171,6 +171,9 @@ void templateChanged(flecs::entity entity);
 /// the part "save"). Parts of nested instances are only found through such a path. Invalid
 /// when there is none.
 [[nodiscard]] flecs::entity part(flecs::entity instance, std::string_view path);
+/// Every path part() finds something by in `instance`, in the order of the tree: "title",
+/// "save", "save.label" (a part of the nested instance "save"). For tools.
+[[nodiscard]] std::vector<std::string> partPaths(flecs::entity instance);
 
 /// Whether `field` of `component` on the instance's `entity` differs from its template
 /// (recorded in TemplateOverrides, or another value now). A position layout wrote is no

@@ -1095,7 +1095,8 @@ in the same commit (see `CLAUDE.md`).
   may find other entities (one added, removed, moved or reordered, or a changed `Part`) marks
   the entities with `Behaviors` in each instance it reached and around it
   (`checkBehaviorsAround`); one that only changed values marks none. `updateBehaviors` takes the marked entities, deepest first, and compares each one's
-  names and freshly found parts with those its behaviors ran with (`AttachedBehaviors`):
+  names and freshly found parts (`behaviorPart`: the first alias for the name in
+  `Behaviors::aliases`, a linear search, then `part()`) with those its behaviors ran with (`AttachedBehaviors`):
   equal ones stay, the rest are detached and run again, in rounds until nothing is marked
   (at most 16). To know what to detach, the subtree's entities and bindings are listed
   before a behavior runs and compared after: the topmost new entities (event handlers are

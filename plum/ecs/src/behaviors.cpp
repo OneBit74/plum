@@ -70,10 +70,20 @@ std::vector<std::string> namesOn(flecs::entity entity) {
   return names;
 }
 
+// What the entity's part `name` is called there (see PartAlias); null: just that.
+const std::string* aliasOf(flecs::entity entity, std::string_view name) {
+  const Behaviors* behaviors = entity.try_get<Behaviors>();
+  if (behaviors == nullptr) {
+    return nullptr;
+  }
+  const auto at = std::ranges::find_if(behaviors->aliases, [&](const PartAlias& a) { return a.name == name && !a.part.empty(); });
+  return at != behaviors->aliases.end() ? &at->part : nullptr;
+}
+
 std::vector<flecs::entity> findParts(flecs::entity entity, const BehaviorDefinition& definition) {
   std::vector<flecs::entity> parts;
   for (const BehaviorPart& wanted : definition.parts) {
-    parts.push_back(part(entity, wanted.name));
+    parts.push_back(behaviorPart(entity, wanted.name));
   }
   return parts;
 }
@@ -89,10 +99,12 @@ std::vector<BehaviorProblem> problemsOf(flecs::entity entity, const std::string&
   for (std::size_t i = 0; i < parts.size(); ++i) {
     const BehaviorPart& wanted = definition->parts[i];
     if (!wanted.optional && !parts[i].is_valid()) {
+      const std::string* alias = aliasOf(entity, wanted.name);
       problems.push_back({.entity = entity,
                           .behavior = name,
                           .part = wanted.name,
-                          .message = "behavior \"" + name + "\" needs the part \"" + wanted.name + "\", which is missing"});
+                          .message = "behavior \"" + name + "\" needs the part \"" + wanted.name + "\", which is missing" +
+                                     (alias != nullptr ? " (its alias \"" + *alias + "\" names no part)" : "")});
     }
   }
   return problems;
@@ -320,6 +332,14 @@ std::vector<std::string> behaviorNames(const flecs::world& world) {
 std::vector<BehaviorPart> behaviorParts(const flecs::world& world, std::string_view name) {
   const std::shared_ptr<const BehaviorDefinition> definition = find(world, name);
   return definition != nullptr ? definition->parts : std::vector<BehaviorPart>{};
+}
+
+flecs::entity behaviorPart(flecs::entity entity, std::string_view name) {
+  if (!entity.is_valid() || !entity.is_alive()) {
+    return {};
+  }
+  const std::string* alias = aliasOf(entity, name);
+  return part(entity, alias != nullptr ? std::string_view{*alias} : name);
 }
 
 std::vector<BehaviorProblem> behaviorProblems(flecs::entity entity) {

@@ -65,7 +65,7 @@ std::string nameOf(flecs::entity component) {
 
 DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, StructureEditor& editor, int& writes, float textSize,
                          std::function<void(flecs::entity)> select)
-    : history_(history), editor_(editor), writes_(writes), size_(textSize), select_(std::move(select)), fields_(history, writes, textSize) {
+    : history_(history), editor_(editor), writes_(writes), size_(textSize), select_(std::move(select)), fields_(history, writes, textSize), parts_(history, writes, textSize) {
   panel_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
                  LayoutItem{SizeRule::grow(), SizeRule::grow()});
   const flecs::entity top =
@@ -146,6 +146,7 @@ void DetailPanel::refresh(double seconds) {
     lookedAt_ = seconds;
     showOrigin();
     refreshChanges();
+    parts_.refresh();
   }
   fields_.refresh();
   const std::string undo = history_.canUndo().get() ? "Undo " + history_.undoLabel().get() : "Nothing to undo";
@@ -209,6 +210,15 @@ void DetailPanel::showOrigin() {
   // The list of changes has a button for a whole instance.
   setShown(revertAll_, any && instanceRoot(target_) != target_);
   setShown(applyAll_, any && instanceRoot(target_) != target_);
+}
+
+flecs::entity DetailPanel::editor(flecs::entity component, std::string_view path) const {
+  const flecs::entity found = fields_.editor(component, path);
+  constexpr std::string_view kAliases = "aliases.";
+  if (found.is_valid() || !path.starts_with(kAliases) || component != component.world().component<Behaviors>()) {
+    return found;
+  }
+  return parts_.choice(path.substr(kAliases.size()));
 }
 
 void DetailPanel::showApplicable(flecs::entity button, const TemplateChange& change, const std::string& problem) const {
@@ -353,6 +363,7 @@ void DetailPanel::build() {
   }
   lookedAfter_ = -1;  // the new rows' marks
   fields_.reset(target_);
+  parts_.reset({}, {});
   sections_.clear();
   marks_.clear();
   add_ = {};
@@ -583,6 +594,9 @@ void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
     } else {
       fields_.addReadOnly(body, access, field.name, field.type, component);
     }
+  }
+  if (component == component.world().component<Behaviors>()) {
+    parts_.reset(target_, body);
   }
   if (fields.empty()) {
     body.add<Hidden>();  // only fields tools cannot show: nothing below its header

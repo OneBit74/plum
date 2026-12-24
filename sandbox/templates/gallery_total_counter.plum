@@ -1,0 +1,8 @@
+// PLUM template 1
+// A variant of the Gallery's counter (gallery_counter.plum) with a larger number of its own,
+// the part "total". The behavior "counter" asks for "value": the alias says what is meant.
+// In the Inspector the lists below Behaviors do the same.
+variant("GalleryTotalCounter", "GalleryCounter",
+  without("value"),
+  with<&Behaviors::aliases>("", {{.name = "value", .part = "total"}}),
+  before("more", node("total", TextVisual{.text = "0", .size = 18}, Themed{.text = ThemeColor::Accent})))
