@@ -1434,6 +1434,10 @@ color of its first character. A part in another font has the text's `size`; char
 font lacks come from the text's font. No line ends where only the font changes, and all lines
 are as high as the highest font needs. Bold and italic are fonts of their own.
 
+`textOffsetAt(entity, point)` (`ecs/scene.hpp`) gives the character under a window point, as the
+byte offset where it starts, or nothing beside the text: with `Click::position` it tells which
+span was clicked.
+
 Changing `text` leaves the spans where they are, so set both. Without the ECS, `Text::colors`
 and `Text::fonts` do the same for one `drawText`.
 

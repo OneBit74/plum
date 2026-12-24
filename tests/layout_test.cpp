@@ -3,9 +3,11 @@
 
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <vector>
 
+#include "plum/assets/font_cache.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -453,6 +455,66 @@ TEST_F(TextSpansTest, SpansPastTheTextOrInsideACharacterDoNoHarm) {
 TEST_F(TextSpansTest, SpansDoNotChangeTheSize) {
   const glm::vec2 plain = size(draw({.text = "Hello Cancel", .size = 20}));
   EXPECT_EQ(size(draw({.text = "Hello Cancel", .size = 20, .spans = {{.begin = 2, .end = 7, .color = kRed, .underline = true}}})), plain);
+}
+
+fruit::Component<plum::IFontCache> getOffsetTestFonts(plum::IRenderer* renderer, plum::AssetConfig* config) {
+  return fruit::createComponent().bindInstance(*renderer).bindInstance(*config).install(plum::getFontCacheComponent);
+}
+
+// With a font cache: textOffsetAt() has no renderer to ask for a font.
+class TextOffsetTest : public TextSpansTest {
+ protected:
+  void SetUp() override {
+    TextSpansTest::SetUp();
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](const std::shared_ptr<plum::SlugFont>&) {
+      return static_cast<plum::FontId>(++ids);
+    });
+    injector.emplace(getOffsetTestFonts, static_cast<plum::IRenderer*>(&renderer), &config);
+    cache = injector->get<plum::IFontCache*>();
+    inter = cache->load("fonts/Inter-Regular.ttf");
+    font = inter.font();
+  }
+  void TearDown() override {
+    world.each([](flecs::entity, plum::TextVisual& text) { text.font = {}; });  // before the cache goes
+    inter = {};
+  }
+  int ids{0};
+  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  std::optional<fruit::Injector<plum::IFontCache>> injector;
+  plum::IFontCache* cache{};
+  plum::FontHandle inter;
+};
+
+TEST_F(TextOffsetTest, FindsTheCharacterUnderAPoint) {
+  const flecs::entity label = draw({.font = inter, .text = "Hello Cancel Hello", .size = 20, .wrap = true}, widthOf("Hello Cancel ") + 1.0F);
+  const float lineHeight = plum::measureText(*font, "Hello", 20).lineHeight;
+  const auto at = [&](glm::vec2 point) { return plum::textOffsetAt(label, point); };
+  EXPECT_EQ(at({1.0F, 5.0F}), 0U);
+  EXPECT_EQ(at({widthOf("Hello ") + 2.0F, 5.0F}), 6U);
+  EXPECT_EQ(at({2.0F, lineHeight + 5.0F}), 13U);  // the second line
+  EXPECT_EQ(at({widthOf("Hello") + 5.0F, lineHeight + 5.0F}), std::nullopt) << "behind its end";
+  EXPECT_EQ(at({2.0F, -1.0F}), std::nullopt);
+  EXPECT_EQ(at({2.0F, (2.0F * lineHeight) + 1.0F}), std::nullopt);
+}
+
+TEST_F(TextOffsetTest, FindsTheCharacterOfATurnedAndScaledText) {
+  const flecs::entity label = world.entity()
+                                  .set<Transform2D>({.position = {100, 100}, .rotation = std::numbers::pi_v<float> / 2, .scale = {2, 2}})
+                                  .set<plum::TextVisual>({.font = inter, .text = "Hello Cancel", .size = 20});
+  plum::renderScene(label, renderer);
+  // Turned by a quarter, the text runs down from its pen; its top is to the right.
+  const float along = 2.0F * (widthOf("Hello ") + 2.0F);
+  EXPECT_EQ(plum::textOffsetAt(label, {110.0F, 100.0F + along}), 6U);
+  EXPECT_EQ(plum::textOffsetAt(label, {100.0F + along, 90.0F}), std::nullopt) << "where it would be upright";
+}
+
+TEST_F(TextOffsetTest, FindsTheCharacterOfARightToLeftText) {
+  inter.setFallbacks({cache->load("fonts/NotoSansHebrew-Regular.ttf")});
+  const flecs::entity label = draw({.font = inter, .text = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", .size = 20}, 300.0F);
+  const float width = widthOf(label.get<plum::TextVisual>().text);
+  EXPECT_EQ(plum::textOffsetAt(label, {299.0F, 5.0F}), 0U);  // starts at the right edge
+  EXPECT_EQ(plum::textOffsetAt(label, {301.0F - width, 5.0F}), 6U);
+  EXPECT_EQ(plum::textOffsetAt(label, {299.0F - width, 5.0F}), std::nullopt);
 }
 
 TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {

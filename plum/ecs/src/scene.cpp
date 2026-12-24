@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/scene.hpp"
 
+#include "entity_tree_walk.hpp"
 #include "text_spans.hpp"
 #include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -560,6 +561,33 @@ void underlineSpans(const TextVisual& text, std::span<const TextColorRange> colo
   }
 }
 
+// One visual line of a text: its bytes and where its pen starts, in the entity's coordinates.
+struct PlacedLine {
+  std::size_t start{};
+  // Without the spaces a wrap broke after: they do not count for alignment, and drawn in
+  // right-to-left text they would stand left of the line and push it to the right.
+  std::string_view visible;
+  std::shared_ptr<const ShapedRun> run;
+  glm::vec2 pen{0.0F};
+};
+
+// The lines of `text` as they are drawn; what is under the pointer is found with the same.
+std::vector<PlacedLine> placeLines(const TextVisual& text, SlugFont& font, std::span<const FontRange> fonts,
+                                   const FontMetrics& metrics, const LayoutRect* rect) {
+  const float lineHeight = (metrics.ascender - metrics.descender + metrics.lineGap) * text.size;
+  const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;
+  const float top = rect != nullptr ? metrics.ascender * text.size : 0.0F;
+  std::vector<PlacedLine> placed;
+  for (const TextLine& line : wrapLines(font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features, fonts)) {
+    const std::string_view visible = withoutTrailingSpaces(std::string_view{text.text}.substr(line.start, line.end - line.start));
+    auto run = font.shape(visible, text.features, fontsWithin(fonts, line.start, line.start + visible.size()));
+    const glm::vec2 pen{alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size),
+                        top + (static_cast<float>(placed.size()) * lineHeight)};
+    placed.push_back({line.start, visible, std::move(run), pen});
+  }
+  return placed;
+}
+
 // Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
 // the pen when not laid out). Laid-out text starts at the first baseline below the top.
 void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& theme, const LayoutRect* rect, const glm::mat3& world,
@@ -584,43 +612,32 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
   }
   const std::vector<FontRange> fonts = detail::spanFonts(text, renderer);
   const FontMetrics m = lineMetrics(*font, fonts);
-  const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
-  const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;
-  const float top = rect != nullptr ? m.ascender * text.size : 0.0F;
-  const std::vector<TextLine> lines =
-      wrapLines(*font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features, fonts);
   const std::vector<TextColorRange> colors = spanColors(text, theme);
   std::vector<TextColorRange> inLine;
   std::vector<TextFontRange> fontsInLine;
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    // Without the spaces a wrap broke after: they do not count for alignment, and drawn in
-    // right-to-left text they would stand left of the line and push it to the right.
-    const std::string_view visible =
-        withoutTrailingSpaces(std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start));
-    const auto run = font->shape(visible, text.features, fontsWithin(fonts, lines[i].start, lines[i].start + visible.size()));
-    const glm::vec2 pen{alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size),
-                        top + (static_cast<float>(i) * lineHeight)};
+  for (const PlacedLine& line : placeLines(text, *font, fonts, m, rect)) {
+    const std::size_t end = line.start + line.visible.size();
     inLine.clear();
     for (const TextColorRange& range : colors) {
-      const std::size_t from = std::max<std::size_t>(range.begin, lines[i].start);
-      const std::size_t to = std::min<std::size_t>(range.end, lines[i].start + visible.size());
+      const std::size_t from = std::max<std::size_t>(range.begin, line.start);
+      const std::size_t to = std::min<std::size_t>(range.end, end);
       if (from < to) {
-        inLine.push_back({.begin = static_cast<std::uint32_t>(from - lines[i].start),
-                          .end = static_cast<std::uint32_t>(to - lines[i].start),
+        inLine.push_back({.begin = static_cast<std::uint32_t>(from - line.start),
+                          .end = static_cast<std::uint32_t>(to - line.start),
                           .color = range.color});
       }
     }
     fontsInLine.clear();
     for (const TextSpan& span : text.spans) {
-      const std::size_t from = std::max<std::size_t>(span.begin, lines[i].start);
-      const std::size_t to = std::min<std::size_t>(span.end, lines[i].start + visible.size());
+      const std::size_t from = std::max<std::size_t>(span.begin, line.start);
+      const std::size_t to = std::min<std::size_t>(span.end, end);
       if (from < to && span.font && renderer.font(span.font.id()) != nullptr) {
-        fontsInLine.push_back({.begin = static_cast<std::uint32_t>(from - lines[i].start), .end = static_cast<std::uint32_t>(to - lines[i].start), .font = span.font.id()});
+        fontsInLine.push_back({.begin = static_cast<std::uint32_t>(from - line.start), .end = static_cast<std::uint32_t>(to - line.start), .font = span.font.id()});
       }
     }
-    renderer.drawText({.font = text.font.id(), .utf8 = visible, .position = pen, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .colors = inLine, .fonts = fontsInLine});
+    renderer.drawText({.font = text.font.id(), .utf8 = line.visible, .position = line.pen, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .colors = inLine, .fonts = fontsInLine});
     if (!text.spans.empty()) {
-      underlineSpans(text, colors, color, *run, lines[i].start, visible.size(), pen,
+      underlineSpans(text, colors, color, *line.run, line.start, line.visible.size(), line.pen,
                      {.layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id},
                      renderer);
     }
@@ -1061,6 +1078,31 @@ void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& v
   const detail::StackScope scope = scopeAt(entity.parent());
   const SubtreePass pass{entity, scope, view};
   submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, renderer, scope, &pass);
+}
+
+std::optional<std::size_t> textOffsetAt(flecs::entity entity, glm::vec2 point) {
+  const TextVisual* text = entity.try_get<TextVisual>();
+  const std::shared_ptr<SlugFont> font = text != nullptr ? text->font.font() : nullptr;
+  const std::optional<glm::vec2> local = detail::toLocal(entity, point);
+  if (font == nullptr || !local || text->size <= 0.0F) {
+    return std::nullopt;
+  }
+  const std::vector<FontRange> fonts = detail::spanFonts(*text, [](const FontHandle& handle) { return handle.font(); });
+  const FontMetrics m = lineMetrics(*font, fonts);
+  for (const PlacedLine& line : placeLines(*text, *font, fonts, m, entity.try_get<LayoutRect>())) {
+    const glm::vec2 at = (*local - line.pen) / text->size;  // em from the pen, y down
+    if (at.y < -m.ascender || at.y >= m.lineGap - m.descender) {
+      continue;
+    }
+    const ShapedRun& run = *line.run;
+    for (std::size_t i = 0; i + 1 < run.boundaries.size(); ++i) {
+      if (at.x >= run.lefts[i] && at.x < run.lefts[i] + run.advances[i]) {
+        return line.start + run.boundaries[i];
+      }
+    }
+    return std::nullopt;
+  }
+  return std::nullopt;
 }
 
 void renderScene(flecs::entity root, IRenderer& renderer) {

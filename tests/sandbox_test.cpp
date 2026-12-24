@@ -576,6 +576,11 @@ TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {
   const float before = at("WrappedText", {1.0F, 1.0F}).y - at("WrappedText", {1.0F, -1.0F}).y;
   const auto styledHeight = [this] { return at("StyledText", {1.0F, 1.0F}).y - at("StyledText", {1.0F, -1.0F}).y; };
   const float styledBefore = styledHeight();
+  // "Parts of a text: colored": the part is behind the middle of the first line.
+  click(at("StyledText", {-1.0F, -1.0F}) + glm::vec2{4.0F, 8.0F});
+  expectReport("text part \"\"$");
+  click(at("StyledText", {-1.0F, -1.0F}) + glm::vec2{130.0F, 8.0F});
+  expectReport("text part \"colored\"$");
   const glm::vec2 grip = at("WrappedText", {1.0F, 1.0F}) - glm::vec2{5.0F, 5.0F};
   drag(grip, grip - glm::vec2{100.0F, 0.0F});
   expectReport("wrapped text 150 wide");

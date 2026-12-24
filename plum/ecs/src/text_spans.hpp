@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
@@ -15,19 +16,25 @@ namespace plum::detail {
 
 // The parts of `text` in other fonts, as the text functions take them. They stay valid while the
 // spans keep their handles. Fonts the renderer does not have are left out; `missing` tells.
-inline std::vector<FontRange> spanFonts(const TextVisual& text, const IRenderer& renderer, bool* missing = nullptr) {
+// `fontOf(handle)`: the font as a shared pointer, null if it is not there.
+template <typename FontOf>
+std::vector<FontRange> spanFonts(const TextVisual& text, const FontOf& fontOf, bool* missing = nullptr) {
   std::vector<FontRange> fonts;
   for (const TextSpan& span : text.spans) {
     if (!span.font || span.begin >= span.end) {
       continue;
     }
-    if (const auto font = renderer.font(span.font.id())) {
+    if (const std::shared_ptr<SlugFont> font = fontOf(span.font)) {
       fonts.push_back({span.begin, span.end, font.get()});
     } else if (missing != nullptr) {
       *missing = true;
     }
   }
   return fonts;
+}
+
+inline std::vector<FontRange> spanFonts(const TextVisual& text, const IRenderer& renderer, bool* missing = nullptr) {
+  return spanFonts(text, [&renderer](const FontHandle& handle) { return renderer.font(handle.id()); }, missing);
 }
 
 // What the size of a text depends on in its spans: only the fonts.

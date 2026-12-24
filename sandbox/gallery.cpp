@@ -51,6 +51,7 @@
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/selection.hpp"
 #include "plum/ecs/template_file.hpp"
@@ -394,11 +395,20 @@ void textPage(flecs::entity tabs) {
     const auto begin = static_cast<std::uint32_t>(styled.find(words));
     return TextSpan{.begin = begin, .end = begin + static_cast<std::uint32_t>(words.size()), .role = role, .underline = underline};
   };
-  TextVisual& parts = makeLabel(narrow, styled, kTextSize).set<Anchor>({"StyledText"}).ensure<TextVisual>();
+  const flecs::entity styledLabel = makeLabel(narrow, styled, kTextSize);
+  compose(styledLabel, Anchor{"StyledText"}, Interactive{});
+  TextVisual& parts = styledLabel.ensure<TextVisual>();
   parts.wrap = true;
   parts.spans = {part("colored", ThemeColor::Accent, false), part("underlined", std::nullopt, true),
                  part("both at once", ThemeColor::Accent, true), part("1234", std::nullopt, false)};
   parts.spans.back().fontPath = "fonts/NotoSansArabic-Regular.ttf";  // it has other digits than Inter
+  // A click tells the part it hit.
+  styledLabel.observe<Click>([styledLabel](Click& click) {
+    const TextVisual& shown = styledLabel.get<TextVisual>();
+    const std::optional<std::size_t> at = textOffsetAt(styledLabel, click.position);
+    const auto hit = std::ranges::find_if(shown.spans, [at](const TextSpan& s) { return at && *at >= s.begin && *at < s.end; });
+    report("text part \"%s\"", hit != shown.spans.end() ? shown.text.substr(hit->begin, hit->end - hit->begin).c_str() : "");
+  });
   spawn(narrow, ResizeHandle{.min = {90.0F, 0.0F}, .max = {250.0F, 0.0F}})
       .observe<DragEnd>([narrow](DragEnd&) { report("wrapped text %.0f wide", narrow.get<LayoutRect>().size.x); });
   // Small sizes: fitted to the screen's pixel rows, most visible at 1x (PLUM_CONTENT_SCALE=1).

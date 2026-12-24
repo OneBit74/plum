@@ -93,4 +93,11 @@ struct SubtreeView {
 /// Hidden `entity`.
 void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& view);
 
+/// The character of `entity`'s TextVisual under `point` (logical window pixels), as the byte
+/// offset where it starts: what a click on a word or a TextSpan hit. Nullopt beside the lines
+/// and between them and the edge of the entity. Turned and scaled texts work as well.
+/// As last laid out and placed (its LayoutRect and WorldTransform2D): use it in a Click
+/// handler with Click::position.
+[[nodiscard]] std::optional<std::size_t> textOffsetAt(flecs::entity entity, glm::vec2 point);
+
 }  // namespace plum
