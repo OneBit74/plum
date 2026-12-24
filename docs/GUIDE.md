@@ -1939,7 +1939,7 @@ it opened (see [`Modal`](#modal)).
 
 | Tag | Kind | Meaning |
 |---|---|---|
-| `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. |
+| `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. Removed while the entity has the focus, the focus goes. |
 | `OutOfTabOrder` | tag | On a `Focusable`: clicks and `requestFocus` focus it, Tab and Shift+Tab pass over it (HTML's `tabindex="-1"`). Radio groups and tab bars use it to be one Tab stop. |
 | `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
@@ -6141,7 +6141,9 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
   delivers an event while it walks its lists of observers and the storage of the entity
   the event is on. Inside a handler, do not create observers for the same event (building
   a dialog with buttons from a button's `Click`) and do not delete an ancestor of the
-  entity the event is on (closing a window from its own button): both crash. Queue such
+  entity the event is on (closing a window from its own button): both crash. So does
+  deleting the entity itself through a captured handle; `self.destruct()` with the
+  handler's `self` parameter is fine. Queue such
   work with `plum::afterEvents(world, [=] { ... })` (`ecs/after_events.hpp`);
   `UiSystem::update` runs the queue at its end, outside every handler (by hand:
   `runAfterEvents(world)`). Setting components, adding tags such as `Hidden`, and changes

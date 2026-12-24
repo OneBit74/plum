@@ -172,6 +172,7 @@ class FocusManager {
   void followModals(flecs::entity modal);
 
   flecs::entity focused_;
+  bool wasFocusable_{false};  // focused_ was Focusable when it got the focus (code may focus anything)
   flecs::entity ring_;
   // The body of update() for one key; `fromGamepad`: a button stands for it.
   void deliverKey(flecs::entity root, flecs::entity modal, const KeyEvent& key, bool fromGamepad = false);

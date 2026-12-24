@@ -150,6 +150,7 @@ void FocusManager::focus(flecs::entity entity) {
     focused_.emit<FocusLost>();
   }
   focused_ = alive(entity) ? entity : flecs::entity{};
+  wasFocusable_ = focused_.is_valid() && focused_.has<Focusable>();
   if (focused_.is_valid()) {
     focused_.add<Focused>();
     // The windows around it come to the front (no change when they are already there).
@@ -222,8 +223,9 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
                           const PointerInteraction* pointer, const GamepadsNow& gamepads) {
   PLUM_ZONE_SCOPED_N("FocusManager::update");
   movedByHeld_ = false;
-  // Deleted or hidden entities cannot keep focus.
-  if (focused_.is_valid() && (!alive(focused_) || detail::hiddenInTree(focused_))) {
+  // Entities that were deleted, hidden or are no longer Focusable cannot keep focus.
+  if (focused_.is_valid() && (!alive(focused_) || detail::hiddenInTree(focused_) ||
+                              (wasFocusable_ && !focused_.has<Focusable>()))) {
     focus({});
   }
 
