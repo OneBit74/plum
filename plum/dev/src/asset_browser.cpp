@@ -212,7 +212,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
   connectMenu(scroll, textSize);
   // The tree's handlers only note what to do: loading happens in refresh(), outside the
   // delivery of events.
-  tree_.observe<TreeExpanded>([this](TreeExpanded& event) {
+  tree_.observe<TreeToggled>([this](TreeToggled& event) {
     if (event.key == 0 || event.key > paths_.size()) {
       return;
     }

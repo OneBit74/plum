@@ -12,7 +12,7 @@
 namespace plum::dev {
 
 void TreeCommands::connect(flecs::entity tree, flecs::entity scroll, float textSize) {
-  tree.observe<TreeItemDropped>([this](TreeItemDropped& dropped) {
+  tree.observe<TreeMoveRequested>([this](TreeMoveRequested& dropped) {
     if (!refuseMove(appEntity(dropped.key))) {
       editor_.move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
     }
@@ -114,7 +114,7 @@ void TreeCommands::run(const TreeCommand& chosen) {
 }
 
 // Keys on the tree for structure editing (Delete, and with the platform's primary
-// modifier D, C, X, V). Alt+arrows are the tree's own: they come as TreeItemDropped.
+// modifier D, C, X, V). Alt+arrows are the tree's own: they come as TreeMoveRequested.
 void TreeCommands::onKey(KeyInput& input) {
   const KeyEvent& key = input.event;
   if (key.action == KeyAction::Release) {

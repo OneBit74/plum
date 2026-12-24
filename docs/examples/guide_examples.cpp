@@ -116,7 +116,7 @@ flecs::entity treeView(flecs::entity root) {
   });
   // "assets" has no items below it yet (hasChildren shows its arrow): they are added the
   // first time it opens.
-  tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded& opened) {
+  tree.observe<plum::TreeToggled>([](flecs::entity self, plum::TreeToggled& opened) {
     plum::TreeView& view = self.ensure<plum::TreeView>();
     const auto assets = std::ranges::find(view.items, std::uint64_t{6}, &plum::TreeItem::key);
     if (opened.key == 6 && opened.expanded && (assets + 1 == view.items.end() || (assets + 1)->depth == 0)) {

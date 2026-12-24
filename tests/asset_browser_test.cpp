@@ -205,7 +205,7 @@ TEST_F(AssetBrowserTest, FoldersAreReadWhenExpandedAndFollowTheDisk) {
   EXPECT_THAT(rows(), ElementsAre("fonts", "images", "readme.txt"));  // folders first, no hidden files
   const flecs::entity tree = dev::assetTree(*ui);
   setTreeExpanded(tree, tree.get<TreeView>().items[1].key, true);
-  tree.emit<TreeExpanded>({.key = tree.get<TreeView>().items[1].key, .expanded = true});
+  tree.emit<TreeToggled>({.key = tree.get<TreeView>().items[1].key, .expanded = true});
   frame();
   EXPECT_THAT(rows(), ElementsAre("fonts", "images", "  more", "  broken.png", "  icon.png", "  Pixels.PNG", "readme.txt"));
 
@@ -745,7 +745,7 @@ TEST_F(AssetFilterTest, TheFilterListsMatchesInAllFoldersAndTheirFolders) {
   frame(1.1F);
   EXPECT_THAT(rows(), ElementsAre("fonts", "  hand.ttf", "  hebrew.ttf"));
   // A folder closed by hand stays closed, until another text is typed.
-  tree.emit<TreeExpanded>({.key = tree.get<TreeView>().items[0].key, .expanded = false});
+  tree.emit<TreeToggled>({.key = tree.get<TreeView>().items[0].key, .expanded = false});
   frame();
   frame();
   EXPECT_TRUE(tree.get<TreeView>().expanded.empty());

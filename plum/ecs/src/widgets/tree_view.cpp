@@ -303,7 +303,7 @@ void select(flecs::entity tree, std::uint64_t key, bool focus, SelectionGesture 
   }
 }
 
-// Expands or collapses `key` for the user: emits TreeExpanded; collapsing the item around
+// Expands or collapses `key` for the user: emits TreeToggled; collapsing the item around
 // a selected one selects it (the selected row would disappear).
 void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
   TreeView& t = tree.ensure<TreeView>();
@@ -332,7 +332,7 @@ void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
     selectCollapsed = false;  // that was it
   }
   tree.modified<TreeView>();
-  tree.emit<TreeExpanded>({key, expanded});
+  tree.emit<TreeToggled>({key, expanded});
   if (!alive(tree)) {
     return;
   }
@@ -413,7 +413,7 @@ bool cancelRowDrag(flecs::entity tree) {
 enum class MoveTo : std::uint8_t { Before,
                                    After,
                                    Out,
-                                   Into };  // as TreeItemDropped, relative to where it is
+                                   Into };  // as TreeMoveRequested, relative to where it is
 
 // The item next to `i` with the same parent, before (`step` -1) or after it (1), that is
 // none of `moved`.
@@ -434,7 +434,7 @@ std::optional<std::size_t> siblingBeside(const std::vector<TreeItem>& items, std
 
 // The drop that moves `key` (with all that go with it) one place that way; nullopt: there is
 // none.
-std::optional<TreeItemDropped> dropFor(const TreeView& t, std::uint64_t key, MoveTo to) {
+std::optional<TreeMoveRequested> dropFor(const TreeView& t, std::uint64_t key, MoveTo to) {
   const std::optional<std::size_t> item = indexOf(t, key);
   if (!item) {
     return std::nullopt;
@@ -465,7 +465,7 @@ std::optional<TreeItemDropped> dropFor(const TreeView& t, std::uint64_t key, Mov
   if (!target) {
     return std::nullopt;
   }
-  return TreeItemDropped{.key = key, .target = t.items[*target].key, .place = place, .keys = std::move(moved)};
+  return TreeMoveRequested{.key = key, .target = t.items[*target].key, .place = place, .keys = std::move(moved)};
 }
 
 // Asks for that move, as the drag there would.
@@ -473,7 +473,7 @@ void moveByUser(flecs::entity tree, std::uint64_t key, MoveTo to) {
   if (!tree.get<TreeView>().draggable || tree.get<TreeDrag>().dragging) {
     return;
   }
-  std::optional<TreeItemDropped> drop = dropFor(tree.get<TreeView>(), key, to);
+  std::optional<TreeMoveRequested> drop = dropFor(tree.get<TreeView>(), key, to);
   if (drop && drop->place == TreeDropPlace::Inside) {
     // The item stays in sight: what it goes into is open, as a drag held over it opens it.
     const TreeView& t = tree.get<TreeView>();
@@ -493,7 +493,7 @@ void moveByUser(flecs::entity tree, std::uint64_t key, MoveTo to) {
     return;
   }
   tree.ensure<TreeDrag>().reveal = key;
-  tree.emit<TreeItemDropped>(*drop);
+  tree.emit<TreeMoveRequested>(*drop);
 }
 
 std::optional<MoveTo> moveOfKey(const KeyEvent& key) {
@@ -666,7 +666,7 @@ void expandSiblings(flecs::entity tree) {
   if (!index) {
     return;
   }
-  // Collected first: a TreeExpanded handler may load children into `items`.
+  // Collected first: a TreeToggled handler may load children into `items`.
   const std::optional<std::size_t> parent = parentOf(t.items, *index);
   const int depth = t.items[*index].depth;
   std::vector<std::uint64_t> keys;
@@ -875,7 +875,7 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
     tree.ensure<TreeViewState>().lastClickTime = -1.0F;  // a drag is no first click
     if (drag.target) {
       // (Items may have gone since the drag began.)
-      tree.emit<TreeItemDropped>({.key = drag.key, .target = *drag.target, .place = drag.place, .keys = outermost(tree.get<TreeView>().items, drag.keys)});
+      tree.emit<TreeMoveRequested>({.key = drag.key, .target = *drag.target, .place = drag.place, .keys = outermost(tree.get<TreeView>().items, drag.keys)});
     }
   }
 }

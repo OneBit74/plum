@@ -99,7 +99,7 @@ void registerWidgetComponents(const flecs::world& world) {
   world.component<TreeDrag>();
   world.component<NumberScrub>();
   world.component<TreeSelectionChanged>();
-  world.component<TreeExpanded>();
+  world.component<TreeToggled>();
   world.component<TreeActivated>();
   world.component<Tooltip>();
   world.component<TooltipPopup>();

@@ -601,7 +601,7 @@ struct TreeItem {
   /// 0 for a top-level item; an item's children follow it in `items` with depth + 1.
   int depth{0};
   /// Shows an expand arrow although no deeper items follow: the application adds the
-  /// children when TreeExpanded asks for them (lazy loading). Items followed by deeper
+  /// children when TreeToggled asks for them (lazy loading). Items followed by deeper
   /// items have an arrow anyway.
   bool hasChildren{false};
   /// Drawn before the label: an index into TreeView::icons; -1 (or out of range): none.
@@ -648,7 +648,7 @@ struct TreeIcon {
 ///
 /// Rows are kept per key: when `items` change, rows of items still shown stay the same
 /// entities (focus stays), only changed rows are updated. Set `items`, `expanded` and
-/// `selected` from code to change the tree; user changes emit TreeExpanded and
+/// `selected` from code to change the tree; user changes emit TreeToggled and
 /// TreeSelectionChanged.
 struct TreeView {
   std::vector<TreeItem> items{};          // depth first (see TreeItem::depth)
@@ -661,7 +661,7 @@ struct TreeView {
   float textSize{0.0F};     // pixels per em; 0: the theme's textSize
   float indent{16.0F};  // per depth level, pixels
   /// Rows can be dragged onto other rows: a line between rows or the row tinted shows
-  /// where the item would go, and the release asks for it (TreeItemDropped); Escape cancels
+  /// where the item would go, and the release asks for it (TreeMoveRequested); Escape cancels
   /// the drag. The scroll container around the tree scrolls while the pointer is at its
   /// edge, and a collapsed item held over for 0.7 seconds opens. Alt+Up/Down ask to move
   /// the current item past the one before or after it, Alt+Left out of its parent and
@@ -679,7 +679,7 @@ struct TreeSelectionChanged {
   std::uint64_t key{0};
 };
 /// Emitted on a TreeView when the user expanded or collapsed an item.
-struct TreeExpanded {
+struct TreeToggled {
   std::uint64_t key{0};
   bool expanded{false};
 };
@@ -690,11 +690,12 @@ struct TreeActivated {
 };
 /// Where a dragged item would go, relative to the item it was dropped on.
 enum class TreeDropPlace : std::uint8_t { Before, After, Inside };
-/// Emitted on a draggable TreeView when the user dropped item `key` on item `target`: in
+/// Emitted on a draggable TreeView when the user asks to move item `key` to item `target` by
+/// dropping it there; the application moves it (moveTreeItems) or does not. Dropped in
 /// the upper quarter of its row Before it, in the lower quarter After it, else Inside it
 /// (as its child). Never on an item that is moved or inside one. Alt+arrows and screen readers
 /// ask for the same.
-struct TreeItemDropped {
+struct TreeMoveRequested {
   std::uint64_t key{0};
   std::uint64_t target{0};
   TreeDropPlace place{TreeDropPlace::Inside};
@@ -711,15 +712,15 @@ struct TreeItemDragged {
   glm::vec2 position{0.0F};  // the pointer, logical window pixels
   bool released{false};
   bool cancelled{false};
-  std::vector<std::uint64_t> keys{};  // all items that are dragged, as TreeItemDropped::keys
+  std::vector<std::uint64_t> keys{};  // all items that are dragged, as TreeMoveRequested::keys
 };
 /// Tag on the part that shows where a dragged item would go.
 struct TreeDropMarker {};
 /// Moves item `key` with its subtree in `tree`'s items to `place` of `target` (Inside: as
-/// its last child), for a TreeItemDropped the application agrees to; depths follow. False
+/// its last child), for a TreeMoveRequested the application agrees to; depths follow. False
 /// (nothing changes) when either is missing or `target` is `key` or inside it.
 bool moveTreeItem(flecs::entity tree, std::uint64_t key, std::uint64_t target, TreeDropPlace place);
-/// ... several (TreeItemDropped::keys), which stand together there in the order they had.
+/// ... several (TreeMoveRequested::keys), which stand together there in the order they had.
 /// Keys that are no items are passed over, items inside another of them go along with it.
 bool moveTreeItems(flecs::entity tree, std::span<const std::uint64_t> keys, std::uint64_t target, TreeDropPlace place);
 /// On each row of a TreeView: its item's key and index in `TreeView::items`.

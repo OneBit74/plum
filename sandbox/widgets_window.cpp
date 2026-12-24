@@ -209,7 +209,7 @@ std::string labelOf(flecs::entity tree, std::uint64_t key) {
 }
 
 // Lazy loading: the children of Downloads and Numbers are added the first time they open.
-void loadChildren(flecs::entity self, const TreeExpanded& changed) {
+void loadChildren(flecs::entity self, const TreeToggled& changed) {
   TreeView& view = self.ensure<TreeView>();
   if (changed.key == kDownloads && changed.expanded && std::ranges::none_of(view.items, [](const TreeItem& item) {
         return item.key == 10;
@@ -286,12 +286,12 @@ void treePage(flecs::entity page) {
     chosen.set(names);
     report("tree selected %s", names.c_str());
   });
-  tree.observe<TreeExpanded>([](flecs::entity self, TreeExpanded& changed) {
+  tree.observe<TreeToggled>([](flecs::entity self, TreeToggled& changed) {
     report("tree %s %s", changed.expanded ? "expanded" : "collapsed", labelOf(self, changed.key).c_str());
     loadChildren(self, changed);
   });
   // Drag and drop, Alt+arrows and a screen reader's moves: the app decides; here it always agrees.
-  tree.observe<TreeItemDropped>([](flecs::entity self, TreeItemDropped& dropped) {
+  tree.observe<TreeMoveRequested>([](flecs::entity self, TreeMoveRequested& dropped) {
     static constexpr const char* kPlaces[] = {"before", "after", "into"};
     report("tree moved %s %s %s", namesOf(self, dropped.keys).c_str(), kPlaces[static_cast<int>(dropped.place)],
            labelOf(self, dropped.target).c_str());

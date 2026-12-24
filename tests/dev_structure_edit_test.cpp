@@ -182,7 +182,7 @@ TEST_F(StructureEditTest, DragsAndAltArrowsMoveAmongSiblingsAndIntoOthers) {
   const flecs::entity tree = dev::entityTree(ui);
   const auto drop = [&](flecs::entity what, flecs::entity onto, TreeDropPlace place) {
     inInspector(ui, [tree, what, onto, place] {
-      tree.emit<TreeItemDropped>({.key = what.id(), .target = onto.id(), .place = place});
+      tree.emit<TreeMoveRequested>({.key = what.id(), .target = onto.id(), .place = place});
     });
     frame();
     frame();
@@ -645,7 +645,7 @@ TEST_F(TemplateEditTest, AVariantIsArrangedAroundWhatItsBaseHas) {
   EXPECT_TRUE(says("It stays where Card has it"));
   const flecs::entity tree = dev::templateTree(ui);
   inInspector(ui, [&] {
-    tree.emit<TreeItemDropped>({.key = bar.id(), .target = title.id(), .place = TreeDropPlace::Before});
+    tree.emit<TreeMoveRequested>({.key = bar.id(), .target = title.id(), .place = TreeDropPlace::Before});
   });
   frame();
   EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, title, bar}));

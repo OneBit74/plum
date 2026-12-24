@@ -72,7 +72,7 @@ class TreeViewTest : public plum::testing_support::UiFixture {
                                              LayoutItem{SizeRule::fixed(300), SizeRule::fit()});
     tree = plum::spawn(window, TreeView{.items = food()});
     tree.observe<plum::TreeSelectionChanged>([this](plum::TreeSelectionChanged& e) { selections.push_back(e.key); });
-    tree.observe<plum::TreeExpanded>([this](plum::TreeExpanded& e) {
+    tree.observe<plum::TreeToggled>([this](plum::TreeToggled& e) {
       expansions.push_back(e.expanded ? static_cast<int>(e.key) : -static_cast<int>(e.key));
     });
     tree.observe<plum::TreeActivated>([this](plum::TreeActivated& e) { activations.push_back(e.key); });
@@ -223,7 +223,7 @@ TEST_F(TreeViewTest, ADoubleClickTogglesAndActivatesTwoArrowClicksDoNot) {
 
 TEST_F(TreeViewTest, AStarExpandsTheItemAndItsSiblings) {
   // Vegetables loads another item with children when it is expanded.
-  tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded& e) {
+  tree.observe<plum::TreeToggled>([](flecs::entity self, plum::TreeToggled& e) {
     if (e.key == 4) {
       std::vector<TreeItem>& items = self.ensure<TreeView>().items;
       items.insert(items.begin() + 4, {{.key = 7, .label = "Greens", .depth = 1, .hasChildren = true},
@@ -255,7 +255,7 @@ class DraggableTreeTest : public TreeViewTest {
     tree.ensure<TreeView>().draggable = true;
     tree.modified<TreeView>();
     plum::setTreeExpanded(tree, 1, true);
-    tree.observe<plum::TreeItemDropped>([this](plum::TreeItemDropped& d) { drops.push_back(d); });
+    tree.observe<plum::TreeMoveRequested>([this](plum::TreeMoveRequested& d) { drops.push_back(d); });
     frame();
     frame();
   }
@@ -277,11 +277,11 @@ class DraggableTreeTest : public TreeViewTest {
     tree.children([&](flecs::entity c) { found = c.has<plum::TreeDropMarker>() ? c : found; });
     return found;
   }
-  static bool sameDrop(const plum::TreeItemDropped& a, const plum::TreeItemDropped& b) {
+  static bool sameDrop(const plum::TreeMoveRequested& a, const plum::TreeMoveRequested& b) {
     return a.key == b.key && a.target == b.target && a.place == b.place;
   }
 
-  std::vector<plum::TreeItemDropped> drops;
+  std::vector<plum::TreeMoveRequested> drops;
 };
 
 TEST_F(DraggableTreeTest, ARowDroppedOnAnotherAsksToMoveItBeforeIntoOrAfterIt) {
@@ -424,7 +424,7 @@ TEST_F(TreeViewTest, MoveTreeItemMovesASubtreeAndItsDepthsFollow) {
 
 TEST_F(DraggableTreeTest, OnlyADraggableTreeDragsAndShortMovesStayClicks) {
   plum::setTreeExpanded(tree, 1, true);
-  tree.observe<plum::TreeItemDropped>([this](plum::TreeItemDropped& d) { drops.push_back(d); });
+  tree.observe<plum::TreeMoveRequested>([this](plum::TreeMoveRequested& d) { drops.push_back(d); });
   frame();
   frame();
   dragTo(inRow(3, 0.5F), inRow(6, 0.5F));
@@ -645,7 +645,7 @@ TEST_F(TreeViewTest, ItemsWithLazyChildrenShowAnArrowAndAskForThem) {
   items[5].hasChildren = true;  // Bread
   tree.ensure<TreeView>().items = items;
   tree.modified<TreeView>();
-  tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded& e) {
+  tree.observe<plum::TreeToggled>([](flecs::entity self, plum::TreeToggled& e) {
     if (e.key == 6 && e.expanded) {
       self.ensure<TreeView>().items.push_back({.key = 7, .label = "Rye", .depth = 1});
       self.modified<TreeView>();
@@ -847,8 +847,8 @@ TEST_F(LongTreeTest, ADragScrollsAtTheEdgesAndDropsOnlyInView) {
     makeLong(placement);
     tree.ensure<TreeView>().draggable = true;
     tree.modified<TreeView>();
-    std::vector<plum::TreeItemDropped> drops;
-    tree.observe<plum::TreeItemDropped>([&](plum::TreeItemDropped& d) { drops.push_back(d); });
+    std::vector<plum::TreeMoveRequested> drops;
+    tree.observe<plum::TreeMoveRequested>([&](plum::TreeMoveRequested& d) { drops.push_back(d); });
     frame();
     const auto inView = [&](float y) {
       return glm::vec2{scroll.get<plum::WorldTransform2D>().matrix * glm::vec3{100.0F, y, 1.0F}};
@@ -1224,7 +1224,7 @@ TEST_F(SeveralInTreeTest, AltArrowsSendWhatTheDragThereSends) {
   struct Case {
     std::uint64_t key;
     Key arrow;
-    std::optional<plum::TreeItemDropped> drop;
+    std::optional<plum::TreeMoveRequested> drop;
   };
   const std::vector<Case> cases{
       {.key = 3, .arrow = Key::Up, .drop = {{.key = 3, .target = 2, .place = Before}}},
@@ -1248,7 +1248,7 @@ TEST_F(SeveralInTreeTest, AltArrowsSendWhatTheDragThereSends) {
     if (!c.drop) {
       continue;
     }
-    const plum::TreeItemDropped byKey = drops[0];
+    const plum::TreeMoveRequested byKey = drops[0];
     EXPECT_TRUE(sameDrop(byKey, *c.drop)) << c.key;
     const float at = c.drop->place == Before ? 0.1F : c.drop->place == After ? 0.9F
                                                                              : 0.5F;
@@ -1275,7 +1275,7 @@ TEST_F(SeveralInTreeTest, AltArrowsSendWhatTheDragThereSends) {
 
 TEST_F(SeveralInTreeTest, MovedItemsKeepFocusAndChoiceAndGoTogether) {
   makeSeveral();
-  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped& d) {
+  tree.observe<plum::TreeMoveRequested>([](flecs::entity self, plum::TreeMoveRequested& d) {
     EXPECT_TRUE(plum::moveTreeItems(self, d.keys, d.target, d.place));
   });
   clickWith(6);
@@ -1308,7 +1308,7 @@ TEST_F(SeveralInTreeTest, MovingIntoACollapsedItemOpensItAndItsHandlerMayChangeT
   plum::setTreeExpanded(tree, 4, false);
   frame();
   bool removesTarget = false;
-  tree.observe<plum::TreeExpanded>([&](flecs::entity self, plum::TreeExpanded& e) {
+  tree.observe<plum::TreeToggled>([&](flecs::entity self, plum::TreeToggled& e) {
     TreeView& t = self.ensure<TreeView>();
     if (removesTarget) {
       std::erase_if(t.items, [&](const TreeItem& i) { return i.key != 1 && i.key != 6; });
@@ -1361,7 +1361,7 @@ TEST_F(SeveralInTreeTest, HandlersMayEmptyOrDeleteTheTree) {
         }
       };
       tree.observe<plum::TreeSelectionChanged>([act](flecs::entity self, plum::TreeSelectionChanged&) { act(self); });
-      tree.observe<plum::TreeItemDropped>([act](flecs::entity self, plum::TreeItemDropped&) { act(self); });
+      tree.observe<plum::TreeMoveRequested>([act](flecs::entity self, plum::TreeMoveRequested&) { act(self); });
       gesture();
       EXPECT_GE(told, 1);
       EXPECT_EQ(tree.is_alive(), !deletes);
@@ -1376,7 +1376,7 @@ TEST_F(SeveralInTreeTest, HandlersMayEmptyOrDeleteTheTree) {
 
 TEST_F(SeveralInTreeTest, AMoveMayDeleteTheMovedItemsOrTheTree) {
   makeSeveral();
-  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped& d) {
+  tree.observe<plum::TreeMoveRequested>([](flecs::entity self, plum::TreeMoveRequested& d) {
     std::erase_if(self.ensure<TreeView>().items, [&](const TreeItem& i) { return i.key == d.key; });
     self.modified<TreeView>();
   });
@@ -1386,7 +1386,7 @@ TEST_F(SeveralInTreeTest, AMoveMayDeleteTheMovedItemsOrTheTree) {
   EXPECT_THAT(shown(), ElementsAre("Fruit", "Apple", "Vegetables", "Leek", "Bread"));
   EXPECT_EQ(selected(), 4U) << "the next one shown";
   EXPECT_EQ(focused(), row(4));
-  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped&) {
+  tree.observe<plum::TreeMoveRequested>([](flecs::entity self, plum::TreeMoveRequested&) {
     plum::afterEvents(self.world(), [self] { self.destruct(); });
   });
   press(Key::Up, kAlt);
@@ -1469,7 +1469,7 @@ TEST_F(LongTreeTest, AnItemMovedByKeysStaysInView) {
   tree.ensure<TreeView>().draggable = true;
   tree.ensure<TreeView>().selected = 3;
   tree.modified<TreeView>();
-  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped& d) { plum::moveTreeItem(self, d.key, d.target, d.place); });
+  tree.observe<plum::TreeMoveRequested>([](flecs::entity self, plum::TreeMoveRequested& d) { plum::moveTreeItem(self, d.key, d.target, d.place); });
   frame();
   ui.focus().focus(row(3));
   for (int i = 0; i < 40; ++i) {
@@ -1540,7 +1540,7 @@ TEST_F(SeveralInTreeTest, ScreenReadersExpandCollapseAndMove) {
 TEST_F(SeveralInTreeTest, AHandlerMayDeleteTheTreeAScreenReaderCollapses) {
   makeSeveral();
   clickWith(2);
-  tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded&) { self.destruct(); });
+  tree.observe<plum::TreeToggled>([](flecs::entity self, plum::TreeToggled&) { self.destruct(); });
   const plum::AccessActionRequest request{.action = plum::AccessAction::Collapse, .target = row(1).id()};
   EXPECT_TRUE(plum::applyAccessActions(root, {&request, 1}));
   EXPECT_FALSE(tree.is_alive());
