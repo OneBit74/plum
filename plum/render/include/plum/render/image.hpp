@@ -13,7 +13,7 @@ namespace plum {
 
 /// An image uploaded with IRenderer::addImage. Ids of removed images stay invalid (they
 /// carry a generation), even after their slot is reused.
-using ImageId = std::uint32_t;
+enum class ImageId : std::uint32_t {};
 
 /// A textured rectangle in window pixels (origin top-left, y down). Placement works like
 /// Box; the texture is stretched over the rectangle.

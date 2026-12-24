@@ -32,8 +32,8 @@ struct ClipShape {
 };
 
 /// A clip registered for the current frame with IRenderer::addClip(); kNoClipId: none.
-using ClipId = std::uint32_t;
-inline constexpr ClipId kNoClipId = 0;
+enum class ClipId : std::uint32_t {};
+inline constexpr ClipId kNoClipId{0};
 
 /// A clip region: what is drawn in it keeps only the pixels inside `rect` (window pixels),
 /// inside `shape` if there is one (it should lie within `rect`), and inside the parent

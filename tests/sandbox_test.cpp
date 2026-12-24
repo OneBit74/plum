@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
 
+#include "plum/core/ids.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -64,8 +65,8 @@ class SandboxTest : public ::testing::Test {
       fonts.push_back(std::move(f));
       return static_cast<FontId>(fonts.size() - 1);
     });
-    ON_CALL(renderer, font(_)).WillByDefault([this](FontId id) { return id < fonts.size() ? fonts[id] : nullptr; });
-    ON_CALL(renderer, addImage(_)).WillByDefault([](const ImageData&) { return 1U; });
+    ON_CALL(renderer, font(_)).WillByDefault([this](FontId id) { return indexOf(id) < fonts.size() ? fonts[indexOf(id)] : nullptr; });
+    ON_CALL(renderer, addImage(_)).WillByDefault([](const ImageData&) { return ImageId{1}; });
     ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{1280, 720}));
     ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(1.0F));
     sandbox::onReport = [this](const std::string& line) { reports.push_back(line); };
@@ -342,7 +343,7 @@ TEST_F(SandboxTest, FilesDroppedOnTheFilesWindowAreNamed) {
 
 // A UI in a texture, used where its image is: in the middle of a stage, turned.
 TEST_F(SandboxTest, TheTurnedScreenTakesThePointerTheWheelAndKeys) {
-  ON_CALL(renderer, addTextureSurface(_)).WillByDefault(::testing::Return(TextureSurface{.surface = 5, .image = 50}));
+  ON_CALL(renderer, addTextureSurface(_)).WillByDefault(::testing::Return(TextureSurface{.surface = SurfaceId{5}, .image = ImageId{50}}));
   click("ScreenOpen");
   expectReport("screen window opened$");
   frames(3);

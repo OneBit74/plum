@@ -11,6 +11,7 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "plum/core/ids.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -20,6 +21,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/ui_texture.hpp"
 #include "plum/render/affine2d.hpp"
+#include "ids.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -39,8 +41,8 @@ class UiTextureTest : public ::testing::Test {
     ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(2.0F));
     ON_CALL(renderer, addTextureSurface(_)).WillByDefault([this](FramebufferSize) {
-      ++lastSurface;
-      return TextureSurface{.surface = lastSurface, .image = 100 + lastSurface};
+      testing_support::next(lastSurface);
+      return TextureSurface{.surface = lastSurface, .image = static_cast<ImageId>(100 + indexOf(lastSurface))};
     });
     ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
     ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](SurfaceId id, FramebufferSize size, float scale) {

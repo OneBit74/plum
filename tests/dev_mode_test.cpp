@@ -61,11 +61,11 @@ TEST_F(DevModeTest, TheToggleKeyOpensAndClosesTheInspectorInAWorldOfItsOwn) {
   ASSERT_TRUE(window.is_alive());
   EXPECT_NE(window.world().c_ptr(), world.c_ptr());  // not in the application's world
   EXPECT_TRUE(world.lookup("plum-dev").id() == 0);
-  EXPECT_GT(boxes[1], 0);             // drawn into its own surface
+  EXPECT_GT(boxes[plum::SurfaceId{1}], 0);             // drawn into its own surface
   EXPECT_EQ(boxes[kMainSurface], 0);  // nothing in the main window (the application has no boxes)
 
   // F12 in the Inspector's own window closes it too.
-  EXPECT_CALL(renderer, removeSurface(1)).Times(1);
+  EXPECT_CALL(renderer, removeSurface(plum::SurfaceId{1})).Times(1);
   system.made[0]->events = {press(Key::F12)};
   frame();
   EXPECT_FALSE(dev::isEnabled(ui));

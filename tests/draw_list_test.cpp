@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "plum/core/ids.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/render/draw_list.hpp"
 
@@ -18,9 +19,11 @@ using plum::Box;
 using plum::DrawList;
 using plum::QuadKind;
 
-Box boxAt(float x, std::uint8_t layer = 0, float z = 0.0F, plum::MaterialId material = 0) {
-  return Box{.center = {x, 0.0F}, .size = {2.0F, 2.0F}, .layer = layer, .z = z,
-             .material = material};
+Box boxAt(float x, std::uint8_t layer = 0, float z = 0.0F) {
+  return Box{.center = {x, 0.0F}, .size = {2.0F, 2.0F}, .layer = layer, .z = z};
+}
+plum::Image imageAt(float x, std::uint8_t layer = 0, float z = 0.0F) {
+  return {.center = {x, 0.0F}, .size = {2.0F, 2.0F}, .layer = layer, .z = z};
 }
 
 // The x of each quad's first vertex identifies the box (boxAt puts it at center.x - 1,
@@ -183,29 +186,33 @@ TEST(DrawListTest, RotatesBoxesAroundCenterClockwiseOnScreen) {
 
 TEST(DrawListTest, SortsByLayerThenZThenMaterialAndKeepsSubmissionOrderForTies) {
   DrawList list;
-  list.addBox(boxAt(1, /*layer=*/1, /*z=*/0));
-  list.addBox(boxAt(2, /*layer=*/0, /*z=*/5));
-  list.addBox(boxAt(3, /*layer=*/0, /*z=*/0, /*material=*/1));
-  list.addBox(boxAt(4, /*layer=*/0, /*z=*/0, /*material=*/0));
-  list.addBox(boxAt(5, /*layer=*/0, /*z=*/5));
+  list.addImage(imageAt(1, /*layer=*/1, /*z=*/0), /*material=*/1);
+  list.addImage(imageAt(2, /*layer=*/0, /*z=*/5), /*material=*/1);
+  list.addImage(imageAt(3, /*layer=*/0, /*z=*/0), /*material=*/2);
+  list.addImage(imageAt(4, /*layer=*/0, /*z=*/0), /*material=*/1);
+  list.addImage(imageAt(5, /*layer=*/0, /*z=*/5), /*material=*/1);
   list.build();
 
-  EXPECT_EQ(boxOrder(list), (std::vector<float>{4, 3, 2, 5, 1}));
+  std::vector<float> order;
+  for (std::size_t i = 0; i < list.imageVertices().size(); i += 4) {
+    order.push_back(list.imageVertices()[i].x + 1.0F);
+  }
+  EXPECT_EQ(order, (std::vector<float>{4, 3, 2, 5, 1}));
 }
 
 TEST(DrawListTest, BreaksBatchesOnlyOnLayerOrMaterialChange) {
   DrawList list;
-  list.addBox(boxAt(1, 0, 0, 0));
-  list.addBox(boxAt(2, 0, 1, 0));  // different z, same layer and material: same batch
-  list.addBox(boxAt(3, 0, 2, 1));
-  list.addBox(boxAt(4, 1, 0, 1));
+  list.addImage(imageAt(1, 0, 0), 1);
+  list.addImage(imageAt(2, 0, 1), 1);  // different z, same layer and material: same batch
+  list.addImage(imageAt(3, 0, 2), 2);
+  list.addImage(imageAt(4, 1, 0), 2);
   list.build();
 
   const auto batches = list.batches();
   ASSERT_EQ(batches.size(), 3U);
   EXPECT_EQ(batches[0].firstQuad, 0U);
   EXPECT_EQ(batches[0].quadCount, 2U);
-  EXPECT_EQ(batches[1].material, 1U);
+  EXPECT_EQ(batches[1].material, 2U);
   EXPECT_EQ(batches[1].quadCount, 1U);
   EXPECT_EQ(batches[2].layer, 1U);
   EXPECT_EQ(batches[2].firstQuad, 3U);
@@ -354,8 +361,7 @@ TEST(DrawListTest, TransformsGlyphCornersButKeepsTheirEmCoordinates) {
 
 TEST(DrawListTest, ImagesCarryTexCoordsAndPremultipliedTint) {
   DrawList list;
-  list.addImage({.image = 3, .center = {10.0F, 10.0F}, .size = {20.0F, 10.0F},
-                 .uv = {0.25F, 0.5F, 0.75F, 1.0F}, .tint = {1.0F, 1.0F, 1.0F, 0.5F}},
+  list.addImage({.image = plum::ImageId{3}, .center = {10.0F, 10.0F}, .size = {20.0F, 10.0F}, .uv = {0.25F, 0.5F, 0.75F, 1.0F}, .tint = {1.0F, 1.0F, 1.0F, 0.5F}},
                 /*material=*/9);
   list.build();
 
@@ -510,7 +516,7 @@ TEST(DrawListTest, ClipChainsLinkTheirParentsAndCutTheirRects) {
   ASSERT_EQ(list.boxVertices().size(), 4U);
   EXPECT_EQ(list.boxVertices()[0].clip, static_cast<float>(inner));
   EXPECT_EQ(*list.clipBounds(inner), (plum::ClipRect{{95, 30}, {110, 60}}));  // cut to the parent
-  const auto row = [&](plum::ClipId id) { return list.clipTexels().subspan(std::size_t{id} * plum::kClipTexels, 5); };
+  const auto row = [&](plum::ClipId id) { return list.clipTexels().subspan(plum::indexOf(id) * plum::kClipTexels, 5); };
   EXPECT_EQ(row(inner)[1].w, static_cast<float>(outer));  // parent link
   EXPECT_EQ(row(outer)[2].w, 1.0F);                       // has a shape
   EXPECT_EQ(row(outer)[3], glm::vec4(20.0F, 10.0F, 0.0F, 0.0F));
@@ -532,9 +538,9 @@ TEST(DrawListTest, ChainsDeeperThanTheShaderFollowsAreCut) {
     id = list.addClip({.rect = {{0, 0}, {100.0F - static_cast<float>(depth), 100}}, .parent = id});
   }
   const auto texels = list.clipTexels();
-  EXPECT_EQ(texels[(std::size_t{id} * plum::kClipTexels) + 1].w, 0.0F);  // the 9th level: no parent
-  EXPECT_EQ(texels[std::size_t{id} * plum::kClipTexels], glm::vec4(0, 0, 100.0F - 9.0F, 100));
-  EXPECT_EQ(texels[(std::size_t{id - 1} * plum::kClipTexels) + 1].w, static_cast<float>(id - 2));
+  EXPECT_EQ(texels[(plum::indexOf(id) * plum::kClipTexels) + 1].w, 0.0F);  // the 9th level: no parent
+  EXPECT_EQ(texels[plum::indexOf(id) * plum::kClipTexels], glm::vec4(0, 0, 100.0F - 9.0F, 100));
+  EXPECT_EQ(texels[((plum::indexOf(id) - 1) * plum::kClipTexels) + 1].w, static_cast<float>(plum::indexOf(id) - 2));
 }
 
 TEST(DrawListTest, FootprintsFollowWhatAClipDoesNotItsRow) {
@@ -560,8 +566,8 @@ TEST(DrawListTest, FootprintsFollowWhatAClipDoesNotItsRow) {
 TEST(DrawListTest, FootprintsFollowTheContentVersionsOfImages) {
   const auto hashes = [](const plum::ContentVersions& versions) {
     plum::DrawList list;
-    list.addImage({.image = 7, .center = {10, 10}, .size = {20, 20}}, 1);
-    list.addImage({.image = 8, .center = {40, 10}, .size = {20, 20}, .z = 1}, 1);
+    list.addImage({.image = plum::ImageId{7}, .center = {10, 10}, .size = {20, 20}}, 1);
+    list.addImage({.image = plum::ImageId{8}, .center = {40, 10}, .size = {20, 20}, .z = 1}, 1);
     list.addBox({.center = {80, 10}, .size = {20, 20}, .z = 2});
     list.build(versions);
     std::vector<std::uint64_t> found;
@@ -571,14 +577,14 @@ TEST(DrawListTest, FootprintsFollowTheContentVersionsOfImages) {
     return found;
   };
   const auto never = hashes({});
-  const auto once = hashes({{7, 1}});
-  const auto twice = hashes({{7, 2}});
+  const auto once = hashes({{plum::ImageId{7}, 1}});
+  const auto twice = hashes({{plum::ImageId{7}, 2}});
   ASSERT_EQ(never.size(), 3U);
   EXPECT_NE(once[0], never[0]);
   EXPECT_NE(twice[0], once[0]);
   EXPECT_EQ(twice[1], never[1]);
   EXPECT_EQ(twice[2], never[2]);
-  EXPECT_EQ(hashes({{7, 2}}), twice);
+  EXPECT_EQ(hashes({{plum::ImageId{7}, 2}}), twice);
 }
 
 // A material in a list: element `x` of 20 pixels, at the z of everything else here.
@@ -656,10 +662,10 @@ TEST(DrawListTest, FootprintsOfMaterialsFollowWhatTheyShow) {
   EXPECT_EQ(hashOf(other), hashOf(box));
   EXPECT_NE(hashOf(materialAt(10, 2)), hashOf(box));
   other = box;
-  other.image = 0;  // an id like any other
+  other.image = plum::ImageId{0};  // an id like any other
   EXPECT_NE(hashOf(other), hashOf(box));
-  EXPECT_NE(hashOf(other, {{0, 1}}), hashOf(other));
-  EXPECT_EQ(hashOf(box, {{0, 1}}), hashOf(box));
+  EXPECT_NE(hashOf(other, {{plum::ImageId{0}, 1}}), hashOf(other));
+  EXPECT_EQ(hashOf(box, {{plum::ImageId{0}, 1}}), hashOf(box));
 }
 
 TEST(DrawListTest, MaterialsAreClippedAsBoxes) {

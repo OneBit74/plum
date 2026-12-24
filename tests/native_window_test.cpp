@@ -24,6 +24,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 
@@ -42,7 +43,7 @@ class NativeWindowTest : public ::testing::Test {
   void SetUp() override {
     ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
-    ON_CALL(renderer, addSurface(_)).WillByDefault([this](plum::IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, addSurface(_)).WillByDefault([this](plum::IWindow&) { return plum::testing_support::next(lastSurface); });
     ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
     ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](plum::SurfaceId id, plum::FramebufferSize, float) {
       current = id;
@@ -92,7 +93,7 @@ TEST_F(NativeWindowTest, AnEntityGetsAWindowLaidOutAtItsSizeAndDrawnIntoItsOwnSu
   boxes.clear();
   ui.draw(root, renderer);
   EXPECT_EQ(current, plum::kMainSurface);  // back to the main window afterwards
-  EXPECT_GE(boxes[1], 2);                     // the tool window's background and button
+  EXPECT_GE(boxes[plum::SurfaceId{1}], 2);                     // the tool window's background and button
   EXPECT_GE(boxes[plum::kMainSurface], 2);  // the main window and its button
 }
 
@@ -171,7 +172,7 @@ TEST_F(NativeWindowTest, TheCloseButtonAsksAndDeletingTheEntityClosesTheWindow) 
   EXPECT_TRUE(tool.is_alive());  // nothing closes by itself
   EXPECT_FALSE(system.destroyed());
 
-  EXPECT_CALL(renderer, removeSurface(1)).Times(1);
+  EXPECT_CALL(renderer, removeSurface(plum::SurfaceId{1})).Times(1);
   tool.destruct();
   frame();
   EXPECT_TRUE(system.destroyed());
@@ -387,7 +388,7 @@ TEST_F(NativeWindowTest, AClickInOneWindowMayDeleteAnother) {
   system.made.at(0)->pointerState = {.position = {20, 20}, .primaryDown = true, .inside = true};
   system.made.at(0)->events = {press(plum::Key::Tab)};
   frame({}, {.position = at, .primaryDown = true, .inside = true});
-  EXPECT_CALL(renderer, removeSurface(1)).Times(1);
+  EXPECT_CALL(renderer, removeSurface(plum::SurfaceId{1})).Times(1);
   frame({}, {.position = at, .inside = true});
   EXPECT_FALSE(tool.is_alive());
   ui.draw(root, renderer);

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "plum/core/ids.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/animation.hpp"
@@ -58,9 +59,9 @@ class DocsExamplesTest : public ::testing::Test {
       return static_cast<plum::FontId>(fonts.size() - 1);
     });
     ON_CALL(renderer, font(_)).WillByDefault([this](plum::FontId id) {
-      return id < fonts.size() ? fonts[id] : nullptr;
+      return plum::indexOf(id) < fonts.size() ? fonts[plum::indexOf(id)] : nullptr;
     });
-    ON_CALL(renderer, addImage(_)).WillByDefault([](const plum::ImageData&) { return 1U; });
+    ON_CALL(renderer, addImage(_)).WillByDefault([](const plum::ImageData&) { return plum::ImageId{1}; });
     assets.emplace(getAssets, rendererInterface, &config);
     font = assets->get<plum::IFontCache*>()->load("fonts/Inter-Regular.ttf");
 

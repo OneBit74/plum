@@ -177,7 +177,7 @@ TEST_F(MaterialTest, ANameUsedAgainReplacesTheMaterialAndARefusedOneIsReported) 
 
 TEST_F(MaterialTest, ImagesComeByPathAndAreSharedWithOtherWorlds) {
   AssetConfig config{PLUM_TEST_ASSETS_DIR};
-  ON_CALL(renderer, addImage(_)).WillByDefault(::testing::Return(9));
+  ON_CALL(renderer, addImage(_)).WillByDefault(::testing::Return(ImageId{9}));
   fruit::Injector<IImageCache> images(testing_support::getTestImageCacheComponent, static_cast<IRenderer*>(&renderer), &config);
   {
     flecs::world other;

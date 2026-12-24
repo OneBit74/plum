@@ -14,7 +14,7 @@
 namespace plum {
 
 /// FontId of an empty FontHandle; the renderer skips text with it.
-inline constexpr FontId kNoFont = 0xFFFF;
+inline constexpr FontId kNoFont{0xFFFF};
 
 namespace detail {
 struct FontCacheCore;

@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "plum/core/ids.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
@@ -96,7 +97,7 @@ TEST_F(DevModeTest, TheRenderViewDrawsTheSelectionFittedIntoItsPanel) {
   // (The detail panel's color swatch has the same color: the view draws above the panel.)
   const auto inInspector = [&](glm::vec4 color) {
     return std::ranges::find_if(
-        drawn, [&](const Drawn& d) { return d.surface == 1 && d.box.color == color && d.box.clip == area; });
+        drawn, [&](const Drawn& d) { return d.surface == SurfaceId{1} && d.box.color == color && d.box.clip == area; });
   };
   const auto it = inInspector(red);
   ASSERT_NE(it, drawn.end());
@@ -108,7 +109,7 @@ TEST_F(DevModeTest, TheRenderViewDrawsTheSelectionFittedIntoItsPanel) {
   }
   EXPECT_EQ(it->box.clip, area);
   const auto backdrop = std::ranges::count_if(drawn, [&](const Drawn& d) {
-    return d.surface == 1 && d.box.clip == area && d.box.color != red && d.box.z <= it->box.z;
+    return d.surface == SurfaceId{1} && d.box.clip == area && d.box.color != red && d.box.z <= it->box.z;
   });
   EXPECT_GT(backdrop, 10);
   EXPECT_TRUE(std::ranges::any_of(drawn, [&](const Drawn& d) { return d.surface == kMainSurface && d.box.color == red; }));
@@ -633,7 +634,7 @@ TEST_F(RenderViewTest, ThePanelsAreTabsOfADockAndTheRenderViewFollowsItsTab) {
   EXPECT_TRUE(dev::renderViewTransform(ui).has_value());
   frame();
   EXPECT_GT(viewBoxes[lastSurface], 0) << "the view's backdrop in the torn-off window";
-  EXPECT_EQ(viewBoxes[lastSurface - 1], 0) << "not in the Inspector's window";
+  EXPECT_EQ(viewBoxes[static_cast<SurfaceId>(indexOf(lastSurface) - 1)], 0) << "not in the Inspector's window";
 
   // Its close button docks it back (the panels are never closed).
   system.made[1]->closeRequested = true;

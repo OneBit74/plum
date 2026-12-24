@@ -24,6 +24,7 @@
 #include "plum/ecs/themes.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 #include "panel_parts.hpp"
@@ -44,7 +45,7 @@ class ThemePanelTest : public ::testing::Test {
   void SetUp() override {
     ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
-    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return testing_support::next(lastSurface); });
     ui.setWindowSystem(&system, &mainWindow);
     dev::install(ui, {.clipboard = &clipboard});
     dev::setEnabled(ui, true);

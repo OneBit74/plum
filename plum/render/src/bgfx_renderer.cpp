@@ -23,6 +23,7 @@
 
 #include "bgfx_image_atlas.hpp"
 #include "bgfx_quad_pipelines.hpp"
+#include "plum/core/ids.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/core/slot_map.hpp"
@@ -300,17 +301,17 @@ class BgfxRenderer : public IRenderer {
   }
 
   [[nodiscard]] std::shared_ptr<SlugFont> font(FontId font) const override {
-    return font < fonts_.size() ? fonts_[font].font : nullptr;
+    return indexOf(font) < fonts_.size() ? fonts_[indexOf(font)].font : nullptr;
   }
 
   bool removeFont(FontId font) override {
-    if (font >= fonts_.size() || fonts_[font].font == nullptr) {
+    if (indexOf(font) >= fonts_.size() || fonts_[indexOf(font)].font == nullptr) {
       return false;
     }
     // Text already queued this frame still draws; the textures go after the frame.
-    pendingFontReleases_.push_back(fonts_[font].textures);
+    pendingFontReleases_.push_back(fonts_[indexOf(font)].textures);
     gpuWorkQueued_ = true;
-    fonts_[font].font = nullptr;
+    fonts_[indexOf(font)].font = nullptr;
     return true;
   }
 
@@ -404,7 +405,7 @@ class BgfxRenderer : public IRenderer {
       throw std::runtime_error("addSurface: no swap chain for the window");
     }
     const SurfaceId id = freeSurface();
-    surfaces_[id] = std::move(surface);
+    surfaces_[indexOf(id)] = std::move(surface);
     return id;
   }
 
@@ -438,25 +439,25 @@ class BgfxRenderer : public IRenderer {
                                  .surface = id,
                                  .canvas = surface.canvas});
     images_.find(*surface.image)->canvas = BGFX_INVALID_HANDLE;  // the surface's from here on
-    surfaces_[id] = std::move(surface);
-    return {.surface = id, .image = *surfaces_[id].image};
+    surfaces_[indexOf(id)] = std::move(surface);
+    return {.surface = id, .image = *surfaces_[indexOf(id)].image};
   }
 
   void removeSurface(SurfaceId id) override {
     if (id == kMainSurface || !known(id)) {
       return;
     }
-    if (surfaces_[id].kind == SurfaceKind::Texture) {
+    if (surfaces_[indexOf(id)].kind == SurfaceKind::Texture) {
       // Draws of its image may be queued for this frame: the canvas goes after it.
-      if (std::optional<ImageSlot> slot = images_.remove(*surfaces_[id].image)) {
-        slot->canvas = std::exchange(surfaces_[id].canvas, bgfx::FrameBufferHandle(BGFX_INVALID_HANDLE));
+      if (std::optional<ImageSlot> slot = images_.remove(*surfaces_[indexOf(id)].image)) {
+        slot->canvas = std::exchange(surfaces_[indexOf(id)].canvas, bgfx::FrameBufferHandle(BGFX_INVALID_HANDLE));
         pendingReleases_.push_back(*slot);
         gpuWorkQueued_ = true;
       }
-      contentVersions_.erase(*surfaces_[id].image);
+      contentVersions_.erase(*surfaces_[indexOf(id)].image);
     }
-    release(surfaces_[id]);
-    surfaces_[id] = Surface{};
+    release(surfaces_[indexOf(id)]);
+    surfaces_[indexOf(id)] = Surface{};
     if (current_ == id) {
       current_ = kMainSurface;
     }
@@ -468,7 +469,7 @@ class BgfxRenderer : public IRenderer {
       id = kMainSurface;
     }
     current_ = id;
-    Surface& surface = surfaces_[id];
+    Surface& surface = surfaces_[indexOf(id)];
     surface.contentScale = contentScale > 0.0F ? contentScale : 1.0F;
     size = clamp(size);
     if (const auto most = static_cast<int>(bgfx::getCaps()->limits.maxTextureSize);
@@ -506,11 +507,11 @@ class BgfxRenderer : public IRenderer {
 
   void drawText(const Text& text) override {
     PLUM_ZONE_SCOPED_N("Renderer::drawText");
-    if (text.font >= fonts_.size() || fonts_[text.font].font == nullptr) {
+    if (indexOf(text.font) >= fonts_.size() || fonts_[indexOf(text.font)].font == nullptr) {
       warnOnce("text with unknown or removed font skipped");
       return;
     }
-    SlugFont& font = *fonts_[text.font].font;
+    SlugFont& font = *fonts_[indexOf(text.font)].font;
     // Shapes the text and builds missing glyphs (re-uploaded in endFrame() if any).
     const float scale = minScale(text.transform) * current().contentScale;
     // Text that is only moved is fitted to the pixel rows. Zoomed and turned text stays
@@ -527,8 +528,8 @@ class BgfxRenderer : public IRenderer {
     }
     if (font.fallbacks().empty()) {
       list().addGlyphs(glyphs, text.color, text.layer, text.z,
-                          static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
-                          text.clip, text.stack, text.clipId);
+                       static_cast<MaterialId>(kFirstFontMaterial + indexOf(text.font)), text.transform,
+                       text.clip, text.stack, text.clipId);
       return;
     }
     // Fallback glyphs live in their own font's textures: one submission per font.
@@ -551,8 +552,8 @@ class BgfxRenderer : public IRenderer {
         continue;
       }
       list().addGlyphs(group, text.color, text.layer, text.z,
-                          static_cast<MaterialId>(kFirstFontMaterial + *id), text.transform, text.clip,
-                          text.stack, text.clipId);
+                       static_cast<MaterialId>(kFirstFontMaterial + indexOf(*id)), text.transform, text.clip,
+                       text.stack, text.clipId);
     }
   }
 
@@ -658,7 +659,7 @@ class BgfxRenderer : public IRenderer {
     bool anyDraws = false;
     orderSurfaces();
     for (const SurfaceId id : order_) {
-      Surface& surface = surfaces_[id];
+      Surface& surface = surfaces_[indexOf(id)];
       {
         PLUM_ZONE_SCOPED_N("DrawList::build");
         surface.drawList.build(contentVersions_);
@@ -689,7 +690,7 @@ class BgfxRenderer : public IRenderer {
                       (id == kMainSurface && (capturing || gpuWorkQueued_));
       anyDraws = anyDraws || surface.draws;
     }
-    stats_.redrawnFraction = surfaces_[kMainSurface].redrawnFraction;
+    stats_.redrawnFraction = surfaces_[indexOf(kMainSurface)].redrawnFraction;
     if (!anyDraws && !gpuWorkQueued_ && !capturing) {
       finishSurfaces();
       stats_.presented = false;
@@ -704,7 +705,7 @@ class BgfxRenderer : public IRenderer {
     views_.used = 0;
     textureViews_.used = 0;
     for (const SurfaceId id : order_) {
-      if (Surface& surface = surfaces_[id]; surface.draws) {
+      if (Surface& surface = surfaces_[indexOf(id)]; surface.draws) {
         pipelines_->updateClips(surface.clips, surface.drawList.clipTexels());
         pipelines_->useClips(&surface.clips);
         submitFrame(surface);
@@ -721,11 +722,11 @@ class BgfxRenderer : public IRenderer {
                                static_cast<float>(gpu->gpuTimerFreq);
     }
     for (auto& [id, done] : screenshotRequests_) {
-      if (!known(id) || surfaces_[id].kind == SurfaceKind::Texture || !surfaces_[id].draws) {
+      if (!known(id) || surfaces_[indexOf(id)].kind == SurfaceKind::Texture || !surfaces_[indexOf(id)].draws) {
         continue;  // the surface is gone, a texture, or was not drawn in this frame
       }
       const std::string name = "screenshot " + std::to_string(++screenshotCount_);
-      bgfx::requestScreenShot(surfaces_[id].swapChain, name.c_str());  // the window's back buffer
+      bgfx::requestScreenShot(surfaces_[indexOf(id)].swapChain, name.c_str());  // the window's back buffer
       bgfx_.callbacks.waiting.emplace(name, std::move(done));
     }
     screenshotRequests_.clear();
@@ -777,7 +778,7 @@ class BgfxRenderer : public IRenderer {
     }
     pipelines_->useBlending(blending_);
     stats_.blending = blending_;
-    surfaces_[kMainSurface].drawList = DrawList{blending_};
+    surfaces_[indexOf(kMainSurface)].drawList = DrawList{blending_};
     atlas_.emplace(blending_);
     partial_ = !envIs("PLUM_PARTIAL_REDRAW", "0");
     PLUM_PLOT_NUMBER("Draw calls");
@@ -808,7 +809,7 @@ class BgfxRenderer : public IRenderer {
   ViewPool views_;
   ViewPool textureViews_;  // of an embedded renderer's textures; empty: they use views_
   std::vector<Surface> surfaces_;  // by SurfaceId; the main window first
-  [[nodiscard]] const SlotMap<ImageSlot>& images() const { return images_; }
+  [[nodiscard]] const SlotMap<ImageSlot, ImageId>& images() const { return images_; }
   [[nodiscard]] bgfx::TextureHandle textureOf(const ImageSlot& slot) const { return imageTextures_[slot.texture].handle; }
 
  private:
@@ -829,15 +830,15 @@ class BgfxRenderer : public IRenderer {
     }
     pendingReleases_.clear();
   }
-  [[nodiscard]] Surface& current() { return surfaces_[current_]; }
-  [[nodiscard]] const Surface& current() const { return surfaces_[current_]; }
+  [[nodiscard]] Surface& current() { return surfaces_[indexOf(current_)]; }
+  [[nodiscard]] const Surface& current() const { return surfaces_[indexOf(current_)]; }
   [[nodiscard]] DrawList& list() { return current().drawList; }
   [[nodiscard]] static glm::vec2 sizeOf(FramebufferSize size) {
     return {static_cast<float>(size.width), static_cast<float>(size.height)};
   }
   [[nodiscard]] static glm::vec2 viewportOf(const Surface& surface) { return sizeOf(surface.size) / surface.contentScale; }
   [[nodiscard]] bool known(SurfaceId id) const {
-    return id < surfaces_.size() && surfaces_[id].kind != SurfaceKind::None;
+    return indexOf(id) < surfaces_.size() && surfaces_[indexOf(id)].kind != SurfaceKind::None;
   }
   // A removed surface's id, else a new one.
   SurfaceId freeSurface() {
@@ -897,11 +898,11 @@ class BgfxRenderer : public IRenderer {
     }
   }
   void placeInOrder(SurfaceId id) {
-    if (!known(id) || surfaces_[id].ordered || !surfaces_[id].begun) {
+    if (!known(id) || surfaces_[indexOf(id)].ordered || !surfaces_[indexOf(id)].begun) {
       return;
     }
-    surfaces_[id].ordered = true;  // before what it shows: two textures may show each other
-    for (const SurfaceId shown : surfaces_[id].shows) {
+    surfaces_[indexOf(id)].ordered = true;  // before what it shows: two textures may show each other
+    for (const SurfaceId shown : surfaces_[indexOf(id)].shows) {
       placeInOrder(shown);
     }
     order_.push_back(id);
@@ -1338,7 +1339,7 @@ class BgfxRenderer : public IRenderer {
   std::vector<ImageTexture> imageTextures_;  // indexed by material - kFirstImageMaterial
   std::vector<std::size_t> freeImageTextures_;
   std::vector<std::size_t> atlasTextures_;   // atlas page -> imageTextures_ index
-  SlotMap<ImageSlot> images_;                // by ImageId
+  SlotMap<ImageSlot, ImageId> images_;
   ContentVersions contentVersions_;          // images whose pixels changed since they were added
   SlotMap<Material> materials_;              // by MaterialHandle::id - 1
   MaterialHandle missingMaterial_;           // made when it is first needed
@@ -1434,7 +1435,7 @@ class EmbeddedRenderer final : public BgfxRenderer, public IEmbeddedRenderer {
     views_.range = views;
     textureViews_.range = textureViews;
   }
-  void setFrameBuffer(std::uint16_t frameBuffer) override { surfaces_[kMainSurface].swapChain.idx = frameBuffer; }
+  void setFrameBuffer(std::uint16_t frameBuffer) override { surfaces_[indexOf(kMainSurface)].swapChain.idx = frameBuffer; }
   [[nodiscard]] std::uint16_t textureHandle(ImageId image) const override {
     const ImageSlot* slot = images().find(image);
     return slot != nullptr && slot->surface ? textureOf(*slot).idx : kNoHandle;

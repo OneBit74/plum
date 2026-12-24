@@ -52,8 +52,8 @@ struct RenderStats {
 /// What the renderer draws into: the main window (kMainSurface, the window the renderer was
 /// made for; in a host program its frame buffer), a window added with
 /// IRenderer::addSurface(), or a texture (addTextureSurface()).
-using SurfaceId = std::uint32_t;
-inline constexpr SurfaceId kMainSurface = 0;
+enum class SurfaceId : std::uint32_t {};
+inline constexpr SurfaceId kMainSurface{0};
 
 /// A surface that is a texture, and the image that shows it.
 struct TextureSurface {

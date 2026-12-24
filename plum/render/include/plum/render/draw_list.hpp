@@ -117,6 +117,11 @@ enum class QuadKind : std::uint8_t { Box,
                                      Curve,
                                      Material };
 
+/// The texture (or solid color) quads are drawn with; quads with the same one batch together.
+/// Not a program's own material (MaterialHandle).
+using MaterialId = std::uint16_t;
+inline constexpr MaterialId kSolidColorMaterial = 0;
+
 /// A run of quads of one kind that shares one layer and one material. firstQuad indexes
 /// the vertex array of that kind (4 vertices per quad). Clips are per vertex, so quads with
 /// different clips share a batch.
@@ -212,7 +217,7 @@ class DrawList {
     QuadKind kind;
     std::uint32_t quad;  // index into the pending vertices of its kind
     ClipId clip;
-    std::uint32_t image{};            // ImageId of an image quad (its pixels can change under the same uv)
+    ImageId image{};                  // of an image quad (its pixels can change under the same uv)
     std::optional<ClipRect> opaque{};  // see QuadFootprint
   };
 

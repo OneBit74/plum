@@ -279,7 +279,7 @@ TEST_F(EmbeddedRendererTest, IsThereInEveryFrameAndDrawsOnlyWhatChanged) {
 // handle, and has the UI drawn into a frame buffer of its own.
 TEST_F(EmbeddedRendererTest, TexturesAreForTheHostsSceneAndItsFrameBuffersForTheUi) {
   embed({.views = {.first = 20, .count = 10}, .textureViews = {.first = 0, .count = 5}});
-  EXPECT_EQ(embedded->textureHandle(12345), kNoHandle);
+  EXPECT_EQ(embedded->textureHandle(ImageId{12345}), kNoHandle);
   TextureSurface texture = renderer->addTextureSurface({size.width, size.height});
   const bgfx::FrameBufferHandle ownBuffer =
       bgfx::createFrameBuffer(static_cast<std::uint16_t>(size.width), static_cast<std::uint16_t>(size.height),

@@ -19,6 +19,7 @@
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/ui.hpp"
+#include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 
@@ -29,7 +30,7 @@ class DevModeTest : public ::testing::Test {
   void SetUp() override {
     ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(1.0F));
-    ON_CALL(renderer, addSurface(::testing::_)).WillByDefault([this](IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, addSurface(::testing::_)).WillByDefault([this](IWindow&) { return testing_support::next(lastSurface); });
     ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
     ON_CALL(renderer, beginSurface(::testing::_, ::testing::_, ::testing::_)).WillByDefault([this](SurfaceId id, FramebufferSize, float) {
       current = id;

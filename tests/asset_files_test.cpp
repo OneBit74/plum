@@ -27,6 +27,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
+#include "ids.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -66,12 +67,12 @@ struct AssetFilesTest : ::testing::Test {
       if (image.width == rejectedWidth) {
         throw std::invalid_argument{"too large"};
       }
-      liveImages[++lastImage] = {image.width, image.height};
+      liveImages[testing_support::next(lastImage)] = {image.width, image.height};
       return lastImage;
     });
     ON_CALL(renderer, removeImage(_)).WillByDefault([this](ImageId id) { return liveImages.erase(id) > 0; });
     ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<SlugFont> font) {
-      liveFonts[++lastFont] = std::move(font);
+      liveFonts[testing_support::next(lastFont)] = std::move(font);
       return lastFont;
     });
     ON_CALL(renderer, removeFont(_)).WillByDefault([this](FontId id) { return liveFonts.erase(id) > 0; });

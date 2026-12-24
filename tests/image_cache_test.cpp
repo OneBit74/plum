@@ -13,6 +13,7 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
+#include "ids.hpp"
 #include "mocks.hpp"
 #include "test_image_cache.hpp"
 
@@ -27,7 +28,7 @@ class ImageCacheTest : public ::testing::Test {
   void SetUp() override {
     ON_CALL(renderer, addImage(_)).WillByDefault([this](const plum::ImageData&) {
       ++added;
-      return nextId++;
+      return plum::testing_support::take(nextId);
     });
     ON_CALL(renderer, removeImage(_)).WillByDefault([this](plum::ImageId id) {
       removed.push_back(id);
@@ -58,7 +59,7 @@ TEST_F(ImageCacheTest, LoadsAFileOnceAndSharesIt) {
   const ImageHandle b = cache->load("images/../images/pixels-4x2.png");
   EXPECT_EQ(added, 1);
   EXPECT_EQ(a, b);
-  EXPECT_EQ(a.id(), 100U);
+  EXPECT_EQ(a.id(), plum::ImageId{100});
   EXPECT_EQ(a.size(), glm::uvec2(4, 2));
   EXPECT_EQ(cache->loadedCount(), 1U);
 }
@@ -69,13 +70,13 @@ TEST_F(ImageCacheTest, RemovesTheImageWhenTheLastHandleGoes) {
   first.reset();
   EXPECT_TRUE(removed.empty());
   second.reset();
-  EXPECT_EQ(removed, std::vector<plum::ImageId>{100});
+  EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
   EXPECT_EQ(cache->loadedCount(), 0U);
 
   // Loading again uploads again.
   const ImageHandle again = cache->load("images/pixels-4x2.png");
   EXPECT_EQ(added, 2);
-  EXPECT_EQ(again.id(), 101U);
+  EXPECT_EQ(again.id(), plum::ImageId{101});
 }
 
 TEST_F(ImageCacheTest, AddedImagesAreNotShared) {
@@ -84,7 +85,7 @@ TEST_F(ImageCacheTest, AddedImagesAreNotShared) {
   EXPECT_NE(a->id(), b.id());
   EXPECT_EQ(cache->loadedCount(), 0U);
   a.reset();
-  EXPECT_EQ(removed, std::vector<plum::ImageId>{100});
+  EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
 }
 
 TEST_F(ImageCacheTest, MissingFilesGetOneSharedPlaceholder) {
@@ -98,7 +99,7 @@ TEST_F(ImageCacheTest, MissingFilesGetOneSharedPlaceholder) {
 
   a.reset();
   b.reset();
-  EXPECT_EQ(removed, std::vector<plum::ImageId>{100});
+  EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
   EXPECT_FALSE(cache->load("images/pixels-4x2.png").isMissing());
 }
 
@@ -109,7 +110,7 @@ TEST_F(ImageCacheTest, ImagesTheRendererRejectsGetThePlaceholder) {
       throw std::invalid_argument("too large for the GPU");
     }
     ++added;
-    return nextId++;
+    return plum::testing_support::take(nextId);
   });
   const ImageHandle loaded = cache->load("images/pixels-4x2.png");
   const ImageHandle generated = cache->add(tinyImage());
@@ -125,7 +126,7 @@ TEST_F(ImageCacheTest, PlaceholderIsAMagentaAndBlackCheckerboard) {
   plum::ImageData uploaded;
   ON_CALL(renderer, addImage(_)).WillByDefault([&](const plum::ImageData& image) {
     uploaded = image;
-    return 7U;
+    return plum::ImageId{7};
   });
   (void)cache->load("images/missing.png");
   auto at = [&](std::uint32_t x, std::uint32_t y) {
@@ -149,7 +150,7 @@ class DoubleScaleTest : public ImageCacheTest {
     ImageCacheTest::SetUp();
     ON_CALL(renderer, addImage(_)).WillByDefault([this](const plum::ImageData& image) {
       widths.push_back(image.width);
-      return nextId++;
+      return plum::testing_support::take(nextId);
     });
   }
   void TearDown() override {
@@ -174,27 +175,27 @@ TEST_F(DoubleScaleTest, TheFileWithTwiceThePixelsIsLoadedWhenAWindowNeedsIt) {
   scaleIs(1.0F);
   std::optional<ImageHandle> handle = cache->load("images/density.png");
   EXPECT_EQ(handle->size(), glm::uvec2(48, 48));
-  EXPECT_EQ(handle->id(1.0F), 100U);
+  EXPECT_EQ(handle->id(1.0F), plum::ImageId{100});
   EXPECT_EQ(widths, std::vector<std::uint32_t>{48});
 
-  EXPECT_EQ(handle->id(2.0F), 101U);
-  EXPECT_EQ(handle->id(1.25F), 101U);  // rather shrunk than enlarged
-  EXPECT_EQ(handle->id(1.0F), 100U);
+  EXPECT_EQ(handle->id(2.0F), plum::ImageId{101});
+  EXPECT_EQ(handle->id(1.25F), plum::ImageId{101});  // rather shrunk than enlarged
+  EXPECT_EQ(handle->id(1.0F), plum::ImageId{100});
   EXPECT_EQ(widths, (std::vector<std::uint32_t>{48, 96}));
   EXPECT_EQ(handle->size(), glm::uvec2(48, 48));
   EXPECT_EQ(cache->loadedCount(), 1U);
   EXPECT_EQ(*handle, cache->load("images/density.png"));
   handle.reset();
-  EXPECT_EQ(removed, (std::vector<plum::ImageId>{100, 101}));
+  EXPECT_EQ(removed, (std::vector{plum::ImageId{100}, plum::ImageId{101}}));
 }
 
 TEST_F(DoubleScaleTest, OnAFineScreenTheOrdinaryFileStaysUnread) {
   scaleIs(2.0F);
   const ImageHandle handle = cache->load("images/density.png");
   EXPECT_EQ(handle.size(), glm::uvec2(48, 48));
-  EXPECT_EQ(handle.id(2.0F), 100U);
+  EXPECT_EQ(handle.id(2.0F), plum::ImageId{100});
   EXPECT_EQ(widths, std::vector<std::uint32_t>{96});
-  EXPECT_EQ(handle.id(1.0F), 101U);  // the window moved to an ordinary screen
+  EXPECT_EQ(handle.id(1.0F), plum::ImageId{101});  // the window moved to an ordinary screen
   EXPECT_EQ(widths, (std::vector<std::uint32_t>{96, 48}));
 }
 
@@ -245,11 +246,11 @@ TEST_F(DoubleScaleTest, EveryVisualDrawsTheOneForItsWindow) {
   ON_CALL(renderer, drawPathImage(_)).WillByDefault([&](const plum::PathImage& draw) { drawn.insert(draw.image); });
   plum::updateWorldTransforms(root);
   plum::renderScene(root, renderer);
-  EXPECT_EQ(drawn, std::set<plum::ImageId>{100});
+  EXPECT_EQ(drawn, std::set<plum::ImageId>{plum::ImageId{100}});
   drawn.clear();
   scaleIs(2.0F);  // the same world in a window on another screen
   plum::renderScene(root, renderer);
-  EXPECT_EQ(drawn, std::set<plum::ImageId>{101});
+  EXPECT_EQ(drawn, std::set<plum::ImageId>{plum::ImageId{101}});
 }
 
 TEST_F(DoubleScaleTest, SlicesAreInTheLogicalPixelsOfThePair) {
@@ -297,7 +298,7 @@ TEST_F(ImageCacheTest, LastEntityGoingAwayRemovesTheImage) {
       world.entity().set<plum::ImageVisual>({.image = cache->add(tinyImage())});
   EXPECT_TRUE(removed.empty());
   e.destruct();
-  EXPECT_EQ(removed, std::vector<plum::ImageId>{100});
+  EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
 }
 
 }  // namespace
@@ -317,7 +318,7 @@ class ImageVisualPathTest : public ImageCacheTest {
 TEST_F(ImageVisualPathTest, LoadsThePathAndDefaultsTheSize) {
   const flecs::entity e = world.entity().set<plum::ImageVisual>({.path = "images/pixels-4x2.png"});
   const plum::ImageVisual& visual = e.get<plum::ImageVisual>();
-  EXPECT_EQ(visual.image.id(), 100U);
+  EXPECT_EQ(visual.image.id(), plum::ImageId{100});
   EXPECT_EQ(visual.size, glm::vec2(4.0F, 2.0F));
 }
 
@@ -335,14 +336,14 @@ TEST_F(ImageVisualPathTest, EntitiesWithTheSamePathShareOneImage) {
   a.destruct();
   EXPECT_TRUE(removed.empty());
   b.destruct();
-  EXPECT_EQ(removed, std::vector<plum::ImageId>{100});
+  EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
 }
 
 TEST_F(ImageVisualPathTest, ChangingThePathReleasesTheOldImage) {
   const flecs::entity e = world.entity().set<plum::ImageVisual>({.path = "images/pixels-4x2.png"});
   e.set<plum::ImageVisual>({.path = "images/icon-128.png"});
-  EXPECT_EQ(removed, std::vector<plum::ImageId>{100});
-  EXPECT_EQ(e.get<plum::ImageVisual>().image.id(), 101U);
+  EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
+  EXPECT_EQ(e.get<plum::ImageVisual>().image.id(), plum::ImageId{101});
   EXPECT_EQ(e.get<plum::ImageVisual>().size, glm::vec2(128.0F, 128.0F));
 }
 

@@ -13,10 +13,6 @@
 
 namespace plum {
 
-/// Selects shader program, blend state and uniforms. Batches break when it changes.
-using MaterialId = std::uint16_t;
-inline constexpr MaterialId kSolidColorMaterial = 0;
-
 /// Corner radii in pixels, in the order top-left, top-right, bottom-right, bottom-left
 /// (on screen, before rotation), like Box::cornerColors. glm::vec4{r} rounds all four.
 using CornerRadii = glm::vec4;
@@ -34,7 +30,6 @@ struct Box {
   /// Groups draws between layer and z: within a layer, everything with a lower stack draws
   /// before anything with a higher one, whatever their z (stacking contexts, see the ECS).
   std::uint16_t stack{0};
-  MaterialId material{kSolidColorMaterial};
   glm::mat3 transform{1.0F};  // applied after center/size/rotation (see affine2d.hpp)
   std::optional<ClipRect> clip{};  // window pixels drawn into; none draws everywhere
   /// A clip registered this frame (IRenderer::addClip): the draw is also cut to it and

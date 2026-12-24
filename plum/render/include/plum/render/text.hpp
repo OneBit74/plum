@@ -13,7 +13,7 @@
 namespace plum {
 
 /// A font registered with the renderer (see IRenderer::addFont).
-using FontId = std::uint16_t;
+enum class FontId : std::uint16_t {};
 
 /// A run of text in window pixels (origin top-left, y down).
 struct Text {

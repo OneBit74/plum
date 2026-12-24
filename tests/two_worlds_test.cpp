@@ -23,6 +23,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/settings/settings_store.hpp"
+#include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 
@@ -51,7 +52,7 @@ class TwoWorldsTest : public ::testing::Test {
   void SetUp() override {
     ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
-    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return testing_support::next(lastSurface); });
     ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
     ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](SurfaceId id, FramebufferSize, float) {
       current = id;
@@ -121,14 +122,14 @@ TEST_F(TwoWorldsTest, TheSecondWorldsWindowGetsItsOwnSurfaceAndOnlyItsDraws) {
   draw();
   EXPECT_EQ(current, kMainSurface);  // back to the main window after both worlds drew
   const std::vector<glm::vec4>& main = boxes[kMainSurface];
-  const std::vector<glm::vec4>& dev = boxes[1];
+  const std::vector<glm::vec4>& dev = boxes[SurfaceId{1}];
   EXPECT_NE(std::ranges::find(main, kAppColor), main.end());
   EXPECT_EQ(std::ranges::find(main, kDevColor), main.end());  // nothing of the second world
   EXPECT_NE(std::ranges::find(dev, kDevColor), dev.end());
   EXPECT_EQ(std::ranges::find(dev, kAppColor), dev.end());  // nothing of the application
 
   // The window closes with its entity; the application's world goes on.
-  EXPECT_CALL(renderer, removeSurface(1)).Times(1);
+  EXPECT_CALL(renderer, removeSurface(SurfaceId{1})).Times(1);
   inspector.destruct();
   frame();
   EXPECT_TRUE(system.destroyed());

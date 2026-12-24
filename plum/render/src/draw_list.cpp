@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "plum/core/ids.hpp"
 #include "plum/render/draw_list.hpp"
 
 #include <algorithm>
@@ -227,18 +228,18 @@ std::pair<glm::vec3, glm::vec3> mapRows(const glm::mat3& m) { return {{m[0][0], 
 }  // namespace
 
 std::optional<ClipRect> DrawList::clipBounds(ClipId clip) const {
-  if (clip == kNoClipId || clip >= clips_.size()) {
+  if (clip == kNoClipId || indexOf(clip) >= clips_.size()) {
     return std::nullopt;
   }
-  return clips_[clip].bounds;
+  return clips_[indexOf(clip)].bounds;
 }
 
 ClipId DrawList::addClip(const Clip& clip) {
   Clip key = clip;
-  key.parent = clip.parent < clips_.size() ? clip.parent : kNoClipId;
+  key.parent = indexOf(clip.parent) < clips_.size() ? clip.parent : kNoClipId;
   const ClipId parent = key.parent;
   const std::uint64_t keyHash = hashValue(hashValue(hashValue(0, key.rect), key.parent), key.shape.value_or(ClipShape{}));
-  if (const auto found = clipIds_.find(keyHash); found != clipIds_.end() && clips_[found->second].clip == key) {
+  if (const auto found = clipIds_.find(keyHash); found != clipIds_.end() && clips_[indexOf(found->second)].clip == key) {
     return found->second;
   }
   ClipInfo info{.clip = key, .bounds = clip.rect};
@@ -252,11 +253,11 @@ ClipId DrawList::addClip(const Clip& clip) {
   int depth = 1;
   ClipId shaderParent = parent;
   if (parent != kNoClipId) {
-    const ClipInfo& up = clips_[parent];
+    const ClipInfo& up = clips_[indexOf(parent)];
     info.bounds = intersect(info.bounds, up.bounds);
     hash = hashValue(hash, up.hash);
     info.exact = info.exact && up.exact;
-    for (ClipId p = parent; p != kNoClipId; p = clips_[p].clip.parent) {
+    for (ClipId p = parent; p != kNoClipId; p = clips_[indexOf(p)].clip.parent) {
       ++depth;
     }
     if (depth > kMaxClipDepth) {
@@ -269,7 +270,7 @@ ClipId DrawList::addClip(const Clip& clip) {
   clipIds_[keyHash] = id;
   const auto [row0, row1] = clip.shape ? mapRows(clip.shape->toLocal) : std::pair{glm::vec3{0.0F}, glm::vec3{0.0F}};
   clipTexels_.push_back({info.bounds.min, info.bounds.max});
-  clipTexels_.push_back({row0, static_cast<float>(shaderParent)});
+  clipTexels_.push_back({row0, static_cast<float>(indexOf(shaderParent))});
   clipTexels_.push_back({row1, clip.shape ? 1.0F : 0.0F});
   clipTexels_.push_back(clip.shape ? glm::vec4{clip.shape->halfSize, 0.0F, 0.0F} : glm::vec4{0.0F});
   clipTexels_.push_back(clip.shape ? clip.shape->radii : glm::vec4{0.0F});
@@ -277,13 +278,13 @@ ClipId DrawList::addClip(const Clip& clip) {
 }
 
 ClipId DrawList::clipFor(const std::optional<ClipRect>& rect, ClipId parent) {
-  if (parent >= clips_.size()) {
+  if (indexOf(parent) >= clips_.size()) {
     parent = kNoClipId;
   }
   if (!rect) {
     return parent;
   }
-  if (parent != kNoClipId && intersect(*rect, clips_[parent].bounds) == clips_[parent].bounds) {
+  if (parent != kNoClipId && intersect(*rect, clips_[indexOf(parent)].bounds) == clips_[indexOf(parent)].bounds) {
     return parent;  // the parent lies inside the rect: it adds nothing
   }
   // Runs of draws share their clip (the rows of one list): remember the last one.
@@ -298,12 +299,12 @@ ClipId DrawList::clipFor(const std::optional<ClipRect>& rect, ClipId parent) {
 
 template <typename Vertex>
 bool DrawList::placeInClip(std::vector<Vertex>& vertices, ClipId clip) {
-  if (clip != kNoClipId && outside(lastQuadBounds(vertices), clips_[clip].bounds)) {
+  if (clip != kNoClipId && outside(lastQuadBounds(vertices), clips_[indexOf(clip)].bounds)) {
     vertices.resize(vertices.size() - 4);  // it would draw nothing
     return false;
   }
   for (std::size_t i = vertices.size() - 4; i < vertices.size(); ++i) {
-    vertices[i].clip = static_cast<float>(clip);
+    vertices[i].clip = static_cast<float>(indexOf(clip));
   }
   return true;
 }
@@ -333,8 +334,8 @@ void DrawList::addBox(const Box& box) {
       pendingBoxes_[i].clip = -1.0F - pendingBoxes_[i].clip;
     }
   }
-  const bool exact = clip == kNoClipId || clips_[clip].exact;
-  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, clip, 0,
+  const bool exact = clip == kNoClipId || clips_[indexOf(clip)].exact;
+  items_.push_back({box.layer, box.stack, box.z, kSolidColorMaterial, QuadKind::Box, quad, clip, ImageId{},
                     opaqueArea(box, clipBounds(clip), exact)});
 }
 
@@ -537,7 +538,7 @@ void DrawList::build(const ContentVersions& versions) {
         quad = static_cast<std::uint32_t>(materialVertices_.size() / 4);
         copyQuad(pendingMaterials_, item.quad, materialVertices_);
         hash = hashValue(hash, use.shader.id);
-        hash = hashValue(hash, use.image ? std::uint64_t{*use.image} + 1 : std::uint64_t{0});
+        hash = hashValue(hash, use.image ? std::uint64_t{indexOf(*use.image)} + 1 : std::uint64_t{0});
         if (const auto version = use.image ? versions.find(*use.image) : versions.end(); version != versions.end()) {
           hash = hashValue(hash, version->second);
         }
@@ -547,7 +548,7 @@ void DrawList::build(const ContentVersions& versions) {
       }
     }
     if (item.clip != kNoClipId) {
-      const ClipInfo& clip = clips_[item.clip];
+      const ClipInfo& clip = clips_[indexOf(item.clip)];
       hash = hashValue(hash, clip.hash);
       bounds = intersect(bounds, clip.bounds);
     }

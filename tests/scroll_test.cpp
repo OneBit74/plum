@@ -8,6 +8,7 @@
 #include <optional>
 #include <vector>
 
+#include "plum/core/ids.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -66,7 +67,7 @@ class ScrollTest : public ::testing::Test {
     return clips;
   }
   [[nodiscard]] std::optional<plum::ClipShape> shapeOf(plum::ClipId id) const {
-    return id == plum::kNoClipId ? std::nullopt : clips[id - 1].shape;
+    return id == plum::kNoClipId ? std::nullopt : clips[plum::indexOf(id) - 1].shape;
   }
   std::vector<plum::Clip> clips;
 
@@ -306,12 +307,12 @@ TEST_F(ScrollTest, NestedShapedContainersChainTheirClips) {
   plum::submitDrawables(root, renderer);
   ASSERT_EQ(red.size(), 1U);
   ASSERT_NE(red[0].clipId, plum::kNoClipId);
-  const plum::Clip& innerClip = clips[red[0].clipId - 1];
+  const plum::Clip& innerClip = clips[plum::indexOf(red[0].clipId) - 1];
   ASSERT_TRUE(innerClip.shape.has_value());
   EXPECT_EQ(innerClip.shape->radii, glm::vec4{8.0F});
   ASSERT_NE(innerClip.parent, plum::kNoClipId);  // chained to the list's (turned) clip
-  EXPECT_TRUE(clips[innerClip.parent - 1].shape.has_value());
-  EXPECT_EQ(clips[innerClip.parent - 1].parent, plum::kNoClipId);
+  EXPECT_TRUE(clips[plum::indexOf(innerClip.parent) - 1].shape.has_value());
+  EXPECT_EQ(clips[plum::indexOf(innerClip.parent) - 1].parent, plum::kNoClipId);
   // Both corners count: (6, 6) is inside the inner container's 8 px corner but outside the
   // list's 30 px one (nothing there); (98, 1) is inside the list but outside the inner
   // container's corner (row 0 behind it, not the bar).

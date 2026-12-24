@@ -590,7 +590,7 @@ TEST_F(SystemMenuTest, TheFirstBarOfAWindowGoesThereOthersStay) {
 }
 
 TEST_F(SystemMenuTest, ABarInATextureStaysThere) {
-  ON_CALL(renderer, addTextureSurface(::testing::_)).WillByDefault(::testing::Return(TextureSurface{.surface = 1, .image = 101}));
+  ON_CALL(renderer, addTextureSurface(::testing::_)).WillByDefault(::testing::Return(TextureSurface{.surface = SurfaceId{1}, .image = ImageId{101}}));
   bar.destruct();
   const flecs::entity screen = compose(world.entity(), UiTexture{.size = {200, 100}}, LayoutContainer{});
   const flecs::entity inside = spawn(screen, MenuBar{.menus = {{.label = "Screen", .submenu = {{.label = "x"}}}}});

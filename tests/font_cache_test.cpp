@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "plum/assets/font_cache.hpp"
+#include "ids.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -28,7 +29,7 @@ class FontCacheTest : public ::testing::Test {
   void SetUp() override {
     ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<plum::SlugFont>) {
       ++added;
-      return nextId++;
+      return plum::testing_support::take(nextId);
     });
     ON_CALL(renderer, removeFont(_)).WillByDefault([this](plum::FontId id) {
       removed.push_back(id);
@@ -53,7 +54,7 @@ TEST_F(FontCacheTest, LoadsAFontOnceAndSharesIt) {
   const FontHandle b = cache->load("fonts/../fonts/Inter-Regular.ttf");
   EXPECT_EQ(added, 1);
   EXPECT_EQ(a, b);
-  EXPECT_EQ(a.id(), 3);
+  EXPECT_EQ(a.id(), plum::FontId{3});
   ASSERT_NE(a.font(), nullptr);
   EXPECT_NE(a.font()->data().find(U'A'), nullptr);  // starts with printable ASCII
   EXPECT_EQ(cache->loadedCount(), 1U);
@@ -80,9 +81,9 @@ TEST_F(FontCacheTest, RemovesTheFontWhenTheLastHandleGoes) {
   first.reset();
   EXPECT_TRUE(removed.empty());
   second.reset();
-  EXPECT_EQ(removed, std::vector<plum::FontId>{3});
+  EXPECT_EQ(removed, std::vector<plum::FontId>{plum::FontId{3}});
   EXPECT_EQ(cache->loadedCount(), 0U);
-  EXPECT_EQ(cache->load("fonts/Inter-Regular.ttf").id(), 4);  // loads again
+  EXPECT_EQ(cache->load("fonts/Inter-Regular.ttf").id(), plum::FontId{4});  // loads again
 }
 
 TEST_F(FontCacheTest, MissingFilesGiveAnEmptyHandle) {

@@ -34,6 +34,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 
@@ -75,11 +76,11 @@ class AssetBrowserTest : public ::testing::Test {
 
     ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
-    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return testing_support::next(lastSurface); });
     ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
     ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](SurfaceId id, FramebufferSize, float) { current = id; });
-    ON_CALL(renderer, addImage(_)).WillByDefault([this](const ImageData&) { return ++lastImage; });
-    ON_CALL(renderer, addFont(_)).WillByDefault([this](const std::shared_ptr<SlugFont>&) { return ++lastFont; });
+    ON_CALL(renderer, addImage(_)).WillByDefault([this](const ImageData&) { return testing_support::next(lastImage); });
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](const std::shared_ptr<SlugFont>&) { return testing_support::next(lastFont); });
     ON_CALL(renderer, drawBox(_)).WillByDefault([this](const Box& box) { boxes.push_back({current, box}); });
     ON_CALL(renderer, drawImage(_)).WillByDefault([this](const Image& image) { images.push_back({current, image}); });
 
@@ -519,7 +520,7 @@ TEST_F(AssetBrowserTest, AnImageIsFittedOverACheckeredBackdropInTheInspectorsWin
 
   ASSERT_EQ(images.size(), 1U);
   const Image drawn = images[0].image;
-  EXPECT_EQ(images[0].surface, 1U);
+  EXPECT_EQ(images[0].surface, SurfaceId{1});
   EXPECT_FLOAT_EQ(drawn.size.x, drawn.size.y);
   const ClipRect pane = transformedBounds(dev::assetPreview(*ui).get<WorldTransform2D>().matrix, glm::vec2{0.0F},
                                           dev::assetPreview(*ui).get<LayoutRect>().size);
@@ -530,7 +531,7 @@ TEST_F(AssetBrowserTest, AnImageIsFittedOverACheckeredBackdropInTheInspectorsWin
   EXPECT_LT(at.max.y, pane.max.y);
   // The squares fill the image's place, below it in the draw order.
   const auto squares = std::ranges::count_if(boxes, [&](const DrawnBox& b) {
-    return b.surface == 1U && b.box.stack == drawn.stack && b.box.z < drawn.z && b.box.z > 0.0F &&
+    return b.surface == SurfaceId{1} && b.box.stack == drawn.stack && b.box.z < drawn.z && b.box.z > 0.0F &&
            b.box.center.x - (b.box.size.x * 0.5F) >= at.min.x - 0.01F && b.box.center.x + (b.box.size.x * 0.5F) <= at.max.x + 0.01F &&
            b.box.center.y - (b.box.size.y * 0.5F) >= at.min.y - 0.01F && b.box.center.y + (b.box.size.y * 0.5F) <= at.max.y + 0.01F;
   });

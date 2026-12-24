@@ -148,7 +148,7 @@ TEST_F(SceneTest, BoxPivotOffsetsTheBoxFromTheOrigin) {
 }
 
 TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
-  ON_CALL(renderer, addImage(_)).WillByDefault([](const plum::ImageData&) { return 4U; });
+  ON_CALL(renderer, addImage(_)).WillByDefault([](const plum::ImageData&) { return plum::ImageId{4}; });
   plum::IRenderer* rendererInterface = &renderer;
   plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
   fruit::Injector<plum::IImageCache> injector(
@@ -161,7 +161,7 @@ TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
   EXPECT_CALL(renderer, drawImage(_)).WillOnce([&](const plum::Image& image) { drawn = image; });
   plum::renderScene(root, renderer);
 
-  EXPECT_EQ(drawn.image, 4U);
+  EXPECT_EQ(drawn.image, plum::ImageId{4});
   EXPECT_EQ(drawn.center, glm::vec2(-16.0F, -8.0F));  // bottom-right corner on the origin
   EXPECT_EQ(drawn.tint, glm::vec4(1.0F, 0.0F, 0.0F, 1.0F));
   expectPoint(drawn.transform, {0.0F, 0.0F}, {50.0F, 60.0F});
