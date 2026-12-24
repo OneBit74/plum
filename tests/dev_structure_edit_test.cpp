@@ -22,11 +22,13 @@
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
+#include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
 #include "handles.hpp"
+#include "tree_edit.hpp"
 #include "watched_directory.hpp"
 
 namespace plum {
@@ -313,6 +315,19 @@ TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
   EXPECT_EQ(dev::saveTemplate(notedOne, {.force = true}).status, dev::SaveStatus::Saved);
   pressButton("Save all");
   EXPECT_TRUE(says("No unsaved changes"));
+}
+
+TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedAndAskTheProgramForTheirFolder) {
+  write("card.plum", writeTemplate(card).text);
+  card.set<TemplateSource>({.directory = path, .file = "card.plum"});
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  chooseInTree(card);
+  pressButton("New group");
+  pressButton("Add version");
+  pressButton("Save");
+  EXPECT_TRUE(says("Saved to card.plum\nin the new folder " + path + "_group"));
+  EXPECT_TRUE(says("defineTemplates(world, folder, group)"));
+  EXPECT_THAT(templateRows(), ::testing::Contains("Group / Card : Card"));
 }
 
 TEST_F(TemplateSaveTest, WhatWasAppliedIsUnsavedUntilTheTemplateIsSaved) {
@@ -1091,6 +1106,132 @@ TEST_F(TemplateEditTest, AGroupsVersionIsPreviewedAsItselfWhateverIsShown) {
   EXPECT_EQ(templateOf(preview()), card);
   frame();
   EXPECT_EQ(templateOf(preview()), card);
+}
+
+TEST_F(TemplateEditTest, ATemplateGroupIsMadeFilledAndEnabled) {
+  const auto field = [&](const std::string& placeholder) {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each(
+        [&](flecs::entity e, const TextField& f) { found = f.placeholder == placeholder ? e : found; });
+    return found;
+  };
+  const auto rename = [&](const std::string& name) {
+    inInspector(ui, [field = field("Group name"), text = name] {
+      field.ensure<TextField>().text = text;
+      field.emit<TextSubmitted>();
+    });
+    frame();
+    frame();
+  };
+  const auto box = [&] {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each(
+        [&](flecs::entity e, const Checkbox& c) { found = c.label.starts_with("Enabled") ? e : found; });
+    return found;
+  };
+  const auto toggle = [&] {
+    inInspector(ui, [e = box()] { e.emit<Click>({}); });
+    frame();
+    frame();
+  };
+  chooseInTree(card);
+  pressButton("New group");
+  const flecs::entity group = findTemplateGroup(world, "Group");
+  ASSERT_TRUE(group.is_valid());
+  rename("Not one");
+  EXPECT_TRUE(says("Not a free name for a template group"));
+  rename("Fantasy");
+  EXPECT_EQ(findTemplateGroup(world, "Fantasy"), group);
+  undo();
+  EXPECT_EQ(findTemplateGroup(world, "Group"), group);
+  redo();
+
+  // A variant of the regular one: not shown until the group is enabled.
+  pressButton("Add version");
+  const flecs::entity version = findGroupTemplate(group, "Card");
+  ASSERT_TRUE(version.is_valid());
+  EXPECT_EQ(dev::selected(ui), version);
+  EXPECT_EQ(baseOf(version), card);
+  EXPECT_THAT(templateRows(), ::testing::Contains("Fantasy / Card : Card"));
+  ASSERT_TRUE(writeField<TextVisual>(part(version, "title"), "text", "\"Rune\""));
+  frame();
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Title");
+  toggle();
+  EXPECT_EQ(templateOf(one), version);
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Rune");
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  EXPECT_TRUE(box().get<Checkbox>().checked);
+  EXPECT_THAT(templateRows(), ::testing::Contains("Fantasy / Card : Card (shown)"));
+  undo();
+  frame();
+  EXPECT_EQ(templateOf(one), card);
+  EXPECT_FALSE(box().get<Checkbox>().checked);
+  redo();
+  chooseInTree(card);
+  pressButton("Add version");
+  EXPECT_TRUE(says("Fantasy / Card is there already"));
+  EXPECT_EQ(dev::selected(ui), version);
+
+  // It can be deleted while it is shown: the regular one is, then; also by undoing its step.
+  pressButton("Delete");
+  frame();
+  EXPECT_FALSE(findGroupTemplate(group, "Card").is_valid());
+  EXPECT_EQ(templateOf(one), card);
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Title");
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  undo();
+  frame();
+  EXPECT_EQ(templateOf(one), version);
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  // The regular one is its base.
+  chooseInTree(card);
+  pressButton("Delete");
+  EXPECT_TRUE(says("Fantasy / Card is a variant of Card"));
+
+  // The theme's groups are told apart from the program's; all steps can be undone.
+  toggle();
+  setThemeTemplateGroups(world, currentTheme(world), {"Fantasy"});
+  frame();
+  frame();
+  EXPECT_EQ(box().get<Checkbox>().label, "Enabled (by theme)");
+  EXPECT_FALSE(box().get<Checkbox>().checked);
+  setThemeTemplateGroups(world, currentTheme(world), {});
+  while (dev::undoStack(ui)->canUndo().get()) {
+    undo();
+  }
+  frame();
+  EXPECT_THAT(templateGroupsOf(world), ::testing::IsEmpty());
+  EXPECT_EQ(templateOf(one), card);
+  while (dev::undoStack(ui)->canRedo().get()) {
+    redo();
+  }
+  frame();
+  EXPECT_THAT(templateGroupsOf(world), ElementsAre(group));
+  EXPECT_EQ(findGroupTemplate(group, "Card"), version);
+}
+
+TEST_F(TemplateEditTest, AGroupsCopyFollowsNothingAndCannotContainItself) {
+  const flecs::entity bar = makeTemplate(world, "Bar", LayoutContainer{});
+  instantiate(bar, card);
+  const flecs::entity group = makeTemplateGroup(world, "Fantasy");
+  enableTemplateGroup(group);
+  chooseInTree(card);
+  pressButton("Add copy");
+  const flecs::entity version = findGroupTemplate(group, "Card");
+  ASSERT_TRUE(version.is_valid());
+  EXPECT_FALSE(baseOf(version).is_valid());
+  EXPECT_EQ(templateOf(one), version);
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  EXPECT_EQ(templateRows().back(), "Fantasy / Card (shown)");
+  // Neither its regular version nor what contains that may go into it.
+  const std::vector<MenuItem> items = dev::treeMenuItems(version, {})[1].submenu;
+  ASSERT_EQ(items.size(), 2U);
+  EXPECT_FALSE(items[0].enabled) << items[0].label;
+  EXPECT_FALSE(items[1].enabled) << items[1].label;
+  // While it is shown in Bar the regular one is still what Bar uses.
+  chooseInTree(card);
+  pressButton("Delete");
+  EXPECT_TRUE(says("Bar uses Card"));
 }
 
 TEST_F(TemplateEditTest, ThePreviewIsAsLargeAsItsContentAndEachTemplateIsFitted) {

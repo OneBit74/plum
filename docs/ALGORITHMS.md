@@ -1064,8 +1064,16 @@ in the same commit (see `CLAUDE.md`).
   values win over equal ones and keep their component. In an instance inside a template,
   entities that go are moved below a hidden prefab and remembered by template entity with that
   entity's snapshot (`ParkedParts`); when a version has the entity again, the snapshot joins
-  the "before" side, so it is moved back and gets what changed meanwhile. Templates in which
+  the "before" side, so it is moved back and gets what changed meanwhile. What was added
+  among such an instance's children stands before the inherited sibling that followed it,
+  which the other version may lack: so the order is remembered (`KnownOrder`, by template
+  entity and the children that had), and when the template's entity has these children again,
+  or the most of them, additions go before what followed them then. Templates in which
   something changed over are synced with the same rules before the next one is looked at.
+  Definitions are read (`writeTemplate`, copies) while the instances in templates are changed
+  back to the regular versions (`RegularTemplates`): the same switch, restricted to prefabs,
+  there and back. The snapshots from before are kept and put back wherever a template is not
+  as it was, so the scene gets exactly the edits it had not got yet.
   Cost: two snapshots' comparison and one matching per pair of versions, and per instance its
   walk and the difference: for values as an edit, for structure the copying and deleting of
   entities (about 0.1 ms for 16).

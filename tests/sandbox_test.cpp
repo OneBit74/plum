@@ -33,6 +33,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/dev/template_files.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/themes.hpp"
 #include "plum/render/affine2d.hpp"
@@ -717,6 +718,9 @@ TEST_F(SandboxTest, ATemplateGroupBuildsTheCardsAnotherWay) {
   press(Key::Enter);
   expectReport("templates group on, 3 ornate cards, titles Card,Own,Card");
   EXPECT_TRUE(plum::templateGroupProblems(world).empty());
+  for (const flecs::entity templ : plum::templatesOf(world)) {
+    EXPECT_FALSE(plum::dev::hasUnsavedChanges(templ)) << templ.name() << ": shown is not changed";
+  }
 }
 
 #if PLUM_DEV_TOOLS

@@ -25,12 +25,6 @@
 namespace plum {
 namespace {
 
-// On a group's entity.
-struct TemplateGroup {
-  int priority{0};
-  bool enabled{false};  // by the program
-};
-
 // Singleton, there once a group was made.
 struct TemplateGroups {
   bool enabledChanged{false};    // a group or a theme: look which groups are enabled
@@ -40,6 +34,7 @@ struct TemplateGroups {
   std::vector<std::string> problems;
   std::map<std::string, flecs::entity_t, std::less<>> folders;
   flecs::entity_t making{0};  // see IntoTemplateGroup
+  bool held{false};           // see RegularTemplates
 };
 
 TemplateGroups* groupsOf(const flecs::world& world) {
@@ -240,6 +235,36 @@ void enableTemplateGroup(flecs::entity group, bool enabled) {
   }
 }
 
+void setTemplateGroupPriority(flecs::entity group, int priority) {
+  if (!isGroup(group) || group.get<TemplateGroup>().priority == priority) {
+    return;
+  }
+  group.get_mut<TemplateGroup>().priority = priority;
+  if (TemplateGroups* groups = groupsOf(group.world())) {
+    groups->enabledChanged = true;
+  }
+}
+
+bool renameTemplateGroup(flecs::entity group, std::string_view name) {
+  const std::string to{name};
+  if (!isGroup(group) || to.empty() || group.parent().lookup(to.c_str()).is_valid()) {
+    return false;
+  }
+  const std::string from = group.name().c_str();
+  const flecs::world world = group.world();
+  group.set_name(to.c_str());
+  for (NamedTheme theme : std::vector<NamedTheme>{themesOf(world).list}) {
+    if (std::ranges::contains(theme.templateGroups, from)) {
+      std::ranges::replace(theme.templateGroups, from, to);
+      setThemeTemplateGroups(world, theme.name, std::move(theme.templateGroups));
+    }
+  }
+  if (TemplateGroups* groups = groupsOf(world)) {
+    groups->enabledChanged = true;
+  }
+  return true;
+}
+
 bool isTemplateGroupEnabled(flecs::entity group) {
   return isGroup(group) && (group.get<TemplateGroup>().enabled ||
                             std::ranges::contains(groupsOfTheme(group.world()), std::string{group.name().c_str()}));
@@ -355,7 +380,7 @@ bool detail::followsShownVersion(flecs::entity instance, flecs::entity from) {
 
 bool detail::showGroupTemplates(const flecs::world& world) {
   TemplateGroups* groups = groupsOf(world);
-  if (groups == nullptr || (!groups->enabledChanged && !groups->templatesChanged)) {
+  if (groups == nullptr || groups->held || (!groups->enabledChanged && !groups->templatesChanged)) {
     return false;
   }
   PLUM_ZONE_SCOPED;
@@ -386,19 +411,28 @@ bool detail::showGroupTemplates(const flecs::world& world) {
   return switchInstances(world, versions);
 }
 
-void detail::showVersionsIn(flecs::entity templ) {
-  const flecs::world world = templ.world();
-  const TemplateGroups* groups = groupsOf(world);
-  if (groups == nullptr || groups->shown.empty()) {
-    return;
-  }
+std::vector<detail::ShownVersion> detail::versionsShown(const flecs::world& world) {
   std::vector<ShownVersion> versions;
-  for (const auto& [regular, shown] : groups->shown) {
-    if (world.is_alive(regular) && world.is_alive(shown)) {
-      versions.push_back({.shown = world.entity(shown), .others = {world.entity(regular)}});
+  if (const TemplateGroups* groups = groupsOf(world)) {
+    for (const auto& [regular, shown] : groups->shown) {
+      if (world.is_alive(regular) && world.is_alive(shown)) {
+        versions.push_back({.shown = world.entity(shown), .others = {world.entity(regular)}});
+      }
     }
   }
-  switchInstances(world, versions, templ);
+  return versions;
+}
+
+void detail::showVersionsIn(flecs::entity templ) {
+  const flecs::world world = templ.world();
+  if (const std::vector<ShownVersion> versions = versionsShown(world); !versions.empty()) {
+    switchInstances(world, versions, templ);
+  }
+}
+
+bool detail::holdGroups(const flecs::world& world, bool hold) {
+  TemplateGroups* groups = groupsOf(world);
+  return groups != nullptr && std::exchange(groups->held, hold) != hold;
 }
 
 std::vector<flecs::entity> detail::allTemplatesOf(const flecs::world& world) {
@@ -414,9 +448,28 @@ bool detail::holdsGroupVersions(flecs::entity templ) {
     return false;
   }
   const auto holds = [](this const auto& self, flecs::entity entity) -> bool {
-    return templateGroupOf(nodeOf(entity)).is_valid() || std::ranges::any_of(childrenOf(entity), self);
+    int guard = 0;
+    for (flecs::entity node = nodeOf(entity); node.is_valid() && guard < 64; node = nodeOf(node), ++guard) {
+      if (templateGroupOf(node).is_valid()) {
+        return true;
+      }
+    }
+    return std::ranges::any_of(childrenOf(entity), self);
   };
   return holds(templ);
+}
+
+bool detail::usesAnyVersion(flecs::entity templ, flecs::entity other) {
+  if (!isTemplate(templ) || !isTemplate(other)) {
+    return false;
+  }
+  const flecs::entity regular = regularVersion(other);
+  if (regularVersion(templ) == regular) {
+    return templ == other;
+  }
+  std::vector<flecs::entity> versions = versionsInGroups(regular);
+  versions.push_back(regular);
+  return std::ranges::any_of(versions, [&](flecs::entity version) { return usesTemplate(templ, version); });
 }
 
 detail::IntoTemplateGroup::IntoTemplateGroup(flecs::entity group) : group_{group} {

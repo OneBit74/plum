@@ -98,6 +98,8 @@ struct TemplateText {
 
 /// Writes `templ` as a template file: fields that differ from their defaults, in a stable
 /// order. Entities that others refer to and that have no Part get a part name in the file.
+/// Templates in it are written as the regular ones, also while a group's (template_groups.hpp)
+/// are shown. Not from event handlers.
 [[nodiscard]] TemplateText writeTemplate(flecs::entity templ);
 
 // --- Implementation -------------------------------------------------------------------------

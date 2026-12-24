@@ -42,6 +42,13 @@
 
 namespace plum {
 
+/// On a group's entity. Read it; change it with the functions below, which have the templates
+/// looked at again.
+struct TemplateGroup {
+  int priority{0};
+  bool enabled{false};  // by the program; see isTemplateGroupEnabled() for whether it is
+};
+
 /// A new group of templates, not enabled. Returns an invalid entity when the name is empty or
 /// taken. Groups stay as long as the world. Not from event handlers.
 flecs::entity makeTemplateGroup(const flecs::world& world, std::string_view name, int priority = 0);
@@ -53,6 +60,11 @@ flecs::entity makeTemplateGroup(const flecs::world& world, std::string_view name
 /// Enables a group from the program's side, or takes that back: then it stays enabled while
 /// the theme in use names it (setThemeTemplateGroups(), themes.hpp).
 void enableTemplateGroup(flecs::entity group, bool enabled = true);
+/// Gives the group another priority (the highest enabled one is shown).
+void setTemplateGroupPriority(flecs::entity group, int priority);
+/// Gives the group another name, also in the themes that name it; false when it is empty or
+/// taken. Code that looks for the old name (findTemplateGroup()) does not follow.
+bool renameTemplateGroup(flecs::entity group, std::string_view name);
 /// Whether the program or the theme in use enables the group.
 [[nodiscard]] bool isTemplateGroupEnabled(flecs::entity group);
 

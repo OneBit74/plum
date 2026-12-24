@@ -19,7 +19,6 @@
 #include "plum/ecs/widgets.hpp"
 #include "template_file_types.hpp"
 #include "template_merge.hpp"
-#include "template_versions.hpp"
 #include "template_source.hpp"
 
 namespace {

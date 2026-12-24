@@ -424,17 +424,69 @@ TEST_F(TemplateWatchTest, FilesOfAGroupAreFollowedAndSaved) {
   EXPECT_EQ(dev::saveTemplate(version).status, dev::SaveStatus::Saved);
   EXPECT_THAT(content("button.plum"), HasSubstr("Glyph"));
 
-  // One that contains a switched template is written only as it is without the group.
+  // One that contains a switched template is written with the regular one.
   write("bar.plum", R"(node("Bar", use("Button", "ok", with<&TextVisual::text>("label", "OK"))))");
   EXPECT_THAT(next(), ElementsAre("bar.plum ok"));
   const flecs::entity bar = findGroupTemplate(group, "Bar");
   syncTemplates(world);
   EXPECT_FALSE(dev::hasUnsavedChanges(bar));
-  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Failed);
+  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Unchanged);
+  EXPECT_EQ(part(bar, "ok.label").get<TextVisual>().text, "OK");
+  EXPECT_EQ(templateOf(part(bar, "ok")), version) << "still shown";
+  spawn(bar, TextVisual{.text = "More"}, Part{"more"});
+  templateChanged(bar);
+  EXPECT_TRUE(dev::hasUnsavedChanges(bar));
+  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Saved);
+  EXPECT_THAT(content("bar.plum"), HasSubstr("use(\"Button\", \"ok\", with<&TextVisual::text>(\"label\", \"OK\"))"));
+  EXPECT_THAT(content("bar.plum"), HasSubstr("More"));
+  EXPECT_FALSE(dev::hasUnsavedChanges(bar));
   enableTemplateGroup(group, false);
   syncTemplates(world);
   EXPECT_FALSE(dev::hasUnsavedChanges(bar));
   EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Unchanged);
+}
+
+TEST_F(TemplateWatchTest, ANewVersionIsSavedInTheFolderOfItsGroup) {
+  write("button.plum", kButton);
+  watch();
+  reports.clear();
+  const flecs::entity button = findTemplate(world, "Button");
+  const flecs::entity group = makeTemplateGroup(world, "HighFantasy");
+  const flecs::entity version = makeGroupVariant(group, button);
+  ASSERT_TRUE(writeField<TextVisual>(part(version, "label"), "text", "\"Rune\""));
+  enableTemplateGroup(group);
+  syncTemplates(world);
+  EXPECT_TRUE(dev::hasUnsavedChanges(version));
+  // The group has no folder: one is made beside the regular templates' and watched.
+  const dev::TemplateSave saved = dev::saveTemplate(version);
+  EXPECT_EQ(saved.status, dev::SaveStatus::Saved) << ::testing::PrintToString(saved.reasons);
+  EXPECT_EQ(saved.newFolder, path + "_high_fantasy");
+  EXPECT_EQ(saved.file, "button.plum");
+  EXPECT_THAT(content("button.plum"), HasSubstr("Button\"})")) << "the regular one's file stays";
+  std::filesystem::path beside = directory;
+  beside += "_high_fantasy";
+  std::ifstream in{beside / "button.plum", std::ios::binary};
+  const std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+  EXPECT_THAT(text, HasSubstr("variant(\"Button\", \"Button\""));
+  EXPECT_THAT(text, HasSubstr("Rune"));
+  EXPECT_FALSE(dev::hasUnsavedChanges(version));
+  // The next one goes there too.
+  const flecs::entity bar = *readTemplate(world, R"(node("Bar"))");
+  const dev::TemplateSave next = dev::saveTemplate(makeGroupVariant(group, bar));
+  EXPECT_EQ(next.status, dev::SaveStatus::Saved);
+  EXPECT_EQ(next.newFolder, "");
+  EXPECT_TRUE(std::filesystem::exists(beside / "bar.plum"));
+  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Saved);
+  EXPECT_TRUE(std::filesystem::exists(directory / "bar.plum")) << "a regular one beside the regular ones";
+
+  // A folder that is there already is not touched.
+  std::filesystem::path other = directory;
+  other += "_plain";
+  std::filesystem::create_directories(other);
+  const dev::TemplateSave refused = dev::saveTemplate(makeGroupVariant(makeTemplateGroup(world, "Plain"), button));
+  EXPECT_EQ(refused.status, dev::SaveStatus::Failed);
+  EXPECT_THAT(refused.reasons, ElementsAre(HasSubstr("is there already")));
+  EXPECT_TRUE(std::filesystem::is_empty(other));
 }
 
 TEST_F(TemplateWatchTest, ChangesAreSavedBackToTheFile) {

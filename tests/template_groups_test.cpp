@@ -229,6 +229,63 @@ TEST_F(TemplateGroupsTest, TemplatesThatUseItComeBackAsTheyWere) {
   }
 }
 
+TEST_F(TemplateGroupsTest, WhatWasAddedInTemplatesComesBackToItsPlace) {
+  makeOrnate(fantasy);  // no icon, the label in a frame
+  const auto partsOf = [](flecs::entity entity) {
+    std::vector<std::string> parts;
+    entity.children([&](flecs::entity child) {
+      if (const Part* p = child.try_get<Part>()) {
+        parts.push_back(p->name);
+      }
+    });
+    return parts;
+  };
+  ASSERT_TRUE(readTemplate(world, R"(variant("Marked", "Button", before("label", node("mark"), node("mark2")),
+      before("icon", node("gap")), node("last")))")
+                  .has_value());
+  ASSERT_TRUE(readTemplate(world, R"(variant("Twice", "Marked", before("mark2", node("own"))))").has_value());
+  ASSERT_TRUE(readTemplate(world, R"(node("Dialog", use("Button", "ok", before("icon", node("dot")))))").has_value());
+  ASSERT_TRUE(readTemplate(world, R"(variant("Question", "Dialog"))").has_value());
+  const flecs::entity marked = findTemplate(world, "Marked");
+  const flecs::entity twice = findTemplate(world, "Twice");
+  const flecs::entity dialog = findTemplate(world, "Dialog");
+  const flecs::entity question = findTemplate(world, "Question");
+  const flecs::entity scene = instantiate(root, twice);
+  const std::array<std::string, 4> texts{writeTemplate(marked).text, writeTemplate(twice).text,
+                                         writeTemplate(dialog).text, writeTemplate(question).text};
+  const auto expectAsBefore = [&] {
+    EXPECT_EQ(writeTemplate(marked).text, texts[0]);
+    EXPECT_EQ(writeTemplate(twice).text, texts[1]);
+    EXPECT_EQ(writeTemplate(dialog).text, texts[2]);
+    EXPECT_EQ(writeTemplate(question).text, texts[3]);
+  };
+  for (int round = 0; round < 2; ++round) {
+    show(fantasy);
+    EXPECT_FALSE(part(marked, "icon").is_valid());
+    expectAsBefore();
+    show(fantasy, false);
+    expectAsBefore();
+    EXPECT_THAT(partsOf(marked), ElementsAre("mark", "mark2", "label", "gap", "icon", "last"));
+    EXPECT_THAT(partsOf(twice), ElementsAre("mark", "own", "mark2", "label", "gap", "icon", "last"));
+    EXPECT_THAT(partsOf(scene), ElementsAre("mark", "own", "mark2", "label", "gap", "icon", "last"));
+    EXPECT_THAT(partsOf(part(question, "ok")), ElementsAre("label", "dot", "icon"));
+  }
+
+  // Also when the regular one is changed meanwhile, or the file is taken again.
+  show(fantasy);
+  spawn(button, TextVisual{.text = "New"}, Part{"new"});
+  templateChanged(button);
+  frame();
+  ASSERT_TRUE(updateTemplate(marked, R"(variant("Marked", "Button", before("label", node("mark2"), node("mark")),
+      before("icon", node("gap"))))")
+                  .has_value());
+  frame();
+  show(fantasy, false);
+  EXPECT_THAT(partsOf(marked), ElementsAre("mark2", "mark", "label", "gap", "icon", "new"));
+  EXPECT_THAT(partsOf(part(dialog, "ok")), ElementsAre("label", "dot", "icon", "new"));
+  EXPECT_THAT(partsOf(part(question, "ok")), ElementsAre("label", "dot", "icon", "new"));
+}
+
 TEST_F(TemplateGroupsTest, TemplatesMadeWhileAGroupIsShownStartFromTheRegularOne) {
   makeOrnate(fantasy);
   show(fantasy);
@@ -386,6 +443,76 @@ TEST_F(TemplateGroupsTest, RenamingKeepsTheVersions) {
   EXPECT_EQ(templateOf(one), ornate);
   EXPECT_EQ(templateGroupOf(ornate), fantasy);
   EXPECT_FALSE(templateGroupOf(button).is_valid());
+}
+
+TEST_F(TemplateGroupsTest, ATemplateIsWrittenAsItIsWithoutTheGroup) {
+  makeOrnate(fantasy);
+  const flecs::entity bar = makeTemplate(world, "Bar", LayoutContainer{});
+  const flecs::entity ok = instantiate(bar, button);
+  ok.set<Part>({"ok"});
+  part(ok, "label").set<TextVisual>({.text = "OK"});
+  part(ok, "icon").set<TextVisual>({.text = "Check"});  // the other version has no icon
+  const flecs::entity page = makeTemplate(world, "Page", LayoutContainer{});
+  instantiate(page, bar).set<Part>({"bar"});  // two levels down
+  frame();
+  const std::string barText = writeTemplate(bar).text;
+  const std::string pageText = writeTemplate(page).text;
+  EXPECT_THAT(barText, HasSubstr("Check"));
+
+  const flecs::entity scene = instantiate(root, page);
+  show(fantasy);
+  part(scene, "bar.ok.label").set<TextVisual>({.text = "Mine"});
+  frame();
+  const flecs::entity label = part(scene, "bar.ok.label");
+  int changes = 0;
+  world.observer<const TextVisual>().event(flecs::OnSet).each([&](flecs::entity e, const TextVisual&) {
+    changes += e.has(flecs::Prefab) ? 0 : 1;
+  });
+  EXPECT_EQ(writeTemplate(bar).text, barText);
+  EXPECT_EQ(writeTemplate(page).text, pageText);
+  frame();
+  EXPECT_EQ(changes, 0) << "the scene does not take part";
+  EXPECT_EQ(part(scene, "bar.ok.label"), label);
+  EXPECT_EQ(label.get<TextVisual>().text, "Mine");
+  EXPECT_FALSE(part(bar, "ok.icon").is_valid()) << "the group's version is shown again";
+  EXPECT_FALSE(syncTemplates(world)) << "nothing is left to do";
+
+  // An edit that the scene has not got yet still arrives.
+  bar.set<BoxVisual>({.size = {7, 7}});
+  templateChanged(bar);
+  EXPECT_NE(writeTemplate(bar).text, barText);
+  frame();
+  EXPECT_EQ(part(scene, "bar").get<BoxVisual>().size, glm::vec2(7, 7));
+
+  // Copies are made of the definition too.
+  const flecs::entity twin = makeTemplateFrom(bar, "Twin");
+  show(fantasy, false);
+  EXPECT_EQ(part(twin, "ok.icon").get<TextVisual>().text, "Check");
+  EXPECT_EQ(part(bar, "ok.icon").get<TextVisual>().text, "Check");
+}
+
+TEST_F(TemplateGroupsTest, AGroupIsRenamedAndGetsAnotherPriority) {
+  const flecs::entity high = makeTemplateGroup(world, "High", 5);
+  makeOrnate(fantasy, "Fantasy");
+  makeOrnate(high, "High");
+  setTheme(world, "Parchment", Theme::light());
+  setThemeTemplateGroups(world, "Parchment", {"High", "Fantasy"});
+  useTheme(world, "Parchment");
+  const flecs::entity instance = instantiate(root, button);
+  frame();
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "High");
+  setTemplateGroupPriority(fantasy, 6);
+  frame();
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Fantasy");
+
+  EXPECT_FALSE(renameTemplateGroup(fantasy, "High")) << "taken";
+  EXPECT_FALSE(renameTemplateGroup(fantasy, ""));
+  EXPECT_TRUE(renameTemplateGroup(fantasy, "Medieval"));
+  frame();
+  EXPECT_EQ(findTemplateGroup(world, "Medieval"), fantasy);
+  EXPECT_THAT(themesOf(world).list.back().templateGroups, ElementsAre("High", "Medieval"));
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Fantasy");
+  EXPECT_THAT(templateGroupProblems(world), IsEmpty());
 }
 
 TEST_F(TemplateGroupsTest, FilesOfAFolderGoIntoAGroup) {

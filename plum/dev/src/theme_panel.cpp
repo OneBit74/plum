@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -16,6 +17,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "panel_parts.hpp"
@@ -135,7 +137,7 @@ std::size_t differences(const Theme& a, const Theme& b) {
 
 }  // namespace
 
-std::string themeCode(std::string_view name, const Theme& theme) {
+std::string themeCode(std::string_view name, const Theme& theme, const std::vector<std::string>& groups) {
   const bool light = differences(theme, Theme::light()) < differences(theme, Theme::dark());
   const Theme base = light ? Theme::light() : Theme::dark();
   std::string code = std::string{"plum::Theme theme = plum::Theme::"} + (light ? "light" : "dark") + "();\n";
@@ -150,8 +152,18 @@ std::string themeCode(std::string_view name, const Theme& theme) {
       code += std::format("theme.{} = {};\n", field.name, floatCode(theme.*field.member));
     }
   }
-  return code + (name.empty() ? "world.set<plum::Theme>(theme);\n"
-                              : "plum::setTheme(world, " + quoted(name) + ", theme);\n");
+  if (name.empty()) {
+    return code + "world.set<plum::Theme>(theme);\n";
+  }
+  code += "plum::setTheme(world, " + quoted(name) + ", theme);\n";
+  if (!groups.empty()) {
+    std::string list;
+    for (const std::string& group : groups) {
+      list += (list.empty() ? "" : ", ") + quoted(std::string_view{group});
+    }
+    code += "plum::setThemeTemplateGroups(world, " + quoted(name) + ", {" + list + "});\n";
+  }
+  return code;
 }
 
 ThemePanel::ThemePanel(flecs::entity page, const flecs::world& app, UndoStack& history, int& writes, IClipboard* clipboard,
@@ -191,7 +203,7 @@ ThemePanel::ThemePanel(flecs::entity page, const flecs::world& app, UndoStack& h
       say("The application gave the Inspector no clipboard (DevToolsConfig::clipboard)");
       return;
     }
-    clipboard_->setClipboardText(themeCode(currentTheme(app_), themeOf(app_)));
+    clipboard_->setClipboardText(themeCode(currentTheme(app_), themeOf(app_), groupsOfShown()));
     say("Copied");
   });
   name_ = spawn(page, TextField{.textSize = size_, .placeholder = "Name"},
@@ -207,6 +219,10 @@ ThemePanel::ThemePanel(flecs::entity page, const flecs::world& app, UndoStack& h
   const flecs::entity scroll =
       spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4, .align = LayoutAlign::Stretch},
             LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{});
+  groupsTitle_ = compose(makeLabel(scroll, "Template groups it enables", size_, ThemeColor::TextDim),
+                         Tooltip{.text = "Their versions of templates are shown while the theme is used. Groups are made "
+                                         "and filled in the Templates tab"});
+  groupList_ = spawn(scroll, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4});
   for (std::size_t i = 0; i < static_cast<std::size_t>(ThemeColor::Count); ++i) {
     addColor(scroll, static_cast<ThemeColor>(i));
   }
@@ -294,6 +310,65 @@ void ThemePanel::addCurrentAs(const std::string& name) {
   useTheme(app_, name);
 }
 
+std::vector<std::string> ThemePanel::groupsOfShown() const {
+  const std::string current = currentTheme(app_);
+  const Themes& themes = themesOf(app_);
+  const auto entry = std::ranges::find(themes.list, current, &NamedTheme::name);
+  return !current.empty() && entry != themes.list.end() ? entry->templateGroups : std::vector<std::string>{};
+}
+
+void ThemePanel::enableGroup(const std::string& group, bool enabled) {
+  const std::string current = currentTheme(app_);
+  std::vector<std::string> groups = groupsOfShown();
+  if (current.empty()) {
+    say("The application set this theme itself: give it a name first");
+  } else if (std::ranges::contains(groups, group) != enabled) {
+    if (enabled) {
+      groups.push_back(group);
+    } else {
+      std::erase(groups, group);
+    }
+    perform((enabled ? "Enable group " : "Disable group ") + group + " in " + current,
+            [&] { setThemeTemplateGroups(app_, current, std::move(groups)); });
+  }
+}
+
+// The application's groups, and those the theme names that there are not: to be taken out.
+void ThemePanel::refreshGroups(const std::string& current) {
+  const std::vector<std::string> used = groupsOfShown();
+  std::vector<std::string> names;
+  for (const flecs::entity group : templateGroupsOf(app_)) {
+    names.emplace_back(group.name().c_str());
+  }
+  const std::size_t known = names.size();
+  std::ranges::copy_if(used, std::back_inserter(names), [&](const std::string& n) { return !std::ranges::contains(names, n); });
+  if (names != groupNames_) {
+    for (const flecs::entity box : groupBoxes_) {
+      box.destruct();
+    }
+    groupBoxes_.clear();
+    groupNames_ = names;
+    for (const std::string& name : names) {
+      const flecs::entity box = spawn(groupList_, Checkbox{.textSize = size_});
+      box.observe<Toggled>([this, name](Toggled& toggled) { enableGroup(name, toggled.on); });
+      groupBoxes_.push_back(box);
+    }
+  }
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    const std::string label = names[i] + (i < known ? "" : " (there is none)");
+    // Without a name the theme shows what the one used before enabled, and nothing can be chosen.
+    const bool on = !current.empty() && std::ranges::contains(used, names[i]);
+    if (const Checkbox& box = groupBoxes_[i].get<Checkbox>(); box.checked != on || box.label != label) {
+      Checkbox& changed = groupBoxes_[i].ensure<Checkbox>();
+      changed.checked = on;
+      changed.label = label;
+      groupBoxes_[i].modified<Checkbox>();
+    }
+  }
+  setShown(groupsTitle_, !names.empty());
+  setShown(groupList_, !names.empty());
+}
+
 void ThemePanel::addNew() {
   const std::string name = freeName("New theme");
   perform("Add theme " + name, [&] {
@@ -349,6 +424,7 @@ void ThemePanel::refresh() {
     name_.ensure<TextField>().text = current;
     name_.modified<TextField>();
   }
+  refreshGroups(current);
   const Theme& theme = themeOf(app_);
   if (shown_ == theme) {
     return;

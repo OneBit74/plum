@@ -24,7 +24,7 @@
 #include "template_source.hpp"
 #include "template_apply.hpp"
 #include "template_types.hpp"
-#include "templates_detail.hpp"
+#include "template_versions.hpp"
 #include "value_json.hpp"
 
 namespace plum {
@@ -105,7 +105,7 @@ std::string call(std::string_view name, const std::string& argument) {
 
 class Writer {
  public:
-  Writer(flecs::entity root, std::string name) : world_{root.world()}, root_{root}, name_{std::move(name)} {}
+  explicit Writer(flecs::entity root) : world_{root.world()}, root_{root} {}
 
   // For values alone.
   explicit Writer(const flecs::world& world) : world_{world} {}
@@ -114,9 +114,9 @@ class Writer {
 
   TemplateText write() {
     nameReferences(root_);
-    Doc doc{.head = call("node", name_), .items = {}, .tail = ")", .continued = true};
+    Doc doc{.head = call("node", root_.name().c_str()), .items = {}, .tail = ")", .continued = true};
     if (const flecs::entity base = baseOf(root_); base.is_valid()) {
-      doc.head = call("variant", name_) + ", " + literal(base.name().c_str());
+      doc.head = call("variant", root_.name().c_str()) + ", " + literal(base.name().c_str());
       wholeInstance(root_, doc);
     } else {
       nodeItems(root_, doc);
@@ -644,7 +644,6 @@ class Writer {
 
   flecs::world world_;
   flecs::entity root_;
-  std::string name_;  // the template's in the file
   std::unordered_map<flecs::entity_t, std::string> names_;  // part names given in the file
   std::vector<std::string> lost_;
 };
@@ -662,12 +661,8 @@ TemplateText writeTemplate(flecs::entity templ) {
   }
   const flecs::world world = templ.world();
   detail::syncTemplatesExcept(world, {});  // nested instances as they will be
-  return Writer{templ, templ.name().c_str()}.write();
-}
-
-std::string detail::writeTemplateAs(flecs::entity templ, const std::string& name) {
-  syncTemplatesExcept(templ.world(), {});
-  return Writer{templ, name}.write().text;
+  const detail::RegularTemplates regular{templ};  // not as a group that is shown has them
+  return Writer{templ}.write();
 }
 
 }  // namespace plum

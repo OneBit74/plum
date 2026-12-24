@@ -48,6 +48,12 @@ class TemplatePanel {
   void save(bool force);
   void saveAll();
   void renameTo(const std::string& name);
+  void addGroupRow(const ButtonStyle& style);
+  void refreshGroups(const flecs::world& app);
+  void addVersion(bool copy);
+  void renameGroupTo(const std::string& name);
+  // Whether there is a chosen group (one can go with an undo).
+  [[nodiscard]] bool hasGroup() const;
 
   flecs::entity page_;
   StructureEditor& editor_;
@@ -55,6 +61,16 @@ class TemplatePanel {
   flecs::entity name_;  // the selected template's name, a text field
   flecs::entity saveAnyway_;
   flecs::entity status_;
+  flecs::entity groups_;         // the application's template groups, a Dropdown
+  flecs::entity groupRow_;       // what is done with the chosen one; Hidden without
+  flecs::entity groupName_;      // a text field
+  flecs::entity groupEnabled_;   // a Checkbox
+  flecs::entity groupPriority_;  // a NumberField
+  flecs::entity groupProblems_;
+  std::vector<flecs::entity> shownGroups_;  // as listed in groups_
+  flecs::entity group_;                     // the chosen one, in the application's world
+  flecs::entity namedGroup_;                // the group groupName_ shows
+  std::string shownGroupName_;
   flecs::entity scroll_;
   flecs::entity tree_;
   flecs::entity root_;      // the application's world, through its templates' scope

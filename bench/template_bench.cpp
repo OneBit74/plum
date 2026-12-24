@@ -30,6 +30,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/theme.hpp"
@@ -266,6 +267,29 @@ void measureSwitch(int instances, bool structure) {
         times);
 }
 
+// writeTemplate() of one that contains a template of which a group's version is shown: the
+// regular one is brought back for it (the Inspector looks for unsaved changes this way).
+void measureWriting(bool shown) {
+  Scene scene;
+  const flecs::entity card = makeCard(scene.world, "Card");
+  const flecs::entity group = makeTemplateGroup(scene.world, "Group");
+  part(makeGroupVariant(group, card), "header").destruct();
+  const flecs::entity list = makeTemplate(scene.world, "List", LayoutContainer{});
+  for (int i = 0; i < 10; ++i) {
+    instantiate(list, card);
+  }
+  for (int i = 0; i < 100; ++i) {
+    instantiate(scene.root, list);
+  }
+  enableTemplateGroup(group, shown);
+  syncTemplates(scene.world);
+  std::vector<Cost> times;
+  for (int i = 0; i < repeats; ++i) {
+    times.push_back(costOf([&] { (void)writeTemplate(list); }));
+  }
+  print(std::string{"write a template of 10 instances, their group "} + (shown ? "shown" : "not shown"), times);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) try {
@@ -290,6 +314,8 @@ int main(int argc, char** argv) try {
     measureSwitch(instances, false);
     measureSwitch(instances, true);
   }
+  measureWriting(false);
+  measureWriting(true);
   return EXIT_SUCCESS;
 } catch (...) {
   std::fputs("template_bench: stopped by an exception\n", stderr);

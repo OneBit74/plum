@@ -1596,7 +1596,7 @@ plum::useTheme(world, "Ocean");         // everything themed follows
 
 To follow changes (a list of themes in a menu), observe the component:
 `world.observer<const plum::Themes>().event(flecs::OnSet).each(...)`. The Inspector's *Theme*
-tab edits these themes ([Dev mode](#dev-mode-and-the-inspector)).
+tab edits these themes and their template groups ([Dev mode](#dev-mode-and-the-inspector)).
 
 #### `Themed`
 
@@ -2783,6 +2783,7 @@ plum::enableTemplateGroup(group);                             // or by the progr
 | `findTemplateGroup(world, name)`, `templateGroupsOf(world)` | A group by name; all of them in the order made. |
 | `enableTemplateGroup(group, enabled)`, `isTemplateGroupEnabled(group)` | The program's own switch; whether the program **or** the theme in use enables the group. |
 | `setThemeTemplateGroups(world, theme, names)` | The groups that go with a named theme (`ecs/themes.hpp`, `NamedTheme::templateGroups`). |
+| `setTemplateGroupPriority(group, priority)`, `renameTemplateGroup(group, name)` | Change a group; a new name goes into the themes that name it. `group.get<TemplateGroup>()` has its priority and whether the program enabled it. |
 | `makeGroupTemplate(group, name, components...)` | The group's version of the template `name`, filled like any template. |
 | `makeGroupVariant(group, regular, components...)` | The group's version as a [variant](#variants-a-template-based-on-another) of the regular template: what it does not change follows that one. In a file of the group: `variant("Button", "Button", ...)`. |
 | `defineTemplates(world, folder, group)` | A [folder of files](#a-folder-of-template-files) as versions of the group. Define the regular templates first. |
@@ -2810,9 +2811,12 @@ plum::enableTemplateGroup(group);                             // or by the progr
   what they changed on parts that are missing for the moment is there again afterwards.
 - `templateOf(instance)` is the version it is made from at the moment; `instancesOf` works on
   a version (`instancesOf(shownTemplate(button))`).
-- **In the Inspector** a group's versions are listed as `Medieval / Button`; edits, Save and
-  changed files go to the version they are of. A template that contains switched ones can only
-  be saved while the group is not enabled.
+- **In the Inspector** groups are made, filled and enabled in the *Templates* tab, and chosen
+  for a theme in the *Theme* tab ([Dev mode](#dev-mode-and-the-inspector)). A group's versions
+  are listed as `Medieval / Button`; edits, Save and changed files go to the version they are of.
+- **Files** hold definitions: `writeTemplate` and Save write a template that contains switched
+  ones with the regular ones, whatever is shown, and copies of it (`makeTemplateFrom`) start
+  from those too.
 - **Cost:** nothing while nothing is switched. A switch costs what a template edit of that
   size costs, for every instance. For 100 instances of 12 entities about 0.5 ms when a value
   differs and 9 ms when the structure does (release, M-series Mac), before layout. Fine for a
@@ -3026,7 +3030,7 @@ program built before a change shows it.
 | Function | Meaning |
 |---|---|
 | `watchTemplates(world, folder, TemplateWatchConfig{interval, reloaded})` | Follows the folder's files. `reloaded` is called on the UI thread with a `TemplateReload{file, line, error, replacedChanges}` for each changed file; without it a line goes to stderr. |
-| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons, commentsLeft}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`). |
+| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons, commentsLeft, newFolder}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`), a [group's version](#template-groups-other-versions-for-a-theme) in its group's folder. A group without one gets a new folder beside the first (`newFolder`), which the program has to define. |
 | `hasUnsavedChanges(template)` | Whether the template differs from its file (or has none yet). |
 
 - A file with an error leaves its template as it was, and is tried again when any file
@@ -6090,6 +6094,19 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     does it. **Save all** writes every template with a dot, but none that would lose
     something: it names those and why, to be saved one by one. The field below renames the selected template (code that calls
     `findTemplate("Old")` has to follow).
+  - **[Template groups](#template-groups-other-versions-for-a-theme):** the list below the
+    buttons chooses the group that the row under it is for; **New group** makes one. The row:
+    its name (Enter renames it), **Enabled** (as `enableTemplateGroup` would; *by theme*: the
+    theme in use enables it already), its **Priority**, and two ways to give it a version of
+    the selected template: **Add version** makes a variant of the regular one, which follows
+    it except for what you change, **Add copy** one that is built another way and follows
+    nothing. Versions are listed as `Medieval / Button`, with *(shown)* while instances are
+    made from them. What keeps versions from being shown is said below the row. Deleting a
+    version brings the regular one back. All of it are undo steps.
+    A group lasts until the application ends: the program has to make it
+    (`makeTemplateGroup`) and define its folder. **Save** writes a version to that folder; for a group
+    without one it makes a folder beside that of the regular templates (`templates_medieval`)
+    and says so.
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an
     override) are highlighted, with **Revert** and **Apply** beside them and **Revert all** and
@@ -6145,6 +6162,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     shown as *The application's own*: it can be edited, and typing a name adds it to the list.
   - Changes last until the application ends, unless it calls `keepThemes`. **Copy C++** puts
     the theme on the clipboard as code (needs `DevToolsConfig::clipboard`).
+  - **Template groups it enables** lists the application's
+    [template groups](#template-groups-other-versions-for-a-theme): the ticked ones are shown
+    while the theme is used. **Copy C++** has them too. A name the theme has that is no group
+    is listed as such, to be taken out. They need a theme with a name.
   - The Inspector itself keeps the dark theme, so it stays readable.
 - **Assets:** the files below the application's asset root (`assetRoot(world)`: the root of
   the caches given to `registerImageAssets` / `registerFontAssets`; the tree's tooltip

@@ -21,6 +21,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/template_file.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "file_watcher.hpp"
@@ -125,6 +126,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       : world_{world.get_world().c_ptr()}, directory_{directory}, config_{std::move(config)} {}
 
   [[nodiscard]] const std::string& directory() const { return directory_; }
+  [[nodiscard]] const TemplateWatchConfig& config() const { return config_; }
 
   // A new configuration for a folder that is watched already: unsaved changes stay.
   void configure(TemplateWatchConfig config) {
@@ -191,7 +193,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
 
   [[nodiscard]] bool unsaved(flecs::entity templ) const {
     const File* file = fileOf(templ);
-    return file == nullptr || (!detail::holdsGroupVersions(templ) && writeTemplate(templ).text != file->saved);
+    return file == nullptr || writeTemplate(templ).text != file->saved;
   }
   [[nodiscard]] bool holds(flecs::entity templ) const { return fileOf(templ) != nullptr; }
 
@@ -201,11 +203,6 @@ class Folder : public std::enable_shared_from_this<Folder> {
     std::vector<std::string>& reasons = result.reasons;
     const auto known = std::ranges::find(files_, templ, [](const auto& f) { return f.second.templ; });
     result.file = known != files_.end() ? known->first : fileNameFor(templ.name().c_str());
-    if (detail::holdsGroupVersions(templ)) {
-      // It would be written as it is with the group's versions, without what those lack.
-      reasons.emplace_back("templates in it are shown as a template group has them: save it with the group disabled");
-      return result;
-    }
     const fs::path path = pathOfName(directory_) / pathOfName(result.file);
     const std::optional<std::string> onDisk = readFile(path);
     std::string text = written.text;
@@ -344,7 +341,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
         }
         for (const auto& [other, user] : files_) {
           if (other != name && user.problem.empty() && !edited.contains(other) && user.templ.is_valid() &&
-              user.templ.is_alive() && !std::ranges::contains(next, other) && usesTemplate(user.templ, file.templ)) {
+              user.templ.is_alive() && !std::ranges::contains(next, other) && detail::usesAnyVersion(user.templ, file.templ)) {
             next.push_back(other);
           }
         }
@@ -375,11 +372,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       return made.error();
     }
     syncTemplates(world);
-    if (!detail::holdsGroupVersions(file.templ)) {
-      file.saved = writeTemplate(file.templ).text;
-    } else if (!error) {
-      file.saved = detail::textOfFile(file.templ, file.content).value_or(file.saved);
-    }
+    file.saved = writeTemplate(file.templ).text;
     return error;
   }
   // A folder defined into a template group: new files go there too.
@@ -424,6 +417,45 @@ std::shared_ptr<Folder> folderOf(const std::vector<std::shared_ptr<Folder>>& fol
   return found != folders.end() ? *found : nullptr;
 }
 
+// The first template of a group that has no folder yet: makes one beside that of the regular
+// templates and watches it.
+TemplateSave saveInNewFolder(const std::vector<std::shared_ptr<Folder>>& folders, flecs::entity templ, flecs::entity group,
+                             const SaveOptions& options) {
+  const flecs::world world = templ.world();
+  const auto regular =
+      std::ranges::find_if(folders, [&](const auto& f) { return !detail::groupOfFolder(world, f->directory()).is_valid(); });
+  if (regular == folders.end()) {
+    return {.status = SaveStatus::Failed, .file = {}, .reasons = {"only folders of other template groups are watched"}};
+  }
+  std::string directory = (*regular)->directory();
+  while (directory.size() > 1 && directory.ends_with('/')) {
+    directory.pop_back();
+  }
+  directory += "_" + pathText(fs::path{fileNameFor(group.name().c_str())}.stem());
+  std::error_code error;
+  if (fs::exists(pathOfName(directory), error)) {
+    // Not taken: its files may be anything.
+    return {.status = SaveStatus::Failed,
+            .file = {},
+            .reasons = {"the template group has no folder of files, and " + directory +
+                        " is there already: the program has to define it for the group "
+                        "(defineTemplates(world, folder, group)) and watch it"}};
+  }
+  if (!fs::create_directory(pathOfName(directory), error)) {
+    return {.status = SaveStatus::Failed, .file = {}, .reasons = {"cannot make " + directory + ": " + error.message()}};
+  }
+  detail::setGroupOfFolder(group, directory);
+  watchTemplates(world, {.directory = directory, .files = {}}, (*regular)->config());
+  for (const std::shared_ptr<Folder>& folder : foldersOf(templ)) {
+    if (folder->directory() == directory) {
+      TemplateSave saved = folder->save(templ, options.force);
+      saved.newFolder = directory;
+      return saved;
+    }
+  }
+  return {.status = SaveStatus::Failed, .file = {}, .reasons = {"cannot watch " + directory}};
+}
+
 }  // namespace
 
 void watchTemplates(const flecs::world& world, const TemplateFolder& folder, TemplateWatchConfig config) {
@@ -448,8 +480,22 @@ TemplateSave saveTemplate(flecs::entity templ, const SaveOptions& options) {
   if (folders.empty()) {
     return {.status = SaveStatus::Failed, .file = {}, .reasons = {"not a template, or no folder is watched"}};
   }
-  const std::shared_ptr<Folder> own = folderOf(folders, templ);
-  return (own != nullptr ? own : folders.front())->save(templ, options.force);
+  const detail::RegularTemplates regular{templ};
+  if (const std::shared_ptr<Folder> own = folderOf(folders, templ)) {
+    return own->save(templ, options.force);
+  }
+  // A new file: beside those of the template's group, or of the regular templates. In
+  // another folder it would be read as something else.
+  const flecs::entity group = templateGroupOf(templ);
+  const auto folder = std::ranges::find_if(
+      folders, [&](const auto& f) { return detail::groupOfFolder(templ.world(), f->directory()) == group; });
+  if (folder == folders.end()) {
+    if (!group.is_valid()) {
+      return {.status = SaveStatus::Failed, .file = {}, .reasons = {"only folders of template groups are watched"}};
+    }
+    return saveInNewFolder(folders, templ, group, options);
+  }
+  return (*folder)->save(templ, options.force);
 }
 
 bool hasUnsavedChanges(flecs::entity templ) {

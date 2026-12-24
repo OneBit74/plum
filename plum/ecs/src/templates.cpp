@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -70,11 +72,21 @@ struct ParkedPart {
 };
 using ParkedParts = std::unordered_map<flecs::entity_t, ParkedPart>;  // by the template's entity
 
-// Singleton: the snapshots, the templates marked changed and what is parked, by instance.
+// How the children of an instance's entity stood while the template's had these: what was
+// added there stands where it did when the template is that way again (switchInstances()).
+struct KnownOrder {
+  std::vector<flecs::entity_t> templateChildren;
+  std::vector<flecs::entity_t> children;
+};
+using KnownOrders = std::unordered_map<flecs::entity_t, std::vector<KnownOrder>>;  // by the template's entity
+
+// Singleton: the snapshots, the templates marked changed, what is parked and the orders of
+// children known, by instance.
 struct TemplateRegistry {
   std::unordered_map<flecs::entity_t, TemplateSnapshot> snapshots;
   std::vector<flecs::entity_t> changed;
   std::unordered_map<flecs::entity_t, ParkedParts> parked;
+  std::unordered_map<flecs::entity_t, KnownOrders> orders;
 };
 
 }  // namespace detail
@@ -101,6 +113,8 @@ using detail::ensureSnapshot;
 using detail::FieldSnapshot;
 using detail::InstanceMap;
 using detail::isInstanceRoot;
+using detail::KnownOrder;
+using detail::KnownOrders;
 using detail::mapInstance;
 using detail::nodeOf;
 using detail::NodeSnapshot;
@@ -537,6 +551,14 @@ std::vector<flecs::entity> anchoredOrder(const std::vector<flecs::entity>& child
   return order;
 }
 
+void setOrder(flecs::entity parent, const std::vector<flecs::entity_t>& order) {
+  if (!parent.has(flecs::OrderedChildren)) {
+    parent.add(flecs::OrderedChildren);
+  }
+  const flecs::world world = parent.world().get_world();
+  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
+}
+
 // Puts the instance's children made from the template's children of `node` in the
 // template's order. In the scene they take the places they hold among the instance's
 // children (children the application added keep theirs); in a template see anchoredOrder().
@@ -571,16 +593,12 @@ bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateC
   if (children == now) {
     return false;
   }
-  if (!parent.has(flecs::OrderedChildren)) {
-    parent.add(flecs::OrderedChildren);
-  }
   std::vector<flecs::entity_t> order;
   order.reserve(children.size());
   for (const flecs::entity child : children) {
     order.push_back(child.id());
   }
-  const flecs::world world = parent.world().get_world();
-  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
+  setOrder(parent, order);
   return true;
 }
 
@@ -779,6 +797,108 @@ void moveTo(flecs::entity entity, flecs::entity parent) {
   entity.child_of(parent);
 }
 
+// Before a switch: remembers where what was added to the instance stands among what it has
+// from the template `original`.
+void rememberOrders(const flecs::world& world, flecs::entity instance, const TemplateSnapshot& original,
+                    const InstanceMap& map) {
+  std::unordered_map<flecs::entity_t, KnownOrder> found;
+  for (const NodeSnapshot& n : original.nodes) {
+    const auto at = map.find(n.node);
+    if (at == map.end() || !at->second.is_alive()) {
+      continue;
+    }
+    KnownOrder order{.templateChildren = n.children, .children = {}};
+    bool added = false;
+    for (const flecs::entity child : childrenOf(at->second)) {
+      order.children.push_back(child.id());
+      added = added || std::ranges::none_of(n.children, [&](flecs::entity_t node) {
+                const auto made = map.find(node);
+                return made != map.end() && made->second == child;
+              });
+    }
+    if (added && order.children.size() > 1) {
+      found.emplace(n.node, std::move(order));
+    }
+  }
+  if (found.empty()) {
+    return;
+  }
+  KnownOrders& orders = registry(world).orders[instance.id()];
+  for (auto& [node, order] : found) {
+    std::vector<KnownOrder>& known = orders[node];
+    std::erase_if(known, [&](const KnownOrder& k) { return k.templateChildren == order.templateChildren; });
+    known.push_back(std::move(order));  // the last one is what was just left
+    if (known.size() > 8) {
+      known.erase(known.begin());
+    }
+  }
+}
+
+// After a switch: puts what was added to `parent` before what it stood before when the
+// template's entity had the children it has now, or nearly (it was edited meanwhile).
+// `left`: that entity's children in the version just left; none: it is another one's.
+bool recallOrder(const flecs::world& world, flecs::entity instance, flecs::entity parent, const NodeSnapshot& node,
+                 const std::vector<flecs::entity_t>* left, const InstanceMap& map) {
+  const auto& all = registry(world).orders;
+  const auto ofInstance = all.find(instance.id());
+  if (ofInstance == all.end()) {
+    return false;
+  }
+  const auto known = ofInstance->second.find(node.node);
+  if (known == ofInstance->second.end()) {
+    return false;
+  }
+  const KnownOrder* best = nullptr;
+  std::ptrdiff_t bestShared = 0;
+  for (const KnownOrder& k : known->second) {
+    if (k.templateChildren == node.children) {
+      best = &k;
+      break;
+    }
+    if (left != nullptr && k.templateChildren == *left) {
+      continue;
+    }
+    const std::ptrdiff_t shared =
+        std::ranges::count_if(k.templateChildren, [&](flecs::entity_t c) { return std::ranges::contains(node.children, c); });
+    if (shared > bestShared) {
+      best = &k;
+      bestShared = shared;
+    }
+  }
+  if (best == nullptr) {
+    return false;
+  }
+  std::unordered_set<flecs::entity_t> ofTemplate;
+  for (const flecs::entity_t child : node.children) {
+    if (const auto at = map.find(child); at != map.end()) {
+      ofTemplate.insert(at->second.id());
+    }
+  }
+  std::vector<flecs::entity_t> now;
+  for (const flecs::entity child : childrenOf(parent)) {
+    now.push_back(child.id());
+  }
+  std::vector<flecs::entity_t> order = now;
+  std::vector<flecs::entity_t> moving;
+  std::ranges::copy_if(best->children, std::back_inserter(moving), [&](flecs::entity_t child) {
+    return !ofTemplate.contains(child) && std::ranges::contains(now, child);
+  });
+  std::erase_if(order, [&](flecs::entity_t child) { return std::ranges::contains(moving, child); });
+  // The last first, so that what stood behind each is there.
+  for (const flecs::entity_t child : std::views::reverse(moving)) {
+    auto place = order.end();
+    for (auto next = std::ranges::find(best->children, child) + 1; next != best->children.end() && place == order.end(); ++next) {
+      place = std::ranges::find(order, *next);
+    }
+    order.insert(place, child);
+  }
+  if (order == now) {
+    return false;
+  }
+  setOrder(parent, order);
+  return true;
+}
+
 // Takes the instance's entities for `removed` out of sight instead of deleting them.
 void park(const flecs::world& world, flecs::entity instance, const std::vector<flecs::entity_t>& removed,
           const TemplateSnapshot& original, const InstanceMap& map) {
@@ -858,6 +978,11 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
   }
   const std::unordered_set<flecs::entity_t>& nodes = withOld.empty() ? diff.nodes : withOld;
   bool changed = false;
+  const bool keepsOrder = switched != nullptr && instance.has(flecs::Prefab);
+  std::unordered_set<flecs::entity_t> movedInto;  // entities of the instance
+  if (keepsOrder) {
+    rememberOrders(world, instance, *switched->original, map);
+  }
   // Entities that stay but move out of one that goes: not deleted with it.
   if (!diff.removed.empty()) {
     std::unordered_set<flecs::entity_t> going;
@@ -922,6 +1047,7 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
       const auto parent = map.find(n.parent);
       if (parent != map.end() && parent->second.is_alive()) {
         moveTo(entity, parent->second);
+        movedInto.insert(parent->second.id());
         changed = true;
       }
     }
@@ -940,6 +1066,21 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
       continue;
     }
     changed = reorder(at->second, n.children, change.old != nullptr ? change.old->children : n.children, map) || changed;
+    movedInto.erase(at->second.id());
+    if (keepsOrder) {
+      const std::vector<flecs::entity_t>* left = switched->pairs.empty() && change.old != nullptr ? &change.old->children : nullptr;
+      changed = recallOrder(world, instance, at->second, n, left, map) || changed;
+    }
+  }
+  // Entities that came back as they were left (parked), and what was moved out of them
+  // meanwhile with them.
+  if (keepsOrder && !movedInto.empty()) {
+    for (const NodeSnapshot& n : now.nodes) {
+      if (const auto at = map.find(n.node); at != map.end() && movedInto.contains(at->second.id())) {
+        changed = reorder(at->second, n.children, n.children, map) || changed;
+        changed = recallOrder(world, instance, at->second, n, nullptr, map) || changed;
+      }
+    }
   }
   for (const flecs::entity holder : holders) {
     holder.destruct();
@@ -956,8 +1097,8 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
 }
 
 // `instances`: gives the instances of `root`; not `apart`. `switching`: what changed is
-// that other versions of templates are shown inside it.
-bool syncTemplate(const flecs::world& world, flecs::entity root, flecs::entity apart, bool switching,
+// that other versions of templates are shown inside it. `templatesOnly`: not into the scene.
+bool syncTemplate(const flecs::world& world, flecs::entity root, flecs::entity apart, bool switching, bool templatesOnly,
                   const std::function<const std::vector<flecs::entity>&(flecs::entity)>& instances) {
   TemplateRegistry& reg = registry(world);
   TemplateSnapshot now = snapshotOf(root);
@@ -975,7 +1116,7 @@ bool syncTemplate(const flecs::world& world, flecs::entity root, flecs::entity a
   const VersionSwitch inside{.from = root, .original = &before};
   bool changed = false;
   for (const flecs::entity instance : instances(root)) {
-    if (instance != apart && instance.is_alive()) {  // else it went with another template's change
+    if (instance != apart && instance.is_alive() && (!templatesOnly || instance.has(flecs::Prefab))) {  // else it went with another template's change
       changed = applyToInstance(world, root, before, now, diff, instance, switching ? &inside : nullptr) || changed;
     }
   }
@@ -1182,13 +1323,14 @@ void takeOver(flecs::entity base, flecs::entity made) {
 // instance of.
 flecs::entity templateFrom(flecs::entity source, std::string_view name, bool makeInstance, bool variant) {
   const flecs::world world = source.world();
-  const flecs::entity scope = templateScope(world);
+  const flecs::entity scope = detail::scopeForNew(world);
   const std::string text{name};
   if (text.empty() || scope.lookup(text.c_str()).is_valid()) {
     return {};
   }
   detail::syncTemplatesExcept(world, {});  // what is copied is up to date
   detail::instancesInTemplatesChanged(world);
+  const detail::RegularTemplates regular{templateRootOf(source)};  // a template: as it is defined
   Copies copies;
   detail::SubtreeCopy options{.prefab = true, .nameRoot = false, .leaveOut = 0, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
                                 copies.emplace_back(from, to);
@@ -1373,7 +1515,7 @@ void templateChanged(flecs::entity entity) {
 }
 
 namespace {
-bool syncChanged(const flecs::world& world, flecs::entity apart, bool switching);
+bool syncChanged(const flecs::world& world, flecs::entity apart, bool switching, bool templatesOnly = false);
 }  // namespace
 
 bool syncTemplates(const flecs::world& world) {
@@ -1385,7 +1527,7 @@ bool detail::syncTemplatesExcept(const flecs::world& world, flecs::entity apart)
 
 namespace {
 
-bool syncChanged(const flecs::world& world, flecs::entity apart, bool switching) {
+bool syncChanged(const flecs::world& world, flecs::entity apart, bool switching, bool templatesOnly) {
   TemplateRegistry* reg = world.try_get_mut<TemplateRegistry>();
   if (reg == nullptr || reg->changed.empty()) {
     return false;
@@ -1416,7 +1558,7 @@ bool syncChanged(const flecs::world& world, flecs::entity apart, bool switching)
         world.get_mut<TemplateRegistry>().snapshots.erase(id);
         continue;
       }
-      changed = syncTemplate(world, root, apart, switching, instances) || changed;
+      changed = syncTemplate(world, root, apart, switching, templatesOnly, instances) || changed;
     }
   }
   return changed;
@@ -1437,7 +1579,8 @@ bool switchInstance(const flecs::world& world, flecs::entity to, const TemplateS
 
 }  // namespace
 
-bool detail::switchInstances(const flecs::world& world, const std::vector<ShownVersion>& versions, flecs::entity below) {
+bool detail::switchInstances(const flecs::world& world, const std::vector<ShownVersion>& versions, flecs::entity below,
+                             bool templatesOnly) {
   PLUM_ZONE_SCOPED;
   bool changed = syncTemplatesExcept(world, {});
   // What was parked for instances that are gone.
@@ -1452,6 +1595,7 @@ bool detail::switchInstances(const flecs::world& world, const std::vector<ShownV
     }
     return true;
   });
+  std::erase_if(registry(world).orders, [&](const auto& entry) { return !world.is_alive(entry.first); });
   std::vector<flecs::entity_t> roots;
   for (const ShownVersion& version : versions) {
     for (const flecs::entity other : version.others) {
@@ -1474,7 +1618,8 @@ bool detail::switchInstances(const flecs::world& world, const std::vector<ShownV
     for (const flecs::entity from : version.others) {
       std::vector<flecs::entity> instances = found.at(from.id());
       std::erase_if(instances, [&](flecs::entity e) {
-        return !e.is_alive() || !followsShownVersion(e, from) || (below.is_valid() && !isBelow(e));
+        return !e.is_alive() || !followsShownVersion(e, from) || (below.is_valid() && !isBelow(e)) ||
+               (templatesOnly && !e.has(flecs::Prefab));
       });
       if (instances.empty()) {
         continue;
@@ -1508,14 +1653,85 @@ bool detail::switchInstances(const flecs::world& world, const std::vector<ShownV
         changed = switchInstance(world, version.shown, before, now, diff, instance, switched, nodes) || changed;
       }
       // Into the instances of templates in which something was switched, before those are.
-      changed = syncChanged(world, {}, true) || changed;
+      changed = syncChanged(world, {}, true, templatesOnly) || changed;
     }
   }
   return changed;
 }
 
-void detail::moveParked(flecs::entity from, flecs::entity to) {
-  auto& parked = registry(from.world()).parked;
+bool detail::canMake(const flecs::world& world) {
+  const flecs::entity probe = world.entity().set<Part>({});
+  const bool made = probe.has<Part>();
+  probe.destruct();
+  return made;
+}
+
+// What the templates were when the scene last got them.
+struct detail::RegularTemplates::Shown {
+  flecs::world world;
+  std::vector<ShownVersion> versions;
+  std::unordered_map<flecs::entity_t, TemplateSnapshot> snapshots;
+};
+
+detail::RegularTemplates::RegularTemplates(flecs::entity templ) {
+  if (holdsGroupVersions(templ)) {
+    begin(templ.world().get_world());
+  }
+}
+detail::RegularTemplates::RegularTemplates(const flecs::world& world) {
+  if (std::ranges::any_of(allTemplatesOf(world), holdsGroupVersions)) {
+    begin(world.get_world());
+  }
+}
+
+void detail::RegularTemplates::begin(const flecs::world& world) {
+  if (!canMake(world) || !holdGroups(world, true)) {
+    return;
+  }
+  syncTemplatesExcept(world, {});
+  shown_ = std::make_unique<Shown>(Shown{.world = world, .versions = versionsShown(world), .snapshots = registry(world).snapshots});
+  std::vector<ShownVersion> regular;
+  for (const ShownVersion& version : shown_->versions) {
+    regular.push_back({.shown = version.others.front(), .others = {version.shown}});
+  }
+  switchInstances(world, regular, {}, true);
+}
+
+detail::RegularTemplates::~RegularTemplates() {
+  if (shown_ == nullptr) {
+    return;
+  }
+  const flecs::world& world = shown_->world;
+  switchInstances(world, shown_->versions, {}, true);
+  // The scene saw nothing of this, so where a template is not exactly as it was (it was
+  // changed meanwhile), the difference is still to come.
+  TemplateRegistry& reg = registry(world);
+  for (auto& [id, before] : shown_->snapshots) {
+    if (const auto now = reg.snapshots.find(id); now != reg.snapshots.end() && world.is_alive(id) && now->second != before) {
+      now->second = std::move(before);
+      templateChanged(world.entity(id));
+    }
+  }
+  holdGroups(world, false);
+  syncTemplatesExcept(world, {});
+}
+
+void detail::moveParked(flecs::entity from, flecs::entity to, const std::function<flecs::entity(flecs::entity)>& target) {
+  const flecs::world world = from.world();
+  auto& orders = registry(world).orders;
+  orders.erase(to.id());
+  if (auto moved = orders.extract(from.id()); !moved.empty()) {
+    for (auto& [node, known] : moved.mapped()) {
+      for (KnownOrder& order : known) {
+        for (flecs::entity_t& child : order.children) {
+          child = target(world.entity(child)).id();
+        }
+      }
+    }
+    moved.key() = to.id();
+    orders.insert(std::move(moved));
+  }
+  auto& parked = registry(world).parked;
   if (auto moved = parked.extract(from.id()); !moved.empty()) {
     if (const auto old = parked.find(to.id()); old != parked.end()) {
       for (const auto& [node, part] : old->second) {

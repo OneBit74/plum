@@ -56,6 +56,10 @@ struct TemplateSave {
   /// Saved: comments that stand beside something the template no longer has. They stay in the
   /// file; whether they still say something is for a person to see.
   std::vector<std::string> commentsLeft{};
+  /// Saved: the folder that was made for the template's group. The program does not know it
+  /// yet: it has to define it (defineTemplates(world, folder, group)), or the file is not
+  /// read in the next run. Empty: none was made.
+  std::string newFolder{};
 };
 
 struct SaveOptions {
@@ -77,7 +81,10 @@ void watchTemplates(const flecs::world& world, const TemplateFolder& folder, Tem
 
 /// Writes `templ` to the file it came from, if it was changed since; a template without a
 /// file gets one in the first watched folder ("GalleryCard": gallery_card.plum), which the
-/// next build compiles in. Only the parts of the text that changed are replaced: comments
+/// next build compiles in. That of a template group (template_groups.hpp) goes into the
+/// group's folder; a group without one gets one beside the first ("templates_fantasy"; see
+/// TemplateSave::newFolder), which is watched from then on. Templates in it are written as
+/// the regular ones, whatever a group shows. Only the parts of the text that changed are replaced: comments
 /// and formatting stay. The result is read again before it is written; where the changes
 /// cannot be placed in the text, the file is written anew. It refuses when something would be
 /// lost (see SaveOptions). Outside event handlers.

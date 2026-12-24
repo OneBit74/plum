@@ -1095,7 +1095,7 @@ std::optional<std::string> detail::textOfFile(flecs::entity templ, std::string_v
   if (!made) {
     return std::nullopt;
   }
-  std::string written = writeTemplateAs(*made, templ.name().c_str());
+  std::string written = writeTemplate(*made).text;
   dropTemplate(*made);
   return written;
 }

@@ -61,7 +61,8 @@ class Matcher {
   /// apart, and entities both have from there belong together.
   void ofVersions() {
     for (const flecs::entity version : {existing_, made_}) {
-      for (flecs::entity base = baseOf(version); base.is_valid(); base = baseOf(base)) {
+      // By the entity: one the Inspector deleted is no template (baseOf()) any more.
+      for (flecs::entity base = detail::nodeOf(version); base.is_valid() && base.has<Template>(); base = baseOf(base)) {
         baseNodes_.merge(detail::nodesOf(base));
       }
     }
@@ -252,7 +253,7 @@ class Updater {
     for (const flecs::entity entity : entities) {
       if (const flecs::entity to = target(entity); to != entity) {
         copyComponents(entity, to);
-        detail::moveParked(entity, to);
+        detail::moveParked(entity, to, [this](flecs::entity e) { return target(e); });
       }
     }
     std::vector<std::vector<flecs::entity>> wanted(entities.size());

@@ -11,7 +11,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/templates.hpp"
 #include "template_source.hpp"
-#include "template_versions.hpp"
+#include "templates_detail.hpp"
 
 namespace plum::detail {
 namespace {
@@ -553,14 +553,6 @@ class Merger {
   std::vector<std::string> lost_;
   std::vector<std::string> left_;
 };
-
-// Not inside an event handler, where a new entity has no components yet.
-bool canMake(const flecs::world& world) {
-  const flecs::entity probe = world.entity().set<Part>({});
-  const bool made = probe.has<Part>();
-  probe.destruct();
-  return made;
-}
 
 }  // namespace
 

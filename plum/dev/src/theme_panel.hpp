@@ -19,7 +19,8 @@
 namespace plum::dev {
 
 /// A theme as the C++ that adds it: what differs from the closer of dark() and light().
-[[nodiscard]] std::string themeCode(std::string_view name, const Theme& theme);
+/// `groups`: the template groups it enables (a theme without a name has none).
+[[nodiscard]] std::string themeCode(std::string_view name, const Theme& theme, const std::vector<std::string>& groups = {});
 
 class ThemePanel {
  public:
@@ -70,6 +71,10 @@ class ThemePanel {
   void nameTo(const std::string& name);
   [[nodiscard]] std::string freeName(const std::string& base) const;
   void say(const std::string& text);
+  void refreshGroups(const std::string& current);
+  void enableGroup(const std::string& group, bool enabled);
+  // Of the shown theme.
+  [[nodiscard]] std::vector<std::string> groupsOfShown() const;
 
   flecs::world app_;
   UndoStack& history_;
@@ -81,6 +86,10 @@ class ThemePanel {
   flecs::entity status_;
   std::vector<ColorRow> colors_;
   std::vector<SizeRow> sizes_;
+  flecs::entity groupsTitle_;
+  flecs::entity groupList_;            // the application's template groups, a Checkbox each
+  std::vector<std::string> groupNames_;  // as listed there
+  std::vector<flecs::entity> groupBoxes_;
   // What is shown now.
   std::optional<Theme> shown_;
   std::vector<std::string> shownNames_;

@@ -3,8 +3,7 @@
 // a group and for the Inspector.
 #pragma once
 
-#include <optional>
-#include <string>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -18,13 +17,34 @@ struct ExactTemplate {};
 
 /// The regular templates, then those in groups.
 [[nodiscard]] std::vector<flecs::entity> allTemplatesOf(const flecs::world& world);
-/// Whether `templ` has instances of a group's templates in it or is a variant of one, because
-/// they are shown: what it says of them is not what its file has to say.
+/// Whether something in `templ` is as a group's template has it, directly or through other
+/// templates, because that is shown: not what its file has to say.
 [[nodiscard]] bool holdsGroupVersions(flecs::entity templ);
+/// usesTemplate() for any version of `other`: what `templ` uses while another one is shown.
+/// The versions of one template do not use each other.
+[[nodiscard]] bool usesAnyVersion(flecs::entity templ, flecs::entity other);
 
-/// The text writeTemplate() would give if `templ` were made from the file `text`; nullopt
-/// when it cannot be. Makes and drops a template: not from event handlers.
-[[nodiscard]] std::optional<std::string> textOfFile(flecs::entity templ, std::string_view text);
+/// While it lives, templates are as they are without any group shown: their definitions, to
+/// be written or copied. Entities that the shown versions lack are back, the same ones. The
+/// scene does not take part. Nothing to do when `templ` (or any template of `world`) holds
+/// none of a group's versions, or inside another one. Not from event handlers: does nothing.
+class RegularTemplates {
+ public:
+  explicit RegularTemplates(flecs::entity templ);
+  explicit RegularTemplates(const flecs::world& world);
+  ~RegularTemplates();
+  RegularTemplates(const RegularTemplates&) = delete;
+  RegularTemplates& operator=(const RegularTemplates&) = delete;
+
+ private:
+  struct Shown;
+  void begin(const flecs::world& world);
+  std::unique_ptr<Shown> shown_;
+};
+
+/// New or removed templates or groups, or instances in templates: which versions are shown is
+/// looked at with the next sync.
+void instancesInTemplatesChanged(const flecs::world& world);
 
 /// While it lives, new templates (makeTemplate(), files) go into `group`, if that is valid.
 class IntoTemplateGroup {

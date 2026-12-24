@@ -22,6 +22,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree.hpp"
@@ -128,6 +129,7 @@ class Presence final : public UndoCommand {
     placeAt(entity_, holder_, 0);
     markLayoutDirty(parent_);
     templateChanged(parent_);
+    lookAtGroups();
   }
   void bringBack() {
     if (!entity_.is_alive() || !parent_.is_alive()) {
@@ -148,9 +150,15 @@ class Presence final : public UndoCommand {
     }
     markLayoutDirty(entity_);
     templateChanged(parent_);
+    lookAtGroups();
   }
 
  private:
+  void lookAtGroups() const {
+    if (entity_.has<TemplateGroup>()) {
+      detail::instancesInTemplatesChanged(entity_.world());
+    }
+  }
   flecs::entity entity_;
   flecs::entity parent_;
   int index_;
@@ -347,6 +355,46 @@ class Rename final : public UndoCommand {
   std::string after_;
 };
 
+class GroupRename final : public UndoCommand {
+ public:
+  GroupRename(flecs::entity group, std::string before, std::string after)
+      : group_(group), before_(std::move(before)), after_(std::move(after)) {}
+  void undo() override { (void)renameTemplateGroup(group_, before_); }
+  void redo() override { (void)renameTemplateGroup(group_, after_); }
+
+ private:
+  flecs::entity group_;
+  std::string before_;
+  std::string after_;
+};
+
+// What a group is set to. Consecutive changes of its priority merge.
+class GroupChange final : public UndoCommand {
+ public:
+  GroupChange(flecs::entity group, TemplateGroup before, TemplateGroup after)
+      : group_(group), before_(before), after_(after) {}
+  void undo() override { put(before_); }
+  void redo() override { put(after_); }
+  bool absorb(UndoCommand& next) override {
+    const auto* same = dynamic_cast<GroupChange*>(&next);
+    if (same == nullptr || same->group_ != group_ || same->before_.enabled != same->after_.enabled ||
+        before_.enabled != after_.enabled) {
+      return false;
+    }
+    after_ = same->after_;
+    return true;
+  }
+
+ private:
+  void put(const TemplateGroup& to) const {
+    enableTemplateGroup(group_, to.enabled);
+    setTemplateGroupPriority(group_, to.priority);
+  }
+  flecs::entity group_;
+  TemplateGroup before_;
+  TemplateGroup after_;
+};
+
 // An instance's field given back to the template.
 class Revert final : public UndoCommand {
  public:
@@ -497,6 +545,13 @@ std::string templateNameFor(flecs::entity entity) {
   return name.empty() ? "Template" : name;
 }
 
+// Letters, digits and _: what a path and a file's name can hold.
+bool isPlainName(const std::string& name) {
+  return !name.empty() && std::ranges::all_of(name, [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+  }) && std::isdigit(static_cast<unsigned char>(name.front())) == 0;
+}
+
 std::string freeTemplateName(const flecs::world& world, const std::string& name) {
   const flecs::entity scope = templateScope(world);
   return freeName(name, [&](const std::string& n) { return scope.lookup(n.c_str()).is_valid(); });
@@ -570,7 +625,9 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
     flecs::world app = selected.world();
     const flecs::entity inside = templateHolding(selected);
     for (const flecs::entity templ : templatesOf(app)) {
-      const bool fits = !inside.is_valid() || !usesTemplate(templ, inside);
+      // Nor into another version of itself.
+      const bool fits = !inside.is_valid() || (!usesTemplate(templ, inside) && !detail::usesAnyVersion(templ, inside) &&
+                                               (!templateGroupOf(inside).is_valid() || templ.name() != inside.name()));
       templates.push_back({.label = templ.name().c_str(), .enabled = fits});
     }
   }
@@ -809,11 +866,7 @@ flecs::entity StructureEditor::variant(flecs::entity entity) {
 
 bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
   const std::string before = templ.is_valid() && templ.is_alive() ? templ.name().c_str() : "";
-  // What a path and a file's name can hold.
-  const bool plain = !name.empty() && std::ranges::all_of(name, [](char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-  }) && std::isdigit(static_cast<unsigned char>(name.front())) == 0;
-  if (!plain || !renameTemplate(templ, name)) {
+  if (!isPlainName(name) || !renameTemplate(templ, name)) {
     return false;
   }
   ++writes_;
@@ -821,10 +874,78 @@ bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
   return true;
 }
 
+flecs::entity StructureEditor::addGroup(const flecs::world& app) {
+  const flecs::entity made =
+      makeTemplateGroup(app, freeName("Group", [&](const std::string& n) { return findTemplateGroup(app, n).is_valid(); }));
+  if (made.is_valid()) {
+    ++writes_;
+    history_.push("Add template group",
+                  counted<Presence>(writes_, made, made.parent(), indexIn(made.parent(), made), true));
+  }
+  return made;
+}
+
+bool StructureEditor::enableGroup(flecs::entity group, bool enabled) {
+  const TemplateGroup before = group.get<TemplateGroup>();
+  if (before.enabled == enabled) {
+    return false;
+  }
+  history_.perform((enabled ? "Enable group " : "Disable group ") + std::string{group.name().c_str()},
+                   counted<GroupChange>(writes_, group, before, TemplateGroup{before.priority, enabled}));
+  return true;
+}
+
+bool StructureEditor::setGroupPriority(flecs::entity group, int priority) {
+  const TemplateGroup before = group.get<TemplateGroup>();
+  if (before.priority == priority) {
+    return false;
+  }
+  setTemplateGroupPriority(group, priority);
+  ++writes_;
+  history_.push("Change priority of group " + std::string{group.name().c_str()},
+                counted<GroupChange>(writes_, group, before, TemplateGroup{priority, before.enabled}), true);
+  return true;
+}
+
+bool StructureEditor::renameGroup(flecs::entity group, const std::string& name) {
+  const std::string before = group.name().c_str();
+  // As for templates: it becomes part of a folder's name.
+  if (!isPlainName(name) || !renameTemplateGroup(group, name)) {
+    return false;
+  }
+  ++writes_;
+  history_.push("Rename group " + before, counted<GroupRename>(writes_, group, before, name));
+  return true;
+}
+
+flecs::entity StructureEditor::addVersion(flecs::entity group, flecs::entity templ, bool copy) {
+  const std::string name = templ.name().c_str();
+  const flecs::entity regular = findTemplate(templ.world(), name);
+  if (!regular.is_valid() || findGroupTemplate(group, name).is_valid()) {
+    return {};
+  }
+  flecs::entity made;
+  if (copy) {
+    const detail::IntoTemplateGroup into{group};
+    made = makeTemplateFrom(templ, name);
+  } else {
+    made = makeGroupVariant(group, regular);
+  }
+  if (made.is_valid()) {
+    ++writes_;
+    history_.push("Add " + std::string{group.name().c_str()} + " / " + name,
+                  counted<Presence>(writes_, made, group, indexIn(group, made), true));
+  }
+  return made;
+}
+
 flecs::entity StructureEditor::userOf(flecs::entity templ) {
   flecs::world app = templ.world();
+  if (templateGroupOf(templ).is_valid() && findTemplate(app, templ.name().c_str()).is_valid()) {
+    return {};
+  }
   for (const flecs::entity other : detail::allTemplatesOf(app)) {
-    if (other != templ && usesTemplate(other, templ)) {
+    if (other != templ && (usesTemplate(other, templ) || detail::usesAnyVersion(other, templ))) {
       return other;
     }
   }
