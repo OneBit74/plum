@@ -30,7 +30,7 @@ float sliderValueAt(const Slider& slider, float x, float width) {
 }
 
 void onSliderKey(flecs::entity slider, KeyInput& input) {
-  if (!adjusts(input.event)) {
+  if (!adjusts(input.event) || !slider.has<Slider>()) {
     return;
   }
   const Slider& s = slider.get<Slider>();
@@ -113,7 +113,7 @@ void setUpSlider(flecs::entity slider) {
   styleCorners(knob, ThemeRadius::Round);
   knob.observe<DragMove>([slider](DragMove& move) {
     const LayoutRect* rect = slider.try_get<LayoutRect>();
-    if (rect != nullptr) {
+    if (rect != nullptr && slider.has<Slider>()) {
       setSliderValue(slider, sliderValueAt(slider.get<Slider>(), move.position.x, rect->size.x));
     }
   });
@@ -121,7 +121,7 @@ void setUpSlider(flecs::entity slider) {
   slider.observe<Click>([slider](Click& click) {
     const LayoutRect* rect = slider.try_get<LayoutRect>();
     const std::optional<glm::vec2> local = toLocal(slider, click.position);
-    if (rect == nullptr || !local) {
+    if (rect == nullptr || !local || !slider.has<Slider>()) {
       return;
     }
     setSliderValue(slider, sliderValueAt(slider.get<Slider>(), local->x, rect->size.x));

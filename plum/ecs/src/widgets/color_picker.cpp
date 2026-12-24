@@ -67,7 +67,7 @@ glm::vec3 hsvKeepingHue(glm::vec3 rgb, glm::vec3 previous) {
 void onPartKey(flecs::entity self, KeyInput& input) {
   const ColorPartOf at = self.get<ColorPartOf>();
   const bool field = at.part == ColorPart::Field;
-  if (!adjusts(input.event)) {
+  if (!adjusts(input.event) || widgetOf<ColorPicker>(at.picker) == nullptr) {
     return;
   }
   glm::vec2 value = colorPartValue(at.picker, at.part);
@@ -102,8 +102,10 @@ void makeAdjustablePart(flecs::entity part, flecs::entity picker, ColorPart whic
   makeAdjustable(part);
   part.set<ColorPartOf>({picker, which});
   part.observe<PointerHeld>([picker, which](PointerHeld& held) {
-    const float size = picker.get<ColorPicker>().size;
-    setColorPartValue(picker, which, {held.local.x / size, 1.0F - (held.local.y / size)});
+    if (const ColorPicker* options = widgetOf<ColorPicker>(picker); options != nullptr) {
+      const float size = options->size;
+      setColorPartValue(picker, which, {held.local.x / size, 1.0F - (held.local.y / size)});
+    }
   });
   part.observe<KeyInput>([part](KeyInput& input) { onPartKey(part, input); });
 }
@@ -193,6 +195,9 @@ void makeSwatchAndHex(flecs::entity picker, ColorPickerState& state, const DrawO
 
 // The hex entry's text, when it is a color.
 void applyHex(flecs::entity picker) {
+  if (widgetOf<ColorPicker>(picker) == nullptr) {
+    return;
+  }
   const ColorPicker& now = picker.get<ColorPicker>();
   const ColorPickerState& state = picker.get<ColorPickerState>();
   if (const std::optional<glm::vec4> parsed = colorFromHex(state.hex.get<TextField>().text)) {

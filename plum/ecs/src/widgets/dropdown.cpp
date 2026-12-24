@@ -125,6 +125,9 @@ void setOpen(flecs::entity dropdown, bool open) {
 
 // Type-to-search: letters typed within a second of each other form a prefix.
 void onDropdownText(flecs::entity dropdown, TextInput& input) {
+  if (!dropdown.has<Dropdown>()) {
+    return;
+  }
   const Dropdown& d = dropdown.get<Dropdown>();
   DropdownState& state = dropdown.ensure<DropdownState>();
   const double now = steadySeconds();
@@ -153,7 +156,7 @@ void onDropdownText(flecs::entity dropdown, TextInput& input) {
 }
 
 void onDropdownKey(flecs::entity dropdown, KeyInput& input) {
-  if (input.event.action == KeyAction::Release) {
+  if (input.event.action == KeyAction::Release || !dropdown.has<Dropdown>()) {
     return;
   }
   const Dropdown& now = dropdown.get<Dropdown>();
@@ -243,11 +246,15 @@ void setUpDropdown(flecs::entity dropdown) {
   dropdown.ensure<DropdownState>().label = label;
   setDropdownText(dropdown);
 
-  onClick(dropdown, [dropdown](flecs::entity) { setOpen(dropdown, !dropdown.get<DropdownState>().open); });
+  onClick(dropdown, [dropdown](flecs::entity) {
+    if (dropdown.has<Dropdown>()) {
+      setOpen(dropdown, !dropdown.get<DropdownState>().open);
+    }
+  });
   dropdown.observe<TextInput>([dropdown](TextInput& input) { onDropdownText(dropdown, input); });
   dropdown.observe<KeyInput>([dropdown](KeyInput& input) { onDropdownKey(dropdown, input); });
   dropdown.observe<FocusLost>([dropdown] {
-    if (dropdown.get<DropdownState>().open) {
+    if (dropdown.has<Dropdown>() && dropdown.get<DropdownState>().open) {
       setOpen(dropdown, false);  // clicked or tabbed elsewhere
     }
   });
@@ -285,6 +292,9 @@ flecs::entity createPopup(flecs::entity dropdown) {
     const flecs::entity row =
         makeMenuRow(popup, d.options[static_cast<std::size_t>(i)], isChosen(d, i), style).set<DropdownOption>({i});
     onClick(row, [dropdown, i](flecs::entity) {
+      if (widgetOf<Dropdown>(dropdown) == nullptr) {
+        return;  // the list goes in the next update
+      }
       if (dropdown.get<Dropdown>().multiple) {
         choose(dropdown, i);  // toggle; the list stays open
         dropdown.ensure<DropdownState>().highlighted = i;
@@ -370,6 +380,22 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
 }  // namespace
 
 namespace detail {
+
+void closeOrphanedLists(const flecs::world& world) {
+  std::vector<std::pair<flecs::entity, flecs::entity>> orphans;  // and their owners
+  world.each([&](flecs::entity e, const DropdownPopup& popup) {
+    if (widgetOf<Dropdown>(popup.owner) == nullptr) {
+      orphans.emplace_back(e, popup.owner);
+    }
+  });
+  for (const auto& [popup, owner] : orphans) {
+    popup.destruct();
+    if (DropdownState* state = alive(owner) ? owner.try_get_mut<DropdownState>() : nullptr; state != nullptr) {
+      state->open = false;  // not open again if it is made a dropdown again
+      state->popup = flecs::entity{};
+    }
+  }
+}
 
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer) {
   setDropdownText(dropdown);

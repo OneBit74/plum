@@ -105,7 +105,7 @@ void resetShares(flecs::entity split, flecs::entity divider) {
 }
 
 void onDividerKey(flecs::entity split, flecs::entity divider, KeyInput& input) {
-  if (!adjusts(input.event)) {
+  if (!adjusts(input.event) || widgetOf<SplitPane>(split) == nullptr) {
     return;
   }
   float travel = 0.0F;
@@ -160,6 +160,9 @@ flecs::entity makeDivider(flecs::entity split) {
       .set<Themed>({.box = ThemeColor::Border, .interactive = true});
   divider.set<DividerDrag>({});
   divider.observe<PointerHeld>([split, divider](PointerHeld& held) {
+    if (widgetOf<SplitPane>(split) == nullptr) {
+      return;
+    }
     const std::optional<glm::vec2> sizes = sizesBeside(split, divider);
     if (!sizes) {
       return;

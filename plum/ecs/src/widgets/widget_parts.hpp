@@ -206,7 +206,10 @@ const Item* itemAt(const std::vector<Item>& items, int index) {
   return index >= 0 && index < static_cast<int>(items.size()) ? &items[static_cast<std::size_t>(index)] : nullptr;
 }
 
-// The component of the widget a part belongs to (null: it is gone).
+// The component of the widget a part belongs to (null: it is gone). The handlers of a widget
+// and of its parts ask first: they stay when the component is removed from an entity that
+// lives on (by the Inspector, a template update), and get() without it aborts while ensure()
+// would bring it back.
 template <typename Widget>
 const Widget* widgetOf(flecs::entity owner) {
   return owner.is_valid() && owner.is_alive() ? owner.try_get<Widget>() : nullptr;
@@ -241,6 +244,8 @@ struct DropdownRows {
 };
 void setUpDropdown(flecs::entity dropdown);
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
+// Closes the lists whose dropdown was deleted or is none any more, before the dropdowns update.
+void closeOrphanedLists(const flecs::world& world);
 
 // color_picker.cpp
 // On the parts of a picker that are adjusted: which one it is.
@@ -381,6 +386,8 @@ struct ContextMenuReady {};
 // The item a row of an open menu shows (null when the menu no longer has it).
 const MenuItem* menuItemOf(flecs::entity row);
 void setUpContextMenu(flecs::entity menu);
+// Closes the menus whose owner was deleted or is no menu any more, before the menus update.
+void closeOrphanedMenus(const flecs::world& world);
 void updateContextMenu(flecs::entity menu, const IRenderer& renderer);
 
 // tooltip.cpp: the tooltip shown now (a world singleton).

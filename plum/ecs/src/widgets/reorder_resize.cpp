@@ -58,6 +58,9 @@ void setUpHandle(flecs::entity handle) {
   }
   handle.set<Draggable>({.threshold = 0.0F}).add<Floating>().add<HandleReady>();
   handle.observe<DragMove>([handle](DragMove& move) {
+    if (!handle.has<ResizeHandle>()) {
+      return;
+    }
     const ResizeHandle& resize = handle.get<ResizeHandle>();
     const flecs::entity target = handleTarget(handle, resize);
     if (!alive(target)) {

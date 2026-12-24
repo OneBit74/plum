@@ -3387,6 +3387,10 @@ field's caret as readers are told it, and a list that scrolls as a reader asks.
 layout (`UiSystem` does both): it sets new widgets up (their parts, components and observers), places their parts
 and lays out dropdown popups.
 
+A widget may be deleted at any time, also while its list or menu is open: that closes in the
+next update. Removing only its component (`entity.remove<Dropdown>()`) closes it too and ends
+what it does; its parts stay, without effect, and work again when the component is added back.
+
 #### Building blocks: `makeWindow`, `makeLabel`, `makeButton`
 
 Functions that create configured entities and return them, to set more on:

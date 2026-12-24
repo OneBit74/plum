@@ -137,16 +137,7 @@ void updateWidgets(const flecs::world& world, const IRenderer& renderer) {
   const auto none = [](flecs::entity) {};
   forEachWidget<ResizeHandle, HandleReady>(world, setUpHandle, none);  // placed below
   forEachWidget<Slider, SliderReady>(world, setUpSlider, none);        // placed below
-  // Popups whose dropdown was deleted.
-  std::vector<flecs::entity> orphans;
-  world.each([&](flecs::entity e, const DropdownPopup& popup) {
-    if (!alive(popup.owner)) {
-      orphans.push_back(e);
-    }
-  });
-  for (const flecs::entity e : orphans) {
-    e.destruct();
-  }
+  closeOrphanedLists(world);
   forEachWidget<ColorPicker, ColorPickerReady>(world, setUpColorPicker, updateColorPicker);
   forEachWidget<Dropdown, DropdownReady>(world, setUpDropdown,
                                          [&](flecs::entity e) { updateDropdown(e, renderer); });
@@ -161,6 +152,7 @@ void updateWidgets(const flecs::world& world, const IRenderer& renderer) {
   forEachWidget<DockSpace, DockSpaceReady>(world, setUpDockSpace, updateDockSpace);  // before its splits
   forEachWidget<SplitPane, SplitPaneReady>(world, setUpSplitPane, updateSplitPane);
   forEachWidget<MenuBar, MenuBarReady>(world, setUpMenuBar, updateMenuBar);  // before its titles' menus
+  closeOrphanedMenus(world);
   forEachWidget<ContextMenu, ContextMenuReady>(world, setUpContextMenu,
                                                [&](flecs::entity e) { updateContextMenu(e, renderer); });
   updateTooltips(world, renderer);

@@ -69,6 +69,9 @@ void setRoles(flecs::entity e, ThemeColor box, std::optional<ThemeColor> border)
 template <typename Choice>
 void observeToggle(flecs::entity e, bool Choice::*state) {
   onClick(e, [state](flecs::entity self) {
+    if (!self.has<Choice>()) {
+      return;
+    }
     Choice& choice = self.ensure<Choice>();
     choice.*state = !(choice.*state);
     self.modified<Choice>();
@@ -164,6 +167,9 @@ void updateToggle(flecs::entity e) {
 namespace {
 
 void selectRadio(flecs::entity group, int index) {
+  if (widgetOf<RadioGroup>(group) == nullptr) {
+    return;
+  }
   RadioGroup& g = group.ensure<RadioGroup>();
   if (g.selected == index) {
     return;
@@ -210,20 +216,27 @@ void buildRadioRows(flecs::entity group) {
     onClick(row, [](flecs::entity self) { selectRadio(self.parent(), self.get<RadioOption>().index); });
     // Arrow keys choose the next or previous option (wrapping) and take focus along.
     row.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
-      if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{}) {
+      const RadioGroup* group = widgetOf<RadioGroup>(self.parent());
+      if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{} || group == nullptr ||
+          group->options.empty()) {
         return;
       }
       int step = 0;
       switch (input.event.key) {
         case Key::Down:
-        case Key::Right: step = 1; break;
+        case Key::Right:
+          step = 1;
+          break;
         case Key::Up:
-        case Key::Left: step = -1; break;
-        default: return;
+        case Key::Left:
+          step = -1;
+          break;
+        default:
+          return;
       }
       input.handled = true;
       const flecs::entity owner = self.parent();
-      const int count = static_cast<int>(owner.get<RadioGroup>().options.size());
+      const int count = static_cast<int>(group->options.size());
       const int target = (self.get<RadioOption>().index + step + count) % count;
       selectRadio(owner, target);
       owner.children([&](flecs::entity other) {
