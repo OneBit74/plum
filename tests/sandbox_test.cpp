@@ -80,7 +80,7 @@ class SandboxTest : public ::testing::Test {
     ui->setFileDialogs(&dialogs);
     ui->setSettings(&settings, "window/main");
     scene.emplace(world, *ui,
-                  sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(), .settings = &settings, .access = &access, .clipboard = &clipboard, .renderer = &renderer});
+                  sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(), .settings = &settings, .access = &access, .clipboard = &clipboard, .renderer = &renderer, .address = &address});
     window.pointerState.inside = true;
     frames(4);
   }
@@ -239,6 +239,7 @@ class SandboxTest : public ::testing::Test {
   std::optional<fruit::Injector<IFontCache, IImageCache>> caches;
   FakeFileDialogs dialogs;
   FakeClipboard clipboard;
+  FakePageAddress address;
   FakeAccess access;
   FakeWindow window{{.title = "sandbox", .width = 1280, .height = 720}, 1.0F};
   SettingsStore settings;
@@ -568,6 +569,20 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   const glm::vec2 page = at("GalleryTabs", {1.0F, 1.0F});
   EXPECT_LE(end.x, page.x);
   EXPECT_LE(end.y, page.y);
+}
+
+TEST_F(SandboxTest, TheAddressHasTheGallerysPage) {
+  galleryPage(3, "Text");
+  EXPECT_EQ(address.fragment(), "Text");
+  const std::size_t visited = address.history.size();
+  address.goBack();
+  expectReport("gallery at Shapes$");
+  frame();
+  EXPECT_EQ(address.history.size(), visited - 1) << "going back is no new entry";
+  // Someone's link to what is not there.
+  address.changed("../../etc");
+  frame();
+  EXPECT_EQ(address.fragment(), "Shapes");
 }
 
 TEST_F(SandboxTest, CodeIsCopiedAndColoredWhileTyping) {

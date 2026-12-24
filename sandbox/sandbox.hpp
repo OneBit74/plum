@@ -124,6 +124,10 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store);
 void updateMirror(const flecs::world& world);
 flecs::entity buildWidgets(flecs::entity root);
 flecs::entity buildGallery(flecs::entity root);
+/// Selects the Gallery's page of this name, if there is one (it may be closed or torn off).
+void showGalleryPage(const flecs::world& world, const std::string& name);
+/// Called with a page's name when the user went to it.
+extern std::function<void(const std::string&)> whenGalleryPageShows;
 // files_window.cpp, which uses the UiSystem's file dialogs: opened from the Settings window (after the event that asked for it).
 void openFiles(flecs::entity root);
 // menu_bar.cpp: the program's menus, in the system's menu bar on a Mac and across the top of the

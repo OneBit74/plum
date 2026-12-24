@@ -1007,6 +1007,34 @@ if (results.every((r) => r.startsWith('PASS'))) {
       await evaluated('delete navigator.clipboard; 0');
     }
   });
+  await step('the address has the page shown, and Back returns to the one before', async () => {
+    const evaluated = async (expression) =>
+        (await send('Runtime.evaluate', {expression, returnByValue: true})).result?.result?.value;
+    const addressIs = async (wanted) => {
+      const hash = await evaluated('location.hash');
+      if (hash !== wanted) {
+        throw new Error(`the address has ${hash}, not ${wanted}`);
+      }
+    };
+    await click(GalleryTabs.x - (GalleryTabs.w / 2) + 25, GalleryTabs.y - (GalleryTabs.h / 2) + 12);
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: gallery Drag & drop$/, 'the second page');
+    await addressIs('#Drag%20%26%20drop');
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: gallery Shapes$/, 'the third page');
+    await addressIs('#Shapes');
+    lines.length = 0;
+    await evaluated('history.back(); 0');
+    await expectLine(/sandbox: gallery at Drag & drop$/, 'Back');
+    await expectElement('[role=tab][aria-label="Drag & drop"][aria-selected="true"]', 'the tab before', 10000);
+    await evaluated('history.forward(); 0');
+    await expectLine(/sandbox: gallery at Shapes$/, 'Forward');
+    // Edited by the user; what is no valid address changes nothing.
+    await evaluated('location.hash = "#%E0%A4%A"; 0');
+    await frames();
+    await evaluated('location.hash = "#Text"; 0');
+    await expectLine(/sandbox: gallery at Text$/, 'an edited address');
+  });
   await step('a middle click on a closable tab closes it', async () => {
     // The first tab of the Gallery's vertical bar.
     const at = [GalleryTabs.x - (GalleryTabs.w / 2) + 25, GalleryTabs.y - (GalleryTabs.h / 2) + 12];
@@ -1155,10 +1183,13 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('ArrowRight', 'ArrowRight', 39, '');
     await expectLine(/sandbox: detail High$/, 'detail');
     await pause(2000);  // changes are written up to a second later
+    await send('Runtime.evaluate', {expression: 'location.hash = "#Paths"; 0'});
+    await frames();
     lines.length = 0;
     await send('Page.reload');
     await expectLine(/sandbox: settings now: sound off, vsync on, detail High/, 'the saved settings', 60000);
     await expectElement('[role=tab][aria-label="Tree"][aria-selected="true"]', 'the saved tab', 30000);
+    await expectElement('[role=tab][aria-label="Paths"][aria-selected="true"]', 'the address\'s page', 10000);
   });
 }
 

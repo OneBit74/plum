@@ -18,6 +18,7 @@
 
 #include "plum/accessibility/accessibility.hpp"
 #include "plum/platform/clipboard.hpp"
+#include "plum/platform/page_address.hpp"
 #include "plum/platform/window.hpp"
 
 namespace plum::testing_support {
@@ -28,6 +29,27 @@ class FakeClipboard final : public plum::IClipboard {
   [[nodiscard]] std::string clipboardText() const override { return text; }
   void setClipboardText(std::string_view copied) override { text = copied; }
   std::string text;
+};
+
+// A page's address the test changes as the browser's Back button would.
+class FakePageAddress final : public plum::IPageAddress {
+ public:
+  [[nodiscard]] std::string fragment() const override { return history.back(); }
+  void go(std::string_view fragment) override {
+    if (fragment != history.back()) {
+      history.emplace_back(fragment);
+    }
+  }
+  void replace(std::string_view fragment) override { history.back() = fragment; }
+  void onChange(std::function<void(const std::string&)> handler) override { changed = std::move(handler); }
+  void goBack() {
+    history.pop_back();
+    if (changed) {
+      changed(history.back());
+    }
+  }
+  std::vector<std::string> history{""};
+  std::function<void(const std::string&)> changed;
 };
 
 // A window whose input and size the test sets, on a screen with `contentScale` physical

@@ -32,6 +32,7 @@
 #include "file_dialogs.hpp"
 #include "system_menu.hpp"
 #include "open_url.hpp"
+#include "page_address.hpp"
 #include "text_input.hpp"
 #include "window_system_choice.hpp"
 #if defined(__EMSCRIPTEN__)
@@ -1114,6 +1115,19 @@ class SystemUrlOpener final : public IUrlOpener {
   }
 };
 
+class GlfwPageAddress final : public IPageAddress {
+ public:
+  INJECT(GlfwPageAddress(GlfwWindowSystem* system)) : address_(detail::makePageAddress([system] { system->wakeMain(); })) {}
+
+  [[nodiscard]] std::string fragment() const override { return address_->fragment(); }
+  void go(std::string_view fragment) override { address_->go(fragment); }
+  void replace(std::string_view fragment) override { address_->replace(fragment); }
+  void onChange(std::function<void(const std::string&)> changed) override { address_->onChange(std::move(changed)); }
+
+ private:
+  std::unique_ptr<IPageAddress> address_;
+};
+
 }  // namespace
 
 #if defined(__EMSCRIPTEN__)
@@ -1123,7 +1137,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void plum_paste_codepoint(void* window, unsigned
 #endif
 
 fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem, IFileDialogs, ISystemMenu,
-                 IUrlOpener>
+                 IUrlOpener, IPageAddress>
 getWindowComponent() {
   // IWindow and IClipboard bind to the same GlfwWindow instance (the main window).
   return fruit::createComponent()
@@ -1132,7 +1146,8 @@ getWindowComponent() {
       .bind<IWindowSystem, GlfwWindowSystem>()
       .bind<IFileDialogs, GlfwFileDialogs>()
       .bind<ISystemMenu, GlfwSystemMenu>()
-      .bind<IUrlOpener, SystemUrlOpener>();
+      .bind<IUrlOpener, SystemUrlOpener>()
+      .bind<IPageAddress, GlfwPageAddress>();
 }
 
 }  // namespace plum

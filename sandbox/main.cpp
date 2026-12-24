@@ -53,7 +53,7 @@ std::filesystem::path assetsDir() {
 }
 
 // The composition root: the only place that knows which implementations are used.
-fruit::Component<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs, ISystemMenu, IUrlOpener,
+fruit::Component<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs, ISystemMenu, IUrlOpener, IPageAddress,
                  IImageCache, IFontCache, IAccessibility, SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
@@ -129,7 +129,7 @@ int main() {
   PLUM_THREAD_NAME("Main");
   PLUM_PLOT_PERCENT("Sandbox CPU %");
   try {
-    fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs, ISystemMenu, IUrlOpener,
+    fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs, ISystemMenu, IUrlOpener, IPageAddress,
                     IImageCache, IFontCache, IAccessibility, SettingsStore>
         injector(getRootComponent);
     IWindow* window = injector.get<IWindow*>();
@@ -165,7 +165,7 @@ int main() {
     report("settings in %s", settings->location().empty() ? "memory only" : settings->location().c_str());
     // Everything on the screen (scene.cpp). After the window system, settings and screen
     // readers are set: the Inspector shares them.
-    Scene scene{world, ui, {.images = images, .fonts = injector.get<IFontCache*>(), .settings = settings, .access = access, .clipboard = injector.get<IClipboard*>(), .renderer = injector.get<IRenderer*>()}};
+    Scene scene{world, ui, {.images = images, .fonts = injector.get<IFontCache*>(), .settings = settings, .access = access, .clipboard = injector.get<IClipboard*>(), .renderer = injector.get<IRenderer*>(), .address = injector.get<IPageAddress*>()}};
     startCpuMeasurement();
     // Frames only when something changes (input, motion, a blinking caret...);
     // SANDBOX_CONTINUOUS=1 draws every display refresh instead.

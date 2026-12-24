@@ -12,6 +12,7 @@
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/ui.hpp"
+#include "plum/platform/page_address.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
 #include "plum/settings/settings_store.hpp"
@@ -27,6 +28,7 @@ struct SceneServices {
   plum::IAccessibility* access;
   plum::IClipboard* clipboard;
   plum::IRenderer* renderer;
+  plum::IPageAddress* address;
 };
 
 class Scene {
@@ -44,6 +46,7 @@ class Scene {
  private:
   plum::UiSystem* ui_;
   plum::IAccessibility* access_;
+  plum::IPageAddress* address_;
   plum::FontHandle font_;
   plum::ImageHandle icon_;
   flecs::entity root_;

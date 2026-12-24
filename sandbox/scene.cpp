@@ -17,7 +17,7 @@
 
 namespace sandbox {
 
-Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& services) : ui_(&ui), access_(services.access) {
+Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& services) : ui_(&ui), access_(services.access), address_(services.address) {
   // The font starts with ASCII; other characters get glyphs when text first uses them.
   font_ = services.fonts->load("fonts/Inter-Regular.ttf");
   // Hebrew, Arabic, Chinese, Japanese and Korean come from fallback fonts (Inter has none
@@ -75,6 +75,9 @@ Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& servi
   buildSettings(root_, *services.settings);
   buildWidgets(root_);
   buildGallery(root_);
+  // In a browser each page of the Gallery has an address (#Text), and Back goes to the one before.
+  whenGalleryPageShows = [this](const std::string& page) { address_->go(page); };
+  address_->onChange([this](const std::string& page) { showGalleryPage(root_.world(), page); });
   buildMenuBar(root_);
 
   inspectorReporter_.emplace(ui, root_);
@@ -100,6 +103,9 @@ void Scene::update(IWindow& window, double seconds, IRenderer& target) {
     devModeSwitch.ensure<ToggleSwitch>().on = dev::isEnabled(*ui_);
     devModeSwitch.modified<ToggleSwitch>();
     report("dev mode %s", dev::isEnabled(*ui_) ? "on" : "off");
+  }
+  if (frame_ == 1) {  // after the saved tab came back: the address decides
+    showGalleryPage(root_.world(), address_->fragment());
   }
   updateMirror(root_.world());
   inspectorReporter_->update();  // for the browser test

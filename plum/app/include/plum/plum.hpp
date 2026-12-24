@@ -67,6 +67,7 @@
 #include "plum/platform/input.hpp"
 #include "plum/platform/key_layout.hpp"
 #include "plum/platform/menu.hpp"
+#include "plum/platform/page_address.hpp"
 #include "plum/platform/url_opener.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/platform/window_component.hpp"

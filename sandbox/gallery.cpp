@@ -1494,7 +1494,11 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
     moveTab(request.tabs, request.index, request.to, request.at);
   });
   tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
-    report("gallery %s", self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)].c_str());
+    const std::string& name = self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)];
+    report("gallery %s", name.c_str());
+    if (whenGalleryPageShows) {
+      whenGalleryPageShows(name);
+    }
   });
   scrollingPage(tabs);
   dragAndDropPage(tabs);
@@ -1532,5 +1536,27 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
 }  // namespace
 
 flecs::entity buildGallery(flecs::entity root) { return buildGalleryWindow(root, false); }
+
+std::function<void(const std::string&)> whenGalleryPageShows;
+
+void showGalleryPage(const flecs::world& world, const std::string& name) {
+  flecs::entity gallery;
+  world.each([&gallery](flecs::entity e, const Anchor& anchor, const Tabs&) {
+    if (anchor.name == "GalleryTabs") {
+      gallery = e;
+    }
+  });
+  if (gallery.id() == 0) {
+    return;
+  }
+  Tabs& tabs = gallery.ensure<Tabs>();
+  const auto found = std::ranges::find(tabs.labels, name);
+  if (found == tabs.labels.end()) {
+    return;
+  }
+  tabs.selected = static_cast<int>(found - tabs.labels.begin());
+  gallery.modified<Tabs>();
+  report("gallery at %s", name.c_str());
+}
 
 }  // namespace sandbox

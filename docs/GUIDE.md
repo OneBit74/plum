@@ -585,7 +585,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 |---|---|
 | `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`, `UndoStack`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
-| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. `ISystemMenu`: the system's menu bar (macOS); `platform/menu.hpp`: menu items and shortcuts. `IUrlOpener`: opens a web or mail address in the user's browser. |
+| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. `ISystemMenu`: the system's menu bar (macOS); `platform/menu.hpp`: menu items and shortcuts. `IUrlOpener`: opens a web or mail address in the user's browser. `IPageAddress`: the `#` part of the web page's address. |
 | `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS, Windows, Linux) and a hidden copy of the tree in the page (web). |
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), line breaking (libunibreak), UTF-8, text layout and editing (`TextEditor`). |
@@ -641,7 +641,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 
 | Service | Fruit component | Needs |
 |---|---|---|
-| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs`, `ISystemMenu`, `IUrlOpener` | `getWindowComponent()` | `WindowConfig` |
+| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs`, `ISystemMenu`, `IUrlOpener`, `IPageAddress` | `getWindowComponent()` | `WindowConfig` |
 | `IRenderer` | `getRendererComponent()`, or `getRendererComponentWith(ColorBlending)` (see [Color blending](#color-blending)) | `IWindow` |
 | `IRenderer`, `IEmbeddedRenderer` (same object) | `getEmbeddedRendererComponent()`, see [Embedding in a game](#embedding-in-a-game) | `EmbeddedRendererConfig`, a running bgfx |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
@@ -2232,6 +2232,31 @@ to the user's browser or mail program; on the web it opens a new tab. Only `http
 start a program when the address comes from someone else's text. It returns false, with a
 warning, for the others and when the system has nothing to open it with. On the web call it soon
 after a click or key, or the browser blocks the tab. Linux needs `xdg-open`.
+
+### The page's address on the web
+
+`IPageAddress` (`platform/page_address.hpp`, from `getWindowComponent()`) is the part of the web
+page's address after its `#`: with it a place in your program has a link, and the browser's Back
+and Forward go through the places visited.
+
+| Function | Meaning |
+|---|---|
+| `fragment()` | The part after `#`, percent-decoded; empty without one. |
+| `go(fragment)` | The user went to another place: the address changes, and Back returns from it. |
+| `replace(fragment)` | The same without an entry in the history, e.g. for the place the program starts at. |
+| `onChange(handler)` | `handler(fragment)` runs when the user changed it (Back, Forward, an edited address), not for `go` and `replace`. |
+
+```cpp
+plum::IPageAddress* address = injector.get<plum::IPageAddress*>();
+showLesson(address->fragment());  // someone may have followed a link to it
+address->onChange([](const std::string& lesson) { showLesson(lesson); });
+// ... and where the user chooses a lesson:
+address->go("layout");
+```
+
+Anyone can make a link with anything after the `#`: look it up among the places you have, and
+ignore what is not there. Elsewhere than on the web it only keeps what you set and `onChange` never
+runs, so the same code works everywhere. The sandbox's Gallery does it: `sandbox.html#Text`.
 
 ### Text fields
 
