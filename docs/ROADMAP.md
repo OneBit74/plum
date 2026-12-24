@@ -202,5 +202,35 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
       - `P3` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
+6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 1, 2, 3; 4 and 5 beside them; 6 last.
+   1. *Engine pieces the tutorial needs:*
+      - `P1` Mouse pointer shapes: hand, text, resize (none are set now).
+      - `P1` Styled text: ranges of a `TextVisual` with their own color, font and underline, wrapped as one paragraph.
+      - `P1` Links: a text range or an entity that opens a URL (`http`, `https`, `mailto`) by mouse and keyboard, with roles for links and headings for screen readers.
+      - `P1` A read-only `TextField` with color ranges: code to select and copy.
+      - `P1` The page's address on the web: reading and setting its `#` part, Back and Forward.
+      - `P1` A monospaced font (OFL) in `assets/fonts`.
+   2. *Tutorial app* (`tutorial/`, desktop and web):
+      - `P1` Lessons in Markdown shown by a PLUM program next to live examples, their code compiled and tested like the guide's; a loading page that links to the text; a rule in `CLAUDE.md` that keeps the lessons current.
+   3. *Lessons for the launch* (for C++ programmers who know nothing about UI; one to-do app grows through them):
+      - `P1` What a UI is; setup and first window; entities and components; boxes, text and colors; layout; clicks and events; state and bindings; text fields and focus; lists and scrolling; themes; the finished app (`examples/todo`). The owner reviews tone and look after the first three.
+      - `P1` Why this tech stack, with links to each tool's documentation (the owner corrects the reasons).
+   4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
+      - `P1` A binary cache for both packages on the three systems of the flake (the owner makes the account).
+      - `P1` The Windows SDK as an archive, tried on a hosted Windows machine.
+      - `P1` A macOS SDK (first: whether Xcode's compiler can build PLUM).
+      - `P1` Releases: a version tag builds the SDKs (Linux's exists) and drafts the release; the template's README says how to start with nix and with an SDK.
+   5. *The repository's front door:*
+      - `P1` A README for newcomers: picture, links to the demo and the tutorial, a short example, the state per platform.
+      - `P1` CONTRIBUTING (pull requests are open to everyone), SECURITY, code of conduct, CHANGELOG, forms for issues and pull requests.
+      - `P1` Hosted CI that checks pull requests: the `linux` and `asan` lanes and macOS too, working without secrets for forks.
+      - `P1` Texts that say the repository is private (guide, `ci-macos.yml`).
+   6. *The step itself:*
+      - `P1` A workflow that publishes the tutorial, the sandbox and the examples on GitHub Pages; the pages tried in Chrome, Firefox, Safari and on a phone.
+      - `P1` The history rewritten (owner: GitHub's noreply address, the Vim swap file gone, commits kept), pushed to a new repository, as GitHub can still serve replaced commits.
+      - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
+7. **Tutorial: the rest of the series** (owner, 2026-12-24; after the launch):
+   - `P2` Keeping a UI manageable: bundles, templates and template files (edited live in the page), variants and groups, behaviors, undo, saved settings, the Inspector, testing a UI.
+   - `P2` Going further: animation, accessibility, shaders of your own, games and embedding, packaging.
 
 Out of scope for now: font hinting (small text is fitted to the pixel rows instead, see the notes, "Text"); an asset pipeline.
