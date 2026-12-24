@@ -266,7 +266,9 @@ void updateSplitPane(flecs::entity split) {
   // Layout inputs written here are marked by hand: after the event handlers only marked
   // roots are laid out again (widget_parts.hpp, setLabel).
   bool changed = false;
+  bool otherWay = false;  // than the panes were laid out by this
   if (const LayoutContainer* now = split.try_get<LayoutContainer>(); now == nullptr || !(*now == container)) {
+    otherWay = now != nullptr && now->direction != container.direction;
     split.set<LayoutContainer>(container);
     changed = true;
   }
@@ -287,6 +289,7 @@ void updateSplitPane(flecs::entity split) {
       dividers.push_back(child);
     }
   });
+  otherWay = otherWay && !dividers.empty();
   const std::size_t needed = shown.empty() ? 0 : shown.size() - 1;
   while (dividers.size() > needed) {
     dividers.back().destruct();
@@ -329,9 +332,13 @@ void updateSplitPane(flecs::entity split) {
     (axis == 0 ? item.width : item.height) = share;
     item.minSize[axis] = s.minPane;
     item.shrink = 1.0F;
+    if (otherWay) {  // the share and the smallest size it had along the old axis
+      (axis == 0 ? item.height : item.width) = SizeRule{};
+      item.minSize[1 - axis] = LayoutItem{}.minSize[1 - axis];
+    }
     if (!pane.has<LayoutItem>() || !(item == before)) {
       pane.set<LayoutItem>(item);
-      changed = true;
+      markLayoutDirty(pane);  // its own kept sizes too, not only the split's
     }
   }
   for (const flecs::entity divider : dividers) {
@@ -347,9 +354,10 @@ void updateSplitPane(flecs::entity split) {
         if (line.has<DividerLine>()) {
           line.set<LayoutItem>(axis == 0 ? LayoutItem{SizeRule::fixed(1.0F), SizeRule::grow()}
                                          : LayoutItem{SizeRule::grow(), SizeRule::fixed(1.0F)});
+          markLayoutDirty(line);
         }
       });
-      changed = true;
+      markLayoutDirty(divider);
     }
   }
   if (changed) {

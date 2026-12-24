@@ -103,6 +103,32 @@ TEST_F(SplitPaneTest, ADividerDraggedMovesTheBoundaryWithThePointerOnATurnedSpli
   EXPECT_NEAR(size(panes[0]).x, 350.0F, 1.0e-3F);
 }
 
+TEST_F(SplitPaneTest, ChangingItsDirectionLaysThePanesOutAnewInTheSameFrame) {
+  make({.ratios = {1, 3}, .minPane = 20, .divider = 8}, {208, 108}, 2);
+  EXPECT_EQ(size(panes[1]), glm::vec2(150, 108));
+  split.ensure<SplitPane>().vertical = true;
+  split.modified<SplitPane>();
+  frame();
+  EXPECT_EQ(size(panes[0]), glm::vec2(208, 25));
+  EXPECT_EQ(size(panes[1]), glm::vec2(208, 75));
+  EXPECT_EQ(size(dividers()[0]), glm::vec2(208, 8));
+  split.ensure<SplitPane>().vertical = false;
+  split.modified<SplitPane>();
+  frame();
+  EXPECT_EQ(size(panes[0]), glm::vec2(50, 108));
+  EXPECT_EQ(size(panes[1]), glm::vec2(150, 108));
+}
+
+// The panes' smallest sizes are more than its height.
+TEST_F(SplitPaneTest, ChangingItsDirectionKeepsThePanesSmallestSizes) {
+  make({.minPane = 48, .divider = 8}, {200, 100}, 2);
+  split.ensure<SplitPane>().vertical = true;
+  split.modified<SplitPane>();
+  frame();
+  EXPECT_EQ(size(panes[0]), glm::vec2(200, 48));
+  EXPECT_EQ(size(split), glm::vec2(200, 104));
+}
+
 TEST_F(SplitPaneTest, HiddenPanesTakeNoRoomAndKeepTheirShares) {
   make({.ratios = {1, 2, 1}, .divider = 4}, {408, 100}, 3);
   ASSERT_EQ(dividers().size(), 2U);
