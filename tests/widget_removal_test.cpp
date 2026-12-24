@@ -236,6 +236,41 @@ TEST_P(WidgetRemovalTest, DeletingTheEntityTakesWhatItOpenedAlong) {
   useAll();
 }
 
+// The parts are entities like others: code that walks the tree (or the Inspector) can delete
+// one of them.
+TEST_P(WidgetRemovalTest, DeletingAnyOfItsPartsIsNoCrash) {
+  const std::string name = GetParam().name;
+  const auto parts = [this] {
+    std::vector<flecs::entity> found;
+    const std::function<void(flecs::entity)> collect = [&](flecs::entity at) {
+      at.children([&](flecs::entity child) {
+        found.push_back(child);
+        collect(child);
+      });
+    };
+    collect(widget);
+    return found;
+  };
+  const std::size_t count = parts().size();
+  for (std::size_t i = 0; i < count; ++i) {
+    SCOPED_TRACE(i);
+    widget.destruct();
+    widget = spawn(root, LayoutItem{SizeRule::fixed(300), SizeRule::fixed(200)}, LayoutContainer{.direction = LayoutDirection::Column}, BoxVisual{}, Interactive{}, Focusable{});
+    GetParam().add(widget);
+    step();
+    step();
+    const std::vector<flecs::entity> now = parts();
+    if (i >= now.size()) {
+      break;
+    }
+    now[i].destruct();
+    sendAll(widget);
+    step();
+    sendAll(widget);
+    step();
+  }
+}
+
 // The owner goes with something around it, as a row goes with its list.
 TEST_P(WidgetRemovalTest, DeletingAnAncestorTakesWhatItOpenedAlong) {
   const flecs::entity panel = spawn(root, LayoutContainer{});

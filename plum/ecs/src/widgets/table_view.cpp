@@ -326,13 +326,23 @@ void setTextSize(flecs::entity text, float size) {
   }
 }
 
+// Code may delete a part: one that is not whole is made anew.
+bool wholeHeaderCell(flecs::entity cell) {
+  if (!alive(cell)) {
+    return false;
+  }
+  const TableHeaderCell& parts = cell.get<TableHeaderCell>();
+  return alive(parts.title) && alive(parts.arrow) && alive(parts.divider);
+}
+
 // Takes over what the application set. Whether it differs from what header and cells show.
 bool followView(flecs::entity table, TableData& data) {
   const TableView& view = table.get<TableView>();
   const float textSize = textSizeOf(table);
   const glm::vec4 arrowColor = themeOf(table.world())[ThemeColor::TextDim];
   if (view.columns == data.columns && view.widths == data.byUser && view.sort == data.sort &&
-      textSize == data.textSize && arrowColor == data.arrowColor && data.headers.size() == view.columns.size()) {
+      textSize == data.textSize && arrowColor == data.arrowColor && data.headers.size() == view.columns.size() &&
+      std::ranges::all_of(data.headers, wholeHeaderCell)) {
     return false;
   }
   data.columns = view.columns;
@@ -358,6 +368,14 @@ LayoutItem fixedWidth(float width) { return {.width = SizeRule::fixed(width), .m
 // The header's cells as the columns are.
 void updateHeader(flecs::entity header, TableData& data) {
   const flecs::world world = header.world();
+  if (!std::ranges::all_of(data.headers, wholeHeaderCell)) {
+    for (const flecs::entity cell : data.headers) {  // all of them, for their order
+      if (alive(cell)) {
+        cell.destruct();
+      }
+    }
+    data.headers.clear();
+  }
   while (data.headers.size() > data.columns.size()) {
     data.headers.back().destruct();
     data.headers.pop_back();

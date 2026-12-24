@@ -1227,4 +1227,40 @@ TEST_F(ColorPickerTest, TheHueSurvivesGrey) {
   EXPECT_NEAR(options().color.r, 0.0F, 1e-5F);
 }
 
+// Code that walks the tree can delete a part: the picker makes its parts anew.
+TEST_F(ColorPickerTest, ADeletedPartComesBack) {
+  using State = plum::ColorPickerState;
+  int before = 0;
+  picker.children([&](flecs::entity) { ++before; });
+  for (const auto part : {&State::field, &State::fieldMarker, &State::hueBar, &State::hueMarker, &State::alphaBar, &State::alphaFill, &State::alphaMarker, &State::swatch, &State::hex}) {
+    const flecs::entity gone = state().*part;
+    ASSERT_TRUE(gone.is_alive());
+    gone.destruct();
+    frame();
+    frame();
+    ASSERT_TRUE((state().*part).is_alive());
+    int now = 0;
+    picker.children([&](flecs::entity) { ++now; });
+    EXPECT_EQ(now, before) << "nothing left over";
+  }
+  // The row of the last two, with both.
+  state().hex.parent().destruct();
+  frame();
+  frame();
+  EXPECT_EQ(state().hex.get<plum::TextField>().text, "#FF0000FF");
+  // The two of them without it.
+  const flecs::entity swatch = state().swatch;
+  const flecs::entity hex = state().hex;
+  swatch.destruct();
+  hex.destruct();
+  frame();
+  frame();
+  int now = 0;
+  picker.children([&](flecs::entity) { ++now; });
+  EXPECT_EQ(now, before);
+  EXPECT_EQ(options().color, glm::vec4(1, 0, 0, 1));
+  dragIn(state().alphaBar, {99, 5}, {50, 5});
+  EXPECT_NEAR(options().color.a, 0.5F, 0.02F);
+}
+
 }  // namespace

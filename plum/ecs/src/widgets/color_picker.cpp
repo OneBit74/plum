@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <initializer_list>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
@@ -179,10 +180,9 @@ void makeAlphaBar(flecs::entity picker, ColorPickerState& state, const DrawOrder
 
 // Swatch and hex entry.
 void makeSwatchAndHex(flecs::entity picker, ColorPickerState& state, const DrawOrder& order, bool alpha) {
-  const flecs::entity row = part(picker, order)
-                                .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                .set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
-                                                       .align = LayoutAlign::Center});
+  const flecs::entity row = state.entry = part(picker, order)
+                                              .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                              .set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
   state.swatch = part(row, order)
                      .set<LayoutItem>({SizeRule::fixed(28), SizeRule::fixed(22)})
                      .set<BoxVisual>({})
@@ -229,16 +229,20 @@ void makeParts(flecs::entity picker) {
   state.hex.observe<TextSubmitted>([picker] { applyHex(picker); });
 }
 
-// Whether the parts were made for the picker's present size and with the bars it asks for.
+// Whether the parts are all there (code may delete one), made for the picker's present size and
+// with the bars it asks for.
 bool partsFit(flecs::entity picker) {
   const ColorPicker& options = picker.get<ColorPicker>();
   const ColorPickerState& state = picker.get<ColorPickerState>();
-  return state.field.get<LayoutItem>().width.value == options.size && alive(state.alphaBar) == options.alpha;
+  const auto whole = [](std::initializer_list<flecs::entity> parts) { return std::ranges::all_of(parts, alive); };
+  return whole({state.field, state.fieldMarker, state.hueBar, state.hueMarker, state.swatch, state.hex}) &&
+         state.field.get<LayoutItem>().width.value == options.size && alive(state.alphaBar) == options.alpha &&
+         (!options.alpha || whole({state.alphaFill, state.alphaMarker}));
 }
 
 void removeParts(flecs::entity picker) {
   const ColorPickerState state = picker.get<ColorPickerState>();
-  for (const flecs::entity part : {state.field, state.hueBar, state.alphaBar, state.swatch.parent()}) {
+  for (const flecs::entity part : {state.field, state.hueBar, state.alphaBar, state.entry}) {
     if (alive(part)) {
       part.destruct();
     }

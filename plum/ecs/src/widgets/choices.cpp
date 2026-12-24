@@ -55,6 +55,18 @@ void setUpChoiceRow(flecs::entity e) {
   e.add<Interactive>().add<Focusable>();
 }
 
+// Code may delete a part.
+bool whole(const ChoiceParts& parts) { return alive(parts.indicator) && alive(parts.mark) && alive(parts.label); }
+
+// Before they are made anew.
+void removeParts(const ChoiceParts& parts) {
+  for (const flecs::entity part : {parts.indicator, parts.label}) {  // the mark is in the indicator
+    if (alive(part)) {
+      part.destruct();
+    }
+  }
+}
+
 // Sets the entity's Themed box (and border) roles, only when they change.
 void setRoles(flecs::entity e, ThemeColor box, std::optional<ThemeColor> border) {
   Themed themed = e.get<Themed>();
@@ -78,15 +90,11 @@ void observeToggle(flecs::entity e, bool Choice::*state) {
     self.emit<Toggled>({choice.*state});
   });
 }
-}  // namespace
 
-namespace detail {
-
-void setUpCheckbox(flecs::entity e) {
+void makeCheckboxParts(flecs::entity e) {
   const Checkbox c = e.get<Checkbox>();
   const float size = choiceTextSize(e, c.textSize);
   const float side = std::round(size * 1.1F);
-  setUpChoiceRow(e);
   const flecs::entity box =
       newChild(e)
           .set<LayoutContainer>({.align = LayoutAlign::Center, .justify = LayoutJustify::Center})
@@ -98,23 +106,12 @@ void setUpCheckbox(flecs::entity e) {
           .set<StateFrom>({e});  // lighter while the row is hovered, darker while pressed
   const flecs::entity mark = makeLabel(box, std::string{kCheck}, std::round(size * 0.85F), ThemeColor::TextOnAccent).add<WidgetPart>();
   const flecs::entity label = makeLabel(e, c.label, size, ThemeColor::Text).add<WidgetPart>();
-  e.set<ChoiceParts>({box, mark, label}).add<CheckboxReady>();
-  observeToggle(e, &Checkbox::checked);
+  e.set<ChoiceParts>({box, mark, label});
 }
 
-void updateCheckbox(flecs::entity e) {
-  const Checkbox& c = e.get<Checkbox>();
-  const ChoiceParts& parts = e.get<ChoiceParts>();
-  setRoles(parts.indicator, c.checked ? ThemeColor::Accent : ThemeColor::Field,
-           c.checked ? ThemeColor::Accent : ThemeColor::Border);
-  setShown(parts.mark, c.checked);
-  setLabel(parts.label, c.label);
-}
-
-void setUpToggle(flecs::entity e) {
+void makeToggleParts(flecs::entity e) {
   const ToggleSwitch t = e.get<ToggleSwitch>();
   const float height = std::round(choiceTextSize(e, t.textSize) * 1.3F);
-  setUpChoiceRow(e);
   const flecs::entity track = newChild(e)
                                   .set<LayoutItem>({SizeRule::fixed(std::round(height * 1.7F)), SizeRule::fixed(height)})
                                   .set<BoxVisual>({})
@@ -125,11 +122,44 @@ void setUpToggle(flecs::entity e) {
                                  .set<BoxVisual>({.size = glm::vec2{height - 4.0F}, .pivot = glm::vec2{0.0F}})
                                  .set<Themed>({.box = ThemeColor::TextOnAccent, .radius = ThemeRadius::Round});
   const flecs::entity label = makeLabel(e, t.label, t.textSize > 0.0F ? t.textSize : 0.0F, ThemeColor::Text).add<WidgetPart>();
-  e.set<ChoiceParts>({track, knob, label}).set<KnobSlide>({}).add<ToggleReady>();
+  e.set<ChoiceParts>({track, knob, label});
+}
+}  // namespace
+
+namespace detail {
+
+void setUpCheckbox(flecs::entity e) {
+  setUpChoiceRow(e);
+  makeCheckboxParts(e);
+  e.add<CheckboxReady>();
+  observeToggle(e, &Checkbox::checked);
+}
+
+void updateCheckbox(flecs::entity e) {
+  if (const ChoiceParts parts = e.get<ChoiceParts>(); !whole(parts)) {
+    removeParts(parts);
+    makeCheckboxParts(e);
+  }
+  const Checkbox& c = e.get<Checkbox>();
+  const ChoiceParts& parts = e.get<ChoiceParts>();
+  setRoles(parts.indicator, c.checked ? ThemeColor::Accent : ThemeColor::Field,
+           c.checked ? ThemeColor::Accent : ThemeColor::Border);
+  setShown(parts.mark, c.checked);
+  setLabel(parts.label, c.label);
+}
+
+void setUpToggle(flecs::entity e) {
+  setUpChoiceRow(e);
+  makeToggleParts(e);
+  e.set<KnobSlide>({}).add<ToggleReady>();
   observeToggle(e, &ToggleSwitch::on);
 }
 
 void updateToggle(flecs::entity e) {
+  if (const ChoiceParts parts = e.get<ChoiceParts>(); !whole(parts)) {
+    removeParts(parts);
+    makeToggleParts(e);
+  }
   const ToggleSwitch& t = e.get<ToggleSwitch>();
   const ChoiceParts& parts = e.get<ChoiceParts>();
   setRoles(parts.indicator, t.on ? ThemeColor::Accent : ThemeColor::Border, std::nullopt);
@@ -179,7 +209,7 @@ void selectRadio(flecs::entity group, int index) {
   group.emit<SelectionChanged>({index});
 }
 
-// One row per option (rebuilt when the options change).
+// One row per option (rebuilt when their number changes, or a row lost a part).
 void buildRadioRows(flecs::entity group) {
   std::vector<flecs::entity> old;
   group.children([&](flecs::entity c) {
@@ -263,7 +293,7 @@ void setUpRadioGroup(flecs::entity group) {
 
 void updateRadioGroup(flecs::entity group) {
   int rows = 0;
-  group.children([&](flecs::entity c) { rows += c.has<RadioOption>() ? 1 : 0; });
+  group.children([&](flecs::entity c) { rows += c.has<RadioOption>() && whole(c.get<ChoiceParts>()) ? 1 : 0; });
   if (rows != static_cast<int>(group.get<RadioGroup>().options.size())) {
     buildRadioRows(group);
   }

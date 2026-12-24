@@ -3390,6 +3390,8 @@ and lays out dropdown popups.
 A widget may be deleted at any time, also while its list or menu is open: that closes in the
 next update. Removing only its component (`entity.remove<Dropdown>()`) closes it too and ends
 what it does; its parts stay, without effect, and work again when the component is added back.
+Deleting single parts of a widget is not useful but does no harm; checkboxes, switches, radio
+groups, color pickers and tables make lost parts anew.
 
 #### Building blocks: `makeWindow`, `makeLabel`, `makeButton`
 
@@ -3782,7 +3784,7 @@ frame.
 | `alpha` | `bool` | `true` | Shows the alpha bar and uses `#RRGGBBAA`. |
 | `size` | `float` | `160` | Width of the field and bars, height of the field. |
 
-**State** (`ColorPickerState`): `hsv`, `shown` and the part entities. Helpers: `hsvToRgb`, `rgbToHsv`,
+**State** (`ColorPickerState`): `hsv`, `shown` and the part entities (`entry` is the row of `swatch` and `hex`). Helpers: `hsvToRgb`, `rgbToHsv`,
 `colorToHex`, `colorFromHex`.
 
 <!-- guide-example: color-picker -->
