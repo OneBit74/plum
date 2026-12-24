@@ -881,7 +881,7 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
 }
 
 flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
-  flecs::world world = tree.world();
+  const flecs::world world = tree.world();
   const flecs::entity row = world.entity()
                                 .child_of(tree)
                                 .add<WidgetPart>()
@@ -1244,7 +1244,7 @@ bool moveTreeItems(flecs::entity tree, std::span<const std::uint64_t> keys, std:
 
 namespace detail {
 
-void registerTreeAccess(flecs::world& world) {
+void registerTreeAccess(const flecs::world& world) {
   addAccessKind(world, {.matches = isAccessKind<TreeView>, .describe = describeTree});
   addAccessKind(world, {.matches = isAccessKind<TreeRow>, .describe = describeTreeRow, .act = actOnTreeRow});
 }

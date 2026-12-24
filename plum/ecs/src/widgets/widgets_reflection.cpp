@@ -25,11 +25,11 @@ std::size_t offsetIn(M C::* member) {
                                   reinterpret_cast<const char*>(&probe));
 }
 
-void reflectKeys(flecs::world& world) {
+void reflectKeys(const flecs::world& world) {
   using Keys = std::vector<std::uint64_t>;
   using Key = std::optional<std::uint64_t>;
   world.component<Keys>()
-      .opaque(world.vector(flecs::U64))
+      .opaque(flecs::world{world}.vector(flecs::U64))
       .serialize([](const flecs::serializer* s, const Keys* value) {
         for (const std::uint64_t& key : *value) {
           s->value(flecs::U64, &key);
@@ -46,7 +46,7 @@ void reflectKeys(flecs::world& world) {
       });
   world.component<Key>().set<OptionalType>({flecs::U64});
   world.component<Key>()
-      .opaque(world.vector(flecs::U64))
+      .opaque(flecs::world{world}.vector(flecs::U64))
       .serialize([](const flecs::serializer* s, const Key* value) {
         return value->has_value() ? s->value(flecs::U64, &**value) : 0;
       })
@@ -68,7 +68,7 @@ void reflectKeys(flecs::world& world) {
 
 }  // namespace
 
-void describeWidgets(flecs::world& world) {
+void describeWidgets(const flecs::world& world) {
   as<Checkbox>(world, kEditable)
       .member(&Checkbox::checked, "checked")
       .member(&Checkbox::label, "label")

@@ -43,11 +43,11 @@ struct AssetWatchConfig {
 /// taken at the start of UiSystem::update and wake a sleeping loop (setUiWakeup()). Call it
 /// after registering the caches, outside event handlers; again: a new configuration. Ends
 /// with the world, which must go before the caches.
-void watchAssets(flecs::world& world, AssetWatchConfig config = {});
+void watchAssets(const flecs::world& world, AssetWatchConfig config = {});
 
 #else
 
-inline void watchAssets(flecs::world& /*world*/, const AssetWatchConfig& /*config*/ = {}) {}
+inline void watchAssets(const flecs::world& /*world*/, const AssetWatchConfig& /*config*/ = {}) {}
 
 #endif
 

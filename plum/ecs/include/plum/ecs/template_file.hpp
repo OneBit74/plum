@@ -76,7 +76,7 @@ struct TemplateFileError {
 
 /// The template a file's `text` describes, made in `world`. The templates it uses must
 /// exist. On an error nothing is made. Not from event handlers (see afterEvents()).
-std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world, std::string_view text);
+std::expected<flecs::entity, TemplateFileError> readTemplate(const flecs::world& world, std::string_view text);
 
 /// Makes `templ` what a file's `text` describes, in place: the entities the text still
 /// describes stay the same ones (found by their Part, else by their contents or their
@@ -110,7 +110,7 @@ class TemplateBuilder {
  public:
   /// `replaces`: the template the new one is to become (see updateTemplate): made under
   /// another name, and refused if it used `replaces`.
-  explicit TemplateBuilder(flecs::world& world, flecs::entity replaces = {}) : world_{world}, replaces_{replaces} {}
+  explicit TemplateBuilder(const flecs::world& world, flecs::entity replaces = {}) : world_{world}, replaces_{replaces} {}
 
   flecs::entity root(const std::string& name);
   flecs::entity variant(const std::string& name, const std::string& base);
@@ -368,14 +368,14 @@ void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_
 /// Makes the template a compiled template file describes (see the top of this header). The
 /// errors left to run time: a taken name, a missing template or part. Not from event handlers.
 template <class... Items>
-std::expected<flecs::entity, TemplateFileError> defineTemplate(flecs::world& world,
+std::expected<flecs::entity, TemplateFileError> defineTemplate(const flecs::world& world,
                                                                const template_file::Node<Items...>& node) {
   detail::TemplateBuilder builder{world};
   detail::applyItems(builder, builder.root(node.part), node.items);
   return builder.finish();
 }
 template <class... Items>
-std::expected<flecs::entity, TemplateFileError> defineTemplate(flecs::world& world,
+std::expected<flecs::entity, TemplateFileError> defineTemplate(const flecs::world& world,
                                                                const template_file::Variant<Items...>& variant) {
   detail::TemplateBuilder builder{world};
   detail::applyItems(builder, builder.variant(variant.name, variant.base), variant.items);

@@ -23,7 +23,7 @@ glm::uvec2 imageSizeOf(const UiTexture& texture) { return glm::uvec2{glm::max(gl
 
 }  // namespace
 
-void UiTextureHost::sync(flecs::world& world, IRenderer& renderer) {
+void UiTextureHost::sync(const flecs::world& world, IRenderer& renderer) {
   if (textures_.empty() && world.count<UiTexture>() == 0) {
     return;
   }

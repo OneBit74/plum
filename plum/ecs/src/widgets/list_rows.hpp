@@ -17,7 +17,7 @@ namespace plum::detail {
 /// Adds or removes a tag when that changes something.
 void setTag(flecs::entity e, flecs::id_t tag, bool wanted);
 
-void registerListRows(flecs::world& world);
+void registerListRows(const flecs::world& world);
 /// Once per container: its keys. `container` != `widget`: a part of the widget.
 void setUpListRows(flecs::entity widget, flecs::entity container);
 /// Makes, keeps and deletes rows as the items, the view and the selection now are. `rowHeight`:

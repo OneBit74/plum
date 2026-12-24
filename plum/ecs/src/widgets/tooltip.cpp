@@ -52,7 +52,7 @@ flecs::entity tooltipOwner(flecs::entity hovered) {
 
 namespace detail {
 
-void updateTooltips(flecs::world& world, const IRenderer& renderer) {
+void updateTooltips(const flecs::world& world, const IRenderer& renderer) {
   PLUM_ZONE_SCOPED;
   TooltipState& state = world.ensure<TooltipState>();
   flecs::entity hovered;
@@ -119,7 +119,7 @@ bool tooltipShown(const flecs::world& world) {
   return state != nullptr && alive(state->popup);
 }
 
-void hideTooltip(flecs::world& world) {
+void hideTooltip(const flecs::world& world) {
   if (TooltipState* state = world.try_get_mut<TooltipState>(); state != nullptr && alive(state->owner)) {
     state->suppressed = true;  // the popup goes in the next update
   }

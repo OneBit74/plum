@@ -101,7 +101,7 @@ struct KeyboardShortcuts {
   ShortcutStyle style{hostShortcutStyle()};
 };
 [[nodiscard]] ShortcutStyle shortcutStyleOf(const flecs::world& world);
-void setShortcutStyle(flecs::world& world, ShortcutStyle style);
+void setShortcutStyle(const flecs::world& world, ShortcutStyle style);
 
 /// Moving the focus to the control next to it (a world singleton; defaults apply when it is
 /// not set).
@@ -128,7 +128,7 @@ enum class FocusDirection : std::uint8_t { Left,
                                            Up,
                                            Down };
 
-void registerFocusComponents(flecs::world& world);
+void registerFocusComponents(const flecs::world& world);
 
 /// Keyboard focus for one scene: Tab / Shift+Tab move through Focusable, visible entities
 /// in scene order (wrapping), a press on a Focusable entity focuses it and a press

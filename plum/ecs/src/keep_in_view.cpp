@@ -12,7 +12,7 @@
 
 namespace plum::detail {
 
-void keepWindowsInView(flecs::world& world, glm::vec2 fallback) {
+void keepWindowsInView(const flecs::world& world, glm::vec2 fallback) {
   PLUM_ZONE_SCOPED;
   world.each([&](flecs::entity e, const StackingContext& context, Transform2D& transform) {
     if (!context.keepInView || e.has<BeingDragged>() || stackingContextOf(e) != e) {

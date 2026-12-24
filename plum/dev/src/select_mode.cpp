@@ -50,7 +50,7 @@ flecs::entity ClickPicker::click(flecs::entity windowRoot, glm::vec2 point, flec
   return hit;
 }
 
-HoverOverlay::HoverOverlay(flecs::world& world, float textSize) : textSize_(textSize) {
+HoverOverlay::HoverOverlay(const flecs::world& world, float textSize) : textSize_(textSize) {
   // Each part on the dev layer (a DrawOrder applies to its own entity; only stacking
   // contexts pass theirs on), in front of everything the application draws.
   const auto on = [](float z) { return DrawOrder{.layer = kDevLayer, .z = z}; };

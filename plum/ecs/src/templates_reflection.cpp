@@ -7,7 +7,7 @@
 
 namespace plum::detail {
 
-void describeTemplates(flecs::world& world) {
+void describeTemplates(const flecs::world& world) {
   registerTemplateComponents(world);
   internal<Template, TemplateSource>(world);
   as<InstanceOf>(world, kComputed).member(&InstanceOf::node, "node");

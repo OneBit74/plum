@@ -76,7 +76,7 @@ void print(const std::string& what, const std::vector<Cost>& costs, double runs 
 }
 
 // 12 entities: the card, a header with a title and three buttons with labels, a text, a footer with a note.
-flecs::entity makeCard(flecs::world& world, const std::string& name) {
+flecs::entity makeCard(const flecs::world& world, const std::string& name) {
   const flecs::entity card =
       makeTemplate(world, name, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4.0F},
                    BoxVisual{.size = {200, 120}}, Themed{.box = ThemeColor::Raised});
@@ -238,9 +238,9 @@ void measureMaking(bool variant) {
 
 int main(int argc, char** argv) try {
   repeats = argc > 1 ? std::max(1, std::atoi(argv[1])) : repeats;
-  measureInstances("template", [](flecs::world& world) { return makeCard(world, "Card"); });
-  measureInstances("variant", [](flecs::world& world) { return makeVariant(world, "V", makeCard(world, "Card")); });
-  measureInstances("variant of a variant of a variant", [](flecs::world& world) {
+  measureInstances("template", [](const flecs::world& world) { return makeCard(world, "Card"); });
+  measureInstances("variant", [](const flecs::world& world) { return makeVariant(world, "V", makeCard(world, "Card")); });
+  measureInstances("variant of a variant of a variant", [](const flecs::world& world) {
     return makeVariant(world, "V3", makeVariant(world, "V2", makeVariant(world, "V", makeCard(world, "Card"))));
   });
   measureIdle();

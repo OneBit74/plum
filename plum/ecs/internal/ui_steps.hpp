@@ -18,36 +18,36 @@ namespace plum::detail {
 
 /// In the order of the frame (widgets/widget_steps.cpp).
 struct WidgetSteps {
-  void (*registerComponents)(flecs::world& world);
-  void (*describe)(flecs::world& world);  // for registerReflection()
+  void (*registerComponents)(const flecs::world& world);
+  void (*describe)(const flecs::world& world);  // for registerReflection()
   /// NativeWindow entities where there are no OS windows: windows made of widgets inside the
   /// main one (in_page_windows.hpp).
   void (*syncInPageWindows)(flecs::entity root, glm::vec2 viewport);
   /// The system's menu bar (widgets/menu_bar.hpp).
-  void (*placeMenuBars)(flecs::world& world, bool available, std::span<const flecs::entity> windows,
+  void (*placeMenuBars)(const flecs::world& world, bool available, std::span<const flecs::entity> windows,
                         flecs::entity focused);
   bool (*tooltipShown)(const flecs::world& world);
-  void (*hideTooltip)(flecs::world& world);
+  void (*hideTooltip)(const flecs::world& world);
   /// After each layout. It also keeps the windows in view, at its place among the widgets.
-  void (*update)(flecs::world& world, const IRenderer& renderer);
+  void (*update)(const flecs::world& world, const IRenderer& renderer);
   /// Whether a widget's component was set since the last call.
-  bool (*takeChanged)(flecs::world& world);
-  bool (*applySystemMenuChoices)(flecs::world& world, ISystemMenu& system, bool blocked);
-  void (*sendSystemMenu)(flecs::world& world, ISystemMenu& system, bool blocked);
-  bool (*takeQuitChosen)(flecs::world& world);
+  bool (*takeChanged)(const flecs::world& world);
+  bool (*applySystemMenuChoices)(const flecs::world& world, ISystemMenu& system, bool blocked);
+  void (*sendSystemMenu)(const flecs::world& world, ISystemMenu& system, bool blocked);
+  bool (*takeQuitChosen)(const flecs::world& world);
   /// After a window's CloseRequested: tabs torn off into it are asked to close.
   void (*windowClosing)(flecs::entity window);
 };
 
 /// In the order of the frame (template_steps.cpp).
 struct TemplateSteps {
-  void (*registerComponents)(flecs::world& world);
-  void (*describe)(flecs::world& world);
+  void (*registerComponents)(const flecs::world& world);
+  void (*describe)(const flecs::world& world);
   void (*fieldWritten)(flecs::entity entity);  // after writeField()
   /// Changes of templates to their instances, then the code behind new and changed ones.
   /// Whether there were any.
-  bool (*sync)(flecs::world& world);
-  bool (*updateBehaviors)(flecs::world& world);
+  bool (*sync)(const flecs::world& world);
+  bool (*updateBehaviors)(const flecs::world& world);
 };
 
 /// For linkWidgets() and linkTemplates(); the tables live as long as the program.

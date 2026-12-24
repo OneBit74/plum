@@ -26,7 +26,7 @@ struct DeliveredKey {
 
 /// Adds a function that is called with every key delivered; true: it used the key. Not Tab,
 /// which moves the focus. Adding a function again changes nothing.
-void addKeyFallback(flecs::world& world, bool (*fallback)(const DeliveredKey& key));
+void addKeyFallback(const flecs::world& world, bool (*fallback)(const DeliveredKey& key));
 
 /// The functions added (a world singleton, registered with the focus components).
 struct KeyFallbacks {

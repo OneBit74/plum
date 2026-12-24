@@ -142,7 +142,7 @@ void InspectorReporter::anchorPanels(flecs::entity inspector) {
 // detail panel, and the buttons to make a variant and to take its changes back.
 void InspectorReporter::anchorTemplatePanel(flecs::entity inspector) {
   anchorFound("InspectorTemplates", [&] { return tabNamed(inspector.world(), "Templates"); });
-  flecs::world world = root_.world();
+  const flecs::world world = root_.world();
   const flecs::entity card = findTemplate(world, "GalleryCard");
   if (!card.is_valid()) {
     return;
@@ -208,7 +208,7 @@ void InspectorReporter::reportVariant() {
 
 // Whether the Gallery's cards follow their template when its gap is edited.
 void InspectorReporter::reportTemplateGap() {
-  flecs::world world = root_.world();
+  const flecs::world world = root_.world();
   const flecs::entity card = findTemplate(world, "GalleryCard");
   if (!card.is_valid() || !dev::isEnabled(*ui_)) {
     return;

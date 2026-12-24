@@ -136,14 +136,14 @@ std::string detail::persistKey(const Persist& persist, std::string_view part) {
   return key;
 }
 
-void detail::addPersistKind(flecs::world& world, const PersistKind& kind) {
+void detail::addPersistKind(const flecs::world& world, const PersistKind& kind) {
   std::vector<PersistKind>& kinds = world.ensure<PersistKinds>().kinds;
   if (std::ranges::none_of(kinds, [&](const PersistKind& k) { return k.restore == kind.restore && k.save == kind.save; })) {
     kinds.push_back(kind);
   }
 }
 
-void registerPersistenceComponents(flecs::world& world) {
+void registerPersistenceComponents(const flecs::world& world) {
   world.component<Persist>();
   world.component<PersistRestored>();
   world.component<PendingScroll>();
@@ -254,7 +254,7 @@ void savePersisted(const flecs::world& world, SettingsStore& store) {
   });
 }
 
-void detail::describePersistence(flecs::world& world) {
+void detail::describePersistence(const flecs::world& world) {
   as<Persist>(world, kEditable).member(&Persist::key, "key");
   internal<PersistRestored, PendingScroll>(world);
   inGroup<Persist>(world, ComponentGroup::Other);

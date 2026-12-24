@@ -20,7 +20,7 @@
 
 namespace plum {
 namespace detail {
-void registerLayoutCache(flecs::world& world);  // layout_cache.cpp
+void registerLayoutCache(const flecs::world& world);  // layout_cache.cpp
 }  // namespace detail
 namespace {
 
@@ -830,7 +830,7 @@ const LayoutItem& layoutItemOf(flecs::entity child) {
   return item != nullptr ? *item : kDefault;
 }
 
-void registerLayoutComponents(flecs::world& world) {
+void registerLayoutComponents(const flecs::world& world) {
   world.component<Floating>();
   // A child that becomes Floating after it was laid out must not keep its old rect (it
   // would stay its hit area and its drawn size).

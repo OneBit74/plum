@@ -215,7 +215,7 @@ void scrollIntoView(flecs::entity entity) {
   requestFrame(entity.world());
 }
 
-void registerScrollComponents(flecs::world& world) {
+void registerScrollComponents(const flecs::world& world) {
   world.component<ScrollContainer>()
       .add<MakesParts>()  // its scrollbar tracks
       .add(flecs::With, world.component<ScrollState>());
@@ -570,7 +570,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   };
   // Asked for from code (scrollIntoView), in this window: once laid out.
   std::vector<flecs::entity> asked;
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   world.each(world.id<ScrollIntoView>(), [&](flecs::entity e) {  // a tag: by id, no data
     if (windowRootOf(e) == root) {
       asked.push_back(e);

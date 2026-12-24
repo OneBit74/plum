@@ -450,7 +450,7 @@ std::string detail::firstText(flecs::entity e) {
   return found;
 }
 
-void detail::addAccessKind(flecs::world& world, const AccessKind& kind) {
+void detail::addAccessKind(const flecs::world& world, const AccessKind& kind) {
   std::vector<AccessKind>& kinds = world.ensure<AccessKinds>().kinds;
   if (std::ranges::none_of(kinds, [&](const AccessKind& k) {
         return k.matches == kind.matches && k.describe == kind.describe && k.owner == kind.owner && k.act == kind.act &&
@@ -460,14 +460,14 @@ void detail::addAccessKind(flecs::world& world, const AccessKind& kind) {
   }
 }
 
-void detail::addAccessHelp(flecs::world& world, std::string (*help)(flecs::entity entity)) {
+void detail::addAccessHelp(const flecs::world& world, std::string (*help)(flecs::entity entity)) {
   auto& all = world.ensure<AccessKinds>().help;
   if (!std::ranges::contains(all, help)) {
     all.push_back(help);
   }
 }
 
-void detail::setAccessConnected(flecs::world& world, bool connected) {
+void detail::setAccessConnected(const flecs::world& world, bool connected) {
   if (connected != accessConnected(world)) {
     world.set<AccessConnection>({connected});
   }
@@ -523,7 +523,7 @@ std::size_t AccessTreeSender::send(flecs::entity root, IAccessibility& access, f
 }
 
 bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest> requests) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   bool applied = false;
   for (const AccessActionRequest& request : requests) {
     if (request.target == kAccessWindowNode || !world.is_alive(request.target)) {
@@ -572,7 +572,7 @@ std::string describeAccessNode(const AccessNode& node) {
   return line;
 }
 
-void registerAccessibilityComponents(flecs::world& world) {
+void registerAccessibilityComponents(const flecs::world& world) {
   world.component<Accessible>();
   if (!world.has<AccessTexts>()) {
     world.set<AccessTexts>({});
@@ -582,7 +582,7 @@ void registerAccessibilityComponents(flecs::world& world) {
   }
 }
 
-void detail::describeAccessibility(flecs::world& world) {
+void detail::describeAccessibility(const flecs::world& world) {
   as<AccessRole>(world, kValue);
   as<AccessLive>(world, kValue);
   as<Accessible>(world, kEditable)

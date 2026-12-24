@@ -73,7 +73,7 @@ struct SaveOptions {
 /// start of UiSystem::update and wake a sleeping loop (setUiWakeup()). Call it after
 /// defineTemplates(), outside event handlers; again for the same folder: a new
 /// configuration. Ends with the world.
-void watchTemplates(flecs::world& world, const TemplateFolder& folder, TemplateWatchConfig config = {});
+void watchTemplates(const flecs::world& world, const TemplateFolder& folder, TemplateWatchConfig config = {});
 
 /// Writes `templ` to the file it came from, if it was changed since; a template without a
 /// file gets one in the first watched folder ("GalleryCard": gallery_card.plum), which the
@@ -89,7 +89,7 @@ TemplateSave saveTemplate(flecs::entity templ, const SaveOptions& options = {});
 
 #else
 
-inline void watchTemplates(flecs::world& /*world*/, const TemplateFolder& /*folder*/,
+inline void watchTemplates(const flecs::world& /*world*/, const TemplateFolder& /*folder*/,
                            const TemplateWatchConfig& /*config*/ = {}) {}
 inline TemplateSave saveTemplate(flecs::entity /*templ*/, const SaveOptions& /*options*/ = {}) {
   return {.status = SaveStatus::Failed, .file = {}, .reasons = {"this build has no dev tools"}};

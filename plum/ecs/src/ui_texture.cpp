@@ -27,12 +27,12 @@ std::optional<glm::vec2> pointOnTexture(flecs::entity shown, glm::vec2 point) {
   return glm::mix(from, to, (*local - topLeft) / size) * texture->size;
 }
 
-void registerUiTextureComponents(flecs::world& world) {
+void registerUiTextureComponents(const flecs::world& world) {
   world.component<UiTexture>();
   world.component<ShowsUiTexture>().add(flecs::With, world.component<ImageVisual>());
 }
 
-void detail::describeUiTextures(flecs::world& world) {
+void detail::describeUiTextures(const flecs::world& world) {
   as<UiTexture>(world, kEditable)
       .member(&UiTexture::size, "size")
       .member(&UiTexture::contentScale, "contentScale");

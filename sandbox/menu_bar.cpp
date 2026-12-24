@@ -63,7 +63,7 @@ void openAbout(flecs::entity root) {
 }
 
 void choose(flecs::entity root, const std::string& id) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   if (id == "files") {
     openFiles(root);
   } else if (id == "settings") {

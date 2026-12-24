@@ -92,22 +92,22 @@ struct TemplateSource {
 };
 
 /// Registers the template components (makeTemplate() and instantiate() do it).
-void registerTemplateComponents(flecs::world& world);
+void registerTemplateComponents(const flecs::world& world);
 
 /// The scope entity that holds the world's templates (`plum.templates`).
-[[nodiscard]] flecs::entity templateScope(flecs::world& world);
+[[nodiscard]] flecs::entity templateScope(const flecs::world& world);
 
 /// A new template named `name` with `components` on its root (see compose()); its contents
 /// are made with spawn(template, ...) like any entity's. Returns an invalid entity when a
 /// template of that name exists.
 template <class... Components>
-flecs::entity makeTemplate(flecs::world& world, std::string_view name, Components&&... components);
+flecs::entity makeTemplate(const flecs::world& world, std::string_view name, Components&&... components);
 
 /// The template named `name`, or an invalid entity.
-[[nodiscard]] flecs::entity findTemplate(flecs::world& world, std::string_view name);
+[[nodiscard]] flecs::entity findTemplate(const flecs::world& world, std::string_view name);
 
 /// The world's templates, in the order they were made.
-[[nodiscard]] std::vector<flecs::entity> templatesOf(flecs::world& world);
+[[nodiscard]] std::vector<flecs::entity> templatesOf(const flecs::world& world);
 
 /// An instance of `templ` as the last child of `parent`: a copy of the template's entities
 /// (as cloneSubtree copies, root without a name), each with InstanceOf. `components` go on
@@ -134,7 +134,7 @@ flecs::entity makeTemplateFrom(flecs::entity source, std::string_view name, bool
 /// variant can be the base of others. Returns an invalid entity when the name is empty or
 /// taken or `base` is no template.
 template <class... Components>
-flecs::entity makeVariant(flecs::world& world, std::string_view name, flecs::entity base, Components&&... components);
+flecs::entity makeVariant(const flecs::world& world, std::string_view name, flecs::entity base, Components&&... components);
 /// A variant of the template `instance` was made from, with what the instance changed,
 /// added and removed; `instance` (its root) becomes the variant's first instance, in place.
 /// Its own position and part name stay its own. Returns an invalid entity when the name is
@@ -163,7 +163,7 @@ void templateChanged(flecs::entity entity);
 
 /// Brings the instances of the templates marked changed up to date (see above); UiSystem::update
 /// calls it. Returns whether any instance or template changed. Not from event handlers.
-bool syncTemplates(flecs::world& world);
+bool syncTemplates(const flecs::world& world);
 
 /// Whether `entity` is a template's root or one of its entities.
 [[nodiscard]] bool isTemplateEntity(flecs::entity entity);
@@ -243,15 +243,15 @@ bool revertOverride(flecs::entity entity, std::string_view field) {
 // --- Implementation ---
 
 namespace detail {
-flecs::entity newTemplate(flecs::world& world, std::string_view name);
-flecs::entity newVariant(flecs::world& world, std::string_view name, flecs::entity base);
+flecs::entity newTemplate(const flecs::world& world, std::string_view name);
+flecs::entity newVariant(const flecs::world& world, std::string_view name, flecs::entity base);
 // instantiate() without its behaviors, and these (behaviors.cpp).
 flecs::entity copyTemplate(flecs::entity parent, flecs::entity templ);
 void runBehaviors(flecs::entity instance);
 }  // namespace detail
 
 template <class... Components>
-flecs::entity makeTemplate(flecs::world& world, std::string_view name, Components&&... components) {
+flecs::entity makeTemplate(const flecs::world& world, std::string_view name, Components&&... components) {
   const flecs::entity root = detail::newTemplate(world, name);
   if (!root.is_valid()) {
     return root;
@@ -260,7 +260,7 @@ flecs::entity makeTemplate(flecs::world& world, std::string_view name, Component
 }
 
 template <class... Components>
-flecs::entity makeVariant(flecs::world& world, std::string_view name, flecs::entity base, Components&&... components) {
+flecs::entity makeVariant(const flecs::world& world, std::string_view name, flecs::entity base, Components&&... components) {
   const flecs::entity root = detail::newVariant(world, name, base);
   if (!root.is_valid()) {
     return root;

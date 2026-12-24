@@ -27,7 +27,7 @@ void showInPage(flecs::entity root, flecs::entity window, int count, glm::vec2 v
   if (viewport.x > 0.0F && viewport.y > 0.0F) {
     at = glm::clamp(at, glm::vec2{0.0F}, glm::max(viewport - kInCanvasVisible, glm::vec2{0.0F}));
   }
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // In front of everything, as an OS window opens: on the highest layer in use (set before
   // the StackingContext, whose new order then puts it in front on that layer).
   std::uint8_t highest = 0;
@@ -69,7 +69,7 @@ void showInPage(flecs::entity root, flecs::entity window, int count, glm::vec2 v
 }  // namespace
 
 void syncInPageWindows(flecs::entity root, glm::vec2 viewport) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // The title follows the component.
   std::vector<flecs::entity> fresh;
   std::vector<flecs::entity> shownWindows;

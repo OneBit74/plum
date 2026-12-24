@@ -137,7 +137,7 @@ void raiseAmongSiblings(flecs::entity context) {
   if (context.id() == 0 || !context.is_alive() || !context.has<StackingContext>()) {
     return;
   }
-  flecs::world world = context.world();
+  const flecs::world world = context.world();
   const flecs::entity parent = parentContext(context);
   std::vector<std::pair<std::uint16_t, flecs::entity>> siblings;
   world.each([&](flecs::entity e, const StackingContext& c) {
@@ -722,7 +722,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
 
 }  // namespace
 
-void registerSceneComponents(flecs::world& world) {
+void registerSceneComponents(const flecs::world& world) {
   world.component<FrameDemand>();
   if (!world.has<FrameDemand>()) {
     world.set<FrameDemand>({});
@@ -807,16 +807,16 @@ void registerSceneComponents(flecs::world& world) {
   world.component<MakesParts>();
 }
 
-void registerFontAssets(flecs::world& world, IFontCache& cache,
+void registerFontAssets(const flecs::world& world, IFontCache& cache,
                         const std::filesystem::path& defaultFontPath) {
   world.set<FontAssets>({&cache, defaultFontPath.empty() ? FontHandle{} : cache.load(defaultFontPath)});
 }
 
-void registerImageAssets(flecs::world& world, IImageCache& cache) {
+void registerImageAssets(const flecs::world& world, IImageCache& cache) {
   world.set<ImageAssets>({&cache});
 }
 
-void registerMaterials(flecs::world& world, IRenderer& renderer, std::span<const MaterialShader> shaders) {
+void registerMaterials(const flecs::world& world, IRenderer& renderer, std::span<const MaterialShader> shaders) {
   Materials& all = world.ensure<Materials>();
   for (const MaterialShader& shader : shaders) {
     const std::string name{shader.name};
@@ -834,7 +834,7 @@ void registerMaterials(flecs::world& world, IRenderer& renderer, std::span<const
   }
 }
 
-void shareAssets(flecs::world& from, flecs::world& to) {
+void shareAssets(const flecs::world& from, const flecs::world& to) {
   if (const Materials* materials = from.try_get<Materials>(); materials != nullptr) {
     to.set<Materials>(*materials);
   }

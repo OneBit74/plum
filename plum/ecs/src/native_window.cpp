@@ -18,13 +18,13 @@ flecs::entity makeNativeWindow(const flecs::world& world, const NativeWindow& wi
       .set<Themed>({.box = ThemeColor::Window});
 }
 
-void registerNativeWindowComponents(flecs::world& world) {
+void registerNativeWindowComponents(const flecs::world& world) {
   world.component<NativeWindow>();
   world.component<WindowViewport>();
   world.component<InCanvasWindow>();
 }
 
-void detail::describeNativeWindows(flecs::world& world) {
+void detail::describeNativeWindows(const flecs::world& world) {
   as<NativeWindow>(world, kEditable)
       .member(&NativeWindow::title, "title")
       .member(&NativeWindow::size, "size")

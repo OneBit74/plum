@@ -43,7 +43,7 @@ struct CloseRequested {
 
 /// Registers Modal (which brings a StackingContext) and CloseRequested.
 /// registerInteractionComponents() calls it.
-void registerModalComponents(flecs::world& world);
+void registerModalComponents(const flecs::world& world);
 
 /// The modal in front under `root` (or `root` itself): the visible Modal drawn last.
 /// Invalid when there is none.
@@ -55,6 +55,6 @@ void registerModalComponents(flecs::world& world);
 
 /// Moves every visible modal onto the highest layer used by any DrawOrder in the world,
 /// so it is drawn in front. Once per frame before picking (UiSystem::update does it).
-void updateModals(flecs::world& world);
+void updateModals(const flecs::world& world);
 
 }  // namespace plum

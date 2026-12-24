@@ -108,12 +108,12 @@ struct TextSubmitted {};
 /// Registers TextField and its events, and the observers that apply KeyInput/TextInput to
 /// focused fields. `clipboard` may be null (copy and paste then do nothing); it must
 /// outlive the world.
-void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard);
+void registerTextFieldComponents(const flecs::world& world, IClipboard* clipboard);
 
 /// Per frame, after FocusManager::update(): wraps the text, places the caret and selection
 /// from the mouse, blinks the caret and scrolls to keep it in view. With `root` (several
 /// windows: the pointer is one window's), only the fields under it.
-void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
+void updateTextFields(const flecs::world& world, const PointerInteraction& interaction,
                       const PointerState& pointer, double seconds, const IRenderer& renderer,
                       flecs::entity root = {});
 

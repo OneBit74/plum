@@ -44,17 +44,17 @@ class UiPoster {
 
 /// The world's poster (call on the UI thread; copy it to other threads). Requires
 /// registerUiThreadComponents() (UiSystem does it).
-[[nodiscard]] UiPoster uiPoster(flecs::world world);
+[[nodiscard]] UiPoster uiPoster(const flecs::world& world);
 
 /// What post() calls after queueing, from the posting thread: normally
 /// `[&window] { window.wake(); }`, which makes a loop sleeping in IWindow::waitEvents()
 /// draw a frame. Must be safe to call from any thread.
-void setUiWakeup(flecs::world world, std::function<void()> wake);
+void setUiWakeup(const flecs::world& world, std::function<void()> wake);
 
 /// Runs the posted functions (and those they post meanwhile, in the next call). UiSystem::update
 /// calls it first.
-void runPosted(flecs::world world);
+void runPosted(const flecs::world& world);
 
-void registerUiThreadComponents(flecs::world& world);
+void registerUiThreadComponents(const flecs::world& world);
 
 }  // namespace plum

@@ -119,7 +119,7 @@ std::string fileNameFor(std::string_view name) {
 
 class Folder : public std::enable_shared_from_this<Folder> {
  public:
-  Folder(flecs::world& world, std::string_view directory, TemplateWatchConfig config)
+  Folder(const flecs::world& world, std::string_view directory, TemplateWatchConfig config)
       : world_{world.get_world().c_ptr()}, directory_{directory}, config_{std::move(config)} {}
 
   [[nodiscard]] const std::string& directory() const { return directory_; }
@@ -410,7 +410,7 @@ std::shared_ptr<Folder> folderOf(const std::vector<std::shared_ptr<Folder>>& fol
 
 }  // namespace
 
-void watchTemplates(flecs::world& world, const TemplateFolder& folder, TemplateWatchConfig config) {
+void watchTemplates(const flecs::world& world, const TemplateFolder& folder, TemplateWatchConfig config) {
   std::error_code error;
   if (folder.directory.empty() || !fs::is_directory(pathOfName(folder.directory), error)) {
     return;  // the web, or the program runs where its source is not

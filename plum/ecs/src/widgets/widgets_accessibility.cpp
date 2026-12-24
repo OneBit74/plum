@@ -313,14 +313,14 @@ bool actOnDivider(flecs::entity e, const AccessActionRequest& request) {
 
 // A kind known by its component.
 template <typename C>
-void add(flecs::world& world, Description (*describe)(flecs::entity, AccessBuild&),
+void add(const flecs::world& world, Description (*describe)(flecs::entity, AccessBuild&),
          bool (*act)(flecs::entity, const AccessActionRequest&) = nullptr) {
   addAccessKind(world, {.matches = isAccessKind<C>, .describe = describe, .act = act});
 }
 
 }  // namespace
 
-void registerWidgetAccess(flecs::world& world) {
+void registerWidgetAccess(const flecs::world& world) {
   addAccessKind(world, {.matches = isAccessKind<TooltipPopup>});  // no content: its text is the owner's description
   addAccessHelp(world, tooltipText);
   addAccessKind(world, {.matches = isAccessKind<DropdownPopup>,
@@ -348,7 +348,7 @@ void registerWidgetAccess(flecs::world& world) {
   add<SplitDivider>(world, describeDivider, actOnDivider);
 }
 
-void registerTabPageAccess(flecs::world& world) {
+void registerTabPageAccess(const flecs::world& world) {
   addAccessKind(world, {.matches = isTabPage, .describe = describeGroup<AccessRole::TabPanel>});
 }
 

@@ -29,7 +29,7 @@ namespace plum {
 /// One file of a folder, as plum_add_templates() compiles it.
 struct CompiledTemplate {
   std::string_view file;  // relative to the folder, "buttons/save.plum"
-  std::expected<flecs::entity, TemplateFileError> (*define)(flecs::world& world);
+  std::expected<flecs::entity, TemplateFileError> (*define)(const flecs::world& world);
 };
 
 struct TemplateFolder {
@@ -48,6 +48,6 @@ struct TemplateProblem {
 /// Makes the folder's templates, those that others use first (in any order of the files),
 /// each with its TemplateSource. Returns the files that made none: a taken name, a missing
 /// template or part, templates that use each other. Not from event handlers.
-std::vector<TemplateProblem> defineTemplates(flecs::world& world, const TemplateFolder& folder);
+std::vector<TemplateProblem> defineTemplates(const flecs::world& world, const TemplateFolder& folder);
 
 }  // namespace plum

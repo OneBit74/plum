@@ -29,7 +29,7 @@ class TemplatePanel {
   /// Once per frame, before the Inspector's update: the application's templates, with
   /// `selected` marked. `writes`: the Inspector's edits so far (what is unsaved is looked
   /// at again after one, else about twice a second; `seconds`: the frame's time).
-  void refresh(flecs::world app, flecs::entity selected, int writes, double seconds);
+  void refresh(const flecs::world& app, flecs::entity selected, int writes, double seconds);
   /// The selection was made elsewhere: opens its ancestors in the next refresh.
   void reveal() { reveal_ = true; }
   /// A line below the buttons.
@@ -44,7 +44,7 @@ class TemplatePanel {
 
  private:
   void refreshTree();
-  void findChanges(flecs::world app);
+  void findChanges(const flecs::world& app);
   void save(bool force);
   void saveAll();
   void renameTo(const std::string& name);

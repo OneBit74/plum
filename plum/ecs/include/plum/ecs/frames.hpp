@@ -20,10 +20,10 @@ struct FrameDemand {
 /// tooltip's or a submenu's delay. Call it
 /// from your own code when something changes without input (a timer, a network reply).
 /// Safe inside event handlers.
-void requestFrame(flecs::world world, float inSeconds = 0.0F);
+void requestFrame(const flecs::world& world, float inSeconds = 0.0F);
 
 /// The soonest requested frame since the last call, and forgets the requests.
 /// UiSystem::nextFrameIn() calls it.
-[[nodiscard]] float takeFrameDemand(flecs::world world);
+[[nodiscard]] float takeFrameDemand(const flecs::world& world);
 
 }  // namespace plum

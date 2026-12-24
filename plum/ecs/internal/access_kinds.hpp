@@ -62,9 +62,9 @@ struct AccessKind {
 };
 
 /// Adds a kind (once: adding it again changes nothing).
-void addAccessKind(flecs::world& world, const AccessKind& kind);
+void addAccessKind(const flecs::world& world, const AccessKind& kind);
 /// Adds a source of a node's description, asked when the application gave none; empty: none.
-void addAccessHelp(flecs::world& world, std::string (*help)(flecs::entity entity));
+void addAccessHelp(const flecs::world& world, std::string (*help)(flecs::entity entity));
 
 /// AccessKind::matches for entities with the component `C`.
 template <typename C>
@@ -95,7 +95,7 @@ std::string firstText(flecs::entity e);
 
 /// Set by UiSystem before anything is updated: whether a screen reader is connected to one of
 /// its windows.
-void setAccessConnected(flecs::world& world, bool connected);
+void setAccessConnected(const flecs::world& world, bool connected);
 /// While true, a node's entity must not become another item: nodes are known by their entity,
 /// so what the screen reader stands on would silently change. Widgets that would reuse an
 /// entity for another item make a new one instead.

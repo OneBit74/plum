@@ -67,7 +67,7 @@ struct PendingScroll {
 /// How long a saved scroll offset waits for content long enough to reach it.
 inline constexpr float kScrollWaitSeconds = 2.0F;
 
-void registerPersistenceComponents(flecs::world& world);
+void registerPersistenceComponents(const flecs::world& world);
 
 /// `config` with the position and size saved under `key` (by UiSystem::setSettings for the
 /// main window), for the WindowConfig a program opens its main window with:

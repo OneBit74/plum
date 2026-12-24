@@ -67,7 +67,7 @@ struct ScrollIntoView {};
 /// waits while the entity has no layout yet and goes when it is deleted.
 void scrollIntoView(flecs::entity entity);
 
-void registerScrollComponents(flecs::world& world);
+void registerScrollComponents(const flecs::world& world);
 
 /// Pointer and keyboard scrolling. Call once per frame before updateLayout(), so the new
 /// offsets show in the same frame (hit tests use the previous frame's transforms).

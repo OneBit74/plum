@@ -657,7 +657,7 @@ flecs::entity makeTableText(flecs::entity cell) {
   return text;
 }
 
-void registerTableView(flecs::world& world) {
+void registerTableView(const flecs::world& world) {
   registerWidget<TableView, TableViewReady>(world);
   world.component<TableSortRequested>();
   world.component<TableColumnResized>();

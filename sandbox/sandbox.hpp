@@ -49,7 +49,7 @@ void reportComposition(TextComposition& composition);
 struct Anchor {
   std::string name;
 };
-void logAnchors(flecs::world& world);
+void logAnchors(const flecs::world& world);
 // For windows opened later (dialogs): reports the anchors inside `window` once it has been
 // laid out.
 void logAnchorsWhenLaidOut(flecs::entity window);

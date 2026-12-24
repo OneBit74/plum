@@ -44,12 +44,12 @@ void UiPoster::post(std::function<void()> action) const {
   }
 }
 
-UiPoster uiPoster(flecs::world world) {
+UiPoster uiPoster(const flecs::world& world) {
   flecs::world real = world.get_world();
   return real.has<PostedActions>() ? UiPoster{real.get<PostedActions>().queue} : UiPoster{};
 }
 
-void setUiWakeup(flecs::world world, std::function<void()> wake) {
+void setUiWakeup(const flecs::world& world, std::function<void()> wake) {
   flecs::world real = world.get_world();
   if (!real.has<PostedActions>()) {
     return;
@@ -59,7 +59,7 @@ void setUiWakeup(flecs::world world, std::function<void()> wake) {
   queue.wake = std::move(wake);
 }
 
-void runPosted(flecs::world world) {
+void runPosted(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   flecs::world real = world.get_world();
   if (!real.has<PostedActions>()) {
@@ -76,7 +76,7 @@ void runPosted(flecs::world world) {
   }
 }
 
-void registerUiThreadComponents(flecs::world& world) {
+void registerUiThreadComponents(const flecs::world& world) {
   if (!world.has<PostedActions>()) {
     world.set<PostedActions>({std::make_shared<detail::PostedQueue>()});
   }

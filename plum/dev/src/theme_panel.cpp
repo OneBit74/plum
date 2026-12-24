@@ -46,7 +46,7 @@ class ThemesChange final : public UndoCommand {
     Themes themes;
     Theme shown;
   };
-  ThemesChange(flecs::world app, Snapshot before, Snapshot after)
+  ThemesChange(const flecs::world& app, Snapshot before, Snapshot after)
       : app_(std::move(app)), before_(std::move(before)), after_(std::move(after)) {}
   void undo() override { put(before_); }
   void redo() override { put(after_); }
@@ -68,7 +68,7 @@ class ThemesChange final : public UndoCommand {
 template <typename T, typename Access>
 class ThemeValueChange final : public UndoCommand {
  public:
-  ThemeValueChange(flecs::world app, std::string theme, std::string value, Access access, T before, T after)
+  ThemeValueChange(const flecs::world& app, std::string theme, std::string value, Access access, T before, T after)
       : app_(std::move(app)),
         theme_(std::move(theme)),
         value_(std::move(value)),
@@ -154,7 +154,7 @@ std::string themeCode(std::string_view name, const Theme& theme) {
                               : "plum::setTheme(world, " + quoted(name) + ", theme);\n");
 }
 
-ThemePanel::ThemePanel(flecs::entity page, flecs::world app, UndoStack& history, int& writes, IClipboard* clipboard,
+ThemePanel::ThemePanel(flecs::entity page, const flecs::world& app, UndoStack& history, int& writes, IClipboard* clipboard,
                        float textSize)
     : app_(std::move(app)), history_(history), writes_(writes), clipboard_(clipboard), size_(textSize) {
   list_ = spawn(page, Dropdown{.placeholder = "The application's own", .textSize = size_, .maxVisible = 12},

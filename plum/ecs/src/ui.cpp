@@ -157,7 +157,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
 #else
   const UiInput& input = frameInput;
 #endif
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // Before anything is updated: widgets do not reuse entities for other items while it is on.
   detail::setAccessConnected(world, accessConnected());
   updateWorldState(root, input.seconds, renderer);
@@ -233,7 +233,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
 
 // What changes the world before any window is looked at.
 void UiSystem::updateWorldState(flecs::entity root, double seconds, IRenderer& renderer) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   runPosted(world);  // what other threads handed over (UiPoster)
   updateTemplates(world);  // changes reach the instances before anything reads them
   updateAnimations(world, seconds);
@@ -245,7 +245,7 @@ void UiSystem::updateWorldState(flecs::entity root, double seconds, IRenderer& r
   }
 }
 
-bool UiSystem::updateTemplates(flecs::world& world) const {
+bool UiSystem::updateTemplates(const flecs::world& world) const {
   if (modules_.templates == nullptr) {
     return false;
   }
@@ -316,7 +316,7 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
 }
 
 // Takes out of the window's input what its scene does not get to see.
-void UiSystem::filterInput(Frame& frame, flecs::world& world) {
+void UiSystem::filterInput(Frame& frame, const flecs::world& world) {
   if (natives_->modal() != 0 && frame.root.id() != natives_->modal()) {
     // Behind an application-modal window: no input; a press brings the dialog forward.
     const bool pressed =
@@ -357,7 +357,7 @@ bool UiSystem::applyAccessRequests(flecs::entity root) {
   return natives_->applyAccessRequests(root.world()) || main;
 }
 
-void UiSystem::placeMenus(const std::vector<Frame>& frames, flecs::world& world) const {
+void UiSystem::placeMenus(const std::vector<Frame>& frames, const flecs::world& world) const {
   if (modules_.widgets == nullptr) {
     return;
   }
@@ -376,7 +376,7 @@ void UiSystem::placeMenus(const std::vector<Frame>& frames, flecs::world& world)
 }
 
 // Last, so that it has what this frame changed; `window`: what a Quit item closes.
-void UiSystem::sendMenus(flecs::world& world, IWindow* window) const {
+void UiSystem::sendMenus(const flecs::world& world, IWindow* window) const {
   if (modules_.widgets == nullptr) {
     return;
   }
@@ -389,7 +389,7 @@ void UiSystem::sendMenus(flecs::world& world, IWindow* window) const {
 }
 
 // Pointer, focus and keys, text fields: from here event handlers run.
-void UiSystem::deliverInput(std::vector<Frame>& frames, flecs::world& world, double seconds, IRenderer& renderer) {
+void UiSystem::deliverInput(std::vector<Frame>& frames, const flecs::world& world, double seconds, IRenderer& renderer) {
   for (Frame& frame : frames) {
     if (!frame.root.is_alive()) {
       continue;  // a handler of another window deleted it
@@ -423,7 +423,7 @@ bool UiSystem::endInput(std::vector<Frame>& frames) {
 
 // What hangs on other entities follows them to where this frame put them: snapped items their
 // points, paths what they run through.
-void UiSystem::placeFollowers(flecs::world& world) {
+void UiSystem::placeFollowers(const flecs::world& world) {
   updateSnapAttachments(world);
   updatePathsThrough(world);
 }
@@ -481,7 +481,7 @@ void UiSystem::sendAccessTrees(flecs::entity root, IRenderer& renderer) {
 }
 
 // View state, the main window's place and the persistent States; writes the store when due.
-void UiSystem::saveSettings(flecs::world& world, double seconds) {
+void UiSystem::saveSettings(const flecs::world& world, double seconds) {
   savePersisted(world, *settings_);  // view state of Persist entities
   if (!mainWindowKey_.empty() && mainWindow_ != nullptr && system_ != nullptr && system_->supportsWindows()) {
     saveWindowGeometry(*mainWindow_, *settings_, mainWindowKey_, system_->placesWindows());
@@ -502,7 +502,7 @@ void UiSystem::addDevRoots([[maybe_unused]] std::vector<flecs::entity>& roots) c
 #if PLUM_DEV_TOOLS
 void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("Layout after dev changes");
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   updateTemplates(world);  // an edited template's instances follow
   std::vector<flecs::entity> roots{root};
   natives_->each(world, [&roots](flecs::entity entity, const auto&) { roots.push_back(entity); });
@@ -515,7 +515,7 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
 #endif
 
 void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   const detail::NativeWindowHost::Services services{
       .system = system_,
       .main = mainWindow_,

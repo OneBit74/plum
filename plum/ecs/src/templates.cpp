@@ -217,11 +217,11 @@ TemplateSnapshot snapshotOf(flecs::entity root) {
   return snapshot;
 }
 
-TemplateRegistry& registry(flecs::world& world) { return world.ensure<TemplateRegistry>(); }
+TemplateRegistry& registry(const flecs::world& world) { return world.ensure<TemplateRegistry>(); }
 
 }  // namespace
 
-void detail::ensureSnapshot(flecs::world& world, flecs::entity root) {
+void detail::ensureSnapshot(const flecs::world& world, flecs::entity root) {
   TemplateRegistry& reg = registry(world);
   if (!reg.snapshots.contains(root.id())) {
     reg.snapshots.emplace(root.id(), snapshotOf(root));
@@ -280,7 +280,7 @@ namespace {
 // The instances of the templates `roots`: entities made from their roots, in templates too
 // (and variants), enabled ones. One pass over the world's instances, however many roots.
 using InstancesByTemplate = std::unordered_map<flecs::entity_t, std::vector<flecs::entity>>;
-InstancesByTemplate allInstancesOf(flecs::world& world, const std::vector<flecs::entity_t>& roots) {
+InstancesByTemplate allInstancesOf(const flecs::world& world, const std::vector<flecs::entity_t>& roots) {
   InstancesByTemplate instances;
   for (const flecs::entity_t root : roots) {
     instances.try_emplace(root);
@@ -437,7 +437,7 @@ flecs::entity_t inInstance(flecs::entity_t target, const InstanceMap& map,
 }
 
 // The template entity's component on the instance's entity, referring to the instance's.
-void copyValue(flecs::world& world, flecs::entity from, flecs::entity to, flecs::entity_t id, const InstanceMap& map,
+void copyValue(const flecs::world& world, flecs::entity from, flecs::entity to, flecs::entity_t id, const InstanceMap& map,
                const std::unordered_set<flecs::entity_t>& nodes) {
   if (const std::optional<detail::ValueLocation> source = detail::valueOf(from, world.entity(id))) {
     const detail::ScratchValue value{world, *source};
@@ -645,7 +645,7 @@ TemplateDiff diffOf(const TemplateSnapshot& before, const TemplateSnapshot& now,
 }
 
 // The component changes of one template entity into its instance entity.
-bool applyComponents(flecs::world& world, const NodeChange& change, flecs::entity node,
+bool applyComponents(const flecs::world& world, const NodeChange& change, flecs::entity node,
                      flecs::entity entity, const InstanceMap& map, const std::unordered_set<flecs::entity_t>& nodes,
                      const FieldMapper& mapped) {
   bool changed = false;
@@ -715,7 +715,7 @@ bool applyComponents(flecs::world& world, const NodeChange& change, flecs::entit
 }
 
 // Brings one instance of `root` up to date.
-bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateDiff& diff, flecs::entity instance) {
+bool applyToInstance(const flecs::world& world, flecs::entity root, const TemplateDiff& diff, flecs::entity instance) {
   InstanceMap map = mapInstance(instance, root, diff.nodes);
   bool changed = false;
   // Removed template entities: their copies go (with what the application put into them).
@@ -790,7 +790,7 @@ bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateDiff
 }
 
 // `instances`: gives the instances of `root`; not `apart`.
-bool syncTemplate(flecs::world& world, flecs::entity root, flecs::entity apart,
+bool syncTemplate(const flecs::world& world, flecs::entity root, flecs::entity apart,
                   const std::function<const std::vector<flecs::entity>&(flecs::entity)>& instances) {
   TemplateRegistry& reg = registry(world);
   TemplateSnapshot now = snapshotOf(root);
@@ -816,7 +816,7 @@ bool syncTemplate(flecs::world& world, flecs::entity root, flecs::entity apart,
 
 }  // namespace
 
-void registerTemplateComponents(flecs::world& world) {
+void registerTemplateComponents(const flecs::world& world) {
   world.component<Template>();
   world.component<InstanceOf>();
   world.component<Part>();
@@ -849,20 +849,20 @@ bool detail::templateUses(flecs::entity templ, flecs::entity target) {
 }
 
 void detail::dropTemplate(flecs::entity templ) {
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   TemplateRegistry& reg = registry(world);
   reg.snapshots.erase(templ.id());
   std::erase(reg.changed, templ.id());
   templ.destruct();
 }
 
-flecs::entity templateScope(flecs::world& world) {
+flecs::entity templateScope(const flecs::world& world) {
   registerTemplateComponents(world);
   // Ordered: templatesOf() gives them in the order they were made.
   return world.entity("plum::templates").add(flecs::OrderedChildren);
 }
 
-flecs::entity detail::newTemplate(flecs::world& world, std::string_view name) {
+flecs::entity detail::newTemplate(const flecs::world& world, std::string_view name) {
   const flecs::entity scope = templateScope(world);
   const std::string text{name};
   if (text.empty() || scope.lookup(text.c_str()).is_valid()) {
@@ -873,7 +873,7 @@ flecs::entity detail::newTemplate(flecs::world& world, std::string_view name) {
   return world.prefab().child_of(scope).set_name(text.c_str()).add<Template>().add(flecs::OrderedChildren);
 }
 
-flecs::entity detail::newVariant(flecs::world& world, std::string_view name, flecs::entity base) {
+flecs::entity detail::newVariant(const flecs::world& world, std::string_view name, flecs::entity base) {
   const flecs::entity scope = templateScope(world);
   const std::string text{name};
   if (text.empty() || scope.lookup(text.c_str()).is_valid() || !base.is_valid() || !base.is_alive() ||
@@ -887,13 +887,13 @@ flecs::entity detail::newVariant(flecs::world& world, std::string_view name, fle
   return made.set_name(text.c_str()).add<Template>().add(flecs::OrderedChildren);
 }
 
-flecs::entity findTemplate(flecs::world& world, std::string_view name) {
+flecs::entity findTemplate(const flecs::world& world, std::string_view name) {
   const std::string text{name};
   const flecs::entity found = templateScope(world).lookup(text.c_str());
   return found.is_valid() && found.has<Template>() ? found : flecs::entity{};
 }
 
-std::vector<flecs::entity> templatesOf(flecs::world& world) {
+std::vector<flecs::entity> templatesOf(const flecs::world& world) {
   std::vector<flecs::entity> templates;
   templateScope(world).children([&](flecs::entity child) {
     if (child.has<Template>()) {
@@ -913,7 +913,7 @@ flecs::entity detail::copyTemplate(flecs::entity parent, flecs::entity templ) {
   if (!parent.is_valid() || !parent.is_alive() || !templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
     return {};
   }
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   registerTemplateComponents(world);
   const flecs::entity outer = templateRootOf(parent);
   if (outer.is_valid()) {
@@ -1003,7 +1003,7 @@ void takeOver(flecs::entity base, flecs::entity made) {
 // makeTemplateFrom() and makeVariantFrom(): `variant` keeps what `source` itself is an
 // instance of.
 flecs::entity templateFrom(flecs::entity source, std::string_view name, bool makeInstance, bool variant) {
-  flecs::world world = source.world();
+  const flecs::world world = source.world();
   const flecs::entity scope = templateScope(world);
   const std::string text{name};
   if (text.empty() || scope.lookup(text.c_str()).is_valid()) {
@@ -1063,7 +1063,7 @@ flecs::entity baseOf(flecs::entity templ) {
 std::vector<flecs::entity> variantsOf(flecs::entity templ) {
   std::vector<flecs::entity> variants;
   if (templ.is_valid() && templ.is_alive()) {
-    flecs::world world = templ.world();
+    const flecs::world world = templ.world();
     std::ranges::copy_if(templatesOf(world), std::back_inserter(variants),
                          [&](flecs::entity other) { return baseOf(other) == templ; });
   }
@@ -1145,7 +1145,7 @@ bool renameTemplate(flecs::entity templ, std::string_view name) {
   if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
     return false;
   }
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   const std::string text{name};
   if (text.empty() || templateScope(world).lookup(text.c_str()).is_valid()) {
     return false;
@@ -1180,16 +1180,16 @@ void templateChanged(flecs::entity entity) {
   if (!root.is_valid()) {
     return;
   }
-  flecs::world world = entity.world();
+  const flecs::world world = entity.world();
   std::vector<flecs::entity_t>& changed = registry(world).changed;
   if (!std::ranges::contains(changed, root.id())) {
     changed.push_back(root.id());
   }
 }
 
-bool syncTemplates(flecs::world& world) { return detail::syncTemplatesExcept(world, {}); }
+bool syncTemplates(const flecs::world& world) { return detail::syncTemplatesExcept(world, {}); }
 
-bool detail::syncTemplatesExcept(flecs::world& world, flecs::entity apart) {
+bool detail::syncTemplatesExcept(const flecs::world& world, flecs::entity apart) {
   TemplateRegistry* reg = world.try_get_mut<TemplateRegistry>();
   if (reg == nullptr || reg->changed.empty()) {
     return false;
@@ -1378,7 +1378,7 @@ bool revertOverride(flecs::entity entity, flecs::entity component, std::string_v
   if (!node.has(component)) {
     return true;
   }
-  flecs::world world = entity.world();
+  const flecs::world world = entity.world();
   if (!entity.has(component)) {
     const flecs::entity root = templateRootOf(node);
     const flecs::entity instance = instanceRoot(entity);
@@ -1444,7 +1444,7 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
   if (!root.is_valid() || templateRootOf(node) != root || node == root) {
     return {};
   }
-  flecs::world world = instance.world();
+  const flecs::world world = instance.world();
   const std::unordered_set<flecs::entity_t> nodes = nodesOf(root);
   InstanceMap map = mapInstance(instance, root, nodes);
   const auto parent = map.find(node.parent().id());

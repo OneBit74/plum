@@ -400,7 +400,7 @@ void saveGrip(flecs::entity entity, const Persist& persist, SettingsStore& store
 
 }  // namespace
 
-void registerWidgetPersistence(flecs::world& world) {
+void registerWidgetPersistence(const flecs::world& world) {
   persistComponent<Tabs>(world, restoreTabs, saveTabs);
   persistComponent<DockSpace>(world, restoreDock, saveDock);
   persistComponent<SplitPane>(world, restoreSplit, saveSplit);

@@ -5,14 +5,14 @@
 
 namespace plum {
 
-void requestFrame(flecs::world world, float inSeconds) {
+void requestFrame(const flecs::world& world, float inSeconds) {
   // The singleton exists from registration on: only its data changes (no structural
   // change while an event is delivered).
   FrameDemand& demand = world.get_world().ensure<FrameDemand>();
   demand.in = std::min(demand.in, std::max(inSeconds, 0.0F));
 }
 
-float takeFrameDemand(flecs::world world) {
+float takeFrameDemand(const flecs::world& world) {
   flecs::world real = world.get_world();
   if (!real.has<FrameDemand>()) {
     return std::numeric_limits<float>::infinity();

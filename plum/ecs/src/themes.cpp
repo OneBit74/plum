@@ -15,12 +15,12 @@ auto entryOf(auto& themes, std::string_view name) { return std::ranges::find(the
 // Changes the component where it is, so that a second change in the same event handler
 // (where flecs defers set()) builds on the first.
 template <typename C>
-void change(flecs::world& world, auto edit) {
+void change(const flecs::world& world, auto edit) {
   edit(world.ensure<C>());
   world.modified<C>();
 }
 
-void show(flecs::world& world, const Theme& theme) {
+void show(const flecs::world& world, const Theme& theme) {
   change<Theme>(world, [&](Theme& shown) { shown = theme; });
 }
 
@@ -95,7 +95,7 @@ std::string currentTheme(const flecs::world& world) {
   return same != themes.list.end() ? same->name : std::string{};
 }
 
-bool setTheme(flecs::world world, std::string_view name, const Theme& theme) {
+bool setTheme(const flecs::world& world, std::string_view name, const Theme& theme) {
   if (name.empty()) {
     return false;
   }
@@ -116,7 +116,7 @@ bool setTheme(flecs::world world, std::string_view name, const Theme& theme) {
   return true;
 }
 
-bool useTheme(flecs::world world, std::string_view name) {
+bool useTheme(const flecs::world& world, std::string_view name) {
   const Theme* found = findTheme(world, name);
   if (found == nullptr) {
     return false;
@@ -127,7 +127,7 @@ bool useTheme(flecs::world world, std::string_view name) {
   return true;
 }
 
-void changeCurrentTheme(flecs::world world, const Theme& theme) {
+void changeCurrentTheme(const flecs::world& world, const Theme& theme) {
   if (const std::string name = currentTheme(world); !name.empty()) {
     setTheme(world, name, theme);
   } else {
@@ -135,7 +135,7 @@ void changeCurrentTheme(flecs::world world, const Theme& theme) {
   }
 }
 
-bool renameTheme(flecs::world world, std::string_view name, std::string_view to) {
+bool renameTheme(const flecs::world& world, std::string_view name, std::string_view to) {
   if (to.empty() || findTheme(world, name) == nullptr || findTheme(world, to) != nullptr) {
     return false;
   }
@@ -148,7 +148,7 @@ bool renameTheme(flecs::world world, std::string_view name, std::string_view to)
   return true;
 }
 
-bool removeTheme(flecs::world world, std::string_view name) {
+bool removeTheme(const flecs::world& world, std::string_view name) {
   const Themes& themes = themesOf(world);
   const auto entry = entryOf(themes, name);
   if (entry == themes.list.end() || themes.list.size() < 2) {
@@ -167,7 +167,7 @@ bool removeTheme(flecs::world world, std::string_view name) {
   return true;
 }
 
-void keepThemes(flecs::world world, SettingsStore& store, std::string key) {
+void keepThemes(const flecs::world& world, SettingsStore& store, std::string key) {
   const std::vector<NamedTheme> own = themesOf(world).list;
   for (const std::string& name : store.get<std::vector<std::string>>(key + "/changed").value_or(std::vector<std::string>{})) {
     if (const std::optional<std::string> text = store.value(key + "/theme/" + name)) {
@@ -193,7 +193,7 @@ void keepThemes(flecs::world world, SettingsStore& store, std::string key) {
       });
 }
 
-void registerNamedThemes(flecs::world& world) {
+void registerNamedThemes(const flecs::world& world) {
   world.component<Themes>();
   if (!world.has<Themes>()) {
     world.set<Themes>({});

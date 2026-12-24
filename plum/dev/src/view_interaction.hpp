@@ -27,7 +27,7 @@ namespace plum::dev {
 class ViewInteraction {
  public:
   ViewInteraction(InspectorState& state, const AppSelection& app, TemplatePreview& preview,
-                  flecs::world& inspectorWorld);
+                  const flecs::world& inspectorWorld);
 
   /// Builds the view in `page` (the Inspector's window opens).
   void open(flecs::entity page, float textSize);
@@ -83,7 +83,7 @@ class ViewInteraction {
   InspectorState& state_;
   const AppSelection& app_;
   TemplatePreview& preview_;
-  flecs::world& world_;  // the Inspector's
+  const flecs::world& world_;  // the Inspector's
   flecs::entity shown_;  // in the application's world
   SelectionOverlay handles_;  // the selection's, through the view's fit
   HoverOverlay hover_;

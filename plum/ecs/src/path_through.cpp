@@ -15,7 +15,7 @@ bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive();
 
 }  // namespace
 
-void updatePathsThrough(flecs::world& world) {
+void updatePathsThrough(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   std::vector<flecs::entity> owners;
   world.each([&](flecs::entity entity, const PathThrough&) { owners.push_back(entity); });

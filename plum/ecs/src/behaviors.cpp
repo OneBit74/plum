@@ -159,7 +159,7 @@ void detach(AttachedBehavior& attached) {
   }
 }
 
-void writeErrors(flecs::world& world, flecs::entity entity, std::vector<std::string> messages) {
+void writeErrors(const flecs::world& world, flecs::entity entity, std::vector<std::string> messages) {
   const BehaviorErrors* old = entity.try_get<BehaviorErrors>();
   if (old == nullptr ? messages.empty() : old->messages == messages) {
     return;
@@ -187,7 +187,7 @@ void writeErrors(flecs::world& world, flecs::entity entity, std::vector<std::str
 }
 
 // Makes the behaviors that run on `entity` those it names, with the parts it has now.
-bool reconcile(flecs::world& world, flecs::entity entity) {
+bool reconcile(const flecs::world& world, flecs::entity entity) {
   if (!entity.is_alive() || entity.has(flecs::Prefab)) {
     return false;
   }
@@ -257,7 +257,7 @@ int depthOf(flecs::entity entity) {
 
 }  // namespace
 
-bool detail::addBehavior(flecs::world& world, BehaviorDefinition definition) {
+bool detail::addBehavior(const flecs::world& world, BehaviorDefinition definition) {
   registerBehaviorComponents(world);
   if (definition.name.empty() || find(world, definition.name) != nullptr) {
     std::fprintf(stderr, "plum: behavior \"%s\" not registered: the name is %s\n", definition.name.c_str(),
@@ -290,7 +290,7 @@ void detail::runBehaviors(flecs::entity instance) {
   if (!instance.is_valid()) {
     return;
   }
-  flecs::world world = instance.world();
+  const flecs::world world = instance.world();
   if (!instance.has<InstanceOf>()) {
     return;  // in an event handler flecs defers: its components arrive later, Behaviors marked then
   }
@@ -308,7 +308,7 @@ void detail::runBehaviors(flecs::entity instance) {
   }
 }
 
-std::vector<std::string> behaviorNames(flecs::world& world) {
+std::vector<std::string> behaviorNames(const flecs::world& world) {
   std::vector<std::string> names;
   if (const BehaviorRegistry* registry = world.try_get<BehaviorRegistry>()) {
     std::ranges::transform(registry->definitions, std::back_inserter(names), [](const auto& d) { return d->name; });
@@ -316,7 +316,7 @@ std::vector<std::string> behaviorNames(flecs::world& world) {
   return names;
 }
 
-std::vector<BehaviorPart> behaviorParts(flecs::world& world, std::string_view name) {
+std::vector<BehaviorPart> behaviorParts(const flecs::world& world, std::string_view name) {
   const std::shared_ptr<const BehaviorDefinition> definition = find(world, name);
   return definition != nullptr ? definition->parts : std::vector<BehaviorPart>{};
 }
@@ -336,7 +336,7 @@ std::vector<BehaviorProblem> behaviorProblems(flecs::entity entity) {
   return problems;
 }
 
-bool updateBehaviors(flecs::world& world) {
+bool updateBehaviors(const flecs::world& world) {
   const BehaviorRegistry* registry = world.try_get<BehaviorRegistry>();
   if (registry == nullptr || (registry->pending.empty() && !registry->all)) {
     return false;
@@ -371,7 +371,7 @@ bool updateBehaviors(flecs::world& world) {
   return changed;
 }
 
-void registerBehaviorComponents(flecs::world& world) {
+void registerBehaviorComponents(const flecs::world& world) {
   world.component<Behaviors>();
   world.component<BehaviorsOff>();
   world.component<BehaviorErrors>();

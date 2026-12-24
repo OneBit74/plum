@@ -23,7 +23,7 @@ namespace plum {
 using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
 
 flecs::entity makeLabel(flecs::entity parent, std::string text, float size, ThemeColor role) {
-  flecs::world world = parent.world();
+  const flecs::world world = parent.world();
   const float pixels = size > 0.0F ? size : themeOf(world).textSize;
   return world.entity()
       .child_of(parent)
@@ -32,7 +32,7 @@ flecs::entity makeLabel(flecs::entity parent, std::string text, float size, Them
 }
 
 flecs::entity makeButton(flecs::entity parent, std::string text, const ButtonStyle& style) {
-  flecs::world world = parent.world();
+  const flecs::world world = parent.world();
   const flecs::entity button = world.entity()
                                    .child_of(parent)
                                    .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = style.padding})
@@ -49,7 +49,7 @@ flecs::entity makeButton(flecs::entity parent, std::string text, const ButtonSty
 }
 
 flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style) {
-  flecs::world world = parent.world();
+  const flecs::world world = parent.world();
   Themed themed{.box = ThemeColor::Window, .radius = ThemeRadius::Window};
   if (style.border) {
     themed.border = ThemeColor::Border;

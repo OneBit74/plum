@@ -199,7 +199,7 @@ void markLayoutDirty(flecs::entity entity) {
   }
 }
 
-void detectLayoutChanges(flecs::world& world) {
+void detectLayoutChanges(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   const LayoutInputsQuery* inputs = world.try_get<LayoutInputsQuery>();
   if (inputs == nullptr) {
@@ -302,7 +302,7 @@ void captureNew(flecs::entity e, const detail::LayoutStore& store) {
 }  // namespace
 
 bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
   const LayoutCache* cache = root.try_get<LayoutCache>();
   // From scratch the first time, and when positions round to other pixels.
@@ -338,7 +338,7 @@ bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRende
 
 namespace detail {
 
-void registerLayoutCache(flecs::world& world) {
+void registerLayoutCache(const flecs::world& world) {
   world.component<LayoutCache>();
   world.component<LayoutInputs>();
   world.component<LayoutCacheStats>();

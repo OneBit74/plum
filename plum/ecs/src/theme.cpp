@@ -65,7 +65,7 @@ CornerRadii cornerRadiiOf(flecs::entity entity) {
   return box != nullptr ? box->cornerRadii : CornerRadii{0.0F};
 }
 
-void registerThemeComponents(flecs::world& world) {
+void registerThemeComponents(const flecs::world& world) {
   world.component<Theme>();
   world.component<Themed>();
   registerNamedThemes(world);

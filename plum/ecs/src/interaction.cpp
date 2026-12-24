@@ -232,7 +232,7 @@ Draggable confinedLimits(flecs::entity target, Draggable draggable) {
 
 }  // namespace
 
-void registerInteractionComponents(flecs::world& world) {
+void registerInteractionComponents(const flecs::world& world) {
   world.component<Interactive>();
   world.component<Hovered>();
   world.component<Pressed>();
@@ -735,7 +735,7 @@ void PointerInteraction::setDropHover(flecs::entity target) {
 // nothing attaches to the dragged subtree while it is being dragged.
 void PointerInteraction::liftCarried() {
   dropCarried();
-  flecs::world world = dragTarget_.world();
+  const flecs::world world = dragTarget_.world();
   const auto within = [](flecs::entity entity, const std::vector<flecs::entity>& roots) {
     for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
       if (std::ranges::find(roots, e) != roots.end()) {

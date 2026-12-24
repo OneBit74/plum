@@ -127,7 +127,7 @@ struct Cloner {
 }  // namespace
 
 flecs::entity detail::copySubtree(flecs::entity source, flecs::entity parent, const SubtreeCopy& options) {
-  flecs::world world = source.world();
+  const flecs::world world = source.world();
   registerReflection(world);  // roles and descriptions decide what is copied
   Cloner cloner{.world = world, .options = &options, .copies = {}};
   const flecs::entity made = cloner.copy(source, parent, true);

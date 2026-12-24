@@ -587,7 +587,7 @@ struct TooltipPopup {
 /// Hides the tooltip shown now until the pointer leaves its entity and comes back.
 /// UiSystem does it for an Escape press while a tooltip is shown, and that Escape does
 /// nothing else (a tooltip can be dismissed without moving the pointer or losing focus).
-void hideTooltip(flecs::world& world);
+void hideTooltip(const flecs::world& world);
 
 // --- Tree view ---
 
@@ -780,8 +780,8 @@ struct WindowStyle {
 /// root of its own layout (call updateLayout on it). Returns the window.
 flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style = {});
 
-void registerWidgetComponents(flecs::world& world);
+void registerWidgetComponents(const flecs::world& world);
 /// `renderer` measures and lays out text (dropdown popups).
-void updateWidgets(flecs::world& world, const IRenderer& renderer);
+void updateWidgets(const flecs::world& world, const IRenderer& renderer);
 
 }  // namespace plum

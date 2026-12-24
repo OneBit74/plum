@@ -62,8 +62,8 @@ function(plum_add_templates target directory)
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 @includes@
-std::expected<flecs::entity, plum::TemplateFileError> @function@(flecs::world& world);
-std::expected<flecs::entity, plum::TemplateFileError> @function@(flecs::world& world) {
+std::expected<flecs::entity, plum::TemplateFileError> @function@(const flecs::world& world);
+std::expected<flecs::entity, plum::TemplateFileError> @function@(const flecs::world& world) {
   using namespace plum;
   using namespace plum::template_file;
   return defineTemplate(world,
@@ -73,7 +73,7 @@ std::expected<flecs::entity, plum::TemplateFileError> @function@(flecs::world& w
 ]])
     list(APPEND sources "${out}/${file}.cpp")
     string(APPEND declarations
-      "std::expected<flecs::entity, plum::TemplateFileError> ${function}(flecs::world& world);\n")
+      "std::expected<flecs::entity, plum::TemplateFileError> ${function}(const flecs::world& world);\n")
     string(APPEND entries "    {.file = \"${file}\", .define = &${function}},\n")
   endforeach()
 

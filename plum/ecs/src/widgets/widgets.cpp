@@ -28,7 +28,7 @@ namespace plum {
 
 using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
 
-void registerWidgetComponents(flecs::world& world) {
+void registerWidgetComponents(const flecs::world& world) {
   world.component<WidgetKind>();
   world.component<WidgetsChanged>();
   if (!world.has<WidgetsChanged>()) {
@@ -115,7 +115,7 @@ void registerWidgetComponents(flecs::world& world) {
   registerTabPageAccess(world);  // last
 }
 
-void updateWidgets(flecs::world& world, const IRenderer& renderer) {
+void updateWidgets(const flecs::world& world, const IRenderer& renderer) {
   PLUM_ZONE_SCOPED;
   // Before all others: their rows may hold any of them.
   forEachWidget<TableView, TableViewReady>(world, setUpTableView, updateTableView);

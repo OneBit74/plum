@@ -35,7 +35,7 @@ class UiTextureHost {
 
   /// Makes and frees textures as UiTexture entities come and go, and puts their images into
   /// the entities that show them.
-  void sync(flecs::world& world, IRenderer& renderer);
+  void sync(const flecs::world& world, IRenderer& renderer);
 
   /// Calls `visit(entity, texture)` for each texture whose entity is alive.
   template <typename F>

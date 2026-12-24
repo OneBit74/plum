@@ -65,7 +65,7 @@ void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRe
 }
 
 flecs::entity makeMenuRow(flecs::entity popup, const std::string& text, bool checked, const MenuRowStyle& style) {
-  flecs::world world = popup.world();
+  const flecs::world world = popup.world();
   const flecs::entity row = world.entity()
                                 .child_of(popup)
                                 .add<WidgetPart>()

@@ -16,7 +16,7 @@
 
 namespace sandbox {
 
-Scene::Scene(flecs::world& world, UiSystem& ui, const SceneServices& services) : ui_(&ui), access_(services.access) {
+Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& services) : ui_(&ui), access_(services.access) {
   // The font starts with ASCII; other characters get glyphs when text first uses them.
   font_ = services.fonts->load("fonts/Inter-Regular.ttf");
   // Hebrew, Arabic, Chinese, Japanese and Korean come from fallback fonts (Inter has none
@@ -100,7 +100,7 @@ void Scene::update(IWindow& window, double seconds, IRenderer& target) {
   updateMirror(root_.world());
   inspectorReporter_->update();  // for the browser test
   if (frame_ == 2) {  // after the first full layout (the frame counter counts from 0)
-    flecs::world world = root_.world();
+    const flecs::world world = root_.world();
     logAnchors(world);
   }
 }

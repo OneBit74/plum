@@ -30,11 +30,11 @@ struct PersistKind {
 
 /// Adds a kind (once: adding it again changes nothing). An entity may be of several: all of
 /// them are restored and saved, in the order they were added.
-void addPersistKind(flecs::world& world, const PersistKind& kind);
+void addPersistKind(const flecs::world& world, const PersistKind& kind);
 
 /// The usual kind: entities with the component `C`.
 template <typename C>
-void persistComponent(flecs::world& world,
+void persistComponent(const flecs::world& world,
                       void (*restore)(flecs::entity entity, const Persist& persist, const SettingsStore& store),
                       void (*save)(flecs::entity entity, const Persist& persist, SettingsStore& store),
                       bool placed = false) {

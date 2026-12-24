@@ -413,7 +413,7 @@ void menuItemChosen(flecs::entity owner, const MenuItem& item, std::vector<int> 
   emitChosen(alive(bar) ? bar : owner, item, std::move(path));
 }
 
-void registerMenuBar(flecs::world& world) {
+void registerMenuBar(const flecs::world& world) {
   registerWidget<MenuBar, MenuBarReady, MenuBarState>(world);
   world.component<MenuBarTitle>();
   world.component<SystemMenuState>();
@@ -461,7 +461,7 @@ void updateMenuBar(flecs::entity bar) {
   }
 }
 
-void placeMenuBars(flecs::world& world, bool available, std::span<const flecs::entity> windows,
+void placeMenuBars(const flecs::world& world, bool available, std::span<const flecs::entity> windows,
                    flecs::entity focused) {
   std::vector<flecs::entity> bars;
   world.each([&bars](flecs::entity bar, const MenuBar&) { bars.push_back(bar); });
@@ -504,7 +504,7 @@ void placeMenuBars(flecs::world& world, bool available, std::span<const flecs::e
   }
 }
 
-bool applySystemMenuChoices(flecs::world& world, ISystemMenu& system, bool blocked) {
+bool applySystemMenuChoices(const flecs::world& world, ISystemMenu& system, bool blocked) {
   const std::vector<std::vector<int>> choices = system.takeChoices();
   for (const std::vector<int>& path : choices) {
     const SystemMenuState& state = world.get<SystemMenuState>();
@@ -528,7 +528,7 @@ bool applySystemMenuChoices(flecs::world& world, ISystemMenu& system, bool block
   return !choices.empty();
 }
 
-void sendSystemMenu(flecs::world& world, ISystemMenu& system, bool blocked) {
+void sendSystemMenu(const flecs::world& world, ISystemMenu& system, bool blocked) {
   SystemMenuState& state = world.ensure<SystemMenuState>();
   if (!system.available()) {
     // The shortcuts of the bars in the window, for a browser to leave alone; those of the edit
@@ -566,7 +566,7 @@ void sendSystemMenu(flecs::world& world, ISystemMenu& system, bool blocked) {
   }
 }
 
-bool takeQuitChosen(flecs::world& world) { return std::exchange(world.ensure<SystemMenuState>().quit, false); }
+bool takeQuitChosen(const flecs::world& world) { return std::exchange(world.ensure<SystemMenuState>().quit, false); }
 
 }  // namespace detail
 

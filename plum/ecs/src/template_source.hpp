@@ -45,10 +45,10 @@ struct SourceNode {
 
 /// The file `text` as such a tree, its root the node() or variant(); nullopt when it does
 /// not parse.
-[[nodiscard]] std::optional<SourceNode> parseSource(flecs::world& world, std::string_view text);
+[[nodiscard]] std::optional<SourceNode> parseSource(const flecs::world& world, std::string_view text);
 
 /// `value` (a `type`) as a template file spells it, all fields that are not the default's.
-[[nodiscard]] std::string spelledValue(flecs::world& world, flecs::entity type, const void* value);
+[[nodiscard]] std::string spelledValue(const flecs::world& world, flecs::entity type, const void* value);
 
 /// The text writeTemplate() would give if `templ` were made from the file `text`; nullopt
 /// when it cannot be. Makes and drops a template: not from event handlers.

@@ -124,7 +124,7 @@ struct WatchedAssets {
 
 }  // namespace
 
-void watchAssets(flecs::world& world, AssetWatchConfig config) {
+void watchAssets(const flecs::world& world, AssetWatchConfig config) {
   const std::optional<fs::path> root = assetRoot(world);
   std::error_code error;
   if (kOnWeb || !root || !fs::is_directory(*root, error)) {

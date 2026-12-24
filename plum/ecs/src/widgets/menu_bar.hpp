@@ -13,7 +13,7 @@ namespace plum::detail {
 
 struct MenuBarReady {};
 
-void registerMenuBar(flecs::world& world);
+void registerMenuBar(const flecs::world& world);
 void setUpMenuBar(flecs::entity bar);
 void updateMenuBar(flecs::entity bar);
 
@@ -22,14 +22,14 @@ void updateMenuBar(flecs::entity bar);
 /// Which bars it stands for: the first of each window, unless it is to be in the window or is
 /// not shown; none without one (`available`). `windows`: the scenes of the windows, the main one first; `focused`: the one with
 /// the keyboard (invalid: none). Before layout.
-void placeMenuBars(flecs::world& world, bool available, std::span<const flecs::entity> windows,
+void placeMenuBars(const flecs::world& world, bool available, std::span<const flecs::entity> windows,
                    flecs::entity focused);
 /// Delivers what was chosen there. `blocked`: the program is behind a modal window. Whether
 /// there was anything.
-bool applySystemMenuChoices(flecs::world& world, ISystemMenu& system, bool blocked);
+bool applySystemMenuChoices(const flecs::world& world, ISystemMenu& system, bool blocked);
 /// Sends what changed.
-void sendSystemMenu(flecs::world& world, ISystemMenu& system, bool blocked);
+void sendSystemMenu(const flecs::world& world, ISystemMenu& system, bool blocked);
 /// Whether a Quit item was chosen that the program did not handle, and clears that.
-bool takeQuitChosen(flecs::world& world);
+bool takeQuitChosen(const flecs::world& world);
 
 }  // namespace plum::detail

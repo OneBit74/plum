@@ -42,12 +42,12 @@ class NativeWindowHost {
   };
 
   /// Closes the windows whose entity is gone or no longer a NativeWindow.
-  void closeGone(flecs::world& world, const Services& services, IRenderer& renderer);
+  void closeGone(const flecs::world& world, const Services& services, IRenderer& renderer);
   /// closeGone(), makes OS windows for new NativeWindow entities, keeps them and the main
   /// window on screen (ScreenGuard), applies changes both ways
   /// and emits close requests. Their handlers may delete windows: from then on, until the
   /// next sync(), entities here may be dead (each() passes over them).
-  void sync(flecs::world& world, const Services& services, IRenderer& renderer);
+  void sync(const flecs::world& world, const Services& services, IRenderer& renderer);
 
   /// Calls `visit(entity, window)` for each window whose entity is alive.
   template <typename F>

@@ -527,7 +527,7 @@ class Inspector final : public DevHooks {
     return window != nullptr ? window->inputEvents() : std::span<const InputEvent>{};
   }
 
-  void open(UiSystem& ui, flecs::world app) {
+  void open(UiSystem& ui, const flecs::world& app) {
     if (world_ == nullptr) {
       registerReflection(app);  // the Inspector reads and edits the application's fields by name
       world_ = std::make_unique<flecs::world>();

@@ -185,7 +185,7 @@ constexpr const char* kNotDifferent = "it is as in the template";
 
 void applyValue(const TemplateChange& change) {
   const flecs::entity node = nodeOf(change.entity);
-  flecs::world world = node.world();
+  const flecs::world world = node.world();
   if (change.kind == Kind::ComponentRemoved) {
     node.remove(change.component);
   } else if (const std::optional<ValueLocation> from = valueOf(change.entity, change.component, change.field)) {
@@ -253,7 +253,7 @@ flecs::entity detail::applyAddition(const TemplateChange& change) {
   const flecs::entity added = change.entity;
   const flecs::entity parent = added.parent();
   const flecs::entity into = nodeOf(parent);
-  flecs::world world = added.world();
+  const flecs::world world = added.world();
   const Instance instance{changedInstance(change), templateRootOf(into)};
   // Before the template's entity of the next sibling that has one there.
   const std::vector<flecs::entity> siblings = childrenOf(parent);
@@ -304,7 +304,7 @@ bool applyChange(const TemplateChange& change) {
   if (!instance.is_valid()) {
     return false;
   }
-  flecs::world world = instance.world();
+  const flecs::world world = instance.world();
   syncTemplates(world);  // what waits reaches the instance too
   if (!applyProblem(change).empty()) {
     return false;

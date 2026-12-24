@@ -187,7 +187,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
 // their labels) follow it as it sways, because their transforms are relative to it.
 // The badges are Interactive: hover and click them.
 flecs::entity buildCard(flecs::entity root) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // The header rounds only its top corners, like the card (per-corner radii have no theme
   // role, so it takes the theme's value once).
   const float cardRadius = themeOf(world).windowRadius;

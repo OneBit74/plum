@@ -924,7 +924,7 @@ void snappingPage(flecs::entity tabs) {
                                      surface(ThemeColor::Field, ThemeRadius::Control),
                                      ClipsChildren{},
                                      Anchor{"SnapCanvas"});
-  flecs::world world = p.world();
+  const flecs::world world = p.world();
   const glm::vec2 nodeSize{56, 30};
   const auto node = [&](const char* name, glm::vec2 at, float rotation) {
     const flecs::entity box = spawn(
@@ -1102,7 +1102,7 @@ struct CounterParts {
 // takes the name off the template's part "value": the behavior is detached from both and
 // says what is missing, until the name is back.
 void addCounters(flecs::entity p) {
-  flecs::world world = p.world();
+  const flecs::world world = p.world();
   behavior<CounterParts>(world, "counter", [](flecs::entity, const CounterParts& parts) {
     const State<int> count{0};
     bindText(parts.value, [count] { return std::to_string(count.get()); });
@@ -1142,7 +1142,7 @@ void addCounters(flecs::entity p) {
 // a file's text, Save into its file (with dev tools, where the source tree is).
 void templatesPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  flecs::world world = tabs.world();
+  const flecs::world world = tabs.world();
   const flecs::entity card = findTemplate(world, "GalleryCard");
   const flecs::entity warning = findTemplate(world, "GalleryWarningCard");
   hint(p,

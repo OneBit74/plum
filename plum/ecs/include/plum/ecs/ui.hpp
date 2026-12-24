@@ -274,22 +274,22 @@ class UiSystem {
   void updateWorldState(flecs::entity root, double seconds, IRenderer& renderer);
   // Changed templates to their instances, then the behaviors of new and changed ones; whether
   // there were any (false without templates).
-  bool updateTemplates(flecs::world& world) const;
+  bool updateTemplates(const flecs::world& world) const;
   [[nodiscard]] std::vector<Frame> windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer);
-  void filterInput(Frame& frame, flecs::world& world);  // then the window scrolls
+  void filterInput(Frame& frame, const flecs::world& world);  // then the window scrolls
   bool applyAccessRequests(flecs::entity root);
   // The system's menu bar: which MenuBar it shows (before layout), and what it is sent.
-  void placeMenus(const std::vector<Frame>& frames, flecs::world& world) const;
-  void sendMenus(flecs::world& world, IWindow* window) const;
+  void placeMenus(const std::vector<Frame>& frames, const flecs::world& world) const;
+  void sendMenus(const flecs::world& world, IWindow* window) const;
   // The input state of the window or texture that `entity` is in.
   [[nodiscard]] const detail::WindowInput& inputOf(flecs::entity entity) const;
-  static void deliverInput(std::vector<Frame>& frames, flecs::world& world, double seconds, IRenderer& renderer);
+  static void deliverInput(std::vector<Frame>& frames, const flecs::world& world, double seconds, IRenderer& renderer);
   static bool endInput(std::vector<Frame>& frames);
-  static void placeFollowers(flecs::world& world);
+  static void placeFollowers(const flecs::world& world);
   static void updateTextInput(std::vector<Frame>& frames);
   [[nodiscard]] bool accessConnected() const;
   void sendAccessTrees(flecs::entity root, IRenderer& renderer);
-  void saveSettings(flecs::world& world, double seconds);
+  void saveSettings(const flecs::world& world, double seconds);
   // Dev tools' own layout roots, if any (setDevRoots).
   void addDevRoots(std::vector<flecs::entity>& roots) const;
   // NativeWindow entities get and keep their window: an OS window, or where none can be made

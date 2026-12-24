@@ -4439,7 +4439,7 @@ A tag made once as a template; three instances whose names are their own values
 
 <!-- guide-example: recipe-templates -->
 ```cpp
-flecs::world world = root.world();
+const flecs::world world = root.world();
 // The template: a tag with a dot and a name, made once (a hidden prefab tree).
 const flecs::entity tag = plum::makeTemplate(
     world, "Tag",
@@ -4474,7 +4474,7 @@ change to the base (rounder, wider) reaches both (see
 
 <!-- guide-example: recipe-variants -->
 ```cpp
-flecs::world world = root.world();
+const flecs::world world = root.world();
 const flecs::entity tag = plum::makeTemplate(
     world, "PlainTag",
     plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = {10, 4, 10, 4}, .gap = 6,
@@ -4509,7 +4509,7 @@ the parts it needs by name and runs for each instance (see [Behaviors](#behavior
 
 <!-- guide-example: recipe-behaviors -->
 ```cpp
-flecs::world world = root.world();
+const flecs::world world = root.world();
 // The parts the code needs, by name; a part may be optional.
 struct StepperParts {
   plum::PartRef less{"less"};

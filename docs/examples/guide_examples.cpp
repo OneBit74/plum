@@ -186,7 +186,7 @@ flecs::entity editableTabs(flecs::entity root) {
 }
 
 flecs::entity contextMenu(flecs::entity root) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // guide:begin context-menu
   const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Files"});
   const flecs::entity row = plum::makeButton(window, "report.pdf", {.role = plum::ThemeColor::Surface});
@@ -225,7 +225,7 @@ flecs::entity sliderAndDropdown(flecs::entity root) {
 }
 
 flecs::entity colorPicker(flecs::entity root) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // guide:begin color-picker
   const flecs::entity window = plum::makeWindow(root, {.title = "Accent color"});
   plum::spawn(window, plum::ColorPicker{.color = {0.36F, 0.42F, 0.95F, 1.0F}})
@@ -261,7 +261,7 @@ flecs::entity shapes(flecs::entity root) {
 }
 
 flecs::entity lightTheme(flecs::entity root) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // guide:begin light-theme
   world.set<plum::Theme>(plum::Theme::light());
   const flecs::entity window =
@@ -315,7 +315,7 @@ flecs::entity recipeButton(flecs::entity root) {
 }
 
 flecs::entity recipeTheming(flecs::entity root) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // guide:begin recipe-theming
   // Panels and labels take their colors from the theme...
   const flecs::entity panel =
@@ -964,7 +964,7 @@ flecs::entity recipeTable(flecs::entity root) {
 }
 
 flecs::entity recipeModal(flecs::entity root) {
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // guide:begin recipe-modal
   const flecs::entity note = plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .title = "Note"});
   const flecs::entity status = plum::makeLabel(note, "Unsaved changes");
@@ -1036,7 +1036,7 @@ flecs::entity layoutGridWrap(flecs::entity root) {
 
 flecs::entity recipeTemplates(flecs::entity root) {
   // guide:begin recipe-templates
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // The template: a tag with a dot and a name, made once (a hidden prefab tree).
   const flecs::entity tag = plum::makeTemplate(
       world, "Tag",
@@ -1064,7 +1064,7 @@ flecs::entity recipeTemplates(flecs::entity root) {
 
 flecs::entity recipeVariants(flecs::entity root) {
   // guide:begin recipe-variants
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   const flecs::entity tag = plum::makeTemplate(
       world, "PlainTag",
       plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = {10, 4, 10, 4}, .gap = 6,
@@ -1093,7 +1093,7 @@ flecs::entity recipeVariants(flecs::entity root) {
 
 flecs::entity recipeBehaviors(flecs::entity root) {
   // guide:begin recipe-behaviors
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // The parts the code needs, by name; a part may be optional.
   struct StepperParts {
     plum::PartRef less{"less"};

@@ -47,7 +47,7 @@ struct HandleRules {
 
 class SelectionOverlay {
  public:
-  SelectionOverlay(flecs::world& world, float textSize);
+  SelectionOverlay(const flecs::world& world, float textSize);
 
   /// Outlines `target` with its handles (invalid: nothing). Call after the application's
   /// update (its world transforms and layout); `appRoot` is the application's root.

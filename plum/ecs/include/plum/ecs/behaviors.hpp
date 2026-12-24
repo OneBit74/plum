@@ -104,12 +104,12 @@ struct BehaviorProblem {
 /// false (and prints why) when the name is empty or taken. Not from event handlers.
 template <typename Contract, typename Run>
   requires std::is_invocable_v<const Run&, flecs::entity, const Contract&>
-bool behavior(flecs::world& world, std::string_view name, Run run);
+bool behavior(const flecs::world& world, std::string_view name, Run run);
 
 /// The names of the registered behaviors, in the order they were registered.
-[[nodiscard]] std::vector<std::string> behaviorNames(flecs::world& world);
+[[nodiscard]] std::vector<std::string> behaviorNames(const flecs::world& world);
 /// The parts the behavior `name` uses; empty when there is none of that name.
-[[nodiscard]] std::vector<BehaviorPart> behaviorParts(flecs::world& world, std::string_view name);
+[[nodiscard]] std::vector<BehaviorPart> behaviorParts(const flecs::world& world, std::string_view name);
 
 /// What keeps the behaviors of `entity` and the entities below it from running. Works on
 /// templates too, so an application or a test can check them without making instances.
@@ -118,10 +118,10 @@ bool behavior(flecs::world& world, std::string_view name, Run run);
 /// Runs the behaviors of entities that got (other) Behaviors, and checks the instances again
 /// after a template change (see above); UiSystem::update calls it. Returns whether any was
 /// run or detached. Not from event handlers.
-bool updateBehaviors(flecs::world& world);
+bool updateBehaviors(const flecs::world& world);
 
 /// Registers the behavior components (UiSystem does it).
-void registerBehaviorComponents(flecs::world& world);
+void registerBehaviorComponents(const flecs::world& world);
 
 // --- Implementation ---
 
@@ -134,7 +134,7 @@ struct BehaviorDefinition {
   std::function<void(flecs::entity, std::span<const flecs::entity>)> run;
 };
 
-bool addBehavior(flecs::world& world, BehaviorDefinition definition);
+bool addBehavior(const flecs::world& world, BehaviorDefinition definition);
 
 // Calls visit(PartRef&) for each member of a contract, in order.
 template <typename Contract, typename Visit>
@@ -152,7 +152,7 @@ void eachPartRef(Contract& contract, const Visit& visit) {
 
 template <typename Contract, typename Run>
   requires std::is_invocable_v<const Run&, flecs::entity, const Contract&>
-bool behavior(flecs::world& world, std::string_view name, Run run) {
+bool behavior(const flecs::world& world, std::string_view name, Run run) {
   detail::BehaviorDefinition definition{.name = std::string{name}, .parts = {}, .run = {}};
   Contract names{};
   detail::eachPartRef(names, [&](const PartRef& ref) {

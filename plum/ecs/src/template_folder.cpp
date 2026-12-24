@@ -7,7 +7,7 @@
 
 namespace plum {
 
-std::vector<TemplateProblem> defineTemplates(flecs::world& world, const TemplateFolder& folder) {
+std::vector<TemplateProblem> defineTemplates(const flecs::world& world, const TemplateFolder& folder) {
   PLUM_ZONE_SCOPED;
   std::vector<const CompiledTemplate*> left;
   for (const CompiledTemplate& file : folder.files) {

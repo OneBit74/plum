@@ -18,7 +18,7 @@ namespace plum::detail {
 
 /// syncTemplates() without the instance `apart`: a change that comes from it is there
 /// already, and when it is taken back the instance keeps it.
-bool syncTemplatesExcept(flecs::world& world, flecs::entity apart);
+bool syncTemplatesExcept(const flecs::world& world, flecs::entity apart);
 
 /// Copies the entity an instance added into the template, in its place, and makes it the
 /// instance's entity of that copy; returns the copy. The caller has checked applyProblem()

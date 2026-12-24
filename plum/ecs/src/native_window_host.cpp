@@ -15,7 +15,7 @@
 
 namespace plum::detail {
 
-void NativeWindowHost::closeGone(flecs::world& world, const Services& services, IRenderer& renderer) {
+void NativeWindowHost::closeGone(const flecs::world& world, const Services& services, IRenderer& renderer) {
   // Surface first, then window.
   for (auto it = windows_.begin(); it != windows_.end();) {
     const flecs::entity entity = world.entity(it->first);
@@ -137,7 +137,7 @@ void NativeWindowHost::applyChanges(flecs::entity entity, Window& native, bool p
   }
 }
 
-void NativeWindowHost::sync(flecs::world& world, const Services& services, IRenderer& renderer) {
+void NativeWindowHost::sync(const flecs::world& world, const Services& services, IRenderer& renderer) {
   closeGone(world, services, renderer);
   std::vector<flecs::entity> created;
   world.each([&](flecs::entity entity, const NativeWindow&) {

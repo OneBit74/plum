@@ -17,29 +17,29 @@ namespace plum {
 /// Registers the scene components. Entities that get a Transform2D also get flecs'
 /// OrderedChildren trait, so their children keep creation order (flecs otherwise groups
 /// entities by component set), which the draw order relies on.
-void registerSceneComponents(flecs::world& world);
+void registerSceneComponents(const flecs::world& world);
 
 /// Lets ImageVisual::path load images through `cache` in this world. The cache must
 /// outlive the world (or be re-registered). Without it, paths log a warning and draw
 /// nothing.
-void registerImageAssets(flecs::world& world, IImageCache& cache);
+void registerImageAssets(const flecs::world& world, IImageCache& cache);
 
 /// Lets TextVisual::fontPath and TextField::fontPath load fonts through `cache` in this
 /// world, and gives text without a font or path the font at `defaultFontPath` (if not
 /// empty). The cache must outlive the world. A font that cannot be loaded leaves the
 /// handle empty, and that text is not drawn.
-void registerFontAssets(flecs::world& world, IFontCache& cache,
+void registerFontAssets(const flecs::world& world, IFontCache& cache,
                         const std::filesystem::path& defaultFontPath = {});
 
 /// Adds the shaders (what plum_add_shaders() generates) to `renderer` and lets
 /// MaterialVisual::material name them in this world. Can be called again with more; a name used
 /// again replaces the older one. One the renderer refuses is reported and counts as missing.
-void registerMaterials(flecs::world& world, IRenderer& renderer, std::span<const MaterialShader> shaders);
+void registerMaterials(const flecs::world& world, IRenderer& renderer, std::span<const MaterialShader> shaders);
 
 /// Gives `to` the image and font caches, the default font and the materials registered in `from`
 /// (with registerImageAssets(), registerFontAssets(), registerMaterials()), for a second world drawn by the same
 /// renderer (the Inspector's). What `from` has not registered stays unregistered in `to`.
-void shareAssets(flecs::world& from, flecs::world& to);
+void shareAssets(const flecs::world& from, const flecs::world& to);
 
 /// The caches registered in this world; null when there is none.
 [[nodiscard]] IImageCache* imageCache(const flecs::world& world);
@@ -59,7 +59,7 @@ void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld);
 /// Rebuilds the PathVisual of every PathThrough entity whose points moved (see
 /// PathThrough). Call after the frame's last updateWorldTransforms() and
 /// updateSnapAttachments(); UiSystem::update does, after its last snap attachments.
-void updatePathsThrough(flecs::world& world);
+void updatePathsThrough(const flecs::world& world);
 
 /// Submits the visuals of `root`'s subtree depth-first (per entity: box, image, text): parents before children, siblings
 /// in creation order, so with equal DrawOrder later entities draw on top of earlier ones of

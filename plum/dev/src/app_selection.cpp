@@ -8,7 +8,7 @@
 
 namespace plum::dev {
 
-void AppSelection::makeOverlays(flecs::world& inspectorWorld, float textSize) {
+void AppSelection::makeOverlays(const flecs::world& inspectorWorld, float textSize) {
   hover_ = std::make_unique<HoverOverlay>(inspectorWorld, textSize);
   handles_ = std::make_unique<SelectionOverlay>(inspectorWorld, textSize);
 }

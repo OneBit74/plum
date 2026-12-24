@@ -157,7 +157,7 @@ HandleRules handleRules(flecs::entity entity, flecs::entity appRoot) {
   return rules;
 }
 
-SelectionOverlay::SelectionOverlay(flecs::world& world, float textSize) {
+SelectionOverlay::SelectionOverlay(const flecs::world& world, float textSize) {
   const auto on = [](float z) { return DrawOrder{.layer = kDevLayer, .z = kZ + z}; };
   root_ = world.entity().set<Transform2D>({});
   frame_ = spawn(root_, Transform2D{});

@@ -105,7 +105,7 @@ class Writer {
   explicit Writer(flecs::entity root) : world_{root.world()}, root_{root} {}
 
   // For values alone.
-  explicit Writer(flecs::world& world) : world_{world} {}
+  explicit Writer(const flecs::world& world) : world_{world} {}
 
   [[nodiscard]] std::string spelled(flecs::entity type, const void* value) { return valueOf(type, value, false).flat(); }
 
@@ -647,7 +647,7 @@ class Writer {
 
 }  // namespace
 
-std::string detail::spelledValue(flecs::world& world, flecs::entity type, const void* value) {
+std::string detail::spelledValue(const flecs::world& world, flecs::entity type, const void* value) {
   return Writer{world}.spelled(type, value);
 }
 
@@ -656,7 +656,7 @@ TemplateText writeTemplate(flecs::entity templ) {
   if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
     return {.text = {}, .lost = {"not a template"}};
   }
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   syncTemplates(world);  // nested instances as they will be
   return Writer{templ}.write();
 }

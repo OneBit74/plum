@@ -602,7 +602,7 @@ bool insertInField(FieldEdit field, std::string_view text) {
 
 }  // namespace detail
 
-void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
+void registerTextFieldComponents(const flecs::world& world, IClipboard* clipboard) {
   world.component<TextChanged>();
   world.component<TextSubmitted>();
   world.component<TextFieldServices>();
@@ -669,7 +669,7 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
       });
 }
 
-void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
+void updateTextFields(const flecs::world& world, const PointerInteraction& interaction,
                       const PointerState& pointer, double seconds, const IRenderer& renderer,
                       flecs::entity root) {
   PLUM_ZONE_SCOPED;

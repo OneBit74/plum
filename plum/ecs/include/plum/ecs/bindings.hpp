@@ -361,6 +361,6 @@ bool updateBindings(const flecs::world& world);
 [[nodiscard]] bool statesChangedSinceBindings(const flecs::world& world);
 
 /// Registers Bindings (UiSystem does).
-void registerBindingComponents(flecs::world& world);
+void registerBindingComponents(const flecs::world& world);
 
 }  // namespace plum

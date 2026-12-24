@@ -392,7 +392,7 @@ class AppliedValue final : public UndoCommand {
     if (!change_.entity.is_alive() || !instance_.is_alive() || !node_.is_alive()) {
       return;
     }
-    flecs::world world = node_.world();
+    const flecs::world world = node_.world();
     syncTemplates(world);
     if (overrides_) {
       change_.entity.set<TemplateOverrides>(*overrides_);
@@ -451,7 +451,7 @@ class AppliedEntity final : public UndoCommand {
     if (!instance_.is_alive()) {
       return;
     }
-    flecs::world world = instance_.world();
+    const flecs::world world = instance_.world();
     syncTemplates(world);
     change();
     detail::syncTemplatesExcept(world, instance_);
@@ -495,7 +495,7 @@ std::string templateNameFor(flecs::entity entity) {
   return name.empty() ? "Template" : name;
 }
 
-std::string freeTemplateName(flecs::world world, const std::string& name) {
+std::string freeTemplateName(const flecs::world& world, const std::string& name) {
   const flecs::entity scope = templateScope(world);
   return freeName(name, [&](const std::string& n) { return scope.lookup(n.c_str()).is_valid(); });
 }
@@ -750,7 +750,7 @@ flecs::entity StructureEditor::addInstance(flecs::entity parent, flecs::entity t
   return made;
 }
 
-flecs::entity StructureEditor::addTemplate(flecs::world app) {
+flecs::entity StructureEditor::addTemplate(const flecs::world& app) {
   const flecs::entity made =
       plum::makeTemplate(app, freeTemplateName(app, "Template"),
                          LayoutContainer{.direction = LayoutDirection::Column, .gap = 6.0F});

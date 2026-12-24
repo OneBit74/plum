@@ -22,7 +22,7 @@
 namespace plum::detail {
 namespace {
 
-void describeScene(flecs::world& world) {
+void describeScene(const flecs::world& world) {
   as<Transform2D>(world, kEditable)
       .member(&Transform2D::position, "position")
       .member(&Transform2D::rotation, "rotation")
@@ -162,7 +162,7 @@ void describeScene(flecs::world& world) {
   inGroup<Theme, Themed, InteractiveColors>(world, ComponentGroup::Theme);
 }
 
-void describeLayout(flecs::world& world) {
+void describeLayout(const flecs::world& world) {
   as<SizeRule::Kind>(world, kValue);
   as<SizeRule>(world, kValue).member(&SizeRule::kind, "kind").member(&SizeRule::value, "value");
   reflectVector<SizeRule>(world);
@@ -208,7 +208,7 @@ void describeLayout(flecs::world& world) {
   inGroup<LayoutItem, LayoutContainer, Floating, ScrollContainer>(world, ComponentGroup::Layout);
 }
 
-void describeInteraction(flecs::world& world) {
+void describeInteraction(const flecs::world& world) {
   as<Interactive>(world, kEditable);
   as<TracksPointer>(world, kEditable);
   as<TakesWheel>(world, kEditable);
@@ -251,7 +251,7 @@ void describeInteraction(flecs::world& world) {
   inGroup<Modal>(world, ComponentGroup::PopupsAndWindows);
 }
 
-void describeFocusAndText(flecs::world& world) {
+void describeFocusAndText(const flecs::world& world) {
   as<Focusable>(world, kEditable);
   as<OutOfTabOrder>(world, kEditable);
   as<AcceptsText>(world, kEditable);
@@ -294,7 +294,7 @@ void describeFocusAndText(flecs::world& world) {
   inGroup<TextField>(world, ComponentGroup::Controls);
 }
 
-void describeMotionAndBindings(flecs::world& world) {
+void describeMotionAndBindings(const flecs::world& world) {
   as<Animated>(world, kEditable).member(&Animated::paused, "paused");
   events<AnimationFinished>(world);
   internal<AnimationClock, Bindings, TextFieldState>(world);
@@ -303,7 +303,7 @@ void describeMotionAndBindings(flecs::world& world) {
 
 }  // namespace
 
-void describeCore(flecs::world& world) {
+void describeCore(const flecs::world& world) {
   describeScene(world);
   describeLayout(world);
   describeInteraction(world);

@@ -203,7 +203,7 @@ bool statesChangedSinceBindings(const flecs::world& world) {
   return real.get<BindingsRegistry>().seenChanges != detail::stateChangeCount.load(std::memory_order_relaxed);
 }
 
-void registerBindingComponents(flecs::world& world) {
+void registerBindingComponents(const flecs::world& world) {
   world.component<Bindings>();
   if (!world.has<BindingsRegistry>()) {
     world.set<BindingsRegistry>({.query = world.query_builder<const Bindings>().cached().build(),

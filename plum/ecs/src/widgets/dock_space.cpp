@@ -369,7 +369,7 @@ struct BuiltTab {
   flecs::entity placedIn;  // the restored stack it went to
 };
 
-flecs::entity freshStack(flecs::world& world, const Tabs& options) {
+flecs::entity freshStack(const flecs::world& world, const Tabs& options) {
   return world.entity().set<Tabs>({.textSize = options.textSize,
                                    .vertical = options.vertical,
                                    .closable = options.closable,
@@ -390,7 +390,7 @@ void addTab(flecs::entity stack, BuiltTab& tab) {
 
 // Builds `node` from the tabs in `built` (marking them placed); invalid when it holds none.
 // `share`: the node's share in its parent, set on the split around it by the caller.
-flecs::entity buildNode(flecs::world& world, const SavedNode& node, std::vector<BuiltTab>& built) {
+flecs::entity buildNode(const flecs::world& world, const SavedNode& node, std::vector<BuiltTab>& built) {
   if (!node.split) {
     flecs::entity stack;
     for (const std::string& key : node.keys) {

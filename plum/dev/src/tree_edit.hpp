@@ -80,7 +80,7 @@ class StructureEditor {
   /// template); invalid when not allowed.
   flecs::entity addInstance(flecs::entity parent, flecs::entity templ);
   /// A new, empty template.
-  flecs::entity addTemplate(flecs::world app);
+  flecs::entity addTemplate(const flecs::world& app);
   /// A template from `entity`'s subtree, whose first instance `entity` becomes; named after
   /// it. Invalid when not allowed.
   flecs::entity makeTemplate(flecs::entity entity);

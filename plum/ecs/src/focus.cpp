@@ -87,7 +87,7 @@ bool runKeyFallbacks(const detail::DeliveredKey& key) {
 
 }  // namespace
 
-void detail::addKeyFallback(flecs::world& world, bool (*fallback)(const DeliveredKey& key)) {
+void detail::addKeyFallback(const flecs::world& world, bool (*fallback)(const DeliveredKey& key)) {
   std::vector<bool (*)(const DeliveredKey&)>& functions = world.ensure<KeyFallbacks>().functions;
   if (!std::ranges::contains(functions, fallback)) {
     functions.push_back(fallback);
@@ -99,7 +99,7 @@ ShortcutStyle shortcutStyleOf(const flecs::world& world) {
   return shortcuts != nullptr ? shortcuts->style : hostShortcutStyle();
 }
 
-void setShortcutStyle(flecs::world& world, ShortcutStyle style) {
+void setShortcutStyle(const flecs::world& world, ShortcutStyle style) {
   world.set<KeyboardShortcuts>({style});
 }
 
@@ -110,7 +110,7 @@ void requestFocus(const flecs::world& world, flecs::entity target) {
   request = {target, true};
 }
 
-void registerFocusComponents(flecs::world& world) {
+void registerFocusComponents(const flecs::world& world) {
   world.component<NoFocusRing>();
   world.component<detail::NotActivated>();
   world.component<detail::FocusesParent>();
@@ -231,7 +231,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   followModals(modal);
 
   // Focus asked for by code without a FocusManager (widgets: a menu taking the keyboard).
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   // With several windows each has a FocusManager: the one whose window holds the target
   // takes the request.
   if (const FocusRequest* request = world.try_get<FocusRequest>();

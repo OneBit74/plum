@@ -63,6 +63,6 @@ bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest>
 /// One line for a node, e.g. `CheckBox "Sound" checked` (debug views, tests).
 [[nodiscard]] std::string describeAccessNode(const AccessNode& node);
 
-void registerAccessibilityComponents(flecs::world& world);
+void registerAccessibilityComponents(const flecs::world& world);
 
 }  // namespace plum

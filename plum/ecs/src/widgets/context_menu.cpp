@@ -256,7 +256,7 @@ bool switchesSubmenus(flecs::entity menu, std::size_t level, int item) {
 // switch after the pointer rested for submenuDelay, and not while it heads for the open
 // submenu.
 void followHover(flecs::entity menu) {
-  flecs::world world = menu.world();
+  const flecs::world world = menu.world();
   flecs::entity hovered;
   world.query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });
   const glm::vec2 pointer = world.has<PointerPosition>() ? world.get<PointerPosition>().position : glm::vec2{0.0F};

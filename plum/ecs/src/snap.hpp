@@ -12,7 +12,7 @@
 
 namespace plum {
 // Logs when a SnapAnchor is set naming an entity outside its item's subtree.
-void warnAboutForeignSnapAnchors(flecs::world& world);
+void warnAboutForeignSnapAnchors(const flecs::world& world);
 }  // namespace plum
 
 namespace plum::detail {

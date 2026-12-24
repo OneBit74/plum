@@ -473,7 +473,7 @@ void removeTab(flecs::entity tabs, int index) { removeEntry(tabs, index, true); 
 
 std::vector<flecs::entity> tabPages(flecs::entity tabs) { return pagesOf(tabs); }
 
-void updateTabDropMarker(flecs::world& world) {
+void updateTabDropMarker(const flecs::world& world) {
   // Where the tab being torn off would land: a place in another bar of its group.
   const PointerPosition pointer = world.get<PointerPosition>();
   flecs::entity to;

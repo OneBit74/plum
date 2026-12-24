@@ -46,24 +46,24 @@ struct Themes {
 
 /// Adds a theme, or gives the one called `name` new values; when that one is shown, the
 /// world's Theme follows. False for an empty name.
-bool setTheme(flecs::world world, std::string_view name, const Theme& theme);
+bool setTheme(const flecs::world& world, std::string_view name, const Theme& theme);
 /// Shows a named theme: makes it the world's Theme. False when there is none.
-bool useTheme(flecs::world world, std::string_view name);
+bool useTheme(const flecs::world& world, std::string_view name);
 /// Changes what is shown: the world's Theme, and the named theme it is (if it is one).
-void changeCurrentTheme(flecs::world world, const Theme& theme);
+void changeCurrentTheme(const flecs::world& world, const Theme& theme);
 /// False when there is no `name`, or `to` is empty or taken.
-bool renameTheme(flecs::world world, std::string_view name, std::string_view to);
+bool renameTheme(const flecs::world& world, std::string_view name, std::string_view to);
 /// Removes a theme; the one after it (else before it) is shown if this one was. False when
 /// there is none or it is the last.
-bool removeTheme(flecs::world world, std::string_view name);
+bool removeTheme(const flecs::world& world, std::string_view name);
 
 /// Keeps the themes in `store` under `key`: applies what was saved (themes added or changed
 /// since, and which one is shown), then saves every change. Call it once, after the
 /// application added its own themes: those are the baseline, and one that was not changed
 /// is not saved, so new values in the code show up. A theme of the application that was
 /// removed or renamed is there again in the next run. `store` must outlive the world.
-void keepThemes(flecs::world world, SettingsStore& store, std::string key = "themes");
+void keepThemes(const flecs::world& world, SettingsStore& store, std::string key = "themes");
 
-void registerNamedThemes(flecs::world& world);
+void registerNamedThemes(const flecs::world& world);
 
 }  // namespace plum

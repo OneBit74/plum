@@ -49,7 +49,7 @@ std::optional<AccessDescription> describeListRow(flecs::entity e, AccessBuild& /
 
 namespace detail {
 
-void registerListView(flecs::world& world) {
+void registerListView(const flecs::world& world) {
   registerWidget<ListView, ListViewReady>(world);
   registerListRows(world);
   addAccessKind(world, {.matches = isAccessKind<ListView>, .describe = describeList});

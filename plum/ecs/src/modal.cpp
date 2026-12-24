@@ -11,7 +11,7 @@
 #include "entity_tree_walk.hpp"
 
 namespace plum {
-void registerModalComponents(flecs::world& world) {
+void registerModalComponents(const flecs::world& world) {
   world.component<Modal>().add(flecs::With, world.component<StackingContext>());
   world.component<CloseRequested>();
 }
@@ -47,7 +47,7 @@ bool blockedByModal(flecs::entity entity, flecs::entity modal) {
   return std::tie(mine.layer, mine.stack) < std::tie(theirs.layer, theirs.stack);
 }
 
-void updateModals(flecs::world& world) {
+void updateModals(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   std::vector<flecs::entity> modals;
   world.each([&](flecs::entity e, const Modal&) {

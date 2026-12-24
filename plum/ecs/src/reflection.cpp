@@ -26,7 +26,7 @@ constexpr std::array<std::string_view, 10> kGroups{"Placement", "Layout", "Visua
 
 // World singleton: what was added to it (describe.hpp) and whether its components are described.
 struct ReflectionAreas {
-  std::vector<void (*)(flecs::world&)> descriptions;
+  std::vector<void (*)(const flecs::world&)> descriptions;
   std::vector<void (*)(flecs::entity)> written;
   bool described{false};
 };
@@ -68,7 +68,7 @@ Origin originOf(flecs::entity component) {
   return at->second;
 }
 
-void registerValueTypes(flecs::world& world) {
+void registerValueTypes(const flecs::world& world) {
   world.component<std::string>()
       .opaque(flecs::String)
       .serialize([](const flecs::serializer* s, const std::string* value) {
@@ -93,7 +93,7 @@ void registerValueTypes(flecs::world& world) {
 
 // Every area the program links (linked.hpp), so that a world without a UiSystem is described
 // as a whole too. In this order: later ones may use the types of earlier ones.
-void addEngineAreas(flecs::world& world) {
+void addEngineAreas(const flecs::world& world) {
   detail::addDescriptions(world, detail::describeAccessibility);
   detail::addDescriptions(world, detail::describeNativeWindows);
   detail::addDescriptions(world, detail::describeUiTextures);
@@ -110,7 +110,7 @@ void addEngineAreas(flecs::world& world) {
 
 }  // namespace
 
-void registerReflection(flecs::world& world) {
+void registerReflection(const flecs::world& world) {
   if (const ReflectionAreas* areas = world.try_get<ReflectionAreas>(); areas != nullptr && areas->described) {
     return;
   }
@@ -126,13 +126,13 @@ void registerReflection(flecs::world& world) {
   detail::internal<Reflection, OptionalType, ColorMembers, NameOrigins>(world);
   detail::describeCore(world);
   // A copy: a description may add others.
-  const std::vector<void (*)(flecs::world&)> descriptions = world.get<ReflectionAreas>().descriptions;
+  const std::vector<void (*)(const flecs::world&)> descriptions = world.get<ReflectionAreas>().descriptions;
   for (const auto describe : descriptions) {
     describe(world);
   }
 }
 
-void detail::addDescriptions(flecs::world& world, void (*describe)(flecs::world& world)) {
+void detail::addDescriptions(const flecs::world& world, void (*describe)(const flecs::world& world)) {
   ReflectionAreas& areas = world.ensure<ReflectionAreas>();
   if (std::ranges::contains(areas.descriptions, describe)) {
     return;
@@ -143,7 +143,7 @@ void detail::addDescriptions(flecs::world& world, void (*describe)(flecs::world&
   }
 }
 
-void detail::addFieldWritten(flecs::world& world, void (*written)(flecs::entity entity)) {
+void detail::addFieldWritten(const flecs::world& world, void (*written)(flecs::entity entity)) {
   auto& all = world.ensure<ReflectionAreas>().written;
   if (!std::ranges::contains(all, written)) {
     all.push_back(written);

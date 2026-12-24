@@ -37,7 +37,7 @@ glm::vec2 anchorOffset(const Transform2D& transform, glm::vec2 anchor) {
 }
 
 // Items snapped to each point, leaving `except` out.
-std::unordered_map<flecs::entity_t, int> occupants(flecs::world world, flecs::entity except) {
+std::unordered_map<flecs::entity_t, int> occupants(const flecs::world& world, flecs::entity except) {
   std::unordered_map<flecs::entity_t, int> counts;
   world.query_builder().with<SnappedTo>(flecs::Wildcard).build().each([&](flecs::entity item) {
     if (item != except) {
@@ -150,7 +150,7 @@ glm::vec2 snapAnchorOf(flecs::entity item) {
   return glm::vec2{0.0F};
 }
 
-void updateSnapAttachments(flecs::world& world) {
+void updateSnapAttachments(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   std::vector<std::pair<flecs::entity, flecs::entity>> attached;
   world.query_builder().with<SnappedTo>(flecs::Wildcard).build().each([&](flecs::entity item) {
@@ -190,7 +190,7 @@ void updateSnapAttachments(flecs::world& world) {
   }
 }
 
-void warnAboutForeignSnapAnchors(flecs::world& world) {
+void warnAboutForeignSnapAnchors(const flecs::world& world) {
   world.observer<const SnapAnchor>("WarnForeignSnapAnchor")
       .event(flecs::OnSet)
       .each([](flecs::entity item, const SnapAnchor& anchor) {

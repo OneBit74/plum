@@ -129,7 +129,7 @@ namespace {
 constexpr float kSpringStep = 1.0F / 240.0F;
 constexpr float kSpringMaxGap = 1.0F;
 
-AnimationTracks* tracksOf(flecs::world world) { return world.try_get_mut<AnimationTracks>(); }
+AnimationTracks* tracksOf(const flecs::world& world) { return world.try_get_mut<AnimationTracks>(); }
 
 double now(const flecs::world& world) {
   const AnimationClock* clock = world.try_get<AnimationClock>();
@@ -168,7 +168,7 @@ const Easing& easingOr(const Easing& easing) {
 
 void add(flecs::entity e, const AnimatedField& field, std::variant<Tween, Rate, Transition, Spring> spec,
          AnimationTrack track = {}) {
-  flecs::world world = e.world();
+  const flecs::world world = e.world();
   AnimationTracks* all = tracksOf(world);
   assert(all != nullptr && "registerAnimationComponents (UiSystem) first");
   assert(field.valid() && "an animation needs a field (plum::field)");
@@ -300,7 +300,7 @@ Step stepSpring(flecs::entity e, const Spring& spring, AnimationTrack& track, do
   return {.write = track.shown, .frameIn = 0.0F};
 }
 
-void advanceTracks(flecs::world& world) {
+void advanceTracks(const flecs::world& world) {
   AnimationTracks* all = tracksOf(world);
   if (all == nullptr || all->entities.empty()) {
     return;
@@ -487,7 +487,7 @@ std::optional<glm::vec4> animationTarget(flecs::entity e, const AnimatedField& f
   return track->to;
 }
 
-void registerAnimationComponents(flecs::world& world) {
+void registerAnimationComponents(const flecs::world& world) {
   world.component<Animated>();
   world.component<AnimationClock>();
   world.component<AnimationFinished>();
@@ -497,7 +497,7 @@ void registerAnimationComponents(flecs::world& world) {
   }
 }
 
-void updateAnimations(flecs::world& world, double seconds) {
+void updateAnimations(const flecs::world& world, double seconds) {
   PLUM_ZONE_SCOPED;
   AnimationClock& clock = world.ensure<AnimationClock>();
   AnimationTime time{.seconds = seconds};
@@ -528,7 +528,7 @@ void updateAnimations(flecs::world& world, double seconds) {
   advanceTracks(world);
 }
 
-bool updateAnimationTargets(flecs::world& world) {
+bool updateAnimationTargets(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   AnimationTracks* all = tracksOf(world);
   if (all == nullptr) {

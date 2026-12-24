@@ -39,7 +39,7 @@ class ClickPicker {
 /// label with its line, size and scale, kept inside the window.
 class HoverOverlay {
  public:
-  HoverOverlay(flecs::world& world, float textSize);
+  HoverOverlay(const flecs::world& world, float textSize);
 
   /// Outlines `target` of the application's world (invalid: nothing), seen through `view`
   /// (from the target's window pixels to where the overlay is drawn: the render view's

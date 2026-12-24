@@ -63,7 +63,7 @@ struct WidgetsChanged {
   bool pending{false};
 };
 // Returns and clears WidgetsChanged::pending.
-bool takeWidgetsChanged(flecs::world& world);
+bool takeWidgetsChanged(const flecs::world& world);
 // The animation clock's seconds (steady clock before the first animation update): what
 // widget delays and deadlines count in.
 double widgetSeconds(const flecs::world& world);
@@ -136,7 +136,7 @@ void setMenuRowChecked(flecs::entity row, bool checked);
 // iterated), set up those without the `Ready` marker (set-up adds it), then update each one
 // so changes made from code show.
 template <typename Widget, typename Ready, typename SetUp, typename Update>
-void forEachWidget(flecs::world& world, SetUp&& setUp, Update&& update) {
+void forEachWidget(const flecs::world& world, SetUp&& setUp, Update&& update) {
   PLUM_ZONE_SCOPED_N("Widget type");
   std::vector<flecs::entity> entities;
   world.each([&](flecs::entity e, const Widget&) { entities.push_back(e); });
@@ -168,7 +168,7 @@ enum class WidgetUse : std::uint8_t { IsTheWidget,
 // a program that replaces the options (`set<Widget>(...)`) does not take it away. Copies and
 // templates leave it out: it names the original's parts.
 template <typename Widget, typename Ready, typename State = void>
-void registerWidget(flecs::world& world, WidgetUse use = WidgetUse::IsTheWidget) {
+void registerWidget(const flecs::world& world, WidgetUse use = WidgetUse::IsTheWidget) {
   flecs::component<Widget> widget = world.component<Widget>();
   widget.template add<MakesParts>();  // at set-up: copies make them again (cloneSubtree)
   world.component<Ready>();
@@ -190,15 +190,15 @@ void registerWidget(flecs::world& world, WidgetUse use = WidgetUse::IsTheWidget)
 }
 
 // widgets_reflection.cpp: describes the widgets' components for tools (describe.hpp).
-void describeWidgets(flecs::world& world);
+void describeWidgets(const flecs::world& world);
 // widgets_accessibility.cpp: what screen readers know of the widgets (access_kinds.hpp). A
 // widget with a file for itself adds its own kinds there (registerTreeAccess).
-void registerWidgetAccess(flecs::world& world);
+void registerWidgetAccess(const flecs::world& world);
 // A page of a Tabs is a tab panel: after all other kinds, as a page may be a widget itself,
 // which says more.
-void registerTabPageAccess(flecs::world& world);
+void registerTabPageAccess(const flecs::world& world);
 // widgets_persistence.cpp: what Persist keeps of the widgets (persist_kinds.hpp).
-void registerWidgetPersistence(flecs::world& world);
+void registerWidgetPersistence(const flecs::world& world);
 
 // `items[index]` when there is one.
 template <typename Item>
@@ -372,7 +372,7 @@ struct TabDropMarker {
   flecs::entity marker{};
 };
 // Places (or hides) the TabDropMarker for the tab being torn off now; after the Tabs update.
-void updateTabDropMarker(flecs::world& world);
+void updateTabDropMarker(const flecs::world& world);
 void setUpSplitPane(flecs::entity split);
 void updateSplitPane(flecs::entity split);
 
@@ -390,7 +390,7 @@ struct TooltipState {
   double since{0.0};  // when the pointer came to the owner
   bool suppressed{false};
 };
-void updateTooltips(flecs::world& world, const IRenderer& renderer);
+void updateTooltips(const flecs::world& world, const IRenderer& renderer);
 
 // choices.cpp
 void setUpCheckbox(flecs::entity e);
@@ -434,19 +434,19 @@ struct TreeDrag {
   std::vector<std::uint64_t> keys{};
   std::optional<std::uint64_t> reveal{};
 };
-void registerTreeAccess(flecs::world& world);
+void registerTreeAccess(const flecs::world& world);
 void setUpTreeView(flecs::entity tree);
 void updateTreeView(flecs::entity tree);
 
 // list_view.cpp
 struct ListViewReady {};
-void registerListView(flecs::world& world);
+void registerListView(const flecs::world& world);
 void setUpListView(flecs::entity list);
 void updateListView(flecs::entity list);
 
 // table_view.cpp
 struct TableViewReady {};
-void registerTableView(flecs::world& world);
+void registerTableView(const flecs::world& world);
 void setUpTableView(flecs::entity table);
 void updateTableView(flecs::entity table);
 

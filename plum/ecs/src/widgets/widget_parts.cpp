@@ -27,7 +27,7 @@ namespace detail {
 
 bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
-bool takeWidgetsChanged(flecs::world& world) {
+bool takeWidgetsChanged(const flecs::world& world) {
   WidgetsChanged* changed = world.try_get_mut<WidgetsChanged>();
   const bool pending = changed != nullptr && changed->pending;
   if (pending) {

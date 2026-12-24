@@ -35,7 +35,7 @@ class AppSelection {
 
   explicit AppSelection(InspectorState& state) : state_(state) {}
   /// The outlines and handles are small scenes in the Inspector's world: once it exists.
-  void makeOverlays(flecs::world& inspectorWorld, float textSize);
+  void makeOverlays(const flecs::world& inspectorWorld, float textSize);
 
   [[nodiscard]] PointerUse& mainPointer() { return main_; }
   [[nodiscard]] PointerUse& nativePointer(flecs::entity window) { return natives_[window.id()]; }

@@ -91,7 +91,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
 namespace {
 
 // The templates, each followed by its variants.
-std::vector<flecs::entity> inOrder(flecs::world& app) {
+std::vector<flecs::entity> inOrder(const flecs::world& app) {
   const std::vector<flecs::entity> all = templatesOf(app);
   std::vector<flecs::entity> ordered;
   const auto add = [&](this const auto& self, flecs::entity templ) -> void {
@@ -112,7 +112,7 @@ std::vector<flecs::entity> inOrder(flecs::world& app) {
 
 }  // namespace
 
-void TemplatePanel::findChanges(flecs::world app) {
+void TemplatePanel::findChanges(const flecs::world& app) {
   changed_.clear();
   const auto look = [this](this const auto& self, flecs::entity entity) -> void {
     if (const InstanceOf* of = entity.try_get<InstanceOf>();
@@ -140,7 +140,7 @@ void TemplatePanel::say(const std::string& text) {
   }
 }
 
-void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes, double seconds) {
+void TemplatePanel::refresh(const flecs::world& app, flecs::entity selected, int writes, double seconds) {
   root_ = templateScope(app);
   selected_ = selected;
   current_ = templateHolding(selected);

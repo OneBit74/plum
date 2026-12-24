@@ -126,7 +126,7 @@ TEST_F(ChangedFilesGpuTest, AnImageReadAgainIsDrawnAnew) {
   EXPECT_EQ(at(capture(), {30, 30}), glm::ivec3(200, 30, 40));
   // The same size and place, other pixels: what a hash of the quads alone would not see.
   paint("tile.tga", 40, {20, 160, 220});
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   EXPECT_TRUE(imageCache(world)->reload(file("tile.tga")));
   rest();
   const Screenshot partly = capture();
@@ -147,7 +147,7 @@ TEST_F(ChangedFilesGpuTest, AFontReadAgainIsDrawnAnew) {
   rest();
   const Screenshot before = capture();
   std::filesystem::copy_file(fonts / "NotoSansCJK-Regular.otf", folder / "text.ttf", kOver);
-  flecs::world world = root.world();
+  const flecs::world world = root.world();
   EXPECT_TRUE(fontCache(world)->reload(file("text.ttf")));
   rest();
   const Screenshot after = capture();

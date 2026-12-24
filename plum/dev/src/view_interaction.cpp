@@ -22,7 +22,7 @@ constexpr float kWheelPan = 48.0F;   // pixels panned per wheel step (a list's w
 }  // namespace
 
 ViewInteraction::ViewInteraction(InspectorState& state, const AppSelection& app, TemplatePreview& preview,
-                                 flecs::world& inspectorWorld)
+                                 const flecs::world& inspectorWorld)
     : state_(state),
       app_(app),
       preview_(preview),

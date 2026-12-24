@@ -540,7 +540,7 @@ void showItems(flecs::entity widget, std::shared_ptr<ListItems> items) {
   }
 }
 
-void registerListRows(flecs::world& world) {
+void registerListRows(const flecs::world& world) {
   world.component<ListRow>();
   world.component<RowSelected>();
   world.component<ListSelectionChanged>();

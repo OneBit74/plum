@@ -31,6 +31,6 @@ struct AttachedBehaviors {
 void checkBehaviorsAround(flecs::entity instance);
 
 /// Describes the components of templates and behaviors (templates_reflection.cpp).
-void describeTemplates(flecs::world& world);
+void describeTemplates(const flecs::world& world);
 
 }  // namespace plum::detail

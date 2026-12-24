@@ -19,19 +19,19 @@ namespace plum::detail {
 
 // Gives a component its role and returns it for describing its members.
 template <typename C>
-flecs::component<C> as(flecs::world& world, ComponentRole role) {
+flecs::component<C> as(const flecs::world& world, ComponentRole role) {
   flecs::component<C> component = world.component<C>();
   component.template set<Reflection>({role});
   return component;
 }
 
 template <typename... C>
-void events(flecs::world& world) {
+void events(const flecs::world& world) {
   (as<C>(world, ComponentRole::Event), ...);
 }
 
 template <typename... C>
-void internal(flecs::world& world) {
+void internal(const flecs::world& world) {
   (as<C>(world, ComponentRole::Internal), ...);
 }
 
@@ -55,7 +55,7 @@ enum class ComponentGroup : std::uint8_t {
 };
 
 template <typename... C>
-void inGroup(flecs::world& world, ComponentGroup group) {
+void inGroup(const flecs::world& world, ComponentGroup group) {
   const std::string_view name = engineComponentGroups()[static_cast<std::size_t>(group)];
   ((world.component<C>().template ensure<Reflection>().group = name), ...);
 }
@@ -67,17 +67,17 @@ void inGroup(flecs::world& world, ComponentGroup group) {
 /// Adds an area's descriptions to the world: they run in registerReflection(), in the order
 /// they were added, or at once in a world that is described already. Adding a function again
 /// changes nothing.
-void addDescriptions(flecs::world& world, void (*describe)(flecs::world& world));
+void addDescriptions(const flecs::world& world, void (*describe)(const flecs::world& world));
 
 /// Adds what is to happen after writeField() changed a component of `entity` (a template's
 /// instances follow). Adding a function again changes nothing.
-void addFieldWritten(flecs::world& world, void (*written)(flecs::entity entity));
+void addFieldWritten(const flecs::world& world, void (*written)(flecs::entity entity));
 
 /// The core's components (core_reflection.cpp): described first, the areas use their types.
-void describeCore(flecs::world& world);
-void describeAccessibility(flecs::world& world);  // accessibility.cpp
-void describeNativeWindows(flecs::world& world);  // native_window.cpp
-void describeUiTextures(flecs::world& world);     // ui_texture.cpp
-void describePersistence(flecs::world& world);    // persistence.cpp
+void describeCore(const flecs::world& world);
+void describeAccessibility(const flecs::world& world);  // accessibility.cpp
+void describeNativeWindows(const flecs::world& world);  // native_window.cpp
+void describeUiTextures(const flecs::world& world);     // ui_texture.cpp
+void describePersistence(const flecs::world& world);    // persistence.cpp
 
 }  // namespace plum::detail

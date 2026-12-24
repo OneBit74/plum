@@ -554,7 +554,7 @@ class Merger {
 };
 
 // Not inside an event handler, where a new entity has no components yet.
-bool canMake(flecs::world& world) {
+bool canMake(const flecs::world& world) {
   const flecs::entity probe = world.entity().set<Part>({});
   const bool made = probe.has<Part>();
   probe.destruct();
@@ -566,7 +566,7 @@ bool canMake(flecs::world& world) {
 std::optional<MergedText> mergeTemplateText(flecs::entity templ, std::string_view file, std::string_view before,
                                             std::string_view after) {
   PLUM_ZONE_SCOPED;
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   if (!canMake(world)) {
     return std::nullopt;  // no template to compare with
   }
@@ -594,7 +594,7 @@ std::optional<MergedText> mergeTemplateText(flecs::entity templ, std::string_vie
 }
 
 bool canBeRead(flecs::entity templ, std::string_view text) {
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   return !canMake(world) || textOfFile(templ, text).has_value();
 }
 

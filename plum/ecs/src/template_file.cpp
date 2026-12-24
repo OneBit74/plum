@@ -291,7 +291,7 @@ struct ParseError {
 class Parser {
  public:
   /// `source`: gets a part, the template with the places of what it says.
-  Parser(flecs::world& world, std::string_view text, SourceNode* source = nullptr)
+  Parser(const flecs::world& world, std::string_view text, SourceNode* source = nullptr)
       : world_{world}, text_{text}, into_{source} {}
 
   Item file() {
@@ -999,7 +999,7 @@ class Parser {
     }
   }
 
-  flecs::world& world_;
+  const flecs::world& world_;
   std::string_view text_;
   std::size_t at_{0};
   SourceNode* into_;          // the node being recorded; none: nobody asked
@@ -1007,7 +1007,7 @@ class Parser {
   std::size_t skippedTo_{0};  // where that ended
 };
 
-void setComponent(flecs::world& world, flecs::entity entity, const Item& item) {
+void setComponent(const flecs::world& world, flecs::entity entity, const Item& item) {
   if (item.value == nullptr) {
     entity.add(item.component);
     return;
@@ -1017,7 +1017,7 @@ void setComponent(flecs::world& world, flecs::entity entity, const Item& item) {
   ecs_set_id(world, entity, item.component, size, item.value->get());
 }
 
-void build(detail::TemplateBuilder& builder, flecs::world& world, flecs::entity entity, const Item& item) {
+void build(detail::TemplateBuilder& builder, const flecs::world& world, flecs::entity entity, const Item& item) {
   for (const Item& child : item.items) {
     if (builder.failed()) {
       return;
@@ -1056,7 +1056,7 @@ void build(detail::TemplateBuilder& builder, flecs::world& world, flecs::entity 
   }
 }
 
-std::expected<flecs::entity, TemplateFileError> read(flecs::world& world, std::string_view text,
+std::expected<flecs::entity, TemplateFileError> read(const flecs::world& world, std::string_view text,
                                                      flecs::entity replaces) {
   registerReflection(world);
   Item file;
@@ -1075,7 +1075,7 @@ std::expected<flecs::entity, TemplateFileError> read(flecs::world& world, std::s
 
 }  // namespace
 
-std::optional<detail::SourceNode> detail::parseSource(flecs::world& world, std::string_view text) {
+std::optional<detail::SourceNode> detail::parseSource(const flecs::world& world, std::string_view text) {
   registerReflection(world);
   SourceNode around;
   try {
@@ -1087,7 +1087,7 @@ std::optional<detail::SourceNode> detail::parseSource(flecs::world& world, std::
 }
 
 std::optional<std::string> detail::textOfFile(flecs::entity templ, std::string_view text) {
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   const auto made = read(world, text, templ);
   if (!made) {
     return std::nullopt;
@@ -1097,7 +1097,7 @@ std::optional<std::string> detail::textOfFile(flecs::entity templ, std::string_v
   return written;
 }
 
-std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world, std::string_view text) {
+std::expected<flecs::entity, TemplateFileError> readTemplate(const flecs::world& world, std::string_view text) {
   PLUM_ZONE_SCOPED;
   return read(world, text, {});
 }
@@ -1107,7 +1107,7 @@ std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::
   if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
     return std::unexpected{TemplateFileError{.line = 0, .message = "not a template"}};
   }
-  flecs::world world = templ.world();
+  const flecs::world world = templ.world();
   const auto made = read(world, text, templ);
   if (!made) {
     return std::unexpected{made.error()};

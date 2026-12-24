@@ -26,7 +26,7 @@ class ThemePanel {
   /// Builds the panel in `page` (in the Inspector's world) for the themes of `app`.
   /// `writes` is counted up for every change (the Inspector lays the application out
   /// again). `clipboard` may be null: then nothing can be copied.
-  ThemePanel(flecs::entity page, flecs::world app, UndoStack& history, int& writes, IClipboard* clipboard, float textSize);
+  ThemePanel(flecs::entity page, const flecs::world& app, UndoStack& history, int& writes, IClipboard* clipboard, float textSize);
   ThemePanel(const ThemePanel&) = delete;
   ThemePanel& operator=(const ThemePanel&) = delete;
   ThemePanel(ThemePanel&&) = delete;

@@ -29,7 +29,7 @@ using InstanceMap = std::unordered_map<flecs::entity_t, flecs::entity>;
                                       const std::unordered_set<flecs::entity_t>& nodes);
 
 /// Takes the snapshot of `root` that later changes are compared with, unless there is one.
-void ensureSnapshot(flecs::world& world, flecs::entity root);
+void ensureSnapshot(const flecs::world& world, flecs::entity root);
 
 /// Forgets recorded overrides: of one field, or of the whole component.
 void dropOverrides(flecs::entity entity, flecs::entity_t component, std::string_view field = {});

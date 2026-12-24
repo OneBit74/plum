@@ -80,14 +80,14 @@ void markColors(flecs::entity type, std::initializer_list<std::string_view> memb
 /// does not call it, and only tools need it). Also describes the value types used in them:
 /// glm vectors, std::string, std::optional (a list of zero or one values: [] or [value]),
 /// std::vector, enums by their names, entities by their path.
-void registerReflection(flecs::world& world);
+void registerReflection(const flecs::world& world);
 
 /// Describes std::optional<T> for member() (T described first).
 template <typename T>
-flecs::entity reflectOptional(flecs::world& world);
+flecs::entity reflectOptional(const flecs::world& world);
 /// Describes std::vector<T> for member() (T described first).
 template <typename T>
-flecs::entity reflectVector(flecs::world& world);
+flecs::entity reflectVector(const flecs::world& world);
 
 /// An application component for tools: gives it `role` and returns the flecs builder to
 /// describe its fields with, e.g. reflect<Health>(world).member(&Health::value, "value").
@@ -95,7 +95,7 @@ flecs::entity reflectVector(flecs::world& world);
 /// "Gameplay")); without one it is listed under "Application".
 /// Runs registerReflection() first, so the engine's value types can be used.
 template <typename C>
-flecs::component<C> reflect(flecs::world& world, ComponentRole role = ComponentRole::Editable,
+flecs::component<C> reflect(const flecs::world& world, ComponentRole role = ComponentRole::Editable,
                             std::string group = {}) {
   registerReflection(world);
   flecs::component<C> component = world.component<C>();
@@ -143,10 +143,10 @@ bool writeField(flecs::entity entity, std::string_view path, std::string_view js
 // --- Implementation ---
 
 template <typename T>
-flecs::entity reflectOptional(flecs::world& world) {
+flecs::entity reflectOptional(const flecs::world& world) {
   flecs::component<std::optional<T>> type = world.component<std::optional<T>>();
   type.template set<OptionalType>({world.component<T>().id()});
-  type.opaque(world.vector<T>())
+  type.opaque(flecs::world{world}.vector<T>())
       .serialize([](const flecs::serializer* s, const std::optional<T>* value) {
         return value->has_value() ? s->value(**value) : 0;
       })
@@ -168,9 +168,9 @@ flecs::entity reflectOptional(flecs::world& world) {
 }
 
 template <typename T>
-flecs::entity reflectVector(flecs::world& world) {
+flecs::entity reflectVector(const flecs::world& world) {
   flecs::component<std::vector<T>> type = world.component<std::vector<T>>();
-  type.opaque(world.vector<T>())
+  type.opaque(flecs::world{world}.vector<T>())
       .serialize([](const flecs::serializer* s, const std::vector<T>* value) {
         for (const T& element : *value) {
           s->value(element);

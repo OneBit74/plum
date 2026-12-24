@@ -331,11 +331,11 @@ std::vector<flecs::entity> written;
 TEST_F(ReflectionTest, AreasAddDescriptionsAndHearOfWrittenFields) {
   lateDescriptions = 0;
   written.clear();
-  const auto describe = [](flecs::world& w) {
+  const auto describe = [](const flecs::world& w) {
     ++lateDescriptions;
     detail::as<Late>(w, ComponentRole::Editable).member(&Late::value, "value");
   };
-  void (*const added)(flecs::world&) = describe;
+  void (*const added)(const flecs::world&) = describe;
   detail::addDescriptions(world, added);
   detail::addDescriptions(world, added);
   EXPECT_EQ(lateDescriptions, 1);

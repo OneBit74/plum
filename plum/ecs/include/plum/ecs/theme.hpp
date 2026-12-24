@@ -96,6 +96,6 @@ struct Themed {
 /// Drawing, picking and the focus ring all go through this.
 [[nodiscard]] CornerRadii cornerRadiiOf(flecs::entity entity);
 
-void registerThemeComponents(flecs::world& world);
+void registerThemeComponents(const flecs::world& world);
 
 }  // namespace plum

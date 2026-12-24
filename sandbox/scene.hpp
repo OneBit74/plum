@@ -33,7 +33,7 @@ class Scene {
  public:
   /// Builds every window into `world`, the world of `ui`, whose window system, settings and screen
   /// readers are set already.
-  Scene(flecs::world& world, plum::UiSystem& ui, const SceneServices& services);
+  Scene(const flecs::world& world, plum::UiSystem& ui, const SceneServices& services);
   Scene(const Scene&) = delete;
   Scene& operator=(const Scene&) = delete;
 
