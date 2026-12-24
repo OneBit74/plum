@@ -28,6 +28,8 @@ struct MeasuredSizes {
   glm::vec2 preferred{0.0F};
   glm::vec2 content{0.0F};  // before Fixed sizes override
   glm::vec2 minimum{0.0F};
+  glm::vec2 minimumAlong{0.0F};  // the same along its container's direction (in a grid both ways):
+                                 // with LayoutItem::shrink 0 the preferred size
   glm::vec2 maximum{0.0F};
   glm::vec2 autoMinimum{0.0F};
   std::unique_ptr<GridColumns> grid;

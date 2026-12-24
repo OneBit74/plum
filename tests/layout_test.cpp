@@ -654,6 +654,20 @@ TEST_F(LayoutTest, ShrinkZeroKeepsTheSize) {
   EXPECT_FLOAT_EQ(size(b).x, 50.0F);
 }
 
+// `shrink` is about the container's direction: across it the item is narrowed like any other, so a
+// column that keeps its height in a scrolling page still follows the page's width.
+TEST_F(LayoutTest, ShrinkZeroDoesNotKeepTheSizeAcross) {
+  const flecs::entity page = container({}, {.direction = LayoutDirection::Column});
+  page.set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(30)});
+  const LayoutItem small{.width = SizeRule::fixed(150), .height = SizeRule::fixed(40), .minSize = {0, 0}, .shrink = 0};
+  const flecs::entity a = item(page, small);
+  layout(page, {800, 600});
+  EXPECT_EQ(size(a), (glm::vec2{100, 40}));
+  page.set<LayoutContainer>({.direction = LayoutDirection::Row});  // the kept axis follows the direction
+  layout(page, {800, 600});
+  EXPECT_EQ(size(a), (glm::vec2{150, 30}));
+}
+
 TEST_F(LayoutTest, FixedSizesAndTextDoNotShrinkByDefault) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({SizeRule::fixed(60), SizeRule::fixed(50)});

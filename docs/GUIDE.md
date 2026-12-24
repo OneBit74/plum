@@ -1735,7 +1735,7 @@ to change the rules (a fixed width, growing, limits).
 | `height` | `SizeRule` | `fit()` | Same, for the height. |
 | `minSize` | `vec2` | `{-1, -1}` | Smallest size per axis; negative means the automatic minimum (see below). |
 | `maxSize` | `vec2` | infinity | Largest size per axis; growing stops there and the rest goes to other growing items. |
-| `shrink` | `float` | `1` | Weight for giving up space when the items do not fit; `0` never goes below the fit size. |
+| `shrink` | `float` | `1` | Weight for giving up space when the items do not fit; `0` never goes below the fit size along the container's direction (across it the item is narrowed like any other). |
 | `pushToEnd` | `bool` | `false` | The space left over along the direction goes before this item, so it and the items after it sit at the end (CSS `margin-left: auto`; e.g. a header's close button, a footer's buttons). Several pushed items share the space equally. |
 | `alignSelf` | `std::optional<LayoutAlign>` | unset | This item's placement across the direction (in a grid: in its row), instead of the container's `align` (CSS `align-self`). |
 
@@ -2393,9 +2393,12 @@ every frame before layout.
 
 **data** · `ecs/scroll.hpp`
 
-On a `LayoutContainer` with a fixed or grow size: its children keep their full size and
-are shifted by `offset`; the subtree is clipped to the container. The clip follows the
-container's shape: rounded corners (its `Themed::radius` or `BoxVisual::cornerRadii`; a
+On a `LayoutContainer` with a fixed or grow size: its children are shifted by `offset`, and
+what does not fit scrolls. Children that can shrink (another scrolling area, a read-only text
+field) first do, down to their minimum: put a page of such things into one column with
+`LayoutItem{.shrink = 0}`, and all of it keeps its full size.
+
+The subtree is clipped to the container. The clip follows the container's shape: rounded corners (its `Themed::radius` or `BoxVisual::cornerRadii`; a
 container without a visible box can take a radius through `Themed{.radius = ...}`) and
 rotation or scale are clipped exactly, with antialiased edges, and picking uses the same
 shape (a row's corner cut off by the container cannot be clicked). Nested containers

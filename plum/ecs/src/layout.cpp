@@ -126,14 +126,12 @@ class Layouter {
           }
         }
       }
-      if (item->shrink <= 0.0F) {
-        minimum = glm::max(minimum, glm::min(content, maximum));
-      }
     }
     minimum = glm::min(minimum, maximum);
     content = glm::clamp(content, minimum, maximum);
     sizes.preferred = content;
     sizes.minimum = minimum;
+    sizes.minimumAlong = layoutItemOf(entity).shrink <= 0.0F ? content : minimum;
     sizes.maximum = maximum;
     sizes.valid = true;
     return content;
@@ -290,7 +288,8 @@ class Layouter {
       for (int axis = 0; axis < 2; ++axis) {
         if (const SizeRule rule = axis == 0 ? rules.back().width : rules.back().height;
             rule.kind == SizeRule::Kind::Percent) {
-          s[axis] = std::clamp(rule.value * 0.01F * inner[axis], sizesOf(item).minimum[axis], sizesOf(item).maximum[axis]);
+          const glm::vec2 minimum = axis == along ? sizesOf(item).minimumAlong : sizesOf(item).minimum;
+          s[axis] = std::clamp(rule.value * 0.01F * inner[axis], minimum[axis], sizesOf(item).maximum[axis]);
         }
       }
       sizes.push_back(s);
@@ -421,7 +420,7 @@ class Layouter {
     std::vector<float> rowMinimums(rows, 0.0F);
     for (std::size_t i = 0; i < items.size(); ++i) {
       const glm::vec2 child = measureItem(node, items[i]);
-      const glm::vec2 childMin = sizesOf(items[i]).minimum;
+      const glm::vec2 childMin = sizesOf(items[i]).minimumAlong;  // a cell keeps both ways
       const std::size_t c = i % columns;
       const std::size_t r = i / columns;
       grid.widths[c] = std::max(grid.widths[c], child.x);
@@ -517,7 +516,7 @@ class Layouter {
     for (std::size_t i = 0; i < items.size(); ++i) {
       const flecs::entity item = items[i];
       const float cellWidth = widths[i % columns];
-      const glm::vec2 minimum = sizesOf(item).minimum;
+      const glm::vec2 minimum = sizesOf(item).minimumAlong;
       const glm::vec2 maximum = sizesOf(item).maximum;
       glm::vec2 s = sizesOf(item).preferred;
       const SizeRule width = axisRule(item, 0);
@@ -551,7 +550,7 @@ class Layouter {
         const LayoutAlign align = layoutItemOf(item).alignSelf.value_or(container.align);
         const bool definiteHeight = height.kind == SizeRule::Kind::Fixed || height.kind == SizeRule::Kind::Percent;
         if (height.kind == SizeRule::Kind::Grow || (align == LayoutAlign::Stretch && !definiteHeight)) {
-          itemSize.y = std::clamp(heights[r], sizesOf(item).minimum.y, sizesOf(item).maximum.y);
+          itemSize.y = std::clamp(heights[r], sizesOf(item).minimumAlong.y, sizesOf(item).maximum.y);
         }
         glm::vec2 offset{0.0F};
         const glm::vec2 room{widths[c] - itemSize.x, heights[r] - itemSize.y};
@@ -719,14 +718,14 @@ class Layouter {
       extents.push_back(child);
       needs.size[along] += child[along];
       needs.size[across] = std::max(needs.size[across], child[across]);
-      const glm::vec2 childMin = sizesOf(item).minimum;
+      const float childAlong = sizesOf(item).minimumAlong[along];
       if (container.wrap) {
         // Each item can take a line of its own.
-        needs.minimum[along] = std::max(needs.minimum[along], childMin[along]);
+        needs.minimum[along] = std::max(needs.minimum[along], childAlong);
       } else {
-        needs.minimum[along] += childMin[along];
+        needs.minimum[along] += childAlong;
       }
-      needs.minimum[across] = std::max(needs.minimum[across], childMin[across]);
+      needs.minimum[across] = std::max(needs.minimum[across], sizesOf(item).minimum[across]);
     }
     if (!items.empty()) {
       const float gaps = container.gap * static_cast<float>(items.size() - 1);
@@ -753,7 +752,7 @@ class Layouter {
     const int across = 1 - along;
     for (std::size_t i = 0; i < items.size(); ++i) {
       if (const SizeRule rule = axisRule(items[i], along); rule.kind == SizeRule::Kind::Percent) {
-        const glm::vec2 lo = sizesOf(items[i]).minimum;
+        const glm::vec2 lo = sizesOf(items[i]).minimumAlong;
         const glm::vec2 hi = sizesOf(items[i]).maximum;
         extents[i][along] = std::clamp(rule.value * 0.01F * node.trialMain, lo[along], hi[along]);
       }

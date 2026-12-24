@@ -64,7 +64,9 @@ in the same commit (see `CLAUDE.md`).
 - **Flexible lengths** follow the CSS algorithm: distribute the free space by grow weight
   (or shrink × basis), freeze items that hit their minimum or maximum, redistribute among
   the rest until nothing moves. Across the direction, stretch is clamped to min/max and
-  oversized items are narrowed to the container.
+  oversized items are narrowed to the container. `shrink` 0 raises the minimum along the
+  direction only (`MeasuredSizes::minimumAlong`; the container picks, so a child's measured
+  sizes hold when the direction changes).
 - **Lines** (`LayoutContainer::wrap`): arrange breaks the items greedily by their basis
   sizes (an item starts a new line when it plus the gap would pass the inner size; every
   line takes at least one), then runs flexible lengths, justify and pushed items per line;

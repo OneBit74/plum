@@ -16,8 +16,9 @@
 
 namespace plum {
 
-/// Makes a LayoutContainer scroll: its children are laid out at their full size and
-/// shifted by `offset`, and everything inside is clipped to the container's rectangle.
+/// Makes a LayoutContainer scroll: its children are shifted by `offset`, and everything inside is
+/// clipped to the container's rectangle. Children that can shrink do so first, down to their
+/// minimum (LayoutItem::shrink = 0 keeps their full size).
 /// Give the container a fixed or grow size along the scrolling axes (a fit size would
 /// simply grow to the content). Scrolled by the wheel (Shift+wheel: sideways), by dragging
 /// or clicking its scrollbars, by keys while focus is inside it, while dragging past its
