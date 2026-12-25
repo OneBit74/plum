@@ -486,14 +486,18 @@ committing works outside the dev shell. `git commit --no-verify` skips the hook.
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand
-(Markdown-only changes are skipped): `nix build` (builds and runs the non-GPU tests) and the
-project template built with nix, then the `web` and `windows` lanes above, here with Chromium
-and with the Windows tests in Wine (the screenshots and the Windows sandbox are uploaded as the
-artifacts `web-screenshots` and `sandbox-windows-x86_64`). It adds what a Mac cannot check:
-x86_64 Linux and the clean nix package there. The repository is private, so
-runs use the account's Actions minutes; without them the jobs do not start, and
-`tools/check.sh` is what there is.
+The workflows in `.github/workflows` run on pushes to `main`, on pull requests and on demand
+(Markdown-only changes are skipped):
+
+- `ci.yml`: `nix build` on x86_64 Linux (builds and runs the non-GPU tests) and the project
+  template built with nix, then the `linux`, `web` and `windows` lanes above, here with Chromium
+  and with the Windows tests in Wine. The screenshots and the Windows sandbox are uploaded as the
+  artifacts `web-screenshots` and `sandbox-windows-x86_64`.
+- `ci-macos.yml`: `nix build` on Apple Silicon and the `asan` lane.
+
+Pull requests from forks run the same jobs, without secrets and with a token that can only read.
+In a private repository (a private fork, say) runs use the account's Actions minutes; there the
+`linux` lane and `ci-macos.yml` run only when started by hand.
 
 ### Profiling with Tracy
 

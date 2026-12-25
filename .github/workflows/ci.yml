@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: MPL-2.0
 # Builds and tests what local development does not exercise every day: the nix package
 # (builds + runs the non-GPU tests), the WebAssembly build with a headless-browser smoke
-# test, and the Windows cross build with its tests in Wine. tools/check.sh checks a commit
-# without it, on the Mac; both take what a lane does from tools/check-lane.sh. GPU tests need a GPU and stay local (see docs/GUIDE.md).
+# test, the Windows cross build with its tests in Wine, and the debug build on Linux with the
+# GPU tests on drivers in software. macOS: ci-macos.yml. tools/check.sh checks a commit
+# without it, on the Mac; both take what a lane does from tools/check-lane.sh. See docs/GUIDE.md.
 #
-# Runs on GitHub-hosted runners, so it uses the repository's Actions minutes. Caches keep
+# Pull requests from forks get no secrets and a token that can only read: nothing here needs
+# more, and they use the caches without saving or purging the Nix store.
+#
+# Runs on GitHub-hosted runners, free for a public repository; for a private one they use the
+# account's Actions minutes, so the Linux job then runs only when started by hand. Caches keep
 # a typical run around 10-15 minutes: the nix store (bgfx, Fruit, flecs, toolchains),
 # Emscripten's system libraries and ccache for the web build.
 name: CI
@@ -43,7 +48,8 @@ jobs:
           primary-key: nix-native-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
           restore-prefixes-first-match: nix-native-${{ runner.os }}-
           gc-max-store-size-linux: 6G
-          purge: true
+          save: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          purge: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           purge-prefixes: nix-native-${{ runner.os }}-
           purge-created: 0
           purge-primary-key: never
@@ -60,6 +66,28 @@ jobs:
       # against both packages as a new project would be.
       - name: Project template (template/)
         run: tools/starter-test.sh
+
+  linux:
+    name: Linux debug build, GPU tests in software, Wayland, input methods
+    needs: native  # restores the Nix store the native job saved (GCC, the libraries)
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      # Only restores, like the web job.
+      - name: Restore the Nix store (saved by the native job)
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-native-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
+          restore-prefixes-first-match: nix-native-${{ runner.os }}-
+          save: false
+
+      - name: Linux lane (tools/check-lane.sh)
+        run: tools/check-lane.sh linux
 
   web:
     name: web build + browser smoke test
