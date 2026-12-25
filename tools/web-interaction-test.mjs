@@ -561,7 +561,10 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await pause(300);
     await shoot('assets');
     // An image dragged from the panel onto the render view: a new child of what is there.
-    await click(folder.x, folder.y);
+    // By keys: the list may have scrolled, so the folder is not where it was. Left goes from the
+    // font to its folder, and again closes that.
+    await key('ArrowLeft', 'ArrowLeft', 37, '');
+    await expectLine(/sandbox: inspector asset fonts$/, 'back to the fonts folder');
     await key('ArrowLeft', 'ArrowLeft', 37, '');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await expectLine(/sandbox: inspector asset images$/, 'the images folder');
