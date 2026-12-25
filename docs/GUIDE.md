@@ -2839,7 +2839,7 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
 | `renameTemplate(template, name)` | Another name; false when empty or taken. Instances and templates that use it follow, `findTemplate("old name")` in code does not. |
 | `instancesOf(template)`, `usesTemplate(template, other)` | The instances in the scene; whether a template is or contains `other`. |
-| `templateChanged(entity)` | Marks the template holding `entity` as changed. `writeField` on a template's entity does it (the Inspector's edits, their undo); after `set<C>()`, `spawn`, `destruct` or a new child order on a template's entities in code, call it. |
+| `templateChanged(entity)` | Marks the template holding `entity` as changed. `writeField` on a template's entity does it (the Inspector's edits, their undo), and so do `placeBefore`/`placeAfter`; after `set<C>()`, `spawn`, `destruct` or `child_of` on a template's entities in code, call it. |
 | `syncTemplates(world)` | Brings the instances of changed templates up to date; `UiSystem::update` calls it at the start of the frame and after the event handlers (changes there show in the same frame). Not from event handlers. |
 | `part(instance, "name")`, `part(instance, "save.label")` | The instance's entity marked `Part{name}`; nested instances' parts only through a dotted path. Works on a template too. |
 | `partPaths(instance)` | Every path `part` finds something by, in the order of the tree. For tools. |

@@ -1300,6 +1300,33 @@ TEST_F(TemplateEditTest, ThePreviewIsAsLargeAsItsContentAndEachTemplateIsFitted)
   EXPECT_GT(zoom(), 1.0F);
 }
 
+TEST_F(TemplateEditTest, ReorderingInATemplateShowsInItsInstances) {
+  const flecs::entity inner = spawn(card, LayoutContainer{.direction = LayoutDirection::Column}, Part{"inner"});
+  const auto row = [&](const char* name) {
+    return spawn(inner, BoxVisual{}, LayoutItem{SizeRule::fixed(10), SizeRule::fixed(10)}, Part{name});
+  };
+  const flecs::entity first = row("first");
+  row("second");
+  templateChanged(card);
+  frame();
+  frame();
+  const auto at = [](flecs::entity instance, const char* name) { return part(instance, name).get<Transform2D>().position; };
+  ASSERT_LT(at(one, "first").y, at(one, "second").y);
+  ASSERT_LT(at(one, "title").y, at(one, "bar").y);
+
+  chooseInTree(part(card, "title"));
+  keyInTree(Key::Down, {.alt = true});
+  EXPECT_LT(at(one, "bar").y, at(one, "title").y);
+  EXPECT_LT(at(two, "bar").y, at(two, "title").y) << "its title has a text of its own";
+
+  chooseInTree(first);
+  keyInTree(Key::Down, {.alt = true});
+  EXPECT_LT(at(one, "second").y, at(one, "first").y) << "in a container inside";
+  undo();
+  frame();
+  EXPECT_LT(at(one, "first").y, at(one, "second").y);
+}
+
 }  // namespace
 }  // namespace plum
 

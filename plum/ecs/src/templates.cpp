@@ -558,6 +558,7 @@ void setOrder(flecs::entity parent, const std::vector<flecs::entity_t>& order) {
   }
   const flecs::world world = parent.world().get_world();
   ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
+  markLayoutDirty(parent);  // no event tells layout, and it keeps what is laid out inside an instance
 }
 
 // Puts the instance's children made from the template's children of `node` in the
@@ -566,13 +567,6 @@ void setOrder(flecs::entity parent, const std::vector<flecs::entity_t>& order) {
 bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateChildren,
              const std::vector<flecs::entity_t>& before, const InstanceMap& map) {
   std::vector<flecs::entity> children = childrenOf(parent);
-  std::vector<std::size_t> slots;
-  for (std::size_t i = 0; i < children.size(); ++i) {
-    const InstanceOf* of = children[i].try_get<InstanceOf>();
-    if (of != nullptr && std::ranges::contains(templateChildren, of->node)) {
-      slots.push_back(i);
-    }
-  }
   std::vector<flecs::entity> wanted;
   for (const flecs::entity_t node : templateChildren) {
     const auto at = map.find(node);
@@ -580,8 +574,12 @@ bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateC
       wanted.push_back(at->second);
     }
   }
-  if (wanted.size() != slots.size()) {
-    return false;
+  // Not by InstanceOf alone: a copy the application made of one has it too, and stays.
+  std::vector<std::size_t> slots;
+  for (std::size_t i = 0; i < children.size(); ++i) {
+    if (std::ranges::contains(wanted, children[i])) {
+      slots.push_back(i);
+    }
   }
   const std::vector<flecs::entity> now = children;
   if (parent.has(flecs::Prefab)) {

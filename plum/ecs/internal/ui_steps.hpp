@@ -44,6 +44,7 @@ struct TemplateSteps {
   void (*registerComponents)(const flecs::world& world);
   void (*describe)(const flecs::world& world);
   void (*fieldWritten)(flecs::entity entity);  // after writeField()
+  void (*childrenPlaced)(flecs::entity parent);  // after placeBefore(), placeAfter()
   /// Changes of templates to their instances, then the code behind new and changed ones.
   /// Whether there were any.
   bool (*sync)(const flecs::world& world);

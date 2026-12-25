@@ -974,7 +974,8 @@ in the same commit (see `CLAUDE.md`).
   which would otherwise point it at the copy itself). No flecs `IsA`: shared components
   would need every engine query to handle inherited values.
 - **Change detection.** Explicit: `templateChanged(entity)` puts the template's root on a
-  list in the singleton `detail::TemplateRegistry`; `writeField` on a prefab calls it. A
+  list in the singleton `detail::TemplateRegistry`; `writeField`, `placeBefore` and
+  `placeAfter` on a prefab call it (the core through `TemplateSteps`). A
   wildcard `OnSet` observer on prefabs would mark changes by itself but costs about 50 ns on
   every `set` in the application (measured with flecs 4.2: 15 -> 65 ms per million sets,
   the same for an observer per component), so it was not used. `syncTemplates` costs one
