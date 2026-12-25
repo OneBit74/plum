@@ -80,6 +80,10 @@ if(PLUM_INSTALL)
     ${PROJECT_SOURCE_DIR}/cmake/FindLibunibreak.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
     DESTINATION ${PLUM_CMAKE_DIR})
+  if(WIN32)
+    # For projects using the package, on Windows and elsewhere.
+    install(FILES ${PROJECT_SOURCE_DIR}/cmake/toolchains/windows-x86_64.cmake DESTINATION ${PLUM_CMAKE_DIR}/toolchains)
+  endif()
   # What plum_add_shaders() puts around a program's shaders.
   set(shader_dir ${CMAKE_CURRENT_SOURCE_DIR}/render/shaders)
   install(FILES ${shader_dir}/material.sh ${shader_dir}/material_main.sh ${shader_dir}/clip.sh ${shader_dir}/color.sh
@@ -96,7 +100,9 @@ if(PLUM_INSTALL)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/accessibility/src/accessibility_web.js DESTINATION share/plum)
   endif()
   if(PLUM_CROSS_BUILT)
+    # pkg-config's files name the prefix they were built in; PLUM is found with CMake.
     install(DIRECTORY ${PLUM_CROSS_DEPENDENCIES_PREFIX}/ DESTINATION .
-      PATTERN plum-cross-dependencies.stamp EXCLUDE)
+      PATTERN plum-cross-dependencies.stamp EXCLUDE
+      PATTERN pkgconfig EXCLUDE)
   endif()
 endif()

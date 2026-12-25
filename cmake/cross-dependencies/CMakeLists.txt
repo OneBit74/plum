@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MPL-2.0
-# PLUM's dependencies for the cross builds (the web with Emscripten, Windows, portable Linux), built from their pinned sources and
+# PLUM's dependencies for the cross builds (the web with Emscripten, Windows, portable Linux) and macOS' SDK, built from their pinned sources and
 # installed into a prefix with CMake packages, so the build finds them with
 # find_package like the native one, and an installed cross-built PLUM's PlumConfig.cmake can find
 # them again. cmake/PlumCrossDependencies.cmake configures, builds and installs this project
 # when the prefix is missing or its sources changed.
 #
-# Sources come from these variables (`nix develop .#web`, `.#windows` and `.#linux-portable` set them as environment
+# Sources come from these variables (`nix develop .#web`, `.#windows`, `.#linux-portable` and `.#macos-sdk` set them as environment
 # variables; they can also be passed with -D): PLUM_FLECS_SRC, PLUM_FRUIT_SRC,
 # PLUM_FREETYPE_SRC, PLUM_HARFBUZZ_SRC, PLUM_LIBUNIBREAK_SRC, PLUM_GLM_INCLUDE,
 # PLUM_BGFX_CMAKE_SRC, PLUM_BX_SRC, PLUM_BIMG_SRC, PLUM_BGFX_SRC, and except for the web PLUM_GLFW_SRC
-# and PLUM_ACCESSKIT_DIR (built already, by nix/accesskit-c-cross.nix: it needs a Rust compiler).
+# and PLUM_ACCESSKIT_DIR (built already, by nix/accesskit-c-cross.nix or nix/accesskit-c.nix: it needs a Rust compiler).
 #
 # Installed packages: flecs, Fruit and libunibreak (headers and library; PLUM's Find<name>.cmake find them),
 # freetype, harfbuzz, glm, bgfx (bgfx::bgfx, bx, bimg, bimg_decode), except on the web glfw3; their licenses in
@@ -17,8 +17,8 @@
 cmake_minimum_required(VERSION 3.28)
 project(PlumCrossDependencies LANGUAGES C CXX)
 
-if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT PLUM_LINUX_PORTABLE)
-  message(FATAL_ERROR "PlumCrossDependencies is for the web, Windows and portable Linux builds (use their toolchain files)")
+if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT PLUM_LINUX_PORTABLE AND NOT PLUM_MACOS_SDK)
+  message(FATAL_ERROR "PlumCrossDependencies is for the web, Windows, portable Linux and macOS SDK builds (use their toolchain files)")
 endif()
 
 set(source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_LIBUNIBREAK_SRC
@@ -83,7 +83,7 @@ if(EMSCRIPTEN)
 elseif(PLUM_LINUX_PORTABLE)
   # Vulkan and OpenGL are bgfx's own choice on Linux. PLUM's windows are X11 ones there.
   set(BGFX_WITH_WAYLAND OFF CACHE BOOL "" FORCE)
-else()
+elseif(NOT PLUM_MACOS_SDK)  # Metal is bgfx's own choice on macOS
   add_compile_definitions(BGFX_CONFIG_RENDERER_VULKAN=1 BGFX_CONFIG_RENDERER_DIRECT3D11=1 BGFX_CONFIG_RENDERER_OPENGL=43)
 endif()
 set(BX_DIR "${PLUM_BX_SRC}" CACHE PATH "" FORCE)

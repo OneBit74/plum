@@ -39,9 +39,9 @@ endif()
 # nix on macOS it fails (the unwrapped clang-scan-deps lacks libc++'s include paths).
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-# The web, Windows and portable Linux builds make their dependencies from source and install
-# them with PLUM. PLUM_LINUX_PORTABLE comes from cmake/toolchains/linux-portable.cmake.
-if(EMSCRIPTEN OR PLUM_LINUX_PORTABLE OR (WIN32 AND CMAKE_CROSSCOMPILING))
+# The web, Windows, portable Linux and macOS SDK builds make their dependencies from source and
+# install them with PLUM. PLUM_LINUX_PORTABLE and PLUM_MACOS_SDK come from cmake/toolchains.
+if(EMSCRIPTEN OR PLUM_LINUX_PORTABLE OR PLUM_MACOS_SDK OR (WIN32 AND CMAKE_CROSSCOMPILING))
   set(PLUM_CROSS_BUILT ON)
 else()
   set(PLUM_CROSS_BUILT OFF)

@@ -104,6 +104,18 @@
         "PLUM_BUILD_GPU_TESTS": "ON",
         "PLUM_DEV_TOOLS": "ON"
       }
+    },
+    {
+      "name": "macos-sdk",
+      "inherits": "base",
+      "displayName": "macOS (Apple Silicon) with Xcode's compiler, for projects without nix; use `nix develop .#macos-sdk`",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/macos-sdk.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PLUM_ENABLE_PROFILING": "OFF",
+        "PLUM_BUILD_GPU_TESTS": "ON",
+        "PLUM_DEV_TOOLS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -138,6 +150,10 @@
     {
       "name": "linux-portable-arm64",
       "configurePreset": "linux-portable-arm64"
+    },
+    {
+      "name": "macos-sdk",
+      "configurePreset": "macos-sdk"
     }
   ],
   "packagePresets": [
@@ -148,6 +164,14 @@
     {
       "name": "linux-portable-arm64",
       "configurePreset": "linux-portable-arm64"
+    },
+    {
+      "name": "macos-sdk",
+      "configurePreset": "macos-sdk"
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows"
     }
   ],
   "testPresets": [
@@ -175,6 +199,13 @@
     {
       "name": "windows",
       "configurePreset": "windows",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-sdk",
+      "configurePreset": "macos-sdk",
       "output": {
         "outputOnFailure": true
       }

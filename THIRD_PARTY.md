@@ -79,7 +79,7 @@ FreeType's licence asks for a credit in the program's documentation:
 
 | What | Licence used | Text | Where |
 |---|---|---|---|
-| bimg_encode (PLUM does not link it): libsquish, etc1, etcpak, NVIDIA Texture Tools, pvrtc, edtaa3, iqa | MIT, Apache-2.0, BSD | `bimg-encode.txt`, `Apache-2.0.txt` | portable Linux, Windows, web |
+| bimg_encode (PLUM does not link it): libsquish, etc1, etcpak, NVIDIA Texture Tools, pvrtc, edtaa3, iqa | MIT, Apache-2.0, BSD | `bimg-encode.txt`, `Apache-2.0.txt` | portable Linux, Windows, macOS SDK, web |
 
 <!-- end of the tables -->
 

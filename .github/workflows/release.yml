@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: MPL-2.0
+# Makes a release: a tag such as v0.2.0 builds and tests the SDKs for Linux, Windows and macOS
+# (and the sandbox for Linux and Windows) and drafts a GitHub release with them and their
+# checksums. The draft is for a person to read, try and publish; nothing is public before that.
+#
+# Started by hand it does the same without the draft: the archives are the run's artifacts.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  version:
+    name: the tag fits the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the tag, version.hpp and the changelog
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(sed -n 's/^#define PLUM_VERSION_[A-Z]* \([0-9]*\)$/\1/p' plum/core/include/plum/core/version.hpp | paste -sd. -)"
+          [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "::error::the tag is $GITHUB_REF_NAME, version.hpp says $version"; exit 1; }
+          heading="$(grep "^## $version" CHANGELOG.md)" || { echo "::error::CHANGELOG.md has no section $version"; exit 1; }
+          [[ "$heading" != *"not released"* ]] || { echo "::error::CHANGELOG.md says $version is not released"; exit 1; }
+
+  linux:
+    name: Linux ${{ matrix.preset }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: linux-portable, runner: ubuntu-latest }
+          - { preset: linux-portable-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      # The script makes the packages and tries them in Debian containers.
+      - name: Build, pack and test
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: |
+          # shellcheck disable=SC2016  # expanded by the shell inside
+          nix develop ".#$PRESET" --command bash -euo pipefail -c '
+            cmake --preset "$PRESET"
+            cmake --build --preset "$PRESET"
+            tools/linux-portable-test.sh "$PRESET"'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/packages/*.tar.gz
+            build/${{ matrix.preset }}/packages/*.deb
+          if-no-files-found: error
+
+  windows:
+    name: Windows, built and tested in Wine
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      WINEPREFIX: ${{ github.workspace }}/.wine
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      - name: Windows lane (tools/check-lane.sh)
+        run: tools/check-lane.sh windows
+
+      - name: Pack
+        run: nix develop .#windows --command bash -c 'cd build/windows && cpack'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: build/windows/packages/*.zip
+          if-no-files-found: error
+
+  windows-pc:
+    name: Windows SDK on Windows
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: packages
+
+      # As the template's README says. The version and checksum belong to the one that built the
+      # SDK (nix/llvm-mingw.nix).
+      - name: Unpack the SDK and llvm-mingw
+        shell: bash
+        run: |
+          version="$(sed -n 's/^  version = "\([0-9]*\)".*/\1/p' nix/llvm-mingw.nix)"
+          curl -sSfL -o mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$version/llvm-mingw-$version-ucrt-x86_64.zip"
+          echo "b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35 *mingw.zip" | sha256sum -c -
+          mkdir sdk mingw
+          (cd sdk && 7z x -y ../packages/plum-sdk-*.zip >/dev/null && mv plum-* plum)
+          (cd mingw && 7z x -y ../mingw.zip >/dev/null && mv llvm-mingw-* llvm-mingw)
+
+      # The calculator, the template and two small programs; those two run here. A window would
+      # need a graphics driver, which the runner lacks.
+      - name: Build projects against it
+        shell: bash
+        run: |
+          cmake -S tests/package -B build/package -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/sdk/plum/lib/cmake/Plum/toolchains/windows-x86_64.cmake" \
+            -DPLUM_LLVM_MINGW="$PWD/mingw/llvm-mingw" -DPLUM_SOURCE_DIR="$PWD" -DPACKAGE_CHECK_SHADERS=OFF
+          cmake --build build/package
+          build/package/package_check.exe assets/fonts/Inter-Regular.ttf
+          build/package/core_check.exe
+
+  macos:
+    name: macOS SDK
+    needs: version
+    runs-on: macos-26  # Apple Silicon, Xcode 26.4 or newer
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      - name: macOS SDK lane (tools/check-lane.sh)
+        run: tools/check-lane.sh macos-sdk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: build/macos-sdk/packages/*.tar.gz
+          if-no-files-found: error
+
+  draft:
+    name: Draft the release
+    needs: [linux, windows, windows-pc, macos]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Checksums, notes and the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd packages && sha256sum -- * >SHA256SUMS && cat SHA256SUMS)
+          awk -v heading="## ${GITHUB_REF_NAME#v}" 'index($0, "## ") == 1 { inside = index($0, heading) == 1; next } inside' CHANGELOG.md >notes.md
+          cat notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "PLUM ${GITHUB_REF_NAME#v}" --notes-file notes.md packages/*

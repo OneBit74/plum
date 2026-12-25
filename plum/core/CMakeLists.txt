@@ -33,6 +33,12 @@ if(PLUM_LINUX_PORTABLE)
   target_link_options(plum_core INTERFACE -stdlib=libc++ -static-libstdc++)
 endif()
 
+if(PLUM_MACOS_SDK)
+  # Static libraries that need each other are named twice, which Apple's linker mentions at
+  # every link.
+  target_link_options(plum_core INTERFACE -Wl,-no_warn_duplicate_libraries)
+endif()
+
 if(EMSCRIPTEN)
   # Emscripten's default stack is 64 KiB; the recursive scene passes, image decoding and
   # large composition roots overflowed it (heap corruption, not a clean error, in release

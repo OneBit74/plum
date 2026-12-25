@@ -236,8 +236,10 @@ Linux and macOS. The packages are in `build/linux-portable/packages`:
 ### Using PLUM from another project
 
 The build installs a CMake package (`PLUM_INSTALL`, on by default): static libraries,
-headers and `PlumConfig.cmake`. The native, web, Windows and portable Linux builds each install their own package;
-a package fits only the platform, compiler and dependencies it was built with.
+headers and `PlumConfig.cmake`. The native, web, Windows, portable Linux and macOS SDK builds each install their own package;
+a package fits only the platform, compiler and dependencies it was built with. Releases have SDK
+archives (`plum-sdk-...`) for Linux, Windows and macOS, which work without nix; the
+[template's README](../template/README.md#without-nix) has the steps for each system.
 
 ```sh
 cmake --install build/release --prefix ~/opt/plum      # or: nix build (result/ is the prefix)
@@ -275,9 +277,16 @@ with `add_subdirectory` or `FetchContent` links the same targets. A program that
   `Plum::plum` brings the link flags PLUM needs (`-fexceptions`, the GLFW port, the stack
   size) and `plum_add_assets` the `--preload-file`; the shell page stays yours.
 - The Windows package (`cmake --install build/windows --prefix ...`) contains its
-  dependencies too. Your project uses PLUM's toolchain file (inside `nix develop .#windows`,
-  or with `PLUM_LLVM_MINGW` set to the same llvm-mingw release):
-  `cmake -DCMAKE_TOOLCHAIN_FILE=<plum>/cmake/toolchains/windows-x86_64.cmake -DCMAKE_FIND_ROOT_PATH=<prefix> -DCMAKE_PREFIX_PATH=<prefix> ...`.
+  dependencies too, and the toolchain file your project uses, which finds the package it is in. On
+  Windows itself or elsewhere, with the same llvm-mingw release (inside `nix develop .#windows` it is
+  set):
+  `cmake -DCMAKE_TOOLCHAIN_FILE=<prefix>/lib/cmake/Plum/toolchains/windows-x86_64.cmake -DPLUM_LLVM_MINGW=<llvm-mingw> ...`.
+- The macOS SDK (preset `macos-sdk` inside `nix develop .#macos-sdk`, then `cpack` in
+  `build/macos-sdk`) contains its dependencies too. It is built with the compiler of Xcode 26.4 or
+  newer (Apple's clang 21; `DEVELOPER_DIR` names another Xcode than the selected one), and a
+  project needs the same, with `-DCMAKE_PREFIX_PATH=<prefix>` and no toolchain file. Programs can
+  support macOS 14 and newer (`CMAKE_OSX_DEPLOYMENT_TARGET`). `tools/macos-sdk-test.sh` packs it and
+  builds projects against it. It does not mix with libraries from nix, whose libc++ is another one.
 - The portable Linux package (the `plum-sdk` archive) contains its dependencies too, and works
   without nix, on Debian 13 with its own packages
   (`apt install clang-22 libc++-22-dev libc++abi-22-dev cmake ninja-build libx11-dev libgl-dev`):
@@ -498,7 +507,11 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   template built with nix, then the `linux`, `web` and `windows` lanes above, here with Chromium
   and with the Windows tests in Wine. The screenshots and the Windows sandbox are uploaded as the
   artifacts `web-screenshots` and `sandbox-windows-x86_64`.
-- `ci-macos.yml`: `nix build` on Apple Silicon and the `asan` lane.
+- `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` lane, and `macos-sdk`: the unit tests and
+  the SDK with Xcode's compiler.
+- `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
+  Windows one also on Windows) and drafts a GitHub release with them, their checksums and the
+  changelog's section. A person publishes the draft. Started by hand, it only builds.
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
   whole repository), and never while the repository is private, as anyone can read the cache.

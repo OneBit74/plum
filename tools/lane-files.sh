@@ -28,6 +28,8 @@ rules='
 ^plum/accessibility/src/accessibility_unix\.cpp$           linux portable
 ^plum/.*/src/([a-z_]+_win32|win32_[a-z_]+)\.cpp$           windows
 ^tests/(gpu/accessibility_win32_test|program/windows_program(_test)?)\.cpp$  windows
+^cmake/toolchains/macos-sdk\.cmake$                        -
+^tools/macos-sdk-test\.sh$                                 -
 ^cmake/toolchains/windows-x86_64\.cmake$                   windows
 ^plum/.*/src/([a-z_]+_web|web_files)\.(cpp|js)$            web
 ^tests/web/                                                web
@@ -104,6 +106,6 @@ files="$(git ls-tree -r "$2" | counting "$1")"
 echo "$files"
 # tools/check-lane.sh: what is outside of the lanes, and this one's part.
 git show "$2:tools/check-lane.sh" | awk -v lane="$1" '
-  /^  [a-z]+\)$/ { name = $1; sub(/\)/, "", name); inside = 1 }
+  /^  [a-z-]+\)$/ { name = $1; sub(/\)/, "", name); inside = 1 }
   !inside || name == lane
   /^    ;;$/ { inside = 0 }'

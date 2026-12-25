@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # macOS (Apple Silicon): the nix package, which compiles the engine with clang 22 against the
-# Metal backend and runs the non-GPU tests, and the tests with AddressSanitizer and
-# UndefinedBehaviorSanitizer.
+# Metal backend and runs the non-GPU tests, the tests with AddressSanitizer and
+# UndefinedBehaviorSanitizer, and the SDK for projects without nix, built with Xcode's compiler.
 #
 # Runs on pushes to main and on pull requests once the repository is public. For a private one
 # GitHub bills macOS minutes at 10x, so it then runs only when started by hand:
@@ -76,3 +76,24 @@ jobs:
 
       - name: Sanitizer lane (tools/check-lane.sh)
         run: tools/check-lane.sh asan
+
+  sdk:
+    name: SDK with Xcode's compiler (macOS arm64)
+    needs: macos  # restores the Nix store that job saved
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-26  # Xcode 26.4 or newer
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      - name: Restore the Nix store (saved by the macos job)
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
+          restore-prefixes-first-match: nix-macos-${{ runner.os }}-${{ runner.arch }}-
+          save: false
+
+      - name: macOS SDK lane (tools/check-lane.sh)
+        run: tools/check-lane.sh macos-sdk

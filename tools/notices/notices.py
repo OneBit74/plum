@@ -330,7 +330,7 @@ class Notices:
 
 
 def where(component):
-    names = {"macos": "macOS", "linux": "Linux", "linux-portable": "portable Linux", "windows": "Windows", "web": "web"}
+    names = {"macos": "macOS", "linux": "Linux", "linux-portable": "portable Linux", "macos-sdk": "macOS SDK", "windows": "Windows", "web": "web"}
     platforms = component.get("platforms")
     if not platforms:
         text = "everywhere"

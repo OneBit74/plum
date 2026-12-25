@@ -2,16 +2,17 @@
 # SPDX-License-Identifier: MPL-2.0
 # One lane of the project's checks, for the source tree this script is in. The one place
 # that says what a lane does: tools/check.sh runs them all on the Mac, hosted CI
-# (.github/workflows) runs `linux`, `web`, `windows` and `asan` through it.
+# (.github/workflows) runs `linux`, `web`, `windows`, `asan` and `macos-sdk` through it.
+# `macos-sdk` is hosted CI's alone: it needs Xcode 26.4 or its command line tools.
 #
-#   tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template
+#   tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template|macos-sdk
 #
 # PLUM_CHECK_PROFILES: where the dev shells' profiles go (GC roots; default .nix-profiles).
 # PLUM_SCREENSHOTS: where the web lane puts its screenshots (default build/web).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template}"
+lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template|macos-sdk}"
 profiles="${PLUM_CHECK_PROFILES:-$PWD/.nix-profiles}"
 mkdir -p "$profiles"
 
@@ -226,6 +227,14 @@ case "$lane" in
     ;;
   template)
     tools/starter-test.sh
+    ;;
+  macos-sdk)
+    # Without the GPU tests: the compiler is what differs from the lane `mac`.
+    in_shell macos-sdk macos-sdk '
+      cmake --preset macos-sdk
+      cmake --build --preset macos-sdk
+      ctest --preset macos-sdk -j "$(sysctl -n hw.ncpu)" -LE gpu
+      tools/macos-sdk-test.sh'
     ;;
   *)
     echo "check-lane: no lane '$lane'" >&2

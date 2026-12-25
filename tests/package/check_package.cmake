@@ -42,7 +42,7 @@ endif()
 
 # The licence texts in a package: every one its THIRD_PARTY.md names, no others (but MIT-0, of
 # the code people copy), and those of the options PLUM was built with.
-file(STRINGS "${PLUM_BINARY_DIR}/plum/PlumConfig.cmake" options REGEX "^set\\(PLUM_(PROFILING|ACCESSKIT|CROSS_BUILT) ")
+file(STRINGS "${PLUM_BINARY_DIR}/plum/PlumConfig.cmake" options REGEX "^set\\(PLUM_(PROFILING|ACCESSKIT|CROSS_BUILT|MACOS_SDK) ")
 function(check_notices directory for_package)
   foreach(file LICENSE THIRD_PARTY.md)
     if(NOT EXISTS "${directory}/${file}")
@@ -64,7 +64,8 @@ function(check_notices directory for_package)
   if(options MATCHES "PLUM_PROFILING (ON|TRUE|1)\\)")
     list(APPEND needed tracy.txt tracy-bundled.txt)
   endif()
-  if(options MATCHES "PLUM_CROSS_BUILT (ON|TRUE|1)\\)")
+  # macOS has its own libc++, the other systems' packages bring one.
+  if(options MATCHES "PLUM_CROSS_BUILT (ON|TRUE|1)\\)" AND NOT options MATCHES "PLUM_MACOS_SDK \"ON\"\\)")
     list(APPEND needed llvm-runtimes.txt)
   endif()
   foreach(text IN LISTS needed)

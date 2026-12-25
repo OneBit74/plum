@@ -332,7 +332,20 @@
         });
       }
       # The Windows toolchain is a release archive, packaged for these systems only.
-      (lib.optionalAttrs (system != "aarch64-linux") {
+      (lib.recursiveUpdate (lib.optionalAttrs (!isLinux) {
+        # PLUM's SDK for macOS without nix, "macos-sdk" CMake preset. The compiler is the installed
+        # Xcode's, which is not nix's to bring (cmake/toolchains/macos-sdk.cmake).
+        devShells.macos-sdk = pkgs.mkShellNoCC (crossSources // {
+          packages = with pkgs; [
+            cmake
+            ninja
+            ccache
+          ];
+          PLUM_GLFW_SRC = "${pkgs.srcOnly pkgs.glfw}";
+          PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
+          PLUM_ACCESSKIT_DIR = "${accesskit-c}";
+        });
+      }) (lib.optionalAttrs (system != "aarch64-linux") {
         packages.llvm-mingw = llvm-mingw;
         # Makes Direct3D 11 shaders (tools/d3d-shaders.sh); no build or shell needs it.
         packages.shaderc-d3d = pkgs.callPackage ./nix/shaderc-d3d.nix {
@@ -355,7 +368,7 @@
           PLUM_ACCESSKIT_DIR = "${accesskit-c-for "x86_64-pc-windows-gnullvm"}";
           PLUM_WINE = "${wine}/bin/wine";
         });
-      })
+      }))
     ))
     // {
       # `nix flake init -t github:OneBit74/plum` copies template/ into a new project.

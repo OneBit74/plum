@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Dependencies for the cross builds: Emscripten (WebAssembly + WebGL2; "web" CMake preset
-# inside `nix develop .#web`), Windows ("windows" preset inside `nix develop .#windows`) and
-# Linux programs for other distributions ("linux-portable" inside `nix develop .#linux-portable`).
+# inside `nix develop .#web`), Windows ("windows" preset inside `nix develop .#windows`),
+# Linux programs for other distributions ("linux-portable" inside `nix develop .#linux-portable`)
+# and the SDK for macOS without nix ("macos-sdk" inside `nix develop .#macos-sdk`).
 # Nothing comes from nixpkgs as a library: the dependencies are built from their pinned sources by cmake/cross-dependencies into a prefix
 # (CMake packages), then found with find_package like in the native build. An installed
 # cross-built PLUM's PlumConfig.cmake finds them in that prefix again.
@@ -15,7 +16,7 @@ set(PLUM_CROSS_DEPENDENCIES_PREFIX "${CMAKE_BINARY_DIR}/cross-dependencies/prefi
     "Prefix with PLUM's cross-built dependencies (cmake/cross-dependencies)")
 option(PLUM_CROSS_DEPENDENCIES_BUILD "Build the dependencies into PLUM_CROSS_DEPENDENCIES_PREFIX when needed" ON)
 
-# Tracy has no web support and is not cross-built for Windows and portable Linux; the profiling macros compile to nothing.
+# Tracy has no web support and is not built for the others; the profiling macros compile to nothing.
 set(PLUM_ENABLE_PROFILING OFF CACHE BOOL "" FORCE)
 
 if(EMSCRIPTEN)
@@ -27,6 +28,8 @@ if(EMSCRIPTEN)
   add_link_options(-fexceptions)
 elseif(WIN32)
   set(_shell windows)
+elseif(PLUM_MACOS_SDK)
+  set(_shell macos-sdk)
 else()
   set(_shell linux-portable)
 endif()

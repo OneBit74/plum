@@ -41,7 +41,7 @@
   {"group": "Compilers' runtime libraries", "name": "LLVM's libc++, libc++abi, libunwind, compiler-rt", "license": "Apache-2.0 with LLVM exception; tables from Unicode", "texts": ["llvm-runtimes.txt"], "platforms": ["linux-portable", "windows", "web"]},
   {"group": "Compilers' runtime libraries", "name": "mingw-w64's runtime and winpthreads", "license": "several, permissive", "texts": ["mingw-w64.txt"], "platforms": ["windows"]},
   {"group": "Compilers' runtime libraries", "name": "Emscripten, with musl and its GLFW port", "license": "MIT", "texts": ["emscripten.txt"], "platforms": ["web"]},
-  {"group": "Only in PLUM's packages", "name": "bimg_encode (PLUM does not link it): libsquish, etc1, etcpak, NVIDIA Texture Tools, pvrtc, edtaa3, iqa", "license": "MIT, Apache-2.0, BSD", "texts": ["bimg-encode.txt", "Apache-2.0.txt"], "platforms": ["linux-portable", "windows", "web"], "package_only": true, "archives": ["bimg_encode"]}
+  {"group": "Only in PLUM's packages", "name": "bimg_encode (PLUM does not link it): libsquish, etc1, etcpak, NVIDIA Texture Tools, pvrtc, edtaa3, iqa", "license": "MIT, Apache-2.0, BSD", "texts": ["bimg-encode.txt", "Apache-2.0.txt"], "platforms": ["linux-portable", "windows", "macos-sdk", "web"], "package_only": true, "archives": ["bimg_encode"]}
  ],
  "texts": {
   "Apache-2.0.txt": [

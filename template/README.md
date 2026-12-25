@@ -89,16 +89,39 @@ PLUM and your project together, point the input at your checkout:
 
 ## Without nix
 
-The project needs only PLUM's CMake package and the libraries it was built with:
+PLUM's SDK is an archive with PLUM (with dev tools) and all its libraries, compiled. Download the
+`plum-sdk` for your system from [PLUM's releases](https://github.com/OneBit74/plum/releases) and
+unpack it; below it is in `~/plum`, or `C:\plum` on Windows. You also need
+[CMake](https://cmake.org/download/) 3.28 or newer, [Ninja](https://ninja-build.org), and exactly the
+compiler named here, as the libraries were compiled with it. Copy this directory as your project, and
+run the commands in it.
 
-    cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix with PLUM and its dependencies>
+**macOS** (Apple Silicon, macOS 14 or newer): Xcode 26.4 or newer, or its command line tools
+(`xcode-select --install`).
 
-PLUM's user guide, section "Using PLUM from another project", lists them. Your code needs a
-C++26 compiler.
+    cmake --preset debug -DCMAKE_PREFIX_PATH="$HOME/plum"
+    cmake --build --preset debug
+    ./build/debug/my_app
 
-For Windows, use PLUM's Windows package and its toolchain file (PLUM's user guide, "Windows
-(cross-compiled)"); `assets/` is then copied next to `my_app.exe`, which opens no console window
-and carries the icon.
+**Linux** (x86_64 or ARM): clang 22 with libc++. On Debian 13:
+
+    sudo apt install clang-22 libc++-22-dev libc++abi-22-dev cmake ninja-build libx11-dev libgl-dev
+    cmake --preset debug -DCMAKE_CXX_COMPILER=clang++-22 -DCMAKE_PREFIX_PATH="$HOME/plum"
+    cmake --build --preset debug
+    ./build/debug/my_app
+
+**Windows** (x86_64): [llvm-mingw 20260616](https://github.com/mstorsjo/llvm-mingw/releases/tag/20260616),
+the archive `llvm-mingw-20260616-ucrt-x86_64.zip`; below it is unpacked to `C:\llvm-mingw`. Visual
+Studio's compiler does not fit. In PowerShell:
+
+    cmake --preset debug "-DCMAKE_TOOLCHAIN_FILE=C:/plum/lib/cmake/Plum/toolchains/windows-x86_64.cmake" "-DPLUM_LLVM_MINGW=C:/llvm-mingw"
+    cmake --build --preset debug
+    .\build\debug\my_app.exe
+
+`assets/` is copied next to `my_app.exe`, which opens no console window and carries the icon.
+
+CMake remembers the options, so later only the last two commands are needed. The SDK has no
+`shaderc`, which compiles shaders of your own (`plum_add_shaders`).
 
 ## Giving it away
 
@@ -115,8 +138,8 @@ guide, "Packages of your own program". Set `MAINTAINER` in `CMakeLists.txt` firs
   has recipes for everything: layout, text fields, scrolling, animation, state, dialogs.
 - **Observers run as `const`**: a lambda passed to `observe<...>` cannot be `mutable`; keep
   changing state in a `State`, as the counter does, or a flecs component.
-- **Dev mode** exists only against PLUM's package with dev tools (`packages.dev`, used by the
-  dev shell; elsewhere build PLUM with `-DPLUM_DEV_TOOLS=ON`). Without it the `plum::dev`
+- **Dev mode** exists only against a PLUM with dev tools (`packages.dev`, used by the dev shell,
+  and the SDKs; elsewhere build PLUM with `-DPLUM_DEV_TOOLS=ON`). Without it the `plum::dev`
   calls compile to nothing.
 - **Assets**: `plum_add_assets` compiles in `PLUM_APP_ASSETS_DIR`. In the build tree it points at `assets/`;
   the nix package points it at the installed copy (`share/my_app/assets`).

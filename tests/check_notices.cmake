@@ -101,9 +101,10 @@ function(expect system options has has_not)
   set(WIN32 OFF)
   set(EMSCRIPTEN OFF)
   set(PLUM_LINUX_PORTABLE OFF)
-  if(system)
-    set(${system} ON)
-  endif()
+  set(PLUM_MACOS_SDK OFF)
+  foreach(name IN LISTS system)
+    set(${name} ON)
+  endforeach()
   plum_collect_notices(notices "${ROOT}" "${WORK_DIR}" ${options})
   list(TRANSFORM notices REPLACE "^.*/" "")
   file(READ "${WORK_DIR}/THIRD_PARTY.md" text)
@@ -129,6 +130,7 @@ expect(APPLE "${both}" "accesskit-MIT.txt;accesskit-rust-macos.txt;tracy.txt;tra
 expect("" "${both}" "accesskit-rust-linux.txt;khronos-egl.txt" "accesskit-rust-macos.txt;llvm-runtimes.txt;metal-cpp.txt")
 expect(PLUM_LINUX_PORTABLE "OPTIONS;accesskit" "accesskit-rust-linux.txt;llvm-runtimes.txt"
   "tracy.txt;mingw-w64.txt;bimg-encode.txt")
+expect("APPLE;PLUM_MACOS_SDK" "PACKAGE" "bimg-encode.txt" "llvm-runtimes.txt")
 expect(PLUM_LINUX_PORTABLE "PACKAGE" "llvm-runtimes.txt;bimg-encode.txt" "accesskit-rust-linux.txt")
 expect(WIN32 "OPTIONS;accesskit"
   "accesskit-rust-windows.txt;llvm-runtimes.txt;mingw-w64.txt;directx-headers.txt;bx-dirent.txt"
