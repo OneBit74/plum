@@ -28,6 +28,8 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 
 Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them from pinned flake inputs with the engine's stdenv. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares: bump all four together. Before bumping flecs, see "Event handlers and flecs".
 
+Why (owner, 2026-12-25; lesson 12 of the tutorial tells it to readers): together they are the owner's idea of the most modern C++ stack. flecs: archetype-based, promises faster iteration. Fruit: DI is overlooked in C++ and makes software testable and sometimes more composable; Fruit fits high-level modules best, Boost.DI low-level static DI. GLFW: relatively lean, but no strong case, and the number of patches it needed surprised the owner. Nix: reproducible build environments that are easy to share, less time spent on setup and troubleshooting. C++26: no legacy to serve; to learn and demonstrate what a modern standard does for software quality, and to explore reflection for better interfaces once the toolchains support it.
+
 ## Current state (2026-12-24)
 
 Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1793 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.

@@ -1,8 +1,11 @@
 # The tools behind PLUM
 
 PLUM stands on other people's work. **After this lesson** you know what each tool does for your
-program, and where to read more about it. You will meet some of their names in error messages and in
-your own code.
+program, why we chose the most important ones, and where to read more. You will meet some of their
+names in error messages and in your own code.
+
+One idea is behind the whole choice: PLUM has no old code to stay compatible with, so it can use what
+we consider the most modern C++ tools there are.
 
 ## In your code
 
@@ -12,10 +15,18 @@ You use these three directly.
 `observe`. The whole UI lives in it, so you can use everything flecs offers on your UI, and keep your
 program's own data in the same world. If you read about only one of these tools, read about this one.
 
+We chose it for its speed. flecs keeps entities that have the same components together in memory, in
+a table for each combination. This is called an **archetype**. Going through all boxes then means
+walking along arrays, which processors do very fast.
+
 [Fruit](https://github.com/google/fruit/wiki) creates the services in `getServices()`: the window,
 the renderer, the fonts. Each service says what it needs, and Fruit creates them in the right order.
-This is called **dependency injection**. It also lets a test replace the real window by a pretend
-one, and PLUM's own tests do that.
+This is called **dependency injection**, DI for short.
+
+We think DI is overlooked in C++. A class that gets what it needs from outside is much easier to
+test: give it a pretend window instead of a real one, as PLUM's own tests do. Often its parts are
+easier to combine in new ways, too. Fruit's approach suits large modules such as a renderer. For
+small parts wired together at compile time, look at [Boost.DI](https://boost-ext.github.io/di/).
 
 [glm](https://github.com/g-truc/glm) has the small vectors, such as `glm::vec2` for a position and
 `glm::vec4` for a color.
@@ -27,7 +38,9 @@ to do that: Metal on a Mac, Vulkan, Direct3D or OpenGL elsewhere, WebGL in a bro
 interface for all of them, so PLUM draws with the same code everywhere.
 
 [GLFW](https://www.glfw.org/documentation.html) opens windows and delivers the mouse and the
-keyboard, on Linux, macOS and Windows, and in a browser.
+keyboard, on Linux, macOS and Windows, and in a browser. We like that it is small. It is also the
+choice we are least sure of: PLUM needed four patches for it, all for Linux, more than for any other
+tool here.
 
 ## Text
 
@@ -50,14 +63,20 @@ cannot see it can use your program. PLUM describes its own controls for you.
 
 ## Building and checking
 
-**C++26** is the newest version of the language. `plum::spawn` and the bundles of components use
-features that older versions do not have. The price is that you need a very recent compiler.
+[C++26](https://en.cppreference.com/w/cpp/26) is the newest version of the language. `plum::spawn` and
+the bundles of components use features that older versions do not have. The price is that you need a
+very recent compiler. We pay it because PLUM is also meant to find out, and to show, what a modern
+standard does for the quality of software. Next we hope for **reflection**, code that can look at the
+members of a struct. Not every compiler PLUM uses has it yet. We want to try how much simpler it can
+make PLUM's interfaces.
 
 [CMake](https://cmake.org/cmake/help/latest/) describes how the program is built from its files.
 `CMakeLists.txt` is its input.
 
 [Nix](https://nixos.org/learn/) fetches the compiler and all the libraries above, in versions that
-fit together. Every computer then builds with exactly the same ones.
+fit together. Every computer then builds with exactly the same ones. That is why lesson 2 was so short:
+the setup is a file that you share with the project, and nobody has to find out why it builds on one
+computer and not on another.
 
 [Emscripten](https://emscripten.org/docs/) compiles C++ for the browser. If you are reading this in
 one, it did so with this tutorial.

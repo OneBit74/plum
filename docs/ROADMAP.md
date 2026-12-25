@@ -203,7 +203,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 3; 4 and 5 beside it; 6 last (1, the engine pieces, and 2, the tutorial app, are built).
    3. *Lessons for the launch* (`tutorial/lessons/`, all twelve are written):
-      - `P1` The owner reads lessons 4 to 12 and corrects lesson 12: it says what each tool does; why it was chosen over others is recorded for few of them (bgfx, Slug).
+      - `P1` The owner reads lessons 4 to 12 (lesson 12 has the owner's reasons for the tools since 2026-12-25).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
       - `P1` A binary cache for both packages on the three systems of the flake (the owner makes the account).
       - `P1` The Windows SDK as an archive, tried on a hosted Windows machine.
