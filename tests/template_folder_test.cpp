@@ -342,6 +342,20 @@ TEST_F(TemplateWatchTest, AChangedFileReachesRunningInstances) {
   EXPECT_THAT(settle(), IsEmpty());
 }
 
+TEST_F(TemplateWatchTest, ReorderedChildrenInAFileReachRunningInstances) {
+  write("card.plum", R"(node("Card", node("a", TextVisual{.text = "A"}), node("b", TextVisual{.text = "B"})))");
+  watch();
+  EXPECT_THAT(next(), ElementsAre("card.plum ok"));
+  const flecs::entity instance = instantiate(world.entity(), findTemplate(world, "Card"));
+  const flecs::entity a = part(instance, "a");
+  const flecs::entity b = part(instance, "b");
+  write("card.plum", R"(node("Card", node("b", TextVisual{.text = "B"}), node("a", TextVisual{.text = "A"})))");
+  EXPECT_THAT(next(), ElementsAre("card.plum ok"));
+  std::vector<flecs::entity> children;
+  instance.children([&](flecs::entity child) { children.push_back(child); });
+  EXPECT_THAT(children, ElementsAre(b, a));
+}
+
 TEST_F(TemplateWatchTest, TheFilesOnDiskWinOverTheCompiledOnes) {
   std::filesystem::copy(PLUM_TEMPLATE_FILES_DIR, directory, std::filesystem::copy_options::overwrite_existing);
   ASSERT_THAT(defineTemplates(world, {.directory = path, .files = testTemplates().files}), IsEmpty());

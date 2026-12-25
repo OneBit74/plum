@@ -285,6 +285,41 @@ class TemplateEditTest : public StructureEditTest {
   flecs::entity two;
 };
 
+TEST_F(TemplateEditTest, ReorderingATemplatesChildrenInTheTreeReordersItsInstances) {
+  const flecs::entity title = part(card, "title");
+  const flecs::entity bar = part(card, "bar");
+  const auto titleFirst = [](flecs::entity instance) {
+    const std::vector<flecs::entity> children = shownChildren(instance);
+    return children.size() == 2 && children[0] == part(instance, "title") && children[1] == part(instance, "bar") &&
+           part(instance, "title").get<Transform2D>().position.y < part(instance, "bar").get<Transform2D>().position.y;
+  };
+  const auto barFirst = [](flecs::entity instance) {
+    const std::vector<flecs::entity> children = shownChildren(instance);
+    return children.size() == 2 && children[0] == part(instance, "bar") && children[1] == part(instance, "title") &&
+           part(instance, "bar").get<Transform2D>().position.y < part(instance, "title").get<Transform2D>().position.y;
+  };
+  chooseInTree(title);
+  ASSERT_TRUE(preview().is_valid());
+  EXPECT_TRUE(titleFirst(one));
+  keyInTree(Key::Down, {.alt = true});
+  EXPECT_EQ(shownChildren(card), (std::vector<flecs::entity>{bar, title}));
+  EXPECT_TRUE(barFirst(one));
+  EXPECT_TRUE(barFirst(two));
+  EXPECT_TRUE(barFirst(preview()));
+  undo();
+  frame();
+  EXPECT_TRUE(titleFirst(one));
+  // A drop in the templates' tree.
+  const flecs::entity tree = dev::templateTree(ui);
+  inInspector(ui, [tree, title, bar] {
+    tree.emit<TreeMoveRequested>({.key = bar.id(), .target = title.id(), .place = TreeDropPlace::Before});
+  });
+  frame();
+  frame();
+  EXPECT_TRUE(barFirst(one));
+  EXPECT_TRUE(barFirst(preview()));
+}
+
 // The directory first: it goes after the world, which stops watching it.
 struct TemplateSaveTest : testing_support::WatchedDirectory, TemplateEditTest {};
 
