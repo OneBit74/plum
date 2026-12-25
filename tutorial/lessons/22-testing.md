@@ -124,6 +124,7 @@ void testAddAndUndo() {
   app.test.click("Remove Water the plants");
   app.test.wait(0.5);  // the row leaves first
   check(!app.test.shows("Water the plants"), "Remove removes it");
+  check(app.test.shows("No tasks yet"), "an empty list says so");
 
   app.test.click("Undo remove");
   check(app.test.shows("Water the plants"), "Undo brings it back");
@@ -178,7 +179,8 @@ cmake --build --preset debug
 ./build/debug/my_app_test
 ```
 
-You should read "All good". Now break something on purpose: remove the line with `focusNext(row)` in
+You should read "All good". The lines about a missing image cache before it are fine: nothing is drawn, so
+the test does not need the picture. Now break something on purpose: remove the line with `focusNext(row)` in
 `makeRow`, build, and run it again. It says "FAILED: the next row has the focus". Always do this
 once with a new test. A test that cannot fail tests nothing.
 
@@ -204,7 +206,7 @@ prints both values when a comparison fails. `UiTest` works with any of them.
 - Write a test for "Remove done": two tasks, one is ticked, and it goes.
 - Test that a task entered with spaces around it is shown without them, this time through the window.
 
-One lesson is left: [Shipping it](22-shipping.md).
+One lesson is left: [Shipping it](23-shipping.md).
 
 ## Answers
 

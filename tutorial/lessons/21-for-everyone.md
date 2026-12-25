@@ -31,7 +31,7 @@ void focusNext(flecs::entity row) {
     const flecs::entity remove = plum::part(other, "remove");
     if (other == row) {
       passed = true;
-    } else if (remove.is_valid() && !found) {  // the list has a scrollbar in it, too
+    } else if (remove.is_valid() && !found) {  // the list has other things in it, too
       next = remove;
       found = passed;  // the first after the row; until then, the last before it
     }
@@ -43,7 +43,8 @@ void focusNext(flecs::entity row) {
 ```
 <!-- /code -->
 
-The scrollbar is a child of the list, too. It has no part `remove`, so the function passes over it. And
+The scrollbar and the picture for the empty list are children of the list, too. They have no part
+`remove`, so the function passes over them. And
 in `makeRow`, one more handler for the button:
 
 <!-- code: row-focus -->
@@ -151,7 +152,7 @@ yourself.
 - Remove the last task in the list. Where does the focus go? And when it was the only one?
 
 You changed quite a lot in the last lessons. Does everything still work? Trying it all by hand takes
-longer each time, so in the [next lesson](21-testing.md) a program does it.
+longer each time, so in the [next lesson](22-testing.md) a program does it.
 
 ## Answers
 

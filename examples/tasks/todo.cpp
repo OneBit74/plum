@@ -102,7 +102,7 @@ void focusNext(flecs::entity row) {
     const flecs::entity remove = plum::part(other, "remove");
     if (other == row) {
       passed = true;
-    } else if (remove.is_valid() && !found) {  // the list has a scrollbar in it, too
+    } else if (remove.is_valid() && !found) {  // the list has other things in it, too
       next = remove;
       found = passed;  // the first after the row; until then, the last before it
     }
@@ -197,6 +197,14 @@ void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& histor
 
   // guide:begin bundle-list-use
   const flecs::entity list = plum::spawn(parent, TaskList{});
+  // guide:end
+  // guide:begin empty-list
+  const flecs::entity empty = plum::spawn(
+      list, plum::LayoutContainer{.padding = glm::vec4{20}, .gap = 10,
+                                  .align = plum::LayoutAlign::Center});
+  plum::spawn(empty, plum::ImageVisual{.path = "images/plum.png", .size = {96, 96}});
+  plum::makeLabel(empty, "No tasks yet", 0, plum::ThemeColor::TextDim);
+  plum::bindShown(empty, [tasks] { return tasks.get().empty(); });
   // guide:end
   plum::bindEach(list, tasks, &Task::id,
                  [tasks, &history](flecs::entity rows, const plum::State<Task>& task) {

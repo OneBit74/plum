@@ -154,7 +154,7 @@ it and look.
 - Move the button **Remove** to the left of the checkbox, without touching a C++ file.
 - Rename the part `box` in the file to `tick`, and save. What happens, and why?
 
-Next, [Animation](19-animation.md): the rows come and go too suddenly.
+Next, [Animation](20-animation.md): the rows come and go too suddenly.
 
 ## Answers
 

@@ -16,7 +16,7 @@
 namespace {
 
 using Services = fruit::Component<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard,
-                                  plum::IFontCache, plum::SettingsStore, plum::IAccessibility>;
+                                  plum::IFontCache, plum::IImageCache, plum::SettingsStore, plum::IAccessibility>;
 
 Services getServices() {
   return fruit::createComponent()
@@ -26,6 +26,9 @@ Services getServices() {
       .install(plum::getSettingsComponent)
       // guide:begin access-services
       .install(plum::getAccessibilityComponent)
+      // guide:end
+      // guide:begin image-services
+      .install(plum::getImageCacheComponent)
       // guide:end
       .install(plum::getWindowComponent)
       .install(plum::getRendererComponent)
@@ -43,7 +46,7 @@ void buildScene(flecs::entity page, plum::SettingsStore& settings, plum::UndoSta
 }  // namespace
 
 int main() try {
-  fruit::Injector<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache,
+  fruit::Injector<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IImageCache,
                   plum::SettingsStore, plum::IAccessibility>
       services(getServices);
   auto* window = services.get<plum::IWindow*>();
@@ -54,6 +57,9 @@ int main() try {
   plum::UiSystem ui(world, services.get<plum::IClipboard*>());
   plum::registerFontAssets(world, *services.get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
   // clang-format off
+  // guide:begin image-main
+  plum::registerImageAssets(world, *services.get<plum::IImageCache*>());
+  // guide:end
   // guide:begin access-main
   ui.setAccessibility(services.get<plum::IAccessibility*>());
   // guide:end

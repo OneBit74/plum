@@ -86,7 +86,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The web build on a phone's GPU (medium precision; `PLUM_WEB_GPU=1` covers this machine's; needs hardware).
       - `P3` Windows: a native build there (MSVC or clang-cl); ARM64 (llvm-mingw has the target).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
-      - `P2` macOS: `plum_package` makes no app bundle (`.app`, icon, signing), so only people with nix get a program (the tutorial's lesson 22 says so).
+      - `P2` macOS: `plum_package` makes no app bundle (`.app`, icon, signing), so only people with nix get a program (the tutorial's lesson 23 says so).
       - `P3` Portable Linux programs: AppImage or Flatpak when a program needs one; `shaderc` in the SDK.
       - `P3` The minimized-window pause on a desktop (owner).
       - `P3` An engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme.

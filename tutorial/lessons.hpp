@@ -48,6 +48,7 @@ struct Lesson {
 [[nodiscard]] std::vector<Example> finishedApp();
 [[nodiscard]] std::vector<Example> keepingData();
 [[nodiscard]] std::vector<Example> undoAndRedo();
+[[nodiscard]] std::vector<Example> images();
 [[nodiscard]] std::vector<Example> buildingBlocks();
 [[nodiscard]] std::vector<Example> templates();
 [[nodiscard]] std::vector<Example> behaviors();

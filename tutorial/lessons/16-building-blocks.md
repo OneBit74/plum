@@ -133,7 +133,7 @@ to read where it is used.
 - Make an `UrgentCard`: a card with a red outline. Can a bundle be in a bundle?
 
 Bundles and functions make things. Once made, a thing no longer knows where it came from. In the
-[next lesson](16-templates.md) it does.
+[next lesson](17-templates.md) it does.
 
 ## Answers
 

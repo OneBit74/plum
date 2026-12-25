@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT-0
-// The code of lesson 19 (see lessons.hpp). The app's animations are in examples/tasks.
+// The code of lesson 20 (see lessons.hpp). The app's animations are in examples/tasks.
 #include "plum/core/state.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"

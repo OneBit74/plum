@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT-0
-// The code of lesson 17 (see lessons.hpp). The app's behavior is in examples/tasks.
+// The code of lesson 18 (see lessons.hpp). The app's behavior is in examples/tasks.
 #include <string>
 
 #include "plum/core/state.hpp"

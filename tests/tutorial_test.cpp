@@ -17,6 +17,7 @@
 #include <fruit/fruit.h>
 
 #include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/bindings.hpp"
@@ -34,6 +35,7 @@
 #include "lessons.hpp"
 #include "lessons/app_templates.hpp"
 #include "markdown.hpp"
+#include "test_image_cache.hpp"
 #include "tutorial.hpp"
 #include "ui_fixture.hpp"
 
@@ -251,6 +253,8 @@ class TutorialExampleTest : public plum::testing_support::UiFixture {
     });
     fonts.emplace(getFonts, static_cast<plum::IRenderer*>(&renderer), &assets);
     plum::registerFontAssets(world, *fonts->get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
+    images.emplace(plum::testing_support::getTestImageCacheComponent, static_cast<plum::IRenderer*>(&renderer), &assets);
+    plum::registerImageAssets(world, *images->get<plum::IImageCache*>());
   }
   ~TutorialExampleTest() override { root.destruct(); }  // before the fonts go
 
@@ -297,6 +301,7 @@ class TutorialExampleTest : public plum::testing_support::UiFixture {
   std::vector<std::shared_ptr<plum::SlugFont>> loaded;
   plum::AssetConfig assets{.root = kLessons / "../../assets"};
   std::optional<fruit::Injector<plum::IFontCache>> fonts;
+  std::optional<fruit::Injector<plum::IImageCache>> images;
   flecs::entity page;
 };
 
@@ -747,7 +752,44 @@ TEST_F(TutorialExampleTest, ADragIsOneStep) {
   EXPECT_FLOAT_EQ(value(), 50.0F);
 }
 
-// ---- Part two, from lesson 15 on: the app of examples/tasks ------------------------------
+TEST_F(TutorialExampleTest, ImagesAreShownInTheSizeTheLayoutSays) {
+  build("an-image");
+  flecs::entity image;
+  const auto find = [&] { world.each([&](flecs::entity e, const plum::ImageVisual&) { image = e; }); };
+  find();
+  EXPECT_FALSE(image.get<plum::ImageVisual>().image.isMissing());
+  EXPECT_EQ(image.get<plum::ImageVisual>().image.size(), glm::uvec2(256, 256));
+  EXPECT_EQ(image.get<plum::LayoutRect>().size, glm::vec2(96, 96));
+  page.destruct();
+  build("squashed");
+  find();
+  EXPECT_EQ(image.get<plum::LayoutRect>().size, glm::vec2(160, 60));
+  page.destruct();
+  build("missing-image");
+  find();
+  EXPECT_TRUE(image.get<plum::ImageVisual>().image.isMissing());
+  page.destruct();
+  // Without a size: the file's, but as wide as a column that stretches it.
+  const flecs::entity column = plum::spawn(root, plum::LayoutContainer{.align = plum::LayoutAlign::Stretch},
+                                           plum::LayoutItem{.width = plum::SizeRule::fixed(500)});
+  image = plum::spawn(column, plum::ImageVisual{.path = "images/plum.png"});
+  frame();
+  EXPECT_EQ(image.get<plum::LayoutRect>().size, glm::vec2(500, 256));
+  // A LayoutItem makes it no smaller than its size.
+  image = plum::spawn(plum::spawn(root, plum::LayoutContainer{}), plum::ImageVisual{.path = "images/plum.png", .size = {96, 96}}, plum::LayoutItem{plum::SizeRule::fixed(40), plum::SizeRule::fixed(40)});
+  frame();
+  EXPECT_EQ(image.get<plum::LayoutRect>().size, glm::vec2(96, 96));
+}
+
+TEST_F(TutorialExampleTest, APictureIsPressedLikeAButton) {
+  build("image-button");
+  press(plum::Key::Tab);
+  press(plum::Key::Enter);
+  frame();
+  EXPECT_NE(text("Eaten: 1").id(), 0U);
+}
+
+// ---- Part two, from lesson 16 on: the app of examples/tasks ------------------------------
 
 TEST_F(TutorialExampleTest, CardsAreBundles) {
   build("cards");
@@ -873,7 +915,7 @@ TEST_F(TutorialExampleTest, ATemplateFileIsEditedLive) {
   EXPECT_FALSE(said);
 }
 
-// Lessons 16 and 17 make the app's templates in code, lesson 18 turns them into files that
+// Lessons 17 and 18 make the app's templates in code, lesson 19 turns them into files that
 // "say the same".
 TEST_F(TutorialExampleTest, TheTemplateFilesSayWhatTheCodeSaid) {
   struct NoParts {};
@@ -1207,7 +1249,7 @@ TEST_F(TutorialTest, TheListIsMadeWiderAndNarrower) {
       EXPECT_LE(left(title) + title.get<plum::LayoutRect>().size.x, left(divider())) << title.get<plum::TextVisual>().text;
     }
   };
-  const flecs::entity longest = text("18.  Template files and the Inspector");
+  const flecs::entity longest = text("19.  Template files and the Inspector");
   const float line = longest.get<plum::LayoutRect>().size.y;
   EXPECT_FLOAT_EQ(line, text("14.  Undo").get<plum::LayoutRect>().size.y);  // on one line at first
   fits();

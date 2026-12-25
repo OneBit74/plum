@@ -133,7 +133,7 @@ second handler is missing.
 - What happens when somebody clicks Remove twice, quickly?
 
 So far you used the app with your eyes and a mouse. Not everybody has both. See
-[An app for everyone](20-for-everyone.md).
+[An app for everyone](21-for-everyone.md).
 
 ## Answers
 

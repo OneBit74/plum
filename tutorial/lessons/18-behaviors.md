@@ -165,7 +165,7 @@ get them. A plain function that takes parameters is simpler. Choose the simpler 
   `plum::PartRef::Optional`.
 - What does our app do now when somebody enters only spaces? Find the place in the code.
 
-Look and code are apart now. In the [next lesson](18-template-files.md) the look moves out of the C++
+Look and code are apart now. In the [next lesson](19-template-files.md) the look moves out of the C++
 code altogether.
 
 ## Answers

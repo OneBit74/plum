@@ -13,7 +13,7 @@ cmake --build --preset release
 ```
 
 The compiler now works harder to make the program fast and small. The Inspector is gone from it, because
-of the `#ifndef NDEBUG` in lesson 18.
+of the `#ifndef NDEBUG` in lesson 19.
 
 ## Name, icon, version
 
@@ -95,7 +95,8 @@ A program that works for you has your files, your settings and your fonts around
 itself, best on another computer:
 
 1. Unpack or install it, and start it from there.
-2. Is the text visible? If not, the font is not in the package. Look at `plum_add_assets`.
+2. Do you see the text and the plum? If not, their files are not in the package. Look at
+   `plum_add_assets`.
 3. Add a task, close the program, start it again. Is it there?
 
 The first start is worth a look of its own. New users have no saved tasks, and you have not seen that for a

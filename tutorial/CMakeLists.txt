@@ -7,9 +7,9 @@ add_library(tutorial_scene STATIC
   lessons/04_boxes_text_colors.cpp lessons/05_layout.cpp lessons/06_clicks_and_events.cpp
   lessons/07_state_and_bindings.cpp lessons/08_text_fields_and_keyboard.cpp
   lessons/09_lists_and_scrolling.cpp lessons/10_themes.cpp lessons/11_the_finished_app.cpp
-  lessons/13_keeping_data.cpp lessons/14_undo.cpp
-  lessons/15_building_blocks.cpp lessons/16_templates.cpp lessons/17_behaviors.cpp
-  lessons/18_template_files.cpp lessons/19_animation.cpp lessons/20_for_everyone.cpp)
+  lessons/13_keeping_data.cpp lessons/14_undo.cpp lessons/15_images.cpp
+  lessons/16_building_blocks.cpp lessons/17_templates.cpp lessons/18_behaviors.cpp
+  lessons/19_template_files.cpp lessons/20_animation.cpp lessons/21_for_everyone.cpp)
 target_include_directories(tutorial_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tutorial_scene PUBLIC plum_ecs plum_settings todo_scene)
 plum_target_defaults(tutorial_scene)
@@ -34,7 +34,7 @@ set(tutorial_fonts ${fonts} fonts/Inter-SemiBold.ttf fonts/JetBrainsMonoNL-Regul
 add_executable(tutorial main.cpp)
 target_link_libraries(tutorial PRIVATE tutorial_scene plum)
 plum_program(tutorial ID plum-tutorial ICON ${PROJECT_SOURCE_DIR}/logo/icon)
-plum_add_assets(tutorial ${PROJECT_SOURCE_DIR}/assets FILES ${tutorial_fonts})
+plum_add_assets(tutorial ${PROJECT_SOURCE_DIR}/assets FILES ${tutorial_fonts} images/plum.png)
 plum_target_defaults(tutorial)
 if(EMSCRIPTEN)
   set_target_properties(tutorial PROPERTIES SUFFIX ".html"

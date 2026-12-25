@@ -12,7 +12,7 @@
 
 namespace {
 
-using Root = fruit::Component<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IAccessibility,
+using Root = fruit::Component<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IImageCache, plum::IAccessibility,
                               plum::IUrlOpener, plum::IPageAddress, plum::SettingsStore>;
 
 Root getServices() {
@@ -27,13 +27,14 @@ Root getServices() {
       .install(plum::getWindowComponent)
       .install(plum::getRendererComponent)
       .install(plum::getFontCacheComponent)
+      .install(plum::getImageCacheComponent)
       .install(plum::getAccessibilityComponent);
 }
 
 }  // namespace
 
 int main() try {
-  fruit::Injector<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IAccessibility,
+  fruit::Injector<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IImageCache, plum::IAccessibility,
                   plum::IUrlOpener, plum::IPageAddress, plum::SettingsStore>
       services(getServices);
   auto* window = services.get<plum::IWindow*>();
@@ -43,11 +44,12 @@ int main() try {
   flecs::world world;  // after the services, so it goes first
   plum::UiSystem ui(world, services.get<plum::IClipboard*>());
   plum::registerFontAssets(world, *services.get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
+  plum::registerImageAssets(world, *services.get<plum::IImageCache*>());
   ui.setAccessibility(services.get<plum::IAccessibility*>());
   ui.setUrlOpener(services.get<plum::IUrlOpener*>());
   ui.setSettings(settings, "window/main");
 #if !defined(NDEBUG) && !defined(__EMSCRIPTEN__)
-  // Lesson 18 is about the Inspector: F12 opens it here, too. Not in the page, which would load longer.
+  // Lesson 19 is about the Inspector: F12 opens it here, too. Not in the page, which would load longer.
   auto* windows = services.get<plum::IWindowSystem*>();
   ui.setWindowSystem(windows, window);
   app->setWindowSystem(windows);

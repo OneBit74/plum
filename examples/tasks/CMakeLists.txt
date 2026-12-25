@@ -9,7 +9,7 @@ add_executable(tasks main.cpp)
 target_link_libraries(tasks PRIVATE tasks_scene plum)
 plum_program(tasks ICON ${PROJECT_SOURCE_DIR}/logo/icon)
 plum_add_templates(tasks templates NAME my_app_templates)  # the name it has in the tutorial
-plum_add_assets(tasks ${PROJECT_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)
+plum_add_assets(tasks ${PROJECT_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt images/plum.png)
 if(EMSCRIPTEN)
   set_target_properties(tasks PROPERTIES SUFFIX ".html")
   target_link_options(tasks PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
@@ -17,7 +17,7 @@ if(EMSCRIPTEN)
 endif()
 plum_target_defaults(tasks)
 
-# Lesson 21 of the tutorial: uses the app without a window.
+# Lesson 22 of the tutorial: uses the app without a window.
 if(PLUM_BUILD_TESTS AND NOT EMSCRIPTEN)
   add_executable(tasks_test todo_test.cpp)
   target_link_libraries(tasks_test PRIVATE tasks_scene plum)

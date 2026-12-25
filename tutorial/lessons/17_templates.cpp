@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT-0
-// The code of lesson 16 (see lessons.hpp). The app's templates are files from lesson 18 on
+// The code of lesson 17 (see lessons.hpp). The app's templates are files from lesson 19 on
 // (examples/tasks/templates); tests/tutorial_test.cpp checks that they are the same as here.
 #include "plum/core/state.hpp"
 #include "plum/ecs/bindings.hpp"
@@ -21,7 +21,7 @@ namespace tutorial {
 namespace app {
 namespace {
 
-// As in the app since lesson 15.
+// As in the app since lesson 16.
 struct Row : plum::Bundle {
   plum::LayoutContainer layout{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center};
 };

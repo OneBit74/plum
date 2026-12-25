@@ -63,6 +63,7 @@ void testAddAndUndo() {
   app.test.click("Remove Water the plants");
   app.test.wait(0.5);  // the row leaves first
   check(!app.test.shows("Water the plants"), "Remove removes it");
+  check(app.test.shows("No tasks yet"), "an empty list says so");
 
   app.test.click("Undo remove");
   check(app.test.shows("Water the plants"), "Undo brings it back");

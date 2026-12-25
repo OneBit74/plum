@@ -231,6 +231,8 @@ work on the tasks again. This is how people know it from other programs.
 The steps are not saved. After a restart, the user starts with the tasks as they are and nothing to
 take back, as in most programs.
 
+In the [next lesson](15-images.md) the app gets a picture.
+
 ## Answers
 
 <details>

@@ -6537,7 +6537,7 @@ or `Accessible::name`. So a test also shows what a screen reader can tell apart.
 Every function runs the frames its change needs. Not from event handlers. Texts have no size, as there are
 no fonts: whether something fits needs the real ones and a picture. `NullRenderer`
 (`render/null_renderer.hpp`) is the `IRenderer` behind it, which draws nothing, for programs that run the
-UI by hand. A whole test program: `examples/tasks/todo_test.cpp`; the tutorial's lesson 21 explains it.
+UI by hand. A whole test program: `examples/tasks/todo_test.cpp`; the tutorial's lesson 22 explains it.
 
 ## Pitfalls
 

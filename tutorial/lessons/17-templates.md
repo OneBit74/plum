@@ -149,7 +149,7 @@ before `buildScene`. If you forget it, `findTemplate` finds nothing, and the pro
 `makeRow` as soon as there is a task.
 
 Build it. The app looks as before. The difference is that the look of a row and its behavior now
-stand in two places, joined by two names: `box` and `remove`. In lesson 18 this lets you change the one
+stand in two places, joined by two names: `box` and `remove`. In lesson 19 this lets you change the one
 without touching the other.
 
 ## Which one when
@@ -164,7 +164,7 @@ without touching the other.
   that exist already get it?
 - What happens to the instances when you delete the template?
 
-A template so far has no code. That is the subject of the [next lesson](17-behaviors.md).
+A template so far has no code. That is the subject of the [next lesson](18-behaviors.md).
 
 ## Answers
 

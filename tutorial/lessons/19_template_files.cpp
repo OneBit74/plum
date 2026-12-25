@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT-0
-// The code of lesson 18 (see lessons.hpp). The files it shows are in examples/tasks/templates.
+// The code of lesson 19 (see lessons.hpp). The files it shows are in examples/tasks/templates.
 #include <string>
 
 #include "plum/core/state.hpp"

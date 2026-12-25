@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT-0
 #pragma once
 
-// The app's templates as lessons 16 and 17 write them, in code.
+// The app's templates as lessons 17 and 18 write them, in code.
 
 #include <flecs.h>
 

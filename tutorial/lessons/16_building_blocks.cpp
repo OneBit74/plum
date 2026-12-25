@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT-0
-// The code of lesson 15 (see lessons.hpp). What it changes in the app is in examples/tasks.
+// The code of lesson 16 (see lessons.hpp). What it changes in the app is in examples/tasks.
 #include <string>
 
 #include "plum/ecs/layout.hpp"

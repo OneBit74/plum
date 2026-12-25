@@ -48,29 +48,32 @@ constexpr unsigned char kKeepingData[] = {
 constexpr unsigned char kUndo[] = {
 #embed "lessons/14-undo.md"
 };
+constexpr unsigned char kImages[] = {
+#embed "lessons/15-images.md"
+};
 constexpr unsigned char kBuildingBlocks[] = {
-#embed "lessons/15-building-blocks.md"
+#embed "lessons/16-building-blocks.md"
 };
 constexpr unsigned char kTemplates[] = {
-#embed "lessons/16-templates.md"
+#embed "lessons/17-templates.md"
 };
 constexpr unsigned char kBehaviors[] = {
-#embed "lessons/17-behaviors.md"
+#embed "lessons/18-behaviors.md"
 };
 constexpr unsigned char kTemplateFiles[] = {
-#embed "lessons/18-template-files.md"
+#embed "lessons/19-template-files.md"
 };
 constexpr unsigned char kAnimation[] = {
-#embed "lessons/19-animation.md"
+#embed "lessons/20-animation.md"
 };
 constexpr unsigned char kForEveryone[] = {
-#embed "lessons/20-for-everyone.md"
+#embed "lessons/21-for-everyone.md"
 };
 constexpr unsigned char kTesting[] = {
-#embed "lessons/21-testing.md"
+#embed "lessons/22-testing.md"
 };
 constexpr unsigned char kShipping[] = {
-#embed "lessons/22-shipping.md"
+#embed "lessons/23-shipping.md"
 };
 
 std::string_view text(std::span<const unsigned char> bytes) {
@@ -95,14 +98,15 @@ const std::vector<Lesson>& lessons() {
       {"12-the-tools", text(kTheTools), {}},
       {"13-keeping-data", text(kKeepingData), keepingData()},
       {"14-undo", text(kUndo), undoAndRedo()},
-      {"15-building-blocks", text(kBuildingBlocks), buildingBlocks()},
-      {"16-templates", text(kTemplates), templates()},
-      {"17-behaviors", text(kBehaviors), behaviors()},
-      {"18-template-files", text(kTemplateFiles), templateFiles()},
-      {"19-animation", text(kAnimation), animation()},
-      {"20-for-everyone", text(kForEveryone), forEveryone()},
-      {"21-testing", text(kTesting), {}},
-      {"22-shipping", text(kShipping), {}},
+      {"15-images", text(kImages), images()},
+      {"16-building-blocks", text(kBuildingBlocks), buildingBlocks()},
+      {"17-templates", text(kTemplates), templates()},
+      {"18-behaviors", text(kBehaviors), behaviors()},
+      {"19-template-files", text(kTemplateFiles), templateFiles()},
+      {"20-animation", text(kAnimation), animation()},
+      {"21-for-everyone", text(kForEveryone), forEveryone()},
+      {"22-testing", text(kTesting), {}},
+      {"23-shipping", text(kShipping), {}},
   };
   return all;
 }
