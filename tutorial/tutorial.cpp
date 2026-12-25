@@ -167,6 +167,24 @@ void addResult(flecs::entity parent, const Example& example) {
   example.build(spawn(frame, LayoutContainer{.gap = 12}));
 }
 
+// What the reader opens to see it: a button with its name, and below it a column. Returns that.
+flecs::entity addFold(flecs::entity parent, const std::string& name) {
+  const State<bool> open{false};
+  const flecs::entity fold = spawn(parent, LayoutContainer{.gap = 14, .align = LayoutAlign::Stretch});
+  const flecs::entity button = makeButton(fold, "", {.role = ThemeColor::Surface, .padding = {12, 8, 12, 8}});
+  LayoutContainer inside = row(10);
+  inside.padding = {12, 8, 12, 8};
+  button.set(inside);
+  const flecs::entity mark = makeLabel(button, "", kTextSize, ThemeColor::TextDim).set<LayoutItem>({.width = SizeRule::fixed(12), .shrink = 0});
+  bindText(mark, [open] { return open.get() ? "\u2212" : "+"; });
+  addText(button, {.text = name});
+  bindWith<Accessible>(button, [open, name](Accessible& said) { said.name = (open.get() ? "Hide: " : "Show: ") + name; });
+  button.observe<Click>([open](Click&) { open.set(!open.peek()); });
+  const flecs::entity contents = spawn(fold, LayoutContainer{.gap = 14, .align = LayoutAlign::Stretch});
+  bindShown(contents, [open] { return open.get(); });
+  return contents;
+}
+
 }  // namespace
 
 // ---- Places ----------------------------------------------------------------------------
@@ -290,36 +308,43 @@ void Tutorial::buildLesson(flecs::entity parent, int index) const {
                                    Persist{scrollKey(lesson.id)});
   const flecs::entity column = spawn(page, LayoutContainer{.gap = 14, .align = LayoutAlign::Stretch},
                                      LayoutItem{.width = SizeRule::grow(), .minSize = {0, -1}, .maxSize = {kTextWidth, 1e9F}, .shrink = 0});
+  flecs::entity into = column;  // or the open fold
   for (const Block& block : parseLesson(lesson.markdown).blocks) {
     switch (block.kind) {
       case BlockKind::Heading:
-        addHeading(column, block);
+        addHeading(into, block);
         break;
       case BlockKind::Paragraph:
-        addText(column, block.text);
+        addText(into, block.text);
         break;
       case BlockKind::Bullet:
-        addItem(column, "\u2022", block.text);
+        addItem(into, "\u2022", block.text);
         break;
       case BlockKind::Numbered:
-        addItem(column, std::to_string(block.level) + ".", block.text);
+        addItem(into, std::to_string(block.level) + ".", block.text);
         break;
       case BlockKind::Note:
-        addNote(column, block.text);
+        addNote(into, block.text);
         break;
       case BlockKind::Code:
-        addCode(column, block, services_.clipboard);
+        addCode(into, block, services_.clipboard);
         break;
       case BlockKind::Example: {
         if (!block.code.empty()) {
-          addCode(column, block, services_.clipboard);
+          addCode(into, block, services_.clipboard);
         }
         const auto example = std::ranges::find(lesson.examples, block.name, &Example::name);
         if (example != lesson.examples.end()) {
-          addResult(column, *example);
+          addResult(into, *example);
         }
         break;
       }
+      case BlockKind::Fold:
+        into = addFold(column, block.text.text);
+        break;
+      case BlockKind::FoldEnd:
+        into = column;
+        break;
     }
   }
 

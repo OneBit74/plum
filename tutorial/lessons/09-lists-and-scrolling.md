@@ -146,6 +146,9 @@ The app is almost complete. [Next](10-themes.md) we change its colors.
 
 ## Answer
 
+<details>
+<summary>Sorting the tasks</summary>
+
 None. You sort the list, and the rows follow. They are moved, not made again:
 
 <!-- guide-example: sort-tasks -->
@@ -173,3 +176,5 @@ plum::makeButton(page, "Sort by title").observe<plum::Click>([tasks](plum::Click
 
 <img src="images/sort-tasks.png" width="212" alt="Three tasks and a button that sorts them">
 <!-- /guide-example -->
+
+</details>

@@ -180,7 +180,17 @@ From now on, the code in the lessons goes into `buildScene`. In the
 
 ## Answers
 
-The title is `.title` in `getServices()`. The three labels are the new body of `buildScene`:
+<details>
+<summary>The title of the window</summary>
+
+It is `.title` in `getServices()`.
+
+</details>
+
+<details>
+<summary>Three labels</summary>
+
+This is the new body of `buildScene`:
 
 <!-- guide-example: three-labels -->
 ```cpp
@@ -192,7 +202,19 @@ plum::makeLabel(page, "This is the third label.");
 <img src="images/three-labels.png" width="443" alt="Three lines of text, the first one large">
 <!-- /guide-example -->
 
-The room at the edges is `.padding` in `main()`: try 80 instead of 24.
+</details>
 
-The page grows because it stands directly in the root and says nothing about its size. Such a page
-is always as large as the window.
+<details>
+<summary>More room at the edges</summary>
+
+It is `.padding` in `main()`: try 80 instead of 24.
+
+</details>
+
+<details>
+<summary>Why the page grows</summary>
+
+It stands directly in the root and says nothing about its size. Such a page is always as large as
+the window.
+
+</details>

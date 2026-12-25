@@ -38,7 +38,8 @@ asked (2026-12-24) for it to be kept in sync in every future task:
 - Lessons are direct and use plain words; each new one is explained where it first appears, and
   so is C++ that a reader with a year of experience may not have met. A lesson starts with what
   the reader will have at its end, says what they should see and what to check when they do not,
-  gives the reason for a surprising choice, and ends with compiled answers to "Try it".
+  gives the reason for a surprising choice, and ends with compiled answers to "Try it", each folded
+  away (`<details>`) until the reader opens it (owner, 2026-12-25).
 
 ## Sandbox
 

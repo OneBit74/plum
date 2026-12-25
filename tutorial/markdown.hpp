@@ -9,6 +9,8 @@
 //   - item, 1. item    lists of one level; following lines are indented
 //   > text             a note
 //   ```sh ... ```      a block of text to copy
+//   <details>          what the reader opens to see it, such as an answer: the next line is
+//   </details>         <summary>its name</summary>, then an empty one; not one in another
 //
 // C++ comes from files that are compiled, by the guide's markers (docs/examples/guide_snippets.hpp):
 //
@@ -54,12 +56,14 @@ enum class BlockKind : std::uint8_t { Heading,
                                       Numbered,
                                       Note,
                                       Code,
-                                      Example };
+                                      Example,
+                                      Fold,
+                                      FoldEnd };
 
 struct Block {
   BlockKind kind{};
   int level{0};             // Heading: 1 to 3; Numbered: its number
-  InlineText text{};        // all but Code and Example
+  InlineText text{};        // all but Code, Example and FoldEnd; Fold: its name
   std::string code{};       // Code, Example (empty: only what it makes)
   std::string language{};   // Code: "cpp", "sh", "text"
   std::string name{};       // Example, and Code from a compiled file

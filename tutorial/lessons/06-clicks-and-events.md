@@ -138,6 +138,9 @@ has something better.
 
 ## Answers
 
+<details>
+<summary>Showing the hint again</summary>
+
 The hint is there as long as it does not have `Hidden`:
 
 <!-- guide-example: show-again -->
@@ -156,6 +159,11 @@ button.observe<plum::Click>([hint](plum::Click&) {
 
 <img src="images/show-again.png" width="289" alt="A hint and one button that hides and shows it">
 <!-- /guide-example -->
+
+</details>
+
+<details>
+<summary>One handler for three boxes</summary>
 
 With `self`, one function works for every box, because it changes whichever was clicked:
 
@@ -176,6 +184,13 @@ for (int i = 0; i < 3; ++i) {
 <img src="images/one-handler.png" width="292" alt="Three colored boxes in a row">
 <!-- /guide-example -->
 
+</details>
+
+<details>
+<summary>Clicking the card</summary>
+
 The card has `Interactive`, so it can be clicked itself. Without it, a click beside the buttons would
 do nothing. A click on the first button would still reach the card: the event starts at the button,
 and going up does not need `Interactive`.
+
+</details>

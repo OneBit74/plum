@@ -75,6 +75,9 @@ You have met everything the to-do app needs. [Next](11-the-finished-app.md) we p
 
 ## Answers
 
+<details>
+<summary>A round theme</summary>
+
 <!-- guide-example: round-theme -->
 ```cpp
 plum::Theme round = plum::Theme::light();
@@ -92,5 +95,12 @@ button.observe<plum::Click>([](flecs::entity self, plum::Click&) {
 <img src="images/round-theme.png" width="221" alt="A button that switches to a theme with round controls">
 <!-- /guide-example -->
 
-For the switch, observe `Toggled` on it. The event's member `on` says which theme to use:
+</details>
+
+<details>
+<summary>The switch</summary>
+
+Observe `Toggled` on it. The event's member `on` says which theme to use:
 `plum::useTheme(self.world(), toggled.on ? "Light" : "Dark");`
+
+</details>

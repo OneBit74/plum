@@ -105,6 +105,9 @@ A state can hold any type, a list of tasks too. Before that, the user needs a wa
 
 ## Answers
 
+<details>
+<summary>Setting the counter back</summary>
+
 <!-- guide-example: reset-counter -->
 ```cpp
 const plum::State<int> count{0};
@@ -124,6 +127,11 @@ plum::bindShown(reset, [count] { return count.get() > 0; });
 <img src="images/reset-counter.png" width="205" alt="A counter with a button to count; the reset button appears after the first click">
 <!-- /guide-example -->
 
+</details>
+
+<details>
+<summary>The slider</summary>
+
 A slider has no size of its own. Give it a width, and a small height for its track:
 
 <!-- guide-example: slider-text -->
@@ -142,3 +150,5 @@ plum::bindText(plum::makeLabel(page, ""), [volume] {
 
 <img src="images/slider-text.png" width="296" alt="A slider and a text with its value">
 <!-- /guide-example -->
+
+</details>

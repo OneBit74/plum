@@ -133,6 +133,9 @@ them.
 
 ## Answers
 
+<details>
+<summary>Emptying the field</summary>
+
 <!-- guide-example: focus-again -->
 ```cpp
 const flecs::entity field =
@@ -152,6 +155,11 @@ clear.observe<plum::Click>([field](plum::Click&) {
 
 A click on the button takes the focus away from the field, as with any button. `requestFocus` brings
 it back.
+
+</details>
+
+<details>
+<summary>Characters left</summary>
 
 <!-- guide-example: characters-left -->
 ```cpp
@@ -173,3 +181,5 @@ plum::bindText(plum::makeLabel(page, "", 13.0F, plum::ThemeColor::TextDim), [tit
 
 This count is wrong for some languages. `size()` counts bytes, and a letter such as "ü" has two of
 them. `maxLength` counts characters. For English text there is no difference.
+
+</details>

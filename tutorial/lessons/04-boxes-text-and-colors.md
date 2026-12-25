@@ -114,6 +114,9 @@ else. In lesson 10 you change the whole theme at once.
 
 ## Answers
 
+<details>
+<summary>The tag</summary>
+
 The tag is a card with little padding. `ThemeRadius::Round` makes the ends round, and `TextOnAccent`
 is the text color that can be read on the accent color:
 
@@ -127,6 +130,11 @@ plum::makeLabel(tag, "new", 13.0F, plum::ThemeColor::TextOnAccent);
 
 <img src="images/pill.png" width="142" alt="A small round tag in the accent color with the text new">
 <!-- /guide-example -->
+
+</details>
+
+<details>
+<summary>The red outline</summary>
 
 `surface` is short for two components, `BoxVisual` and `Themed`. `Themed` holds the names. To name the
 color of the outline as well, write it out:
@@ -147,5 +155,12 @@ plum::makeLabel(card, "Due today", 13.0F, plum::ThemeColor::TextDim);
 <img src="images/marked-card.png" width="206" alt="The task card with a red outline">
 <!-- /guide-example -->
 
-The opacity is a trick question: a named color comes from the theme, and `Themed` replaces the one in
+</details>
+
+<details>
+<summary>The opacity</summary>
+
+This is a trick question: a named color comes from the theme, and `Themed` replaces the one in
 `BoxVisual`. With a color in numbers, you see the page through the card.
+
+</details>

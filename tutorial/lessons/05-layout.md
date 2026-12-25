@@ -138,6 +138,9 @@ becomes a list.
 
 ## Answers
 
+<details>
+<summary>Twice as wide</summary>
+
 The number is the share of the free space, here two parts to one:
 
 <!-- guide-example: two-to-one -->
@@ -155,6 +158,11 @@ plum::spawn(row, plum::LayoutItem{.width = plum::SizeRule::grow(1),
 <img src="images/two-to-one.png" width="396" alt="Two boxes in a row, the left one twice as wide">
 <!-- /guide-example -->
 
+</details>
+
+<details>
+<summary>Exactly in the middle</summary>
+
 `align` works across the direction of the container, and `justify` along it:
 
 <!-- guide-example: in-the-middle -->
@@ -170,5 +178,12 @@ plum::makeLabel(box, "Nothing to do");
 <img src="images/in-the-middle.png" width="336" alt="A text in the middle of a large box">
 <!-- /guide-example -->
 
-The second button goes to the end as well. The free space goes before "Remove done", and what comes
+</details>
+
+<details>
+<summary>A second button</summary>
+
+It goes to the end as well. The free space goes before "Remove done", and what comes
 after it simply follows.
+
+</details>

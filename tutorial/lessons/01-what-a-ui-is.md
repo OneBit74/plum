@@ -108,6 +108,9 @@ In the [next lesson](02-first-window.md) you open a window of your own.
 
 ## Answer
 
+<details>
+<summary>A second text</summary>
+
 You bind a second label to the same state. The click's code stays as it is, because it never knew
 about the texts:
 
@@ -130,3 +133,5 @@ button.observe<plum::Click>([count](plum::Click&) { count.set(count.get() + 1); 
 
 <img src="images/second-text.png" width="266" alt="The counter with a second text that says whether the number is even">
 <!-- /guide-example -->
+
+</details>

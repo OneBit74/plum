@@ -159,6 +159,9 @@ colors.
 
 ## Answers
 
+<details>
+<summary>A card in the card</summary>
+
 The inner card is a child of the outer one. It has another color, or you would not see where it ends:
 
 <!-- guide-example: card-in-card -->
@@ -177,7 +180,17 @@ plum::makeLabel(inner, "The inner card");
 <img src="images/card-in-card.png" width="264" alt="A card that holds a text and a smaller, lighter card">
 <!-- /guide-example -->
 
-To hide one text, keep the entity that `makeLabel` returns, and capture that one instead of `card`.
+</details>
+
+<details>
+<summary>Hiding one text</summary>
+
+Keep the entity that `makeLabel` returns, and capture that one instead of `card`.
+
+</details>
+
+<details>
+<summary>Deleting the card</summary>
 
 A handle to a deleted entity is like a pointer to a deleted object: you must not use it. Unlike with
 a pointer, you can ask, with `is_alive()`:
@@ -200,3 +213,5 @@ button.observe<plum::Click>([card](plum::Click&) {
 
 <img src="images/delete-the-card.png" width="295" alt="A button, and below it the card it deletes">
 <!-- /guide-example -->
+
+</details>

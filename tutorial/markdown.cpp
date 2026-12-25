@@ -51,6 +51,9 @@ class Reader {
     while (at_ < lines_.size()) {
       readBlock();
     }
+    if (inFold_) {
+      problem("no </details>");
+    }
     return std::move(document_);
   }
 
@@ -63,6 +66,8 @@ class Reader {
       ++at_;
     } else if (line.starts_with("<!--")) {
       readMarker(line);
+    } else if (line == "<details>" || line == "</details>") {
+      readFold(line == "<details>");
     } else if (line.starts_with("```")) {
       readCode({});
     } else if (line.starts_with("#")) {
@@ -93,7 +98,7 @@ class Reader {
     const auto start = static_cast<int>(at_);
     for (++at_; at_ < lines_.size() && !lines_[at_].empty(); ++at_) {
       const std::string_view next = lines_[at_];
-      const bool another = next.starts_with("- ") || next.starts_with("#") || next.starts_with("```") || next.starts_with("<!--") ||
+      const bool another = next.starts_with("- ") || next.starts_with("#") || next.starts_with("```") || next.starts_with("<!--") || next == "</details>" ||
                            numbered(next).has_value() || (indent != "> " && next.starts_with("> "));
       if (another) {
         break;
@@ -112,6 +117,26 @@ class Reader {
     block.text = inlineText(text);
     at_ = resume;
     add(std::move(block));
+  }
+
+  void readFold(bool begins) {
+    if (begins == inFold_) {
+      problem(begins ? "<details> in another one" : "</details> without its beginning");
+    }
+    inFold_ = begins;
+    ++at_;
+    if (!begins) {
+      add({.kind = BlockKind::FoldEnd});
+      return;
+    }
+    const auto name = at_ < lines_.size() ? between(lines_[at_], "<summary>", "</summary>") : std::nullopt;
+    if (!name || name->empty()) {
+      problem("after <details> comes <summary>its name</summary>");
+    } else if (at_ + 1 < lines_.size() && !lines_[at_ + 1].empty()) {
+      problem("without an empty line after it, GitHub shows the rest as it is written");
+    }
+    add({.kind = BlockKind::Fold, .text = {.text = std::string{name.value_or("")}}});
+    at_ += name ? 1 : 0;
   }
 
   // What tutorial_images fills in, up to the end marker. The picture in it is for GitHub.
@@ -240,6 +265,7 @@ class Reader {
 
   std::vector<std::string_view> lines_;
   std::size_t at_{0};
+  bool inFold_{false};
   Document document_;
 };
 

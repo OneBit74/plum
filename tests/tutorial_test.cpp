@@ -88,6 +88,23 @@ TEST(TutorialMarkdown, ReadsMarkers) {
   EXPECT_EQ(document.blocks[3].text.text, "After");
 }
 
+TEST(TutorialMarkdown, ReadsFolds) {
+  const tutorial::Document document =
+      tutorial::parseLesson("<details>\n<summary>The answer</summary>\n\nIt is\n42.\n</details>\n\nAfter\n");
+  EXPECT_THAT(document.problems, IsEmpty());
+  ASSERT_THAT(document.blocks, SizeIs(4));
+  EXPECT_EQ(document.blocks[0].kind, BlockKind::Fold);
+  EXPECT_EQ(document.blocks[0].text.text, "The answer");
+  EXPECT_EQ(document.blocks[1].text.text, "It is 42.");
+  EXPECT_EQ(document.blocks[2].kind, BlockKind::FoldEnd);
+  EXPECT_EQ(document.blocks[3].text.text, "After");
+  for (const char* text : {"<details>\n<summary>Open</summary>\n\nno end", "</details>", "<details>\n\nno name\n\n</details>",
+                           "<details>\n<summary>Tight</summary>\ntext\n\n</details>",
+                           "<details>\n<summary>A</summary>\n\n<details>\n<summary>B</summary>\n\n</details>\n\n</details>"}) {
+    EXPECT_THAT(tutorial::parseLesson(text).problems, ::testing::Not(IsEmpty())) << text;
+  }
+}
+
 TEST(TutorialMarkdown, ReportsWhatItDoesNotKnow) {
   for (const char* text : {"#### deep", "| a | b |", "an *emphasis*", "a `tick", "a **star", "a **[link](https://a.org/)**", "a [link]", "```\nno language\n```", "```sh\nno end",
                            "```cpp\nnotCompiled();\n```", "- a\n  - nested", "<b>html</b>", "<!-- what -->", "<!-- demo: a -->", "~~gone~~"}) {
@@ -164,6 +181,28 @@ TEST(TutorialLessons, TheTextsShowTheCodeThatIsCompiled) {
   }
   for (const auto& [name, unused] : code) {
     EXPECT_TRUE(shown.contains(name)) << name << " is in no lesson";
+  }
+}
+
+// Whoever wants to try it first does not see the answer.
+TEST(TutorialLessons, AnswersAreFolded) {
+  for (const tutorial::Lesson& lesson : tutorial::lessons()) {
+    SCOPED_TRACE(lesson.id);
+    bool answers = false;
+    bool folded = false;
+    int folds = 0;
+    for (const Block& block : tutorial::parseLesson(lesson.markdown).blocks) {
+      if (block.kind == BlockKind::Heading) {
+        EXPECT_TRUE(!answers || folds > 0) << "no answer under the heading";
+        answers = block.text.text.starts_with("Answer");
+      } else if (block.kind == BlockKind::Fold || block.kind == BlockKind::FoldEnd) {
+        folded = block.kind == BlockKind::Fold;
+        folds += folded ? 1 : 0;
+      } else if (answers) {
+        EXPECT_TRUE(folded) << block.text.text << block.code;
+      }
+    }
+    EXPECT_TRUE(!answers || folds > 0);
   }
 }
 
@@ -671,6 +710,18 @@ TEST_F(TutorialTest, CodeIsShownWhole) {
   window->go(kSecond);
   frame();
   frame();
+  std::vector<flecs::entity> folds;
+  world.each([&](flecs::entity e, const plum::Accessible& a) {
+    if (a.name.starts_with("Show: ")) {
+      folds.push_back(e);
+    }
+  });
+  EXPECT_THAT(folds, SizeIs(4));
+  for (const flecs::entity fold : folds) {
+    scrollTo(scroller().get<plum::ScrollState>().offset.y + center(fold).y - 200.0F);
+    click(center(fold));
+    frame();
+  }
   int fields = 0;
   world.each([&](flecs::entity e, const plum::TextField& field) {
     if (field.readOnly) {
@@ -682,6 +733,29 @@ TEST_F(TutorialTest, CodeIsShownWhole) {
   EXPECT_EQ(fields, 6);
 }
 
+TEST_F(TutorialTest, AnswersFoldOut) {
+  start();
+  const flecs::entity name = text("A second text");
+  ASSERT_NE(name.id(), 0U);
+  const flecs::entity button = name.parent();
+  flecs::entity answer;  // below the button
+  button.parent().children([&](flecs::entity part) { answer = part; });
+  ASSERT_NE(answer, button);
+  const auto shown = [&] { return !answer.has<plum::Hidden>(); };
+  EXPECT_FALSE(shown());
+  EXPECT_EQ(button.get<plum::Accessible>().name, "Show: A second text");
+  scrollTo(center(button).y - 200.0F);
+  const float closed = scroller().get<plum::ScrollState>().content.y;
+  click(center(button));
+  frame();
+  EXPECT_TRUE(shown());
+  EXPECT_EQ(button.get<plum::Accessible>().name, "Hide: A second text");
+  EXPECT_GT(scroller().get<plum::ScrollState>().content.y, closed + 200.0F);
+  press(plum::Key::Enter);  // the click gave it the focus
+  frame();
+  EXPECT_FALSE(shown());
+}
+
 TEST_F(TutorialTest, CodeIsCopied) {
   start();
   window->go(kThird);
@@ -689,7 +763,7 @@ TEST_F(TutorialTest, CodeIsCopied) {
   frame();
   flecs::entity copy;
   world.each([&](flecs::entity e, const plum::TextVisual& shown) {
-    if (shown.text == "Copy" && (copy.id() == 0 || center(e).y < center(copy).y)) {
+    if (shown.text == "Copy" && e.has<plum::LayoutRect>() && (copy.id() == 0 || center(e).y < center(copy).y)) {
       copy = e;
     }
   });
@@ -721,7 +795,7 @@ TEST_F(TutorialTest, NarrowWindowsHaveAMenu) {
   EXPECT_TRUE(text("Learn PLUM").parent().parent().has<plum::Hidden>());
   EXPECT_LE(scroller().get<plum::LayoutRect>().size.x, 420.0F);
   world.each([](flecs::entity e, const plum::TextVisual& shown) {
-    if (shown.wrap) {
+    if (shown.wrap && e.has<plum::LayoutRect>()) {
       EXPECT_LE(e.get<plum::LayoutRect>().size.x, 420.0F) << shown.text;
     }
   });
