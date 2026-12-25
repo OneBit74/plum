@@ -141,7 +141,7 @@ guide, "Packages of your own program". Set `MAINTAINER` in `CMakeLists.txt` firs
   changing state in a `State`, as the counter does, or a flecs component.
 - **Dev mode** exists only against a PLUM with dev tools (`packages.dev`, used by the dev shell,
   and the SDKs; elsewhere build PLUM with `-DPLUM_DEV_TOOLS=ON`). Without it the `plum::dev`
-  calls compile to nothing.
+  calls compile to nothing. `main.cpp` makes them in debug builds only, so a release build has none.
 - **Assets**: `plum_add_assets` compiles in `PLUM_APP_ASSETS_DIR`. In the build tree it points at `assets/`;
   the nix package points it at the installed copy (`share/my_app/assets`).
 - **The web (Emscripten) build** is not set up here; it needs PLUM's web package and your own

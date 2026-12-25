@@ -54,20 +54,23 @@ int main() {
   plum::UiSystem ui(world, injector.get<plum::IClipboard*>());
   // Text without its own font uses this one.
   plum::registerFontAssets(world, *injector.get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
-  plum::dev::watchAssets(world);  // builds with dev tools: a saved image or font shows at once
 
   ui.setWindowSystem(windows, window);  // more windows, such as the Inspector's
   plum::setUiWakeup(world, [window] { window->wake(); });  // work for the UI while the loop sleeps
-  // F12 opens the Inspector. Only in builds against PLUM with dev tools (the dev shell's);
-  // in the packaged program this, watchAssets() and watchTemplates() do nothing.
+#ifndef NDEBUG  // tools for you, not for those who get the program: only in debug builds
+  plum::dev::watchAssets(world);  // a saved image or font shows at once
+  // F12 opens the Inspector (needs a PLUM with dev tools: the dev shell's and the SDKs' are).
   plum::dev::install(ui, {.clipboard = injector.get<plum::IClipboard*>()});
+#endif
 
   // ---- Templates ---------------------------------------------------------------------
   plum::behavior<CounterParts>(world, "counter", addCounter);
   for (const plum::TemplateProblem& problem : plum::defineTemplates(world, my_app_templates())) {
     std::fprintf(stderr, "%s: %s\n", problem.file.c_str(), problem.message.c_str());
   }
+#ifndef NDEBUG
   plum::dev::watchTemplates(world, my_app_templates());  // a saved file changes the running program
+#endif
 
   // ---- The scene ---------------------------------------------------------------------
   const flecs::entity root = world.entity("scene").set<plum::Transform2D>({});
