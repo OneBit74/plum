@@ -340,7 +340,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(cardRow.x, cardRow.y);
     await expectLine(/sandbox: inspector selected GalleryCard #\d+/, 'a template in the Templates tab');
     const below = await anchorOf('InspectorGap');  // under the detail panel's edge: scrolled up
-    await wheel(below.x, positionX.y + 60, 200);
+    await wheel(below.x, positionX.y + 60, 100);  // two notches
+    await wheel(below.x, positionX.y + 60, 100);
     await pause(700);
     const gapLine = lines.filter((line) => /sandbox: anchor InspectorGap /.test(line)).at(-1);
     if (gapLine === undefined) {

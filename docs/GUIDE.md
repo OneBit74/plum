@@ -142,9 +142,10 @@ found there with `find_package`, as in the native build. `cmake --preset web` do
 first time (a few minutes) and again only when a source or that project changes. To use a
 prefix built elsewhere: `-DPLUM_CROSS_DEPENDENCIES_PREFIX=<prefix> -DPLUM_CROSS_DEPENDENCIES_BUILD=OFF`.
 
-A finger is a mouse with its button down (Emscripten's GLFW): taps click, and a swipe drags but does
-not scroll. For a page meant for phones, `tutorial/web/touch.js` makes swipes up and down turn the
-wheel; copy it and link it with `--pre-js`.
+Fingers work without any code of the page's: a tap clicks, a swipe scrolls
+([what scrolls a container](#what-scrolls-a-container)). The on-screen keyboard and gestures of two
+fingers are not supported. Of a wheel, one notch is one step (`ScrollContainer::wheelStep`); a
+touchpad scrolls by the pixels the browser reports.
 
 The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
 the framebuffer has `devicePixelRatio` physical pixels per CSS pixel. Assets are packed into `sandbox.data` and appear at `/assets` in the
@@ -1070,6 +1071,7 @@ paused, if the UI should stop too.
 **Input.** `HostInput` (`platform/host_input.hpp`) collects what the program's event handlers
 tell it, in logical pixels: `movePointer`, `leavePointer`, `primaryButton(down)`,
 `middleButton(down)`, `secondaryPress()`, `wheel(steps)`, `dropFiles`, `setModifiers`,
+`setTouch(true)` when the pointer is a finger (it then scrolls) and `cancelPrimary()` when the system takes it away,
 `key(key, action, place)` (see [keys and keyboard layouts](#keys-and-keyboard-layouts)), `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
 the focus. `nextFrame()` forgets what happened and keeps what is held.
 
@@ -2496,7 +2498,7 @@ on the bar (the content below is not clicked, focus does not change). They are
 
 #### What scrolls a container
 
-All in `ScrollInteraction::update`:
+In `ScrollInteraction::update`, but for the finger:
 
 - **Wheel:** the innermost container under the pointer that can still move, then outer
   ones (chaining). "Under the pointer" is exact, as for clicks: a turned or rounded
@@ -2517,6 +2519,14 @@ All in `ScrollInteraction::update`:
   focus, and (Left and Right apart) not while a `ListView` or `TableView` with a selection
   has it, which uses them itself (a table's header uses Left, Right, Home and End); Ctrl/Alt/Super combinations are left alone, except Cmd+Up/Down, which jump to the
   ends with the `Mac` shortcut style.
+- **A finger** (`PointerState::touch`; in a browser) that moves more than 8 px scrolls the
+  innermost container under it that can move that way, by as much as it moves, and lets it
+  glide on when it leaves while moving; one swipe scrolls one container. Nothing is pressed
+  or clicked by it. A finger drags like a mouse where nothing scrolls in its direction (a
+  slider in a list is slid sideways, a swipe up or down over it scrolls the list), after resting for 0.35 s
+  (a `Draggable` in a list, selecting text), and at once on `TracksPointer` and `TakesWheel` entities and a
+  scrollbar's thumb. So a press on something that scrolls comes when the finger is lifted (a tap), with the
+  release. `TouchInteraction` does this before everything else sees the pointer.
 - **Auto-scroll:** while something inside is dragged (`Dragging`) or a text field inside
   is drag-selecting, the pointer near or past an edge scrolls, faster the further out.
 - **Focus:** when focus moves into a container, the focused entity is scrolled into view.
@@ -6577,6 +6587,10 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
   `position` and `primaryDown` are the state at the end of the poll. If you handle buttons
   yourself, iterate `buttonTransitions(pointerState, wasDown)` (it also covers hand-built
   states without events) and pick presses at the event position (or `pressPoint()`).
+- **A finger is the primary button** in what `IWindow::pointer()` reports, with `touch` set; which
+  presses are swipes only `UiSystem` finds out. Code that reads the window's pointer itself sees
+  a press for a swipe, too. A release with `cancelled` set (the system took the finger away) is
+  not a click.
 - **Dragged laid-out items go back into their slot** when the drag ends (layout places
   them again). To move one for good, reorder it (`placeBefore`/`placeAfter`) or take it
   out of the layout.

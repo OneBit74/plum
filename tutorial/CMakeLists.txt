@@ -25,9 +25,9 @@ plum_add_assets(tutorial ${PROJECT_SOURCE_DIR}/assets FILES ${tutorial_fonts})
 plum_target_defaults(tutorial)
 if(EMSCRIPTEN)
   set_target_properties(tutorial PROPERTIES SUFFIX ".html"
-    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html;${CMAKE_CURRENT_SOURCE_DIR}/web/touch.js")
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
   target_link_options(tutorial PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 --profiling-funcs
-    "--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/web/touch.js" "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+    "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
   # The plum on the loading page and the browser's tab.
   configure_file(${PROJECT_SOURCE_DIR}/logo/icon/plum.svg plum.svg COPYONLY)
   configure_file(${PROJECT_SOURCE_DIR}/logo/small.svg plum-small.svg COPYONLY)

@@ -527,7 +527,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
         press(root, event.position);
       }
     } else {
-      release(root, event.position, event.modifiers);
+      release(root, event);
     }
   }
   for (const glm::vec2 at : pointer.inside ? pointer.secondaryPresses : std::vector<glm::vec2>{}) {
@@ -658,8 +658,10 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
 }
 
 // A click needs press and release on the same entity; releasing elsewhere or dragging
-// the entity cancels it. A drag in progress moves to the release point first.
-void PointerInteraction::release(flecs::entity root, glm::vec2 at, const KeyModifiers& modifiers) {
+// the entity cancels it. A drag in progress moves to the release point first. A cancelled
+// release ends it all without a click or a drop.
+void PointerInteraction::release(flecs::entity root, const PointerButtonEvent& event) {
+  const glm::vec2 at = event.position;
   if (alive(tracking_)) {
     emitHeld(at, true);
   }
@@ -670,13 +672,13 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at, const KeyModi
   const bool dragged = dragActive_;
   // Released on a snap point: the item stays there and follows it from now on.
   flecs::entity snapped;
-  if (dragged && alive(snapHover_) && alive(dragTarget_)) {
+  if (dragged && !event.cancelled && alive(snapHover_) && alive(dragTarget_)) {
     snapped = snapHover_;
     dragTarget_.add<SnappedTo>(snapped);
     snapped.emit<Snapped>({dragTarget_, dragHandle_});
   }
   flecs::entity dropped;
-  if (dragged && alive(dropHover_) && alive(dragTarget_)) {
+  if (dragged && !event.cancelled && alive(dropHover_) && alive(dragTarget_)) {
     dropped = dropHover_;
     const glm::vec2 local = detail::toLocal(dropped, at).value_or(at);
     dropped.emit<Drop>({dragTarget_, dragHandle_, at, local});
@@ -690,8 +692,8 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at, const KeyModi
   endDrag(alive(dropped) ? dropped : flecs::entity{}, alive(snapped) ? snapped : flecs::entity{});
   if (alive(pressed_)) {
     pressed_.remove<Pressed>();
-    if (!dragged && pick(root, at) == pressed_) {
-      Click click{.position = at, .modifiers = modifiers};
+    if (!dragged && !event.cancelled && pick(root, at) == pressed_) {
+      Click click{.position = at, .modifiers = event.modifiers};
       detail::sendClick(pressed_, click, activeModal(root));  // not past a modal
     }
   }

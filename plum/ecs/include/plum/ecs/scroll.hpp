@@ -115,6 +115,16 @@ namespace detail {
 /// Draggable): the containers around it scroll at their edges as for Dragging.
 struct ScrollsAtEdges {};
 
+/// On an entity with a drag of its own: the ways a finger moving on it (in its own coordinates)
+/// drags it at once; the other ways scroll what is around it, unless the finger rested first.
+/// Without it: both for TracksPointer, neither for anything else (see TouchInteraction).
+struct FingerDrags {
+  bool horizontal{true};
+  bool vertical{true};
+
+  friend bool operator==(const FingerDrags&, const FingerDrags&) = default;
+};
+
 /// On a widget that uses some of the scrolling keys itself: while the focus is in it, the
 /// containers around it do not scroll by those too. As it stands, a widget with rows (a
 /// ListView, which scrolls to where it goes); a slider takes the arrows along its axis.

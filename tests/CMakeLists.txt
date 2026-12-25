@@ -52,6 +52,7 @@ add_executable(plum_tests
   monitor_test.cpp
   more_widgets_test.cpp
   widget_state_test.cpp
+  touch_test.cpp
   tree_view_test.cpp
   virtual_rows_test.cpp
   list_view_test.cpp

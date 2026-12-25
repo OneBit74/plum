@@ -649,7 +649,7 @@ in the same commit (see `CLAUDE.md`).
 ## Input and focus
 
 `plum/platform/src/glfw_window.cpp`, `plum/ecs/src/interaction.cpp`, `snap.cpp`, `focus.cpp`,
-`scroll.cpp`
+`scroll.cpp`, `touch.cpp`
 
 - **Pointer buttons.** GLFW callbacks record every button change with its position; the
   frame replays them in order, so a click shorter than a frame still registers. Pointer
@@ -759,6 +759,18 @@ in the same commit (see `CLAUDE.md`).
   starts over.
 - **Smooth scrolling.** Exponential easing towards a target (rate 18/s); auto-scroll speed
   grows linearly with the distance past the edge.
+- **Fingers** (`TouchInteraction`, `touch.cpp`). A state per window: up, undecided, drags,
+  scrolls. A press looks up what is under it once (the scrollable containers, innermost
+  first, and the pressed entity) and stays undecided, unless nothing there scrolls or the
+  entity follows the pointer itself. After 8 px the movement, taken into the entity's or
+  container's own coordinates, decides by its larger axis: the entity's own drag
+  (`detail::FingerDrags`), else the first container that can still move that way, else the
+  first that scrolls along that axis at all (at its end: the swipe does nothing), else a
+  drag. Undecided for 0.35 s: a drag. The presses held back are delivered at the place the
+  finger came down. Scrolling adds each frame's movement to the offset, without easing.
+  On release the speed is that over the last 0.1 s (samples once a frame, also of a resting
+  finger); the glide loses it exponentially (rate 3/s) and moves by its exact integral,
+  v (1 - exp(-3 dt)) / 3, so its length does not depend on the frame rate.
 - **Containers under the pointer** (`containersAt`, for the wheel and scroll keys). A walk
   down the scene that enters a clipping entity (scroll container or `ClipsChildren`) only
   when its exact clip contains the point (its rect and rounded corners through its world

@@ -37,6 +37,16 @@ class HostInput {
       pointer_.pressPosition = pointer_.position;
     }
   }
+  /// Whether the pointer is a finger from now on (PointerState::touch), for the UI to scroll by
+  /// it: movePointer() and primaryButton(true) where it comes down.
+  void setTouch(bool touch) { pointer_.touch = touch; }
+  /// The system took the finger away: its press ends without a click.
+  void cancelPrimary() {
+    if (pointer_.primaryDown) {
+      primaryButton(false);
+      pointer_.buttonEvents.back().cancelled = true;
+    }
+  }
   void middleButton(bool down) {
     if (down != pointer_.middleDown) {
       pointer_.middleDown = down;

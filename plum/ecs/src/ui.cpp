@@ -63,6 +63,7 @@ template <typename Hit, typename Closest>
 PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit, const Closest& closest) {
   PointerState on{.position = closest(pointer.position),
                   .inside = pointer.inside && hit(pointer.position).has_value(),
+                  .touch = pointer.touch,
                   .modifiers = pointer.modifiers};
   bool down = held.down;
   for (const PointerButtonEvent& event : buttonTransitions(pointer, held.windowDown)) {
@@ -74,7 +75,7 @@ PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit,
         down = true;
       }
     } else if (down) {
-      on.buttonEvents.push_back({false, closest(event.position), event.modifiers});
+      on.buttonEvents.push_back({false, closest(event.position), event.modifiers, event.cancelled});
       down = false;
     }
   }
@@ -179,7 +180,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   placeMenus(frames, world);
   // One window after the other. Scrolling before layout, so new offsets show in it.
   for (Frame& frame : frames) {
-    filterInput(frame, world);
+    filterInput(frame, world, input.seconds);
     if (frame.root.is_alive()) {  // else deleted by a handler of a window before it
       frame.input->scrolling.update(frame.root, frame.pointer, frame.input->focus.focused(), frame.events,
                                     input.seconds);
@@ -323,7 +324,7 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
 }
 
 // Takes out of the window's input what its scene does not get to see.
-void UiSystem::filterInput(Frame& frame, const flecs::world& world) {
+void UiSystem::filterInput(Frame& frame, const flecs::world& world, double seconds) {
   if (natives_->modal() != 0 && frame.root.id() != natives_->modal()) {
     // Behind an application-modal window: no input; a press brings the dialog forward.
     const bool pressed =
@@ -340,6 +341,8 @@ void UiSystem::filterInput(Frame& frame, const flecs::world& world) {
     frame.input->focus.windowLostKeyboard();  // nor hears what is let go
   }
   frame.rawEvents = !frame.events.empty();
+  // A finger taps, drags or scrolls.
+  frame.pointer = frame.input->touch.filter(frame.root, frame.pointer, seconds);
   // Ctrl+click on a Mac is a right click: before anything sees the buttons.
   frame.pointer = frame.input->contextClicks.filter(frame.pointer, shortcutStyleOf(world));
   // Escape while a tooltip is shown hides it and does nothing else.

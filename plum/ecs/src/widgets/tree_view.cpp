@@ -894,6 +894,7 @@ flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
                                 .set<BoxVisual>({})
                                 .add<Interactive>()
                                 .add<TracksPointer>()  // presses held: dragging (TreeView::draggable, dragOut)
+                                .set<detail::FingerDrags>({.horizontal = false, .vertical = false})
                                 .add<Focusable>();
   const flecs::entity arrow = world.entity()
                                   .child_of(row)

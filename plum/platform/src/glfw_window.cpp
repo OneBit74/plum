@@ -83,6 +83,41 @@ EM_JS(int, plum_key_place, (), { return Module['plumKey'].place; });
 EM_JS(int, plum_key_typed, (), { return Module['plumKey'].typed; });
 EM_JS(bool, plum_key_plain, (), { return Module['plumKey'].plain; });
 
+// What the pointer event being handled says beyond what GLFW passes on, noted likewise: whether
+// it is a finger's, and how far the wheel turned, in steps (GLFW rounds every turn up to a whole
+// step, and gives sideways ones in pixels). A mouse's notch is one step: 120 in wheelDelta and
+// at most some 120 pixels (more where the user set the system so). Touchpads (always 3 in
+// wheelDelta for a pixel) and wheels that turn smoothly scroll by the pixels they give
+// (ScrollContainer::wheelStep is 48).
+// clang-format off: it takes the script for C++ and breaks it (=> becomes = >)
+EM_JS(void, plum_watch_pointer, (), {
+  if (Module['plumPointer']) return;
+  const seen = Module['plumPointer'] = {touch : false, cancelled : false, x : 0, y : 0};
+  const watch = (names, note) => names.forEach((name) => window.addEventListener(name, note, {capture : true, passive : true}));
+  watch(['touchstart', 'touchmove', 'touchend', 'touchcancel'], (event) => {
+    seen.touch = true;
+    seen.cancelled = event.type == 'touchcancel';
+  });
+  watch(['mousedown', 'mousemove', 'mouseup'], () => { seen.touch = seen.cancelled = false; });
+  watch(['wheel'], (event) => {
+    const steps = (delta, turned) => {
+      if (event.deltaMode == 1) return delta / 3;  // lines
+      if (event.deltaMode == 2) return delta * 10;  // pages
+      const notches = Math.abs(turned || 0) / 120;
+      const notch = notches > 0 && notches % 1 == 0 && Math.abs(delta) != notches * 40 && Math.abs(delta) <= notches * 150;
+      return notch ? -turned / 120 : delta / 48;
+    };
+    seen.x = steps(event.deltaX, event.wheelDeltaX);
+    seen.y = steps(event.deltaY, event.wheelDeltaY);
+  });
+  Module['canvas'].style.touchAction = 'none';  // the browser neither scrolls nor zooms the page by a finger
+});
+// clang-format on
+EM_JS(bool, plum_pointer_touch, (), { return Module['plumPointer'].touch; });
+EM_JS(bool, plum_pointer_cancelled, (), { return Module['plumPointer'].cancelled; });
+EM_JS(double, plum_wheel_x, (), { return Module['plumPointer'].x; });
+EM_JS(double, plum_wheel_y, (), { return Module['plumPointer'].y; });
+
 EM_JS(bool, plum_page_hidden, (), { return document.hidden; });
 EM_JS(bool, plum_page_focused, (), { return document.hasFocus(); });
 
@@ -177,6 +212,7 @@ class GlfwWindowSystem final : public IWindowSystem {
     detail::prepareTextInput();
 #if defined(__EMSCRIPTEN__)
     plum_watch_keys();
+    plum_watch_pointer();
 #endif
     if (glfwInit() != GLFW_TRUE) {
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
@@ -362,6 +398,10 @@ class GlfwWindow final : public IWindow, public IClipboard {
     });
     glfwSetScrollCallback(window_, [](GLFWwindow* window, double x, double y) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
+#if defined(__EMSCRIPTEN__)
+      x = -plum_wheel_x();  // a browser counts to the right and down
+      y = -plum_wheel_y();
+#endif
       glm::vec2 wheel{static_cast<float>(x), static_cast<float>(y)};
       // Shift+wheel scrolls sideways (macOS and some browsers already deliver x then).
       const bool shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
@@ -382,6 +422,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
           self->pendingPress_ = glm::vec2{cursor};
         }
         self->pendingButtons_.push_back({action == GLFW_PRESS, glm::vec2{cursor}, detail::modifiersFromGlfw(mods)});
+#if defined(__EMSCRIPTEN__)
+        self->pendingButtons_.back().cancelled = action == GLFW_RELEASE && plum_pointer_cancelled();
+#endif
       } else if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS) {
         glm::dvec2 cursor{0.0};
         glfwGetCursorPos(window, &cursor.x, &cursor.y);
@@ -584,6 +627,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     state.middleDown = glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS;
 #if defined(__EMSCRIPTEN__)
     state.inside = true;  // the JavaScript GLFW port does not track hovering
+    state.touch = plum_pointer_touch();
 #else
     state.inside = glfwGetWindowAttrib(window_, GLFW_HOVERED) == GLFW_TRUE;
 #endif
@@ -599,7 +643,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
       state.pressPosition = *press_ * scale;
     }
     for (const PointerButtonEvent& event : buttons_) {
-      state.buttonEvents.push_back({event.down, event.position * scale, event.modifiers});
+      state.buttonEvents.push_back({event.down, event.position * scale, event.modifiers, event.cancelled});
     }
     for (const glm::vec2 press : secondary_) {
       state.secondaryPresses.push_back(press * scale);
