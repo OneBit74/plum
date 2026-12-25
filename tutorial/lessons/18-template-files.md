@@ -133,7 +133,9 @@ services, as you did with the store in lesson 13.
 > The function given to `setUiWakeup` wakes the program when a file changed. It sleeps while nothing
 > happens, as you asked for with `setOnDemand` in lesson 2.
 
-Start the app and press **F12** (on many laptops together with Fn). Then try this:
+Build the app, start it, and press **F12** in its window. On many laptops, you have to hold Fn as well.
+If nothing happens, check that you built the preset `debug`: the Inspector is not in a release build. It
+is not in this tutorial's web page either. Then try this:
 
 1. Click a row in the app. The Inspector shows the entity, its parents and all its components.
 2. Change a number in its `LayoutContainer`. Only this row changes, as it has a value of its own now.

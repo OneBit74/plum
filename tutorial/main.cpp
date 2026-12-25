@@ -12,7 +12,7 @@
 
 namespace {
 
-using Root = fruit::Component<plum::Application, plum::IWindow, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IAccessibility,
+using Root = fruit::Component<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IAccessibility,
                               plum::IUrlOpener, plum::IPageAddress, plum::SettingsStore>;
 
 Root getServices() {
@@ -33,7 +33,7 @@ Root getServices() {
 }  // namespace
 
 int main() try {
-  fruit::Injector<plum::Application, plum::IWindow, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IAccessibility,
+  fruit::Injector<plum::Application, plum::IWindow, plum::IWindowSystem, plum::IRenderer, plum::IClipboard, plum::IFontCache, plum::IAccessibility,
                   plum::IUrlOpener, plum::IPageAddress, plum::SettingsStore>
       services(getServices);
   auto* window = services.get<plum::IWindow*>();
@@ -46,6 +46,14 @@ int main() try {
   ui.setAccessibility(services.get<plum::IAccessibility*>());
   ui.setUrlOpener(services.get<plum::IUrlOpener*>());
   ui.setSettings(settings, "window/main");
+#if !defined(NDEBUG) && !defined(__EMSCRIPTEN__)
+  // Lesson 18 is about the Inspector: F12 opens it here, too. Not in the page, which would load longer.
+  auto* windows = services.get<plum::IWindowSystem*>();
+  ui.setWindowSystem(windows, window);
+  app->setWindowSystem(windows);
+  plum::setUiWakeup(world, [window] { window->wake(); });
+  plum::dev::install(ui, {.clipboard = services.get<plum::IClipboard*>()});
+#endif
 
   const flecs::entity root = world.entity("scene").set<plum::Transform2D>({});
   const tutorial::Tutorial tutorial{root,
