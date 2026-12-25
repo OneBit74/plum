@@ -210,6 +210,9 @@ case "$lane" in
       # Windows that exist but show nowhere: the window tests must not pop up on this screen,
       # and hosted runners have none.
       "$PLUM_WINE" reg add "HKCU\\Software\\Wine\\Drivers" /v Graphics /d null /f
+      # Wine reads that when its desktop starts, which wineboot has just done.
+      "$(dirname "$PLUM_WINE")/wineserver" -k || true
+      "$(dirname "$PLUM_WINE")/wineserver" -w
       ctest --preset windows -j 4'
     count_files windows windows
     ;;
