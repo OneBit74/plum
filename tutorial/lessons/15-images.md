@@ -95,7 +95,7 @@ plum::bindShown(empty, [tasks] { return tasks.get().empty(); });
 There is nothing new in it but the image. `bindShown` lets it appear when the last task goes, and
 disappear with the first new one.
 
-Build it, start it and remove all tasks. You see the plum in the middle of the box.
+Build it, start it and remove all tasks. You see the plum at the top of the box, and below it "No tasks yet".
 
 ## When it does not show
 
