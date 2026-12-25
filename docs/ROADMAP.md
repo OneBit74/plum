@@ -200,15 +200,12 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
       - `P3` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
-6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 3; 4 beside it; 6 last (1, the engine pieces, 2, the tutorial app, and 5, the README, the files for contributors and their CI, are done).
-   3. *Lessons for the launch* (`tutorial/lessons/`, all twelve are written):
-      - `P1` The owner reads lessons 4 to 12 (lesson 12 has the owner's reasons for the tools since 2026-12-25).
+6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). 4, then 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, and 5, the README, the files for contributors and their CI, are done).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
       - `P1` The binary cache (`cache.yml`, written, never run): the owner adds the secret `CACHIX_AUTH_TOKEN`; it fills with the first push to `main` after the repository is public. Then a new project's `nix develop` on each system must compile nothing of PLUM's. A project gets the newest commit of `main`, which the cache lacks until its upload is done: with the first release, let the template follow releases.
       - `P1` `release.yml` (written, never run): start it by hand once the repository is public, before the first tag. New in it: the Windows SDK on a real Windows, the macOS SDK on a hosted Mac, the ARM package's test on a hosted ARM machine.
    6. *The step itself:*
       - `P1` The web site (job `site` in `ci.yml`, never run; the repository's settings must allow GitHub Pages from Actions), then its pages tried in Firefox, Safari and on a phone.
-      - `P1` The history rewritten (owner: GitHub's noreply address, the Vim swap file gone, commits kept), pushed to a new repository, as GitHub can still serve replaced commits.
       - `P1` The repository's settings: private vulnerability reporting (SECURITY.md and the code of conduct point to it), protection of `main`, approval for the first CI run of new contributors.
       - `P1` The hosted jobs that never ran: `linux` on x86_64, `asan` and `sdk` on macOS, and a pull request from a fork.
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
