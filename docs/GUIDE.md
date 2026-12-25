@@ -310,7 +310,8 @@ with `add_subdirectory` or `FetchContent` links the same targets. A program that
 The test `package_consumer` (label `package`) checks this: it installs the build into a
 prefix inside it, then builds `tests/package` (the calculator, a small program that
 shapes text and registers the ECS components, and one that links only `Plum::ui_core`) against
-that prefix and runs the two small ones.
+that prefix and runs the two small ones. `tests/package/rating` in it is a widget in a library of its own,
+with a template file and a behavior, added with `add_subdirectory` as source.
 `tools/web-package-test.sh` does the same for the web build (the programs run in node);
 CI runs both.
 

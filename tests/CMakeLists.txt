@@ -96,6 +96,7 @@ add_executable(plum_tests
   key_layout_test.cpp
   directional_focus_test.cpp
   gamepad_test.cpp
+  widget_library_test.cpp
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
@@ -107,6 +108,9 @@ target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SO
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/render/shaders)  # dxbc/
 # The same files through the CMake function (template_folder_test.cpp).
 plum_add_templates(plum_tests template_files NAME testTemplates INCLUDES template_file_types.hpp)
+# A widget library as others would write one; package_consumer builds it against the package.
+add_subdirectory(package/rating)
+target_link_libraries(plum_tests PRIVATE Acme::rating)
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
 target_link_libraries(plum_tests PRIVATE plum_guide_examples)
 target_compile_definitions(plum_tests PRIVATE

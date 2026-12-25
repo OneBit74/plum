@@ -11,6 +11,8 @@ find_package(Plum 0.2 REQUIRED)
 add_executable(package_check package_check.cpp)
 target_link_libraries(package_check PRIVATE Plum::plum)
 plum_add_templates(package_check templates INCLUDES price.hpp)
+add_subdirectory(rating)  # a widget library of somebody else's, as source
+target_link_libraries(package_check PRIVATE Acme::rating)
 # Off where there is no shaderc: PLUM's packages for other systems have none (tools/linux-portable-test.sh).
 option(PACKAGE_CHECK_SHADERS "Compile shaders with the package's CMake function" ON)
 if(PACKAGE_CHECK_SHADERS)
