@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <limits>
 #include <optional>
@@ -371,6 +372,58 @@ class ContextClicks {
   bool held_{false};     // a Ctrl+click press is held
 };
 
+/// Decides what a finger does (PointerState::touch); other pointers pass through.
+/// - A tap (lifted within 8 px) is a press and a release at once, when it lifts.
+/// - Moved, it scrolls the innermost ScrollContainer (or multi-line TextField) under it that
+///   can move that way, by as much as it moves; let go while moving, the content glides on.
+///   Nothing is pressed then. A finger that stops such a glide does not click.
+/// - It drags like a mouse where nothing scrolls that way, after resting for 0.35 s, and at once
+///   on what follows the pointer itself: TracksPointer, TakesWheel, a scrollbar's thumb.
+/// After it left nothing is hovered. UiSystem::update() applies it before everything else that
+/// takes the pointer.
+class TouchInteraction {
+ public:
+  /// `seconds`: a monotonic time; NaN: no resting and no gliding. Scrolls, and returns the
+  /// pointer for the rest of the frame.
+  [[nodiscard]] PointerState filter(flecs::entity root, const PointerState& pointer, double seconds);
+
+  /// Whether a finger scrolls now, or what it scrolled still glides.
+  [[nodiscard]] bool scrolling() const { return finger_ == Finger::Scrolls || glider_.id() != 0; }
+
+ private:
+  enum class Finger : std::uint8_t {
+    Up,
+    Undecided,  // it may be a tap
+    Drags,
+    Scrolls,
+  };
+  struct Sample {
+    glm::vec2 position;
+    double seconds;
+  };
+  void begin(flecs::entity root, glm::vec2 at, double seconds);
+  void decide(glm::vec2 at);
+  void follow(glm::vec2 at, double seconds);
+  void letGo(double seconds);
+  void glide(flecs::entity root, double seconds);
+
+  bool rawDown_{false};  // the unfiltered button, for buttonTransitions()
+  Finger finger_{Finger::Up};
+  bool caught_{false};  // it stopped a glide
+  glm::vec2 start_{0.0F};
+  double startSeconds_{0.0};
+  flecs::entity pressed_;                  // what is under its start
+  bool dragsX_{false};                     // which goes with it at once, in its own coordinates
+  bool dragsY_{false};
+  std::vector<flecs::entity> scrollers_;   // around its start, innermost first
+  flecs::entity target_;                   // the one it scrolls
+  glm::vec2 last_{0.0F};
+  std::vector<Sample> samples_;            // for its speed
+  flecs::entity glider_;                   // what goes on by itself, at `velocity_` px/s
+  glm::vec2 velocity_{0.0F};
+  double glideSeconds_{0.0};
+};
+
 /// World singleton written by PointerInteraction::update(): where the pointer was, in window
 /// pixels, and whether it was over the window. Code that runs before the pointer update in
 /// a frame (widgets) reads the last frame's, consistent with the Hovered tag it sees.
@@ -407,7 +460,7 @@ class PointerInteraction {
  private:
   static void dropFiles(flecs::entity root, const FileDrop& drop);
   void press(flecs::entity root, glm::vec2 at);
-  void release(flecs::entity root, glm::vec2 at, const KeyModifiers& modifiers);
+  void release(flecs::entity root, const PointerButtonEvent& event);
   void updateDrag(glm::vec2 pointer);
   void endDrag(flecs::entity dropTarget = {}, flecs::entity snapPoint = {});
   void setDropHover(flecs::entity target);

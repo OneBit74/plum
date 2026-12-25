@@ -56,7 +56,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
       - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.
       - `P3` Hit areas for text runs.
-      - `P2` Touch as input of its own: a finger is a mouse with its button down, so a swipe scrolls nothing (web; other systems not looked at). The tutorial's page has a script for it (`tutorial/web/touch.js`), which cannot know what is under the finger: a swipe up or down over a vertical slider or a drawing scrolls too. With it kinetic (fling) scrolling.
+      - `P2` Touch: the on-screen keyboard for text fields on phones.
+      - `P3` Touch: two fingers (zooming a canvas), a long press for the context menu, `detail::FingerDrags` for programs, touch screens on the desktop (GLFW reports none; not looked at).
    5. *Paths:*
       - `P3` Hit tests on strokes and fills (a `PathVisual` does not take the pointer yet).
       - `P3` Layout measuring a `PathVisual` (now it needs a size given).

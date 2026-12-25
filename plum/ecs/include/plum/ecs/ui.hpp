@@ -134,6 +134,7 @@ class UiTextureHost;     // the textures of UiTexture entities
 /// What each window keeps of its input between frames.
 struct WindowInput {
   bool primaryWasDown{false};  // for telling whether this frame's input can have run handlers
+  TouchInteraction touch;
   ContextClicks contextClicks;
   PointerInteraction pointer;
   FocusManager focus;
@@ -286,7 +287,7 @@ class UiSystem {
   // there were any (false without templates).
   bool updateTemplates(const flecs::world& world) const;
   [[nodiscard]] std::vector<Frame> windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer);
-  void filterInput(Frame& frame, const flecs::world& world);  // then the window scrolls
+  void filterInput(Frame& frame, const flecs::world& world, double seconds);  // then the window scrolls
   bool applyAccessRequests(flecs::entity root);
   // The system's menu bar: which MenuBar it shows (before layout), and what it is sent.
   void placeMenus(const std::vector<Frame>& frames, const flecs::world& world) const;

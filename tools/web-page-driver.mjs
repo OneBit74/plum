@@ -172,6 +172,7 @@ export async function down(x, y) { buttons = 1; await mouse('mousePressed', x, y
 export async function up(x, y) { buttons = 0; await mouse('mouseReleased', x, y); await frames(2); }
 export async function click(x, y) { await move(x, y); await down(x, y); await up(x, y); }
 // The wheel at (x, y): `deltaY` < 0 turns it away from the user (as a browser reports it).
+// 100 is a mouse's notch, one step; more than 150 scrolls by so many pixels, as a touchpad does.
 // `modifiers`: the CDP bits of keys held (2: Ctrl), which must also be down as keys of
 // their own (the page tracks modifiers from their key events). The pointer moves there
 // first: the page takes the pointer's position from moves, not from wheel events.

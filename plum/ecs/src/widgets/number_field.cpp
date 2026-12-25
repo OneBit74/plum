@@ -13,6 +13,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 
 namespace plum {
@@ -174,6 +175,7 @@ void setUpNumberField(flecs::entity number) {
                                         : flecs::entity{};
   const flecs::entity field =
       number.world().entity().child_of(number).add<WidgetPart>().add<TracksPointer>()  // presses held: dragging the value (NumberField::scrub)
+          .set<detail::FingerDrags>({.vertical = false})
           .set<LayoutItem>({SizeRule::fixed(n.width), SizeRule::fit()})
           .set<TextField>({.textSize = size, .align = TextAlign::Right, .accepts = n.decimals > 0 ? textFilters::decimal : [](char32_t c) {
                              return textFilters::digits(c) || c == U'-';

@@ -139,6 +139,7 @@ struct PointerButtonEvent {
   bool down{false};
   glm::vec2 position{0.0F};  // logical pixels
   KeyModifiers modifiers{};  // held at that moment (Ctrl+click on a Mac asks for a context menu)
+  bool cancelled{false};     // a release that was none of the user's: the system took the finger away
 };
 
 /// Files and folders the user dragged from another program and dropped on the window.
@@ -153,6 +154,9 @@ struct PointerState {
   bool primaryDown{false};   // left mouse button
   bool middleDown{false};    // middle mouse button (the wheel pressed); its changes: middleEvents
   bool inside{false};        // cursor is over the window
+  /// The pointer is a finger (web): the primary button is down while it touches, and `position`
+  /// stays where it left. UiSystem makes taps, drags and scrolling of it (TouchInteraction).
+  bool touch{false};
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
   /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.
   /// Shift+wheel arrives as x.

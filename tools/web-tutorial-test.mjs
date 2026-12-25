@@ -164,6 +164,20 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if ((await top()) <= after + 250) throw new Error(`the heading came back from ${after} to ${await top()} only`);
     if ((await evaluate('location.hash')) !== lesson) throw new Error('the swipe opened another lesson');
   });
+  await step('phone: a slow swipe moves the lesson with the finger, however little', async () => {
+    const before = await top();
+    await touch('touchStart', 200, 400);
+    for (let y = 390; y >= 370; y -= 2) {
+      await touch('touchMove', 200, y);
+      await sleep(30);
+    }
+    await sleep(150);  // held still before it leaves: the lesson does not go on by itself
+    await touch('touchEnd');
+    await pause(500);
+    const moved = before - (await top());
+    // The first 8 pixels decide that it is no tap.
+    if (Math.abs(moved - 22) > 2) throw new Error(`30 pixels of the finger moved the lesson by ${moved}`);
+  });
   await step('phone: a tap works in a running example', async () => {
     await evaluate(`location.hash = '#01-what-a-ui-is'`);
     await shows('What a UI is');

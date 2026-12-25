@@ -4,6 +4,7 @@
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
 #include "focus_search.hpp"
+#include "scroll_parts.hpp"
 #include "text_field_parts.hpp"
 
 #include <algorithm>
@@ -192,20 +193,6 @@ ThumbTravel thumbTravel(const ScrollContainer& scroll, const ScrollState& state,
   return {kBarInset, state.viewport[axis] - (2.0F * kBarInset) - length};
 }
 
-// The TakesWheel entity that takes the wheel at `point` (TakesWheel): the innermost one
-// around the topmost Interactive entity there, unless a ScrollContainer comes first.
-flecs::entity takesWheelAt(flecs::entity root, glm::vec2 point) {
-  for (flecs::entity e = pickTopmost(root, point); e.id() != 0 && e.is_alive(); e = e.parent()) {
-    if (e.has<TakesWheel>()) {
-      return e;
-    }
-    if (e.has<ScrollContainer>()) {
-      return {};
-    }
-  }
-  return {};
-}
-
 }  // namespace
 
 void scrollIntoView(flecs::entity entity) {
@@ -222,6 +209,7 @@ void registerScrollComponents(const flecs::world& world) {
       .add(flecs::With, world.component<ScrollState>());
   world.component<ScrollIntoView>();
   world.component<detail::ScrollsAtEdges>();
+  world.component<detail::FingerDrags>();
   world.component<detail::TakesScrollKeys>();
   world.component<detail::FollowsScroll>();
   world.component<ScrollbarTrack>();
@@ -251,6 +239,57 @@ void registerScrollComponents(const flecs::world& world) {
 }
 
 namespace detail {
+
+std::vector<flecs::entity> scrollersAt(flecs::entity root, glm::vec2 point) {
+  std::vector<flecs::entity> chain;
+  containersAt(root, point, chain);
+  std::reverse(chain.begin(), chain.end());
+  // Only containers in the window (stacking context) in front at the point: a panel
+  // over a list keeps the wheel from scrolling the list behind it.
+  // Behind a modal (pickTopmost finds nothing there) nothing scrolls.
+  const flecs::entity topmost = pickTopmost(root, point);
+  // Allowed: containers in the same window as what is in front, and containers the
+  // front window sits in (a nested window inside an outer window's list chains to it).
+  const flecs::entity front = nearestStackingContext(topmost);
+  const flecs::entity modal = activeModal(root);
+  const auto around = [&](flecs::entity e) {
+    for (flecs::entity p = topmost; p.id() != 0 && p.is_alive(); p = p.parent()) {
+      if (p == e) {
+        return true;
+      }
+    }
+    return false;
+  };
+  std::erase_if(chain, [&](flecs::entity e) {
+    return (nearestStackingContext(e) != front && !around(e)) || (modal.is_valid() && !topmost.is_valid());
+  });
+  return chain;
+}
+
+flecs::entity takesWheelAt(flecs::entity root, glm::vec2 point) {
+  for (flecs::entity e = pickTopmost(root, point); e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e.has<TakesWheel>()) {
+      return e;
+    }
+    if (e.has<ScrollContainer>()) {
+      return {};
+    }
+  }
+  return {};
+}
+
+bool scrollsAlong(flecs::entity container, int axis) {
+  return axisEnabled(container.get<ScrollContainer>(), axis) && container.get<ScrollState>().maxOffset()[axis] > 0.0F;
+}
+
+bool scrollNow(flecs::entity container, glm::vec2 delta) {
+  ScrollState& state = container.ensure<ScrollState>();
+  if (!scrollTo(container.get<ScrollContainer>(), state, state.offset + delta, false)) {
+    return false;
+  }
+  container.modified<ScrollState>();
+  return true;
+}
 
 bool scrollToOffset(flecs::entity container, glm::vec2 offset) {
   if (!scrollTo(container.get<ScrollContainer>(), container.ensure<ScrollState>(), offset, true)) {
@@ -416,35 +455,13 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       alive(underPointer) ? detail::viewField(underPointer) : std::nullopt;
   const bool fieldTakesWheel = fieldUnder && detail::textFieldCanScroll(*fieldUnder, -pointer.wheel.y);
   const flecs::entity wheelTaker =
-      alive(underPointer) && !fieldTakesWheel ? takesWheelAt(root, pointer.position) : flecs::entity{};
+      alive(underPointer) && !fieldTakesWheel ? detail::takesWheelAt(root, pointer.position) : flecs::entity{};
   if (wheelTaker.is_valid()) {
     const glm::vec2 local = detail::toLocal(wheelTaker, pointer.position).value_or(pointer.position);
     wheelTaker.emit<WheelTurned>(
         {.steps = pointer.wheel, .position = pointer.position, .local = local, .modifiers = pointer.modifiers});
   } else if (pointer.inside && pointer.wheel != glm::vec2{0.0F} && !fieldTakesWheel) {
-    std::vector<flecs::entity> chain;
-    containersAt(root, pointer.position, chain);
-    std::reverse(chain.begin(), chain.end());
-    // Only containers in the window (stacking context) in front at the pointer: a panel
-    // over a list keeps the wheel from scrolling the list behind it.
-    // Behind a modal (pickTopmost finds nothing there) nothing scrolls.
-    const flecs::entity topmost = pickTopmost(root, pointer.position);
-    // Allowed: containers in the same window as what is in front, and containers the
-    // front window sits in (a nested window inside an outer window's list chains to it).
-    const flecs::entity front = nearestStackingContext(topmost);
-    const flecs::entity modal = activeModal(root);
-    const auto around = [&](flecs::entity e) {
-      for (flecs::entity p = topmost; p.id() != 0 && p.is_alive(); p = p.parent()) {
-        if (p == e) {
-          return true;
-        }
-      }
-      return false;
-    };
-    std::erase_if(chain, [&](flecs::entity e) {
-      return (nearestStackingContext(e) != front && !around(e)) || (modal.is_valid() && !topmost.is_valid());
-    });
-    for (const flecs::entity e : chain) {
+    for (const flecs::entity e : detail::scrollersAt(root, pointer.position)) {
       const ScrollContainer& scroll = e.get<ScrollContainer>();
       ScrollState& state = e.ensure<ScrollState>();
       glm::vec2 delta = -pointer.wheel * scroll.wheelStep;

@@ -32,7 +32,7 @@ Why (owner, 2026-12-25; lesson 12 of the tutorial tells it to readers): together
 
 ## Current state (2026-12-24)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1826 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1845 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `tutorial/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -90,7 +90,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - Windows on monitors of different scales, an unplugged monitor, owner windows and frames during moves on a real Windows PC: only Wine with one made-up monitor (roadmap 3.1, 3.3).
 - Hidden-window rendering: the GPU tests run so on X11 (an X server without a screen); the guide pictures are untried. On Wayland a hidden window cannot be drawn into at all.
 - Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`, 2026-12-23): its tests and the renderer's (`tools/wayland-test.sh`) pass on software Vulkan and OpenGL in sway without a screen; keyboard, pointer, clipboard, title bars (libdecor), hiding and showing a window again, and any desktop or GPU are untried.
-- The web site's pages (tutorial, sandbox, examples): only Chrome ran them (the web lane; touch emulated for the tutorial). Firefox, Safari and real phones are untried. The paint example was driven with scripted input only, not by hand.
+- The web site's pages (tutorial, sandbox, examples): only Chrome ran them (the web lane; touch emulated for the tutorial). Firefox and Safari are untried. On real phones the owner tried the tutorial (2026-12-25), before the engine handled fingers itself (`TouchInteraction`); that, and touchpads in a browser (exact amounts, pinch), are untried by hand. The paint example was driven with scripted input only, not by hand.
 - Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - Direct3D 11 on Windows (after Vulkan, before OpenGL; `PLUM_BGFX_RENDERER=direct3d11`) has not run anywhere: Wine on the Mac cannot start it. The shaders compile and their stages fit together; the rest is read from bgfx's source.

@@ -18,7 +18,8 @@ The first public version.
   readers.
 - **Games:** gamepads, embedding into a bgfx renderer, UI in a texture, shaders of your own. The last
   three are experimental.
-- **Systems:** macOS (Apple Silicon), Linux, Windows (x86_64) and the browser.
+- **Systems:** macOS (Apple Silicon), Linux, Windows (x86_64) and the browser, there also
+  with fingers.
 - **An Inspector** for development builds.
 - **Testing:** `plum::UiTest` uses a UI as a person would, without a window.
 - **A tutorial** of 23 lessons, and a guide.

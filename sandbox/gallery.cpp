@@ -88,7 +88,7 @@ flecs::entity hint(flecs::entity parent, const char* text) {
 // tooltips follow the pointer.
 void scrollingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  hint(p, "Shift+wheel, drag the bar or Tab through the cards; hover a card.");
+  hint(p, "Shift+wheel, a finger's swipe, drag the bar or Tab through the cards; hover a card.");
   const flecs::entity strip = spawn(p,
                                     LayoutContainer{.direction = LayoutDirection::Row, .padding = {4, 4, 4, 14},
                                                     .gap = 6, .align = LayoutAlign::Center},

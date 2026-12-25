@@ -17,8 +17,8 @@
 # src/widgets/ is in the layer "widgets".
 set(core
   advanced after_events animation ascii bindings clipping components double_click entity_tree_walk focus focus_search
-  frames interaction keep_in_view key_fallbacks layout layout_cache layout_store linked links modal path_through scene scroll snap spawn
-  stacking text_field text_field_parts text_spans theme themes ui_steps ui_thread window_viewport)
+  frames interaction keep_in_view key_fallbacks layout layout_cache layout_store linked links modal path_through scene scroll scroll_parts snap spawn
+  stacking text_field text_field_parts text_spans theme themes touch ui_steps ui_thread window_viewport)
 set(services
   access_kinds access_text accessibility clone clone_detail core_reflection describe native_window persist_kinds
   persistence reflection ui_texture undo value_json widget_kind)

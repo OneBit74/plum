@@ -39,6 +39,7 @@ add_library(plum_ui_core STATIC
   src/text_field.cpp
   src/theme.cpp
   src/themes.cpp
+  src/touch.cpp
   src/ui.cpp
   src/ui_test.cpp
   src/ui_texture.cpp
