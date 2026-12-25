@@ -87,7 +87,7 @@ libraries, on Linux and macOS. In an empty directory:
 ```sh
 nix flake init -t github:OneBit74/plum
 git init && git add .
-nix develop --profile .nix-profiles/dev
+mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev
 cmake --preset debug && cmake --build --preset debug
 ./build/debug/my_app
 ```

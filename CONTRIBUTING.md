@@ -19,7 +19,7 @@ compiler and all libraries. With PLUM's [binary cache](template/README.md#plums-
 libraries instead of compiling them. In a clone of the repository:
 
 ```sh
-nix develop --profile .nix-profiles/dev
+mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug -LE gpu    # the tests that need no graphics card

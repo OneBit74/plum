@@ -21,6 +21,7 @@ Copy this directory (or, from an empty directory, `nix flake init -t github:OneB
 then:
 
     git init && git add .                  # flakes only see files git knows
+    mkdir -p .nix-profiles
     nix develop --profile .nix-profiles/dev   # a shell with the compiler and every dependency
     cmake --preset debug
     cmake --build --preset debug

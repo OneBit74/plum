@@ -51,6 +51,7 @@ Now enter the project's **dev shell**, a terminal that has the compiler and all 
 time, this takes a while.
 
 ```sh
+mkdir -p .nix-profiles
 nix develop --profile .nix-profiles/dev
 ```
 
