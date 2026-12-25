@@ -1,30 +1,29 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Loads the built web sandbox, or the tutorial, in headless Chromium (software WebGL2 through SwiftShader;
-# PLUM_WEB_GPU=1: this machine's GPU, and drawing in software fails) and fails unless bgfx
-# starts and the console shows no uncaught errors. Saves a screenshot. Used by CI and
-# tools/check.sh; works after a web build.
+# Loads every page of the web site made of the last web build (tools/web-site.sh: the tutorial,
+# the sandbox, the examples) in headless Chromium (software WebGL2 through SwiftShader;
+# PLUM_WEB_GPU=1: this machine's GPU, and drawing in software fails). Fails unless bgfx starts in
+# each and the console shows no uncaught errors. Saves a
+# screenshot of each. Used by CI and tools/check.sh; works after a web build.
 #
-#   tools/web-smoke-test.sh [screenshot.png] [sandbox|tutorial]
+#   tools/web-smoke-test.sh [directory for the screenshots]
 # shellcheck disable=SC2154 # tools/web-browser.sh sets chromium, browser_mode, gl_flags
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-screenshot="$(realpath -m "${1:-build/web/smoke-test.png}")"
-page="${2:-sandbox}"
-site="build/web/$page"
-[[ -f "$site/$page.html" ]] || { echo "no web build in $site" >&2; exit 1; }
+screenshots="$(realpath -m "${1:-build/web}")"
+mkdir -p "$screenshots"
+tools/web-site.sh
+site=build/web-site
 
 port=$((20000 + RANDOM % 20000))
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
 server=$!
-profile="$(mktemp -d)"
-trap 'kill "$server" 2>/dev/null; wait 2>/dev/null; rm -rf "$profile" 2>/dev/null || true' EXIT
+work="$(mktemp -d)"
+trap 'kill "$server" 2>/dev/null; wait 2>/dev/null; rm -rf "$work" 2>/dev/null || true' EXIT
 sleep 1
 
-log="$(mktemp)"
-# --virtual-time-budget lets the page load, compile the wasm and render before the shot.
-# Headless on macOS too: this page gets no input, so its frames do not stop.
+# Headless on macOS too: these pages get no input, so their frames do not stop.
 source tools/web-browser.sh
 status=0
 renderer="$(webgl_renderer)"
@@ -33,27 +32,39 @@ if [[ "${PLUM_WEB_GPU:-0}" == 1 ]] && ! is_gpu "$renderer"; then
   echo "FAIL: PLUM_WEB_GPU=1, but the browser does not draw on the GPU" >&2
   status=1
 fi
-"$chromium" --headless=new --no-sandbox "${gl_flags[@]}" \
-  --window-size=1280,720 --virtual-time-budget=15000 --user-data-dir="$profile" \
-  --enable-logging=stderr --v=0 --screenshot="$screenshot" \
-  "http://127.0.0.1:$port/$page.html" 2>"$log" || true
 
-console="$(grep 'CONSOLE' "$log" | sed 's/.*CONSOLE:[0-9]*\] //' || true)"
-echo "--- browser console ---"
-echo "$console"
-echo "--- screenshot: $screenshot"
+# check <page> <name>: one page; prints what it finds wrong.
+check() {
+  local page="$1" name="$2" console problem=""
+  local log="$work/$name.log" screenshot="$screenshots/web-$name.png"
+  rm -f "$screenshot"
+  # --virtual-time-budget lets the page load, compile the wasm and render before the shot.
+  "$chromium" --headless=new --no-sandbox "${gl_flags[@]}" \
+    --window-size=1280,720 --virtual-time-budget=15000 --user-data-dir="$work/$name" \
+    --enable-logging=stderr --v=0 --screenshot="$screenshot" \
+    "http://127.0.0.1:$port/plum/$page" >/dev/null 2>"$log" || true
+  console="$(grep 'CONSOLE' "$log" | sed 's/.*CONSOLE:[0-9]*\] //' || true)"
+  grep -q 'renderer: bgfx backend' <<<"$console" || problem+=" bgfx did not start;"
+  ! grep -qiE 'uncaught|RuntimeError|Aborted|Failed to load resource' <<<"$console" || problem+=" an error in the page;"
+  [[ -s "$screenshot" ]] || problem+=" no screenshot;"
+  if [[ -n "$problem" ]]; then
+    echo "FAIL $name:$problem its console:" >&2
+    echo "$console" >&2
+    return 1
+  fi
+  echo "PASS $name runs ($screenshot)"
+}
 
-if ! grep -q 'renderer: bgfx backend' <<<"$console"; then
-  echo "FAIL: bgfx did not start" >&2
-  status=1
-fi
-if grep -qiE 'uncaught|RuntimeError|Aborted' <<<"$console"; then
-  echo "FAIL: uncaught error in the page" >&2
-  status=1
-fi
-if [[ ! -s "$screenshot" ]]; then
-  echo "FAIL: no screenshot" >&2
-  status=1
-fi
-[[ $status == 0 ]] && echo "OK: web $page runs"
+# Three at a time: more would slow drawing in software down on a small machine.
+pids=()
+while IFS= read -r page; do
+  name="$(basename "${page:-tutorial}")"
+  check "$page" "$name" &
+  pids+=($!)
+  if [[ ${#pids[@]} == 3 ]]; then
+    for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+    pids=()
+  fi
+done < <(tools/web-site.sh --pages)
+for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" || status=1; done
 exit $status

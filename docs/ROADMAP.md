@@ -56,7 +56,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
       - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.
       - `P3` Hit areas for text runs.
-      - `P3` Kinetic (fling) scrolling for touch.
+      - `P2` Touch as input of its own: a finger is a mouse with its button down, so a swipe scrolls nothing (web; other systems not looked at). The tutorial's page has a script for it (`tutorial/web/touch.js`), which cannot know what is under the finger: a swipe up or down over a vertical slider or a drawing scrolls too. With it kinetic (fling) scrolling.
    5. *Paths:*
       - `P3` Hit tests on strokes and fills (a `PathVisual` does not take the pointer yet).
       - `P3` Layout measuring a `PathVisual` (now it needs a size given).
@@ -207,9 +207,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` The binary cache (`cache.yml`, written, never run): the owner adds the secret `CACHIX_AUTH_TOKEN`; it fills with the first push to `main` after the repository is public. Then a new project's `nix develop` on each system must compile nothing of PLUM's. A project gets the newest commit of `main`, which the cache lacks until its upload is done: with the first release, let the template follow releases.
       - `P1` `release.yml` (written, never run): start it by hand once the repository is public, before the first tag. New in it: the Windows SDK on a real Windows, the macOS SDK on a hosted Mac, the ARM package's test on a hosted ARM machine.
    6. *The step itself:*
-      - `P1` A workflow that publishes the tutorial, the sandbox and the examples on GitHub Pages; the pages tried in Chrome, Firefox, Safari and on a phone.
+      - `P1` The web site (job `site` in `ci.yml`, never run; the repository's settings must allow GitHub Pages from Actions), then its pages tried in Firefox, Safari and on a phone.
       - `P1` The history rewritten (owner: GitHub's noreply address, the Vim swap file gone, commits kept), pushed to a new repository, as GitHub can still serve replaced commits.
-      - `P1` The repository's settings: private vulnerability reporting (SECURITY.md and the code of conduct point to it), protection of `main`, approval for the first CI run of new contributors. The README links to the live tutorial and demo once the pages exist.
+      - `P1` The repository's settings: private vulnerability reporting (SECURITY.md and the code of conduct point to it), protection of `main`, approval for the first CI run of new contributors.
       - `P1` The hosted jobs that never ran: `linux` on x86_64, `asan` and `sdk` on macOS, and a pull request from a fork.
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
 7. **Tutorial: the rest of the series** (owner, 2026-12-24; after the launch):

@@ -19,7 +19,7 @@ void todoApp(flecs::entity page) {
   todo::addTask(tasks, "Open a window");
   todo::addTask(tasks, "Build this app");
   todo::buildTodo(plum::spawn(page, plum::LayoutContainer{.gap = 12, .align = plum::LayoutAlign::Stretch},
-                              plum::LayoutItem{.width = plum::SizeRule::fixed(400), .height = plum::SizeRule::fixed(260)}),
+                              plum::LayoutItem{.width = plum::SizeRule::grow(), .height = plum::SizeRule::fixed(260), .maxSize = {400, 1e9F}}),
                   tasks);
 }
 

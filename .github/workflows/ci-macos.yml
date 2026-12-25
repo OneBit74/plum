@@ -11,9 +11,11 @@ name: CI (macOS)
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    # Markdown is documentation, except where tests or programs read it.
+    paths: ['**', '!**.md', 'docs/GUIDE.md', 'tutorial/lessons/**']
   pull_request:
-    paths-ignore: ['**.md']
+    # Markdown is documentation, except where tests or programs read it.
+    paths: ['**', '!**.md', 'docs/GUIDE.md', 'tutorial/lessons/**']
   workflow_dispatch:
 
 # cache-nix-action purges outdated caches before saving, which needs actions: write.

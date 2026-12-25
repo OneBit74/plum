@@ -22,7 +22,7 @@ void buildScene(flecs::entity page) {
 // clang-format on
 
 void finishedTodo(flecs::entity page) {
-  buildScene(plum::spawn(page, plum::LayoutItem{.width = plum::SizeRule::fixed(400), .height = plum::SizeRule::fixed(300)}));
+  buildScene(plum::spawn(page, plum::LayoutItem{.width = plum::SizeRule::grow(), .height = plum::SizeRule::fixed(300), .maxSize = {400, 1e9F}}));
 }
 
 }  // namespace

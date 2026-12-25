@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Interaction test of the web sandbox: serves the last web build, starts headless
-# Chromium (software WebGL2) with remote debugging, and runs
-# tools/web-interaction-test.mjs (clicks, a sub-frame tap, typing, drag and drop, panel
-# drag). Needs node (the web dev shell has it). Used by CI; works locally after a web build.
+# Interaction test of the web sandbox, or of the tutorial: serves the web site made of the last
+# web build (tools/web-site.sh), starts headless Chromium (software WebGL2) with remote
+# debugging, and runs tools/web-interaction-test.mjs (clicks, a sub-frame tap, typing, drag and
+# drop, panel drag) or tools/web-tutorial-test.mjs (reading, copying, Back, a phone's touch).
+# Needs node (the web dev shell has it). Used by CI; works locally after a web build.
 #
-#   nix develop .#web --command tools/web-interaction-test.sh [screenshot.png]
+#   nix develop .#web --command tools/web-interaction-test.sh [screenshot.png] [sandbox|tutorial]
 #
 # PLUM_WEB_GPU=1 draws on this machine's GPU instead, and fails when the browser draws in
 # software all the same. PLUM_SLOW_FRAMES=<ms> delays every frame, to find steps that count on fast ones.
@@ -14,8 +15,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 screenshot="$(realpath -m "${1:-build/web/interaction-test.png}")"
-site=build/web/sandbox
-[[ -f "$site/sandbox.html" ]] || { echo "no web build in $site" >&2; exit 1; }
+case "${2:-sandbox}" in
+  sandbox) page=plum/sandbox/ test=tools/web-interaction-test.mjs ;;
+  tutorial) page=plum/ test=tools/web-tutorial-test.mjs ;;
+  *) echo "web-interaction-test: no test for $2" >&2; exit 2 ;;
+esac
+site=build/web-site
+[[ -f "$site/${page}index.html" ]] || { echo "no web site in $site: run tools/web-site.sh after a web build" >&2; exit 1; }
 
 port=$((20000 + RANDOM % 20000))
 devtools=$((port + 1))
@@ -50,4 +56,4 @@ fi
   about:blank >/dev/null 2>&1 &
 browser=$!
 
-timeout "${PLUM_WEB_TEST_TIMEOUT:-300}" node tools/web-interaction-test.mjs "$devtools" "http://127.0.0.1:$port/sandbox.html" "$screenshot"
+timeout "${PLUM_WEB_TEST_TIMEOUT:-300}" node "$test" "$devtools" "http://127.0.0.1:$port/$page" "$screenshot"

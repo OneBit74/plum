@@ -183,8 +183,8 @@ case "$lane" in
     awake=()
     [[ "$(uname)" == Darwin ]] && awake=(caffeinate -dimsu)
     ${awake[@]+"${awake[@]}"} nix develop .#web --profile "$profiles/web" --command bash -euo pipefail -c '
-      tools/web-smoke-test.sh "$PLUM_SCREENSHOTS/web-smoke-test.png"
-      tools/web-smoke-test.sh "$PLUM_SCREENSHOTS/web-tutorial.png" tutorial
+      tools/web-smoke-test.sh "$PLUM_SCREENSHOTS"
+      tools/web-interaction-test.sh "$PLUM_SCREENSHOTS/web-tutorial-test.png" tutorial
       tools/web-interaction-test.sh "$PLUM_SCREENSHOTS/web-interaction-test.png"
       # Again with frames as late as on a busy machine without a GPU: most failures of this
       # test came from slow frames. Hosted runners are that slow by themselves. Not at the same

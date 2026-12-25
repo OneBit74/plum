@@ -5,6 +5,9 @@
 # GPU tests on drivers in software. macOS: ci-macos.yml. tools/check.sh checks a commit
 # without it, on the Mac; both take what a lane does from tools/check-lane.sh. See docs/GUIDE.md.
 #
+# When all of it passed for a push to main, the pages the web job tested become the web site
+# (GitHub Pages): the tutorial, the sandbox and the examples.
+#
 # Pull requests from forks get no secrets and a token that can only read: nothing here needs
 # more, and they use the caches without saving or purging the Nix store.
 #
@@ -17,9 +20,11 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    # Markdown is documentation, except where tests or programs read it.
+    paths: ['**', '!**.md', 'docs/GUIDE.md', 'tutorial/lessons/**']
   pull_request:
-    paths-ignore: ['**.md']
+    # Markdown is documentation, except where tests or programs read it.
+    paths: ['**', '!**.md', 'docs/GUIDE.md', 'tutorial/lessons/**']
   workflow_dispatch:
 
 # cache-nix-action purges outdated caches before saving, which needs actions: write;
@@ -138,6 +143,13 @@ jobs:
           path: web-screenshots
           if-no-files-found: ignore
 
+      # What the browser tests ran on, for the job `site`.
+      - name: Keep the web site
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web-site/plum
+
   windows:
     name: Windows cross build + tests in Wine
     needs: native  # restores the Nix store the native job saved (bgfx's shaderc)
@@ -182,3 +194,19 @@ jobs:
         with:
           name: sandbox-windows-x86_64
           path: ${{ runner.temp }}/plum-windows/bin
+
+  site:
+    name: publish the web site
+    needs: [native, linux, web, windows]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

@@ -4,7 +4,7 @@
 something you have already seen.
 
 <!-- demo: finished-todo -->
-<img src="images/finished-todo.png" width="496" alt="The to-do app with one task, Learn PLUM">
+<img src="images/finished-todo.png" width="399" alt="The to-do app with one task, Learn PLUM">
 <!-- /demo -->
 
 ## Two new files

@@ -10,10 +10,13 @@ Linux and Windows, and in the browser.
 
 <img src="docs/images/showcase.png" width="954" alt="A music library made with PLUM: playlists in a tree, songs in a table, and a panel with a cover, a slider, a dropdown and switches">
 
-- **New to UI programming?** The [tutorial](tutorial/lessons/01-what-a-ui-is.md) takes you from an empty
-  window to a finished app. You need to know C++, nothing else.
+- **Just looking?** The [sandbox](https://onebit74.github.io/plum/sandbox/) shows every feature, and the
+  [examples](https://onebit74.github.io/plum/examples/) are small programs. Both run in your browser.
+- **New to UI programming?** The [tutorial](https://onebit74.github.io/plum/) takes you from an empty window
+  to a finished app, with running examples. You need to know C++, nothing else. It is itself made with PLUM;
+  you can also [read it here](tutorial/lessons/01-what-a-ui-is.md).
 - **Looking something up?** The [guide](docs/GUIDE.md) has every component, and recipes to copy.
-- **Want to see code?** The [examples](examples) are small, complete programs.
+- **Want to see code?** That of the [examples](examples) is short and complete.
 
 ## What it looks like in code
 

@@ -33,6 +33,7 @@ rules='
 ^cmake/toolchains/windows-x86_64\.cmake$                   windows
 ^plum/.*/src/([a-z_]+_web|web_files)\.(cpp|js)$            web
 ^tests/web/                                                web
+^(sandbox|tutorial|examples)/web/                          web
 ^tools/web-[a-z-]+\.(sh|mjs)$                              web
 ^tests/gpu/accessibility_macos_test\.cpp$                  tidy
 ^plum/.*/src/[a-z_]+_cocoa\.cpp$                           tidy asan
@@ -55,13 +56,15 @@ counting() {  # <lane>: of `git ls-tree` lines (or paths alone), those that coun
     }
     {
       path = $NF
-      # The guide counts (a test compares it with the examples), other Markdown does not.
-      if (path ~ /\.md$/ && path != "docs/GUIDE.md") next
+      # The guide counts (a test compares it with the examples) and so do the lessons (compiled
+      # into the tutorial), other Markdown does not.
+      lesson = path ~ /^tutorial\/lessons\/.*\.md$/
+      if (path ~ /\.md$/ && path != "docs/GUIDE.md" && !lesson) next
       # Of the script with all lanes, the own part (added by the caller).
       if (path == "tools/check-lane.sh") next
       # The template lane looks at packaging, clang-tidy at no scripts (shaders end in .sh too).
       if (lane == "template" && path !~ /^(template|nix|cmake)\/|^(flake\.nix|flake\.lock|CMakeLists\.txt|tools\/starter-test\.sh)$/) next
-      if (lane == "tidy" && path ~ /\.(md|py|js|mjs|sh)$/ && path !~ /^tools\/tidy|^plum\/.*\/shaders\//) next
+      if (lane == "tidy" && !lesson && path ~ /\.(md|py|js|mjs|sh)$/ && path !~ /^tools\/tidy|^plum\/.*\/shaders\//) next
       for (i = 1; i <= m; ++i) {
         if (path ~ pattern[i]) {
           if (index(lanes[i], " " lane " ")) print

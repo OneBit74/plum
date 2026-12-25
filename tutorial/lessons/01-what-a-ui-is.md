@@ -10,7 +10,7 @@ We build one program from the first line to the last, a to-do list. Here it is, 
 type something, press Enter, tick a task, remove one.
 
 <!-- demo: todo-app -->
-<img src="images/todo-app.png" width="496" alt="The finished to-do app: a text field, an Add button and three tasks">
+<img src="images/todo-app.png" width="351" alt="The finished to-do app: a text field, an Add button and three tasks">
 <!-- /demo -->
 
 By the last lesson you will have written every part of it.

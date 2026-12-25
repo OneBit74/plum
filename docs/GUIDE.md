@@ -142,6 +142,10 @@ found there with `find_package`, as in the native build. `cmake --preset web` do
 first time (a few minutes) and again only when a source or that project changes. To use a
 prefix built elsewhere: `-DPLUM_CROSS_DEPENDENCIES_PREFIX=<prefix> -DPLUM_CROSS_DEPENDENCIES_BUILD=OFF`.
 
+A finger is a mouse with its button down (Emscripten's GLFW): taps click, and a swipe drags but does
+not scroll. For a page meant for phones, `tutorial/web/touch.js` makes swipes up and down turn the
+wheel; copy it and link it with `--pre-js`.
+
 The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
 the framebuffer has `devicePixelRatio` physical pixels per CSS pixel. Assets are packed into `sandbox.data` and appear at `/assets` in the
 browser's in-memory filesystem. On the web, `Application::run` hands the loop to the browser
@@ -151,8 +155,12 @@ arrives as typed text through the page's `paste` event; copying also writes the 
 clipboard through the browser's Clipboard API (needs localhost or HTTPS). Uncaught errors are logged to the browser console
 with their stack (`sandbox/web/pre.js`).
 
-`tools/web-smoke-test.sh [screenshot.png] [sandbox|tutorial]` loads the last web build in headless Chromium
-(software WebGL2) and fails unless bgfx starts without uncaught errors.
+`tools/web-site.sh` puts the last web build together as PLUM's web site, in `build/web-site/plum`:
+the tutorial as the first page, `sandbox/`, and `examples/` with a list of them. Pushes to `main`
+publish it at <https://onebit74.github.io/plum/>.
+
+`tools/web-smoke-test.sh [directory for the screenshots]` loads every page of that site in headless
+Chromium (software WebGL2) and fails unless bgfx starts in each without uncaught errors.
 `nix develop .#web --command tools/web-interaction-test.sh [screenshot.png]` drives the
 sandbox in real time over Chromium's DevTools protocol (`tools/web-interaction-test.mjs`):
 what needs a real page, such as a click shorter than a frame, pasting, input methods, the
@@ -161,7 +169,10 @@ tested natively (`tests/sandbox_test.cpp`). It waits for drawn frames, not for f
 `PLUM_SLOW_FRAMES=100` makes every frame 100 ms late, as on a busy machine. It finds the controls through the
 `sandbox: anchor ...` lines the sandbox logs after its first frame and checks the
 `sandbox: ...` lines its event handlers log, so it does not depend on pixel positions.
-On macOS (nixpkgs has no Chromium there) both take Google Chrome from nixpkgs (unfree; into the
+The same script with `tutorial` as its second argument drives the tutorial
+(`tools/web-tutorial-test.mjs`): opening lessons, Back, copying code, a running example, and touch
+on a page as narrow as a phone's. `tools/web-page-driver.mjs` has what both tests share.
+On macOS (nixpkgs has no Chromium there) the scripts take Google Chrome from nixpkgs (unfree; into the
 Nix store, nothing is installed); `CHROMIUM=<path>` names another browser. The interaction test
 runs it in a background window at the screen's edge there, because headless Chrome on macOS stops
 drawing frames.
@@ -501,12 +512,14 @@ committing works outside the dev shell. `git commit --no-verify` skips the hook.
 ### Continuous integration
 
 The workflows in `.github/workflows` run on pushes to `main`, on pull requests and on demand
-(Markdown-only changes are skipped):
+(changes to Markdown only are skipped, except in the guide and the lessons, which tests read):
 
 - `ci.yml`: `nix build` on x86_64 Linux (builds and runs the non-GPU tests) and the project
   template built with nix, then the `linux`, `web` and `windows` lanes above, here with Chromium
   and with the Windows tests in Wine. The screenshots and the Windows sandbox are uploaded as the
-  artifacts `web-screenshots` and `sandbox-windows-x86_64`.
+  artifacts `web-screenshots` and `sandbox-windows-x86_64`. When all of it passed for a push to
+  `main`, the pages the browser tests ran on are published with GitHub Pages (the repository's
+  settings must name "GitHub Actions" as the source of its pages).
 - `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` lane, and `macos-sdk`: the unit tests and
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
