@@ -27,7 +27,7 @@ set(templates
   behaviors behaviors_detail template_apply template_file template_folder template_groups template_merge template_nodes template_source template_types template_versions
   template_update template_writer templates templates_detail
   template_steps templates_reflection)
-set(frame native_window_host surface_scope ui ui_texture_host)
+set(frame native_window_host surface_scope ui ui_test ui_texture_host)
 
 set(core_uses core)
 set(services_uses core services)

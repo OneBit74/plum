@@ -5,7 +5,7 @@
 // that includes only what it uses compiles faster (examples/ show which header has what, and
 // so does the guide). Left out: plum/ecs/advanced.hpp and plum/dev/inspector_parts.hpp
 // (no compatibility promise), plum/render/embedded_renderer.hpp (programs with a bgfx of their
-// own) and text on its own (plum/text/).
+// own), plum/ecs/ui_test.hpp and plum/render/null_renderer.hpp (for tests) and text on its own (plum/text/).
 //
 // What is declared here still has to be linked: Plum::plum is all of it.
 

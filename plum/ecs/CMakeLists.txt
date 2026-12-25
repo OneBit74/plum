@@ -40,6 +40,7 @@ add_library(plum_ui_core STATIC
   src/theme.cpp
   src/themes.cpp
   src/ui.cpp
+  src/ui_test.cpp
   src/ui_texture.cpp
   src/ui_texture_host.cpp
   src/ui_thread.cpp

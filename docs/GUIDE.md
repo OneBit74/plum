@@ -27,7 +27,8 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 11. [Materials: shaders of your own](#materials-shaders-of-your-own)
 12. [Assets: images and fonts](#assets-images-and-fonts)
 13. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
-14. [Pitfalls](#pitfalls)
+14. [Testing a UI](#testing-a-ui)
+15. [Pitfalls](#pitfalls)
 
 ## Conventions
 
@@ -69,7 +70,7 @@ and may change in any version:
 - What is **experimental**, because it is new or has not run where it is meant to:
   [native Wayland](#wayland), [embedding](#embedding-in-a-game), [UI in a texture](#ui-in-a-texture),
   [materials](#materials-shaders-of-your-own),
-  [template groups](#template-groups-other-versions-for-a-theme), [linear blending](#color-blending) and Direct3D 11
+  [template groups](#template-groups-other-versions-for-a-theme), [`UiTest`](#testing-a-ui), [linear blending](#color-blending) and Direct3D 11
   on [Windows](#windows-cross-compiled).
 - New functions in the services' interfaces (`IWindow`, `IRenderer`...). Programs call these; one
   that implements an interface itself, as a test's stand-in does, may have to add to it.
@@ -86,7 +87,8 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/examples/clock/clock           # another one: an analog clock
 ./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
-./build/debug/examples/todo/todo             # the to-do list the tutorial builds
+./build/debug/examples/todo/todo             # the to-do list of the tutorial's first part
+./build/debug/examples/tasks/tasks           # the same after its second part: undo, templates, a test
 ./build/debug/tutorial/tutorial              # the tutorial: lessons beside running examples
 ./build/debug/examples/embedded/embedded     # a 3D program of its own with the UI inside it
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
@@ -206,7 +208,7 @@ print there (see `plum_program` in [Packages of your own program](#packages-of-y
   see [Materials](#materials-shaders-of-your-own).
 - **Assets:** a path compiled in on the build machine means nothing on another one, so the
   programs look next to themselves: `programDirectory()` (see [Assets](#assets-images-and-fonts)).
-- **Not on Windows yet:** screen readers, Tracy profiling, frames while a window is being
+- **Not on Windows yet:** Tracy profiling, frames while a window is being
   moved or resized.
 - **Tests** (`ctest --preset windows`) run in Wine, which the shell brings along and names in
   `PLUM_WINE`; on a Mac it is an Intel program and needs Rosetta
@@ -238,8 +240,7 @@ Linux and macOS. The packages are in `build/linux-portable/packages`:
 - **Your own program:** the same packages with two CMake functions, see
   [Packages of your own program](#packages-of-your-own-program).
 - **Not there yet:** native Wayland (such desktops run the programs through XWayland;
-  `PLUM_WINDOW_SYSTEM=wayland` is an error in these programs), screen readers,
-  Tracy profiling.
+  `PLUM_WINDOW_SYSTEM=wayland` is an error in these programs), Tracy profiling.
 - **Tests:** `tools/linux-portable-test.sh <preset>`, inside the shell, installs the packages
   in clean Debian 12 and 13 containers and runs the sandbox, the unit tests and the GPU tests there
   (needs podman).
@@ -6504,6 +6505,38 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
   field's editor) and types JSON cannot carry: callbacks, image and font handles (their
   components keep a path field: `ImageVisual::path`, `TextVisual::fontPath`), `Path`.
   A text field's text is not a field yet.
+
+## Testing a UI
+
+`ecs/ui_test.hpp` (`plum_ui_core`; not in `plum/plum.hpp`, as a program does not need it;
+[experimental](#what-stays-compatible)). `plum::UiTest` is a world with a `UiSystem` and a root, without a
+window or a GPU. A test builds the UI in it as the program does, uses it as a person would, and checks
+what is there. It works with any test framework, or none:
+
+```cpp
+plum::UiTest test;             // 800 x 600 logical pixels; UiTest{{400, 300}} for another size
+buildScene(test.root());
+test.click("Add one");
+EXPECT_TRUE(test.shows("Clicked 1 times"));
+```
+
+Things are found by their accessible names (see [`Accessible`](#accessible)): the text of a button or label,
+or `Accessible::name`. So a test also shows what a screen reader can tell apart.
+
+| Function | Meaning |
+|---|---|
+| `root()`, `world()`, `ui()` | The entity to build the UI in, its world, its `UiSystem` (for services: settings, fakes of your own). |
+| `find(name, role)`, `shows(name, role)` | The first visible entity of that name, invalid when there is none; whether there is one. `role` (`AccessRole`) tells a button from a label of the same name. |
+| `click(name, role)`, `click(entity)` | Presses and releases the pointer in its middle; what lies over it gets the click. Throws `std::runtime_error`, with a list of what there is, when it is not there or hidden. |
+| `type(text)`, `press(key, modifiers)` | Text and keys for what has the focus. `Key::Tab` moves it. |
+| `focused()` | The name of what has the focus, empty when nothing has. |
+| `wait(seconds)` | Lets time pass, 60 frames a second, without waiting for it: for animations, tooltips and key repeat. |
+| `describe()` | What is there, a line each, to print when a test fails. |
+
+Every function runs the frames its change needs. Not from event handlers. Texts have no size, as there are
+no fonts: whether something fits needs the real ones and a picture. `NullRenderer`
+(`render/null_renderer.hpp`) is the `IRenderer` behind it, which draws nothing, for programs that run the
+UI by hand. A whole test program: `examples/tasks/todo_test.cpp`; the tutorial's lesson 21 explains it.
 
 ## Pitfalls
 
