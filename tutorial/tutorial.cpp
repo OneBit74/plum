@@ -240,8 +240,11 @@ Tutorial::Tutorial(flecs::entity root, const Services& services)
   effect(window, [current = current_, last = last_](flecs::entity) {
     last.set(std::string{lessons()[static_cast<std::size_t>(current.get())].id});
   });
-  buildList(window);
-  const flecs::entity main = spawn(window, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{.width = SizeRule::grow(), .minSize = {0, 0}});
+  // The list and the lesson, with a divider to drag between them.
+  const flecs::entity panes = spawn(window, SplitPane{.ratios = {290, 810}, .minPane = 170},
+                                    LayoutItem{.width = SizeRule::grow(), .minSize = {0, 0}}, Persist{"tutorial/list"});
+  buildList(panes);
+  const flecs::entity main = spawn(panes, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{.width = SizeRule::grow(), .minSize = {0, 0}});
   buildMenu(main);
   const flecs::entity place = spawn(main, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{.height = SizeRule::grow(), .minSize = {0, 0}});
   effect(place, [this](flecs::entity self) {
@@ -267,7 +270,7 @@ Tutorial::~Tutorial() {
 // On the left: the lessons, one below the other.
 void Tutorial::buildList(flecs::entity parent) const {
   const flecs::entity list = spawn(parent, LayoutContainer{.padding = {12, 20, 12, 16}, .gap = 4, .align = LayoutAlign::Stretch},
-                                   LayoutItem{.width = SizeRule::fixed(250), .shrink = 0}, surface(ThemeColor::Surface));
+                                   surface(ThemeColor::Surface));
   bindShown(list, [narrow = narrow_] { return !narrow.get(); });
   LayoutContainer heading = row(10);
   heading.padding = {8, 0, 0, 14};
@@ -284,6 +287,10 @@ void Tutorial::buildList(flecs::entity parent) const {
     }
     const std::string label = std::to_string(i + 1) + ".  " + parseLesson(lessons()[static_cast<std::size_t>(i)].markdown).title();
     const flecs::entity button = makeButton(all, label, {.role = ThemeColor::Surface, .textSize = 14, .padding = {10, 7, 10, 7}});
+    const flecs::entity text = button.get<Button>().label;  // in a narrow list a long title takes two lines
+    text.ensure<TextVisual>().wrap = true;
+    text.modified<TextVisual>();
+    text.set<LayoutItem>({.width = SizeRule::grow(), .minSize = {0, -1}});
     bindWith<Themed>(button, [current = current_, i](Themed& themed) { themed.box = current.get() == i ? ThemeColor::Raised : ThemeColor::Surface; });
     button.observe<Click>([this, i](Click&) { go(i); });
   }

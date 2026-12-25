@@ -1183,6 +1183,47 @@ TEST_F(TutorialTest, LinksBetweenLessonsStayInside) {
   EXPECT_EQ(title(), "Your first window");
 }
 
+// No title is cut off, however wide the reader makes the list; the width is kept.
+TEST_F(TutorialTest, TheListIsMadeWiderAndNarrower) {
+  start();
+  const auto divider = [&] {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const plum::SplitDivider&) { found = e; });
+    return found;
+  };
+  const auto left = [](flecs::entity e) { return plum::transformPoint(e.get<plum::WorldTransform2D>().matrix, {0, 0}).x; };
+  const auto dragBy = [&](float x) {
+    const glm::vec2 from = center(divider());
+    for (int i = 0; i <= 4; ++i) {
+      frame({.position = from + glm::vec2{x * static_cast<float>(i) / 4.0F, 0}, .primaryDown = true});
+    }
+    frame({.position = from + glm::vec2{x, 0}});
+    frame();
+  };
+  const auto fits = [&] {
+    for (std::size_t i = 0; i < tutorial::lessons().size(); ++i) {
+      const flecs::entity title = text(std::to_string(i + 1) + ".  " + tutorial::parseLesson(tutorial::lessons()[i].markdown).title());
+      ASSERT_NE(title.id(), 0U);
+      EXPECT_LE(left(title) + title.get<plum::LayoutRect>().size.x, left(divider())) << title.get<plum::TextVisual>().text;
+    }
+  };
+  const flecs::entity longest = text("18.  Template files and the Inspector");
+  const float line = longest.get<plum::LayoutRect>().size.y;
+  EXPECT_FLOAT_EQ(line, text("14.  Undo").get<plum::LayoutRect>().size.y);  // on one line at first
+  fits();
+  const float before = left(divider());
+  dragBy(80);
+  EXPECT_NEAR(left(divider()), before + 80, 1);
+  dragBy(-180);
+  EXPECT_NEAR(left(divider()), before - 100, 1);
+  EXPECT_GT(longest.get<plum::LayoutRect>().size.y, line * 1.5F);  // two lines now
+  fits();
+  window.reset();
+  root.children([](flecs::entity e) { e.destruct(); });
+  start();
+  EXPECT_NEAR(left(divider()), before - 100, 1);
+}
+
 TEST_F(TutorialTest, NarrowWindowsHaveAMenu) {
   start({420, 800});
   flecs::entity menu;
