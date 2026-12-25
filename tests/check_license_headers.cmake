@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Fails when a source file does not name its licence in its first lines: MPL-2.0 for the
-# engine, MIT-0 for the code people copy, the logo's own terms. template/ has no headers on purpose: its files
-# become the project of whoever copies them. Data (.plum, .json) and fonts have none either.
+# engine, MIT-0 for the code people copy, the logo's own terms. template/ and widget-template/ have no
+# headers on purpose: their files become the project of whoever copies them. Data (.plum, .json) and fonts have none either.
 #   cmake -DROOT=<repository> -P tests/check_license_headers.cmake
 file(GLOB files RELATIVE ${ROOT} ${ROOT}/CMakeLists.txt ${ROOT}/flake.nix ${ROOT}/.githooks/*
   ${ROOT}/.github/workflows/*.yml)

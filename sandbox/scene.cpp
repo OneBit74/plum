@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT-0
 #include "scene.hpp"
 
+#include "my_widgets/rating.hpp"
 #include "plum/dev/asset_files.hpp"
 #include "plum/dev/dev_mode.hpp"
 #include "plum/dev/template_files.hpp"
@@ -43,6 +44,7 @@ Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& servi
     report("template file %s %s", reload.file.c_str(),
            reload.error.empty() ? "taken" : ("line " + std::to_string(reload.line) + ": " + reload.error).c_str());
   };
+  my_widgets::install(world);  // a library's widgets (widget-template/)
   for (const TemplateProblem& problem : defineTemplates(world, sandbox_templates())) {
     report("template file %s: %s", problem.file.c_str(), problem.message.c_str());
   }

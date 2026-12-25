@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/image_cache.hpp"
+#include "plum/assets/library_assets.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -225,7 +226,7 @@ class ImageCache final : public IImageCache {
   using State = detail::ImageVariant::State;
 
   [[nodiscard]] std::filesystem::path fileOf(const std::filesystem::path& path) const {
-    return (path.is_absolute() ? path : root_ / path).lexically_normal();
+    return detail::assetFile(root_, path);
   }
 
   // Which files `file` stands for, and the image's size where it takes a look at both.

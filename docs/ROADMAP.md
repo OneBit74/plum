@@ -212,12 +212,4 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    - `P2` Keeping a UI manageable: bundles, templates and template files (edited live in the page), variants and groups, behaviors, undo, saved settings, the Inspector, testing a UI.
    - `P2` Going further: animation, accessibility, shaders of your own, games and embedding, packaging.
 
-8. **Widgets of other people** (owner, 2026-12-25; after the launch): libraries of widgets that programs take as source (`FetchContent`, a flake input), not compiled, so that compiler and PLUM version are the program's. The trial `tests/package/rating` shows what works and what does not (notes, "Installed package"). No registry and no plugins loaded at run time. A step of the widget's own in the frame is not planned: the trial did without.
-   - `P2` Assets of a library: `plum_add_assets` is for one directory of one program. Those of the libraries it links should get into the program's (copied, packed for the web, installed), under a prefix of the library's (`acme-rating/star.png`).
-   - `P2` Notices of a library: `plum_package` should collect them from what the program links; now the project appends them to `PLUM_NOTICES`.
-   - `P2` `plum_widget_library(<target> ...)`: the above, the include directories and the check of PLUM's version in one CMake function.
-   - `P2` The conventions in the guide: one `install(world, config)` that can be called again, names with a prefix (`acme-rating/Rating`; no dots, they are paths), source instead of binaries.
-   - `P2` Testing a widget outside PLUM: the package has no renderer without a GPU (`tests/mocks.hpp` and `UiFixture` are not installed).
-   - `P2` A starter for libraries (`nix flake init -t ...#widgets`), made from the trial once the points above are done: the library, a gallery program, a test. Then a list of known libraries on the web site.
-
 Out of scope for now: font hinting (small text is fitted to the pixel rows instead, see the notes, "Text"); an asset pipeline.

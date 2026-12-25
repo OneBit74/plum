@@ -26,8 +26,9 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 10. [Drawing without the ECS](#drawing-without-the-ecs)
 11. [Materials: shaders of your own](#materials-shaders-of-your-own)
 12. [Assets: images and fonts](#assets-images-and-fonts)
-13. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
-14. [Pitfalls](#pitfalls)
+13. [Widgets in a library](#widgets-in-a-library)
+14. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
+15. [Pitfalls](#pitfalls)
 
 ## Conventions
 
@@ -310,19 +311,21 @@ with `add_subdirectory` or `FetchContent` links the same targets. A program that
 The test `package_consumer` (label `package`) checks this: it installs the build into a
 prefix inside it, then builds `tests/package` (the calculator, a small program that
 shapes text and registers the ECS components, and one that links only `Plum::ui_core`) against
-that prefix and runs the two small ones. `tests/package/rating` in it is a widget in a library of its own,
-with a template file and a behavior, added with `add_subdirectory` as source.
+that prefix and runs the two small ones. `tests/package/library` in it is a program
+that gets widgets, assets and notices from [libraries](#widgets-in-a-library); `widget-template/` is built and
+tested as a project of its own.
 `tools/web-package-test.sh` does the same for the web build (the programs run in node);
 CI runs both.
 
 `find_package(Plum)` also brings the CMake functions of this guide: `plum_add_templates`
 ([template files](#a-folder-of-template-files)), `plum_add_shaders`
-([materials](#materials-shaders-of-your-own)), `plum_program`, `plum_add_assets` and `plum_package`.
+([materials](#materials-shaders-of-your-own)), `plum_program`, `plum_add_assets`, `plum_package` and
+`plum_widget_library` ([widgets in a library](#widgets-in-a-library)).
 
 A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a nix `flake.nix`
 (PLUM as a flake input), CMake presets, a `main.cpp` (window, a counter's
 [behavior](#behaviors), F12 for the Inspector), a [template file](#template-files) for the
-counter's look and a font.
+counter's look and a font. For a library of widgets it is `widget-template/`.
 `nix flake init -t github:OneBit74/plum` copies it into a new project; its `README.md` explains
 the rest. The test `package_consumer` builds it against the installed package too, and
 `tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
@@ -387,12 +390,15 @@ plum_package(my_app
     code page, so `std::fopen` and paths made from `char` strings take UTF-8 names (Windows 10
     1903 and later), and asks for sharp windows on every monitor.
   - **On Linux** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
-- `plum_add_assets(<target> <directory> [FILES <file>...])` lets the program find its fonts
+- `plum_add_assets(<target> [<directory> [FILES <file>...]])` lets the program find its fonts
   and images on every platform: next to itself on Windows and for portable Linux programs,
   packed into the page's data on the web, in `<directory>` otherwise. The code uses
   `plum::programDirectory() / PLUM_APP_ASSETS_DIR` (see [Assets](#assets-images-and-fonts)).
-  `FILES` takes only some files; an image brings its `name@2x.png` along. The CMake variable `PLUM_APP_ASSETS_DIR` overrides the
-  place, as the template's `flake.nix` does for its installed copy.
+  `FILES` takes only some files; an image brings its `name@2x.png` along. The assets of
+  [widget libraries](#widgets-in-a-library) the program links come too, each library's in a directory
+  of its name; without `<directory>` only those. The CMake variable `PLUM_APP_ASSETS_DIR` overrides the
+  place, as the template's `flake.nix` does for its installed copy (not for a program without a
+  `<directory>` and `plum_package`: a test, which runs before anything is installed).
 - `plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">] [DEPENDS <package>...] [TITLE <text>] [CATEGORIES <category>...])`
   adds the install rules (`cmake --install`) and sets up `cpack`. Call it once per project.
   `NAME` defaults to the ID of `plum_program`; `DEPENDS` names Debian packages the
@@ -428,7 +434,7 @@ unpack it (without its top directory) into `~/.local`, with `~/.local/bin` in `P
 ### Licences: giving a program away
 
 PLUM is under the MPL-2.0: open and closed programs can use it, linked statically too, and
-your own files stay under your licence. The code in this guide, `template/`, `examples/` and
+your own files stay under your licence. The code in this guide, `template/`, `widget-template/`, `examples/` and
 `sandbox/` is under MIT-0, so copy it without a credit (not PLUM's logo, `logo/LICENSE.md`). When you give a program to others:
 
 - tell its users where to get the source of the PLUM version in it (a link is enough while it
@@ -442,7 +448,9 @@ your own files stay under your licence. The code in this guide, `template/`, `ex
   content where users find it, such as an "About" page;
 - include the licence of each font and picture you ship. An asset list names it beside the
   font: `plum_add_assets(my_app assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)`;
-- include the notices of libraries you add yourself. `list(APPEND PLUM_NOTICES <file>...)`
+- include the notices of libraries you add yourself. Those of
+  [widget libraries](#widgets-in-a-library) `plum_package` takes along
+  (`share/doc/<name>/<library>`). For others `list(APPEND PLUM_NOTICES <file>...)`
   before `plum_package` puts files beside PLUM's.
 
 `THIRD_PARTY.md` in PLUM's source tree lists everything for all systems and says what is where.
@@ -467,7 +475,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 | `windows` | the Windows cross build and its tests in Wine |
 | `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
 | `asan` | the tests with AddressSanitizer and UndefinedBehaviorSanitizer (preset `asan`) |
-| `template` | the project template, built with nix as a new project would |
+| `template` | the project templates (`template/`, `widget-template/`), built with nix as a new project would |
 
 Commands that open windows (GPU tests, `guide_images`) must not start at the same time as in
 another worktree: on macOS GLFW sometimes hangs then. `tools/with-window-lock.sh <command>`
@@ -642,6 +650,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_ecs` | The three above. |
 | `plum_app` | `Application`: the main loop. |
 | `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`), template files followed and saved while the application runs (`plum/dev/template_files.hpp`), and images and fonts followed (`plum/dev/asset_files.hpp`). Without `PLUM_DEV_TOOLS` only the headers, whose functions do nothing. |
+| `plum_testing` | `TestUi` and `TestRenderer`: a UI in a test, without a window or a GPU ([testing widgets](#testing-widgets)). Not in `Plum::plum`. |
 
 ### Only what a program needs
 
@@ -1693,6 +1702,7 @@ drawing, so `world.set<Theme>(...)` restyles everything at once.
 | `border` | `optional<ThemeColor>` | unset | Role for the `BorderVisual` color. |
 | `interactive` | `bool` | `false` | Box color by state (hover, press, drop, drag), derived from the `box` role like `InteractiveColors::fromBase` with the theme's `Accent`. |
 | `radius` | `optional<ThemeRadius>` | unset | Role for all four corners, instead of `BoxVisual::cornerRadii`; the border and gradient follow unless they have their own radii. Picking and the focus ring use it too. |
+| `image` | `optional<ThemeColor>` | unset | Role for the `ImageVisual`'s `tint`: a white icon gets the theme's color. |
 
 `cornerRadiiOf(entity)` gives the radii an entity's box is drawn with (theme role, else
 `BoxVisual::cornerRadii`).
@@ -1701,7 +1711,6 @@ Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
 `Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
 `Raised`, `Surface`, `Accent`, `Text`; slider: `Field`, `Accent`; resize handle: `Border`).
 Their color fields are `optional`: set one to override the theme for that part.
-| `image` | `optional<ThemeColor>` | unset | Role for the `ImageVisual`'s `tint`: a white icon gets the theme's color. |
 
 <!-- guide-example: light-theme -->
 ```cpp
@@ -2071,6 +2080,8 @@ it opened (see [`Modal`](#modal)).
 |---|---|---|
 | `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. Removed while the entity has the focus, the focus goes. |
 | `OutOfTabOrder` | tag | On a `Focusable`: clicks and `requestFocus` focus it, Tab and Shift+Tab pass over it (HTML's `tabindex="-1"`). Radio groups and tab bars use it to be one Tab stop. |
+| `Adjustable{horizontal, vertical}` | data | On an `Interactive`, `Focusable` control whose value keys change, as a slider's (`{true, false}` by default). Enter and Space are no click on it, and containers around it do not scroll by its keys: the arrows along the axes named, PageUp, PageDown, Home, End. Its own `KeyInput` handler changes the value. |
+| `FocusesParent` | tag | On a part that takes the pointer itself (a slider's knob, a star of a rating): a press on it focuses the entity it is in. |
 | `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
 | `NoFocusRing` | tag | No focus ring while it has focus (a popup menu that shows its own highlight). |
@@ -2079,10 +2090,12 @@ it opened (see [`Modal`](#modal)).
 | `FocusRing` | written by `FocusManager` | On the focus ring entity (see below). |
 
 A focused `Interactive` entity without `AcceptsText` or `Adjustable` is clicked by Enter or Space (a
-| `Adjustable{horizontal, vertical}` | data | On an `Interactive`, `Focusable` control whose value keys change, as a slider's (`{true, false}` by default). Enter and Space are no click on it, and containers around it do not scroll by its keys: the arrows along the axes named, PageUp, PageDown, Home, End. Its own `KeyInput` handler changes the value. |
-| `FocusesParent` | tag | On a part that takes the pointer itself (a slider's knob, a star of a rating): a press on it focuses the entity it is in. |
 `Click` event), unless a `KeyInput` observer already handled the key. Clicking anything
 that is not focusable clears focus. `FocusManager::focus(entity)` sets focus from code.
+
+`localArrow(control, key)` says what an arrow key means to a control as it is drawn, turned or
+not: a `LocalArrow{axis, sign}` (axis 0: its x, 1: its y; sign 1: up along it, -1: down), or nothing
+if the key is no arrow. On a slider turned upright, Up and Down move the knob.
 
 **The focus ring is an entity** (`focus.ring()`): the `FocusManager` keeps it as a child of
 the focused entity, a `BorderVisual` just outside its rect (or box or image), so it moves,
@@ -2092,10 +2105,6 @@ is rounded too (the entity's radius plus its distance).
 #### `FocusRingStyle`
 
 **world singleton** · `ecs/focus.hpp`
-`localArrow(control, key)` says what an arrow key means to a control as it is drawn, turned or
-not: a `LocalArrow{axis, sign}` (axis 0: its x, 1: its y; sign 1: up along it, -1: down), or nothing
-if the key is no arrow. On a slider turned upright, Up and Down move the knob.
-
 
 The focus ring's look; defaults apply when it is not set.
 
@@ -3230,7 +3239,7 @@ program built before a change shows it.
 |---|---|
 | `watchTemplates(world, folder, TemplateWatchConfig{interval, reloaded})` | Follows the folder's files. `reloaded` is called on the UI thread with a `TemplateReload{file, line, error, replacedChanges}` for each changed file; without it a line goes to stderr. |
 | `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons, commentsLeft}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`), a [group's version](#template-groups-other-versions-for-a-theme) in the folder of the regular template (`gallery_card.medieval.plum`). File names mean nothing to the engine. |
-| `hasUnsavedChanges(template)` | Whether the template differs from its file (or has none yet). |
+| `hasUnsavedChanges(template)` | Whether the template differs from its file (or has none yet). `false` for one from a folder that is not watched, such as a [library's](#widgets-in-a-library); `saveTemplate` does not write it either. |
 
 - A file with an error leaves its template as it was, and is tried again when any file
   changes. A new file makes a template; a deleted one leaves its template.
@@ -3639,14 +3648,6 @@ widget (a "×" button that should be read as "Close").
 | `description` | `std::string` | `""` | Empty: the entity's `Tooltip` text, if any. |
 | `hidden` | `bool` | `false` | Leaves the entity and its subtree out (decoration). |
 | `live` | `AccessLive` | `Off` | `Polite` or `Assertive`: its text is read out when it changes. An entity without a role becomes a group. Set it with the first text, before the change that is to be heard. |
-
-`buildAccessTree(root, contentScale, focused)` returns the tree as it would be sent and
-`describeAccessNode(node)` one line per node (`CheckBox "Sound" checked`), for debug views
-and tests; the sandbox's Gallery has a "Screen reader" page that shows the focused node, a text
-field's caret as readers are told it, and a list that scrolls as a reader asks.
-
-### Widgets
-
 | `value` | `std::string` | `""` | The value as text, where a number does not say it ("Medium"). |
 | `checked` | `optional<bool>` | unset | With the roles `CheckBox`, `Switch`, `RadioButton`. |
 | `number`, `minimum`, `maximum`, `step` | `optional<double>` | unset | With the roles `Slider`, `SpinButton`, `ProgressIndicator`. |
@@ -3655,6 +3656,14 @@ The last ones are for a control of your own; `bindWith<Accessible>` keeps them c
 is [`Adjustable`](#tags) too and has a `number`, readers offer to change it: the control gets
 `AdjustRequested{steps, value}`, and its handler sets the value as if the user had
 (`widget-template/src/rating.cpp` is an example).
+
+`buildAccessTree(root, contentScale, focused)` returns the tree as it would be sent and
+`describeAccessNode(node)` one line per node (`CheckBox "Sound" checked`), for debug views
+and tests; the sandbox's Gallery has a "Screen reader" page that shows the focused node, a text
+field's caret as readers are told it, and a list that scrolls as a reader asks.
+
+### Widgets
+
 `ecs/widgets.hpp`. Sample widgets built from the components above.
 `registerWidgetComponents(world)` once, `updateWidgets(world, renderer)` every frame after
 layout (`UiSystem` does both): it sets new widgets up (their parts, components and observers), places their parts
@@ -4615,6 +4624,7 @@ itself; capture only the other entities the callback changes.
 | `Snapped{dragged, handle}` | `PointerInteraction` | On the `SnapPoint` an item was released on (before `Drop` and `DragEnd`); the item now has `(SnappedTo, point)`. |
 | `Unsnapped{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag takes its snapped item away. |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
+| `AdjustRequested{steps, value}` | accessibility | A screen reader wants another value of an `Adjustable` control with an `Accessible::number`: `steps` up (1) or down (-1), or `value`, which may be outside the control's range. Does not bubble. |
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.place`, `.action`, `.modifiers` ([keys and keyboard layouts](#keys-and-keyboard-layouts)). |
 | `GamepadInput{event, handled}` | `FocusManager` | A gamepad's button went down or up, or one came or went ([gamepads](#gamepads)); bubbles like `KeyInput`. Handled: it neither moves the focus nor presses anything. |
@@ -4623,7 +4633,6 @@ itself; capture only the other entities the callback changes.
 | `TextChanged` | text field | After every edit. |
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
-| `AdjustRequested{steps, value}` | accessibility | A screen reader wants another value of an `Adjustable` control with an `Accessible::number`: `steps` up (1) or down (-1), or `value`, which may be outside the control's range. Does not bubble. |
 | `SelectionChanged{index}` | `Dropdown`, `RadioGroup` | The user chose another option. |
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing), or changed which are chosen (`TreeView::selection`). |
 | `TreeToggled{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
@@ -5984,6 +5993,10 @@ plum_add_shaders(my_app shaders)  # every shaders/**/*.sc
 plum::registerMaterials(world, renderer, my_app_shaders());  // once, after the UiSystem is made
 ```
 
+Materials of one program share their names. Another shader under a name that is taken replaces the first, with a
+warning; registering the same one again is fine. A library puts its name before its own
+(`plum_add_shaders` names them by directory: `shaders/my-widgets/glow.sc`).
+
 A material is called as its file: `fade`, or `effects/glow` for `shaders/effects/glow.sc`. Files
 named `.glsl` (or `.sh`, as bgfx's own) in the directory are for code shared with `#include`. The build compiles each shader
 for the graphics APIs of the platform (Vulkan and OpenGL on Linux and Windows, Metal on macOS,
@@ -5992,10 +6005,6 @@ and puts it into the program. A shader that does not compile fails the
 build with its name and the compiler's message. It takes bgfx's `shaderc`, which PLUM's native
 package brings; for the web, Windows and portable Linux set `PLUM_SHADERC` (environment or CMake
 variable) to a native one of the same bgfx version, as PLUM's `nix develop` shells do.
-Materials of one program share their names. Another shader under a name that is taken replaces the first, with a
-warning; registering the same one again is fine. A library puts its name before its own
-(`plum_add_shaders` names them by directory: `shaders/my-widgets/glow.sc`).
-
 
 A Windows program can also run on Direct3D 11 (see [Windows](#windows-cross-compiled)), whose
 shaders need Microsoft's compiler. Set `PLUM_SHADERC_D3D` as well, to a `shaderc` that has it;
@@ -6127,6 +6136,7 @@ all windows and in the Inspector.
   image's own size follows it; one you chose stays (one you chose that equals the image's own
   cannot be told apart and follows). `slices` stay as they are. A `name@2x.png` that appears,
   or changes, is used where it was used before.
+- The files of [widget libraries](#widgets-in-a-library) are followed as well, in the library's own folder.
 - **Fonts** keep their fallbacks, and fonts that have the changed one as a fallback follow
   (fallbacks set with `FontHandle::setFallbacks`). `FontHandle::id()` and `ImageHandle::id()`
   change with the file: ask the handle in each frame, as the ECS does, rather than keep an id.
@@ -6138,6 +6148,96 @@ all windows and in the Inspector.
 - Without the ECS, and for files outside the folder: `IImageCache::reload(path)` and
   `IFontCache::reload(path)` read one file again. They return whether it was in use and throw
   when it cannot be read.
+
+## Widgets in a library
+
+Widgets that several programs use, or that you want to give to others, go into a library of their
+own. `widget-template/` is one to start from, with a widget, a gallery to try it in and a test:
+
+```sh
+nix flake init -t github:OneBit74/plum#widgets
+```
+
+A program takes such a library **as source** and compiles it itself: with `FetchContent`, a git submodule or
+a flake input. It then always has the program's compiler, options and PLUM; compiled libraries of C++ do not
+fit another compiler or another PLUM. Its README shows how a program adds it. Known libraries are
+listed in [WIDGETS.md](WIDGETS.md).
+
+### plum_widget_library
+
+```cmake
+if(NOT TARGET Plum::ecs)  # there already when a program that has PLUM adds this library
+  find_package(Plum 0.2 REQUIRED)
+endif()
+add_library(my_widgets STATIC src/rating.cpp)
+plum_widget_library(my_widgets NAME my-widgets ALIAS My::widgets PLUM 0.2 ASSETS assets)
+plum_add_templates(my_widgets templates INCLUDES include/my_widgets/rating.hpp)
+```
+
+`plum_widget_library(<target> [NAME <name>] [ALIAS <Namespace::name>] [PLUM <version>] [ASSETS <directory>] [NOTICES <file>...])`
+links `Plum::ecs` and passes on the directory `include/`, if there is one.
+
+- `NAME`: what sets the library apart from others, in small letters, digits and `-`. Default: the target's name with
+  `-` for `_`. A program cannot link two libraries of one name.
+- `ALIAS`: what programs link.
+- `PLUM`: the version the library is written for. With a PLUM that does not fit (until 1.0: another minor
+  version, or an older patch) CMake stops and says so.
+- `ASSETS`: images and fonts. `star.png` in it is `my-widgets/star.png` for the code, in every program that
+  calls `plum_add_assets`, on every platform, and installed by `plum_package`. A program replaces one by
+  having a file of that path in its own assets. A program that links the library without calling
+  `plum_add_assets` gets a warning from CMake.
+- `NOTICES`: licence texts that programs have to pass on; `plum_package` installs them. Default: `LICENSE` beside the
+  `CMakeLists.txt`.
+
+A library can link other widget libraries; the program gets the assets and notices of all of them. Add a library
+before the program that links it (`add_subdirectory`, `FetchContent`); CMake stops if it comes after. In development
+builds on macOS and Linux the files are read where the library has them (`libraryAssets()`,
+`plum/assets/library_assets.hpp`), and [followed](#changing-images-and-fonts-while-the-application-runs) when they change.
+
+### Conventions
+
+What a program expects of a library, and what keeps two of them out of each other's way:
+
+- **One function `install(world)`** (with a config struct, if there is something to choose) makes everything known:
+  `reflect` for the components, [behaviors](#behaviors), [templates](#a-folder-of-template-files), materials. A program
+  calls it after making the `UiSystem`. It can be called again without effect, since two parts of a
+  program may both need the library: a tag on the world remembers it.
+- **Names begin with the library's:** templates (`my-widgets/Rating`), behaviors, materials, assets. The world has one
+  list of each. No dots in template names: flecs takes them for paths. Components need nothing, they have
+  their C++ namespace.
+- **State and events as the engine's widgets have them:** a component with what the program sets, an event
+  (`ValueChanged`) for what the user changed and only for that, and `bind` works by itself.
+- **Colors and radii from the [theme](#theming)** (`Themed`, `surface()`), so that the widget fits into every program.
+- **Keys and screen readers:** `Focusable`, [`Adjustable`](#tags) with `localArrow` for a value, `FocusesParent` on parts
+  that are clicked, [`Accessible`](#accessible) with role, name and number.
+- **Only public headers:** nothing in a namespace `detail` ([what stays compatible](#what-stays-compatible)).
+
+### Testing widgets
+
+`plum/testing/test_ui.hpp` (`Plum::testing`, not part of `Plum::plum`) drives a UI as a user does, without a window or a
+GPU, in any test framework or none. It is for programs' tests as well:
+
+```cpp
+plum::testing::TestUi test{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR}};
+my_widgets::install(test.world());
+const flecs::entity rating = my_widgets::makeRating(test.root(), {.value = 2});
+test.frame();
+test.press(plum::Key::Tab);
+test.press(plum::Key::Right);
+assert(rating.get<my_widgets::Rating>().value == 3);
+assert(test.accessNode(rating)->number == 3.0);
+```
+
+- `frame(count)` updates and draws; each frame is a sixtieth of a second later than the last, by a clock of the test's
+  own. The functions below make the frames they need.
+- `click(entity)` or `click(point)`, `movePointer`, `pointerDown`, `pointerUp`; `press(key, modifiers)`, `type(text)`;
+  `request(entity, AccessAction, number)` asks as a screen reader does. `center(entity)` is where `click` goes, turned
+  and scaled as the entity is drawn.
+- `accessNode(entity)` is what screen readers are told, `focused()` what has the focus, `ui()` the `UiSystem`.
+- `renderer()` has what the last frame drew (`boxes`, `texts`, `images`, `materials`): a `TestRenderer`, an `IRenderer`
+  that can be used alone too. There are no pixels: how a widget looks is for the eyes, in the gallery.
+- `TestUiConfig{size, assets, font}`: without `assets` images and fonts are not loaded, and without a `font` text has
+  no size. The test's `CMakeLists.txt` calls `plum_add_assets(<test>)`, which brings the libraries' assets.
 
 ## Dev mode and the Inspector
 

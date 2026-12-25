@@ -146,10 +146,9 @@ set(build_type)
 if(CONFIG)
   set(build_type "-DCMAKE_BUILD_TYPE=${CONFIG}")
 endif()
+set(configure_args -G "${GENERATOR}" "-DCMAKE_PREFIX_PATH=${prefix_path}" ${build_type} ${toolchain_args} ${dependency_args})
 run("configuring the consumer project" ${CMAKE_COMMAND}
-  -S "${PLUM_SOURCE_DIR}/tests/package" -B "${consumer}" -G "${GENERATOR}"
-  "-DCMAKE_PREFIX_PATH=${prefix_path}"
-  "-DPLUM_SOURCE_DIR=${PLUM_SOURCE_DIR}" ${build_type} ${toolchain_args} ${dependency_args})
+  -S "${PLUM_SOURCE_DIR}/tests/package" -B "${consumer}" "-DPLUM_SOURCE_DIR=${PLUM_SOURCE_DIR}" ${configure_args})
 run("building the consumer project" ${CMAKE_COMMAND} --build "${consumer}" ${config_args})
 
 find_file(check NAMES package_check package_check.js package_check.exe PATHS "${consumer}" "${consumer}/${CONFIG}"
@@ -160,9 +159,43 @@ find_file(core_check NAMES core_check core_check.js core_check.exe PATHS "${cons
           NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 run("core_check" ${RUNNER} "${core_check}")
 
+# The template for widget libraries (widget-template/) as a project of its own: gallery and test.
+set(widgets "${WORK_DIR}/widgets")
+file(REMOVE_RECURSE "${widgets}")
+run("configuring widget-template" ${CMAKE_COMMAND} -S "${PLUM_SOURCE_DIR}/widget-template" -B "${widgets}" ${configure_args})
+run("building widget-template" ${CMAKE_COMMAND} --build "${widgets}" ${config_args})
+if(RUNNER)
+  find_file(rating_test NAMES rating_test rating_test.js rating_test.exe PATHS "${widgets}" "${widgets}/${CONFIG}"
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  get_filename_component(rating_test_directory "${rating_test}" DIRECTORY)
+  run("the test of widget-template" ${RUNNER} "${rating_test}" WORKING_DIRECTORY "${rating_test_directory}")
+else()
+  run("the test of widget-template" ${CMAKE_CTEST_COMMAND} --test-dir "${widgets}" --output-on-failure --no-tests=error -C "${CONFIG}")
+endif()
+
+find_file(library_check NAMES library_check library_check.js library_check.exe PATHS "${consumer}/library" "${consumer}/library/${CONFIG}"
+          NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+get_filename_component(library_check_directory "${library_check}" DIRECTORY)
+execute_process(COMMAND ${RUNNER} "${library_check}" WORKING_DIRECTORY "${library_check_directory}" RESULT_VARIABLE result)
+if(NOT result EQUAL 0)
+  message(FATAL_ERROR "library_check failed (${result})")
+endif()
+
 # A program made with the package (template/, plum_package) passes the notices on, only its own.
 run("installing the consumer project" ${CMAKE_COMMAND} --install "${consumer}" --prefix "${WORK_DIR}/program" ${config_args})
 check_notices("${WORK_DIR}/program/share/doc/my-app/plum" OFF)
 if(EXISTS "${WORK_DIR}/program/share/doc/my-app/plum/licenses/bimg-encode.txt")
   message(FATAL_ERROR "the program has the notice of a library only PLUM's package carries")
+endif()
+# What the libraries it links bring: directly, and one through the other.
+file(GLOB_RECURSE installed "${WORK_DIR}/program/*")
+foreach(file my-widgets/star.png my-widgets/star@2x.png test-notes/icons/note.png fonts/Inter-Regular.ttf)
+  set(found "${installed}")
+  list(FILTER found INCLUDE REGEX "/assets/${file}$")
+  if(NOT found AND NOT EXISTS "${consumer}/library/library_check.data")  # the web: packed into one file
+    message(FATAL_ERROR "library_check was installed without its asset ${file}")
+  endif()
+endforeach()
+if(NOT EXISTS "${WORK_DIR}/program/share/doc/library-check/test-notes/COPYING")
+  message(FATAL_ERROR "library_check was installed without the notice of a library it links")
 endif()

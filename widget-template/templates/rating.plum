@@ -1,0 +1,12 @@
+// PLUM template 1
+// How a rating looks. Its stars are made by the behavior "my-widgets/rating" (src/rating.cpp),
+// as many as Rating::max says.
+node("my-widgets/Rating",
+  my_widgets::Rating{},
+  Behaviors{.names = {"my-widgets/rating"}},
+  LayoutContainer{.direction = LayoutDirection::Row, .padding = {4, 4, 4, 4}},
+  LayoutItem{.width = SizeRule::fit(), .height = SizeRule::fit()},
+  Interactive{},
+  Focusable{},
+  Adjustable{},
+  Accessible{.role = AccessRole::Slider, .name = "Rating"})

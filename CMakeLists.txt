@@ -51,6 +51,8 @@ endif()
 # (plum_package in sandbox/CMakeLists.txt).
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME plum-sdk)
 
+set_property(GLOBAL PROPERTY PLUM_VERSION "${PROJECT_VERSION}")  # for plum_widget_library()
+
 include(PlumNixCache)
 include(PlumTargets)
 include(PlumTemplates)
@@ -81,6 +83,11 @@ enable_testing()
 
 add_subdirectory(plum)
 add_subdirectory(docs/examples)
+
+if(PLUM_BUILD_SANDBOX OR PLUM_BUILD_TESTS)
+  add_subdirectory(widget-template)  # its library: the sandbox shows it, the tests drive it
+  plum_target_defaults(my_widgets)
+endif()
 
 if(PLUM_BUILD_SANDBOX)
   add_subdirectory(sandbox)

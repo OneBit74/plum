@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Builds the project template (template/) as someone who just copied it would, but against
-# this PLUM: in a copy outside the repository, its dev shell with the debug preset (PLUM
-# with dev tools) and then its nix package (PLUM without). Needs nix; nothing is started.
+# Builds the project templates (template/, widget-template/) as someone who just copied them
+# would, but against this PLUM: in a copy outside the repository, the dev shell with the debug
+# preset (PLUM with dev tools) and then the nix package or check (PLUM without). Needs nix; nothing is started.
 #
 #   tools/starter-test.sh
 set -euo pipefail
@@ -34,4 +34,16 @@ if grep -aqr "$inspector" result/bin; then
   echo "starter: the package was built with dev tools" >&2
   exit 1
 fi
+
+# The template for widget libraries: the gallery and the test in its dev shell, `nix flake check`.
+cd "$plum"
+widgets="$(mktemp -d)"
+trap 'rm -rf "$project" "$widgets"' EXIT
+cp -R "$plum/widget-template/." "$widgets"
+chmod -R u+w "$widgets"
+cd "$widgets"
+rm -rf build
+git init -q && git add -A
+nix develop "${override[@]}" --command bash -c 'cmake --preset debug && cmake --build --preset debug && ctest --test-dir build/debug --output-on-failure --no-tests=error'
+nix flake check -L "${override[@]}"
 echo "starter: ok"

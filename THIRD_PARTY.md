@@ -87,7 +87,7 @@ FreeType's licence asks for a credit in the program's documentation:
 
 | What | Licence | Text |
 |---|---|---|
-| Inter (`assets/fonts`, `template/assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE.txt` |
+| Inter (`assets/fonts`, `template/assets/fonts`, `widget-template/gallery/assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE.txt` |
 | JetBrains Mono NL (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-JetBrainsMono.txt` |
 | Noto Sans Hebrew, Arabic and CJK, cut down (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-Noto.txt` |
 

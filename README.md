@@ -96,6 +96,9 @@ cmake --preset debug && cmake --build --preset debug
 compiled from its [binary cache](template/README.md#plums-binary-cache). Without that, Nix compiles it. For ways without Nix, see
 the [template's README](template/README.md).
 
+To write widgets that other programs can use, start from [`widget-template/`](widget-template/README.md)
+(`nix flake init -t github:OneBit74/plum#widgets`). Libraries by others: [docs/WIDGETS.md](docs/WIDGETS.md).
+
 To look around first, run the demo with every feature: `nix run github:OneBit74/plum`. Without
 the binary cache this first builds PLUM, which takes a while.
 
@@ -112,7 +115,7 @@ give a program away, tell its users where to get the source of the PLUM files in
 publish the changes you made to those files under the MPL. Your own files stay yours.
 
 Code meant to be copied is under [MIT-0](licenses/MIT-0.txt) instead, which asks for nothing,
-not even a credit: `template/`, `examples/`, `sandbox/`, `tutorial/`, `docs/examples/` and the code shown
+not even a credit: `template/`, `widget-template/`, `examples/`, `sandbox/`, `tutorial/`, `docs/examples/` and the code shown
 in the guide (`docs/GUIDE.md`).
 
 PLUM's logo (`logo/`) is reserved. Show it to refer to PLUM, but do not use it for your own work:

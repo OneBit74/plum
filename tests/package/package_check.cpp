@@ -15,14 +15,12 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/template_folder.hpp"
 #include "plum/ecs/templates.hpp"
-#include "plum/ecs/ui.hpp"
 #include "plum/render/material.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
 
-#include "acme/rating/rating.hpp"
 #include "package_check_templates.hpp"
 #include "price.hpp"
 #ifdef PACKAGE_CHECK_SHADERS
@@ -72,16 +70,6 @@ int main(int argc, char** argv) {
     ok &= check(tag.is_valid() && tag.has<package_check::Price>() && tag.get<package_check::Price>().cents == 250 &&
                     plum::part(tag, "name").is_valid(),
                 "an instance of a template file");
-
-    // A widget library built against the package, with a template and a behavior of its own.
-    flecs::world widgets;
-    const plum::UiSystem ui(widgets);
-    ok &= check(acme::rating::install(widgets).empty(), "installing a widget library");
-    const flecs::entity rating = acme::rating::makeRating(widgets.entity(), {.value = 2, .max = 3});
-    plum::updateBindings(widgets);
-    int stars = 0;
-    rating.children([&](flecs::entity child) { stars += child.has<plum::ImageVisual>() ? 1 : 0; });  // handlers are children too
-    ok &= check(stars == 3 && rating.get<acme::rating::Rating>().value == 2, "a widget of a library");
 
 #ifdef PACKAGE_CHECK_SHADERS
     // A shader compiled with the package's CMake function: for the graphics API of the platform.

@@ -19,5 +19,7 @@ The first public version.
 - **Games:** gamepads, embedding into a bgfx renderer, UI in a texture, shaders of your own. The last
   three are experimental.
 - **Systems:** macOS (Apple Silicon), Linux, Windows (x86_64) and the browser.
+- **Widget libraries:** `plum_widget_library`, a template to start from (`nix flake init -t ...#widgets`),
+  and `Plum::testing`, which drives a UI in tests without a window or a GPU.
 - **An Inspector** for development builds.
 - **A tutorial** of twelve lessons, and a guide.

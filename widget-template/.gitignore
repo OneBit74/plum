@@ -1,0 +1,4 @@
+/build/
+/result
+/.nix-profiles/
+/compile_commands.json

@@ -82,11 +82,11 @@ void watchTemplates(const flecs::world& world, const TemplateFolder& folder, Tem
 /// ones, whatever a group shows. Only the parts of the text that changed are replaced: comments
 /// and formatting stay. The result is read again before it is written; where the changes
 /// cannot be placed in the text, the file is written anew. It refuses when something would be
-/// lost (see SaveOptions). Outside event handlers.
+/// lost (see SaveOptions), and a template from a folder that is not watched. Outside event handlers.
 TemplateSave saveTemplate(flecs::entity templ, const SaveOptions& options = {});
 
 /// Whether `templ` was changed since its file was read or saved, or has no file yet. False
-/// while no folder is watched.
+/// while no folder is watched, and for a template from a folder that is not (a library's).
 [[nodiscard]] bool hasUnsavedChanges(flecs::entity templ);
 
 #else

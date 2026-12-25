@@ -417,6 +417,13 @@ std::shared_ptr<Folder> folderOf(const std::vector<std::shared_ptr<Folder>>& fol
   const auto found = std::ranges::find_if(folders, [&](const auto& f) { return f->holds(templ); });
   return found != folders.end() ? *found : nullptr;
 }
+// The folder `templ` has its file in when that is none of `folders`: a library's, which the
+// program did not ask to follow. Its templates are not written into another.
+const std::string* elsewhere(const std::vector<std::shared_ptr<Folder>>& folders, flecs::entity templ) {
+  const TemplateSource* source = templ.try_get<TemplateSource>();
+  const bool watched = source == nullptr || std::ranges::any_of(folders, [&](const auto& f) { return f->directory() == source->directory; });
+  return watched ? nullptr : &source->directory;
+}
 
 }  // namespace
 
@@ -446,6 +453,9 @@ TemplateSave saveTemplate(flecs::entity templ, const SaveOptions& options) {
   if (const std::shared_ptr<Folder> own = folderOf(folders, templ)) {
     return own->save(templ, options.force);
   }
+  if (const std::string* directory = elsewhere(folders, templ)) {
+    return {.status = SaveStatus::Failed, .file = {}, .reasons = {"its folder is not watched: " + *directory}};
+  }
   // A new file: a group's version beside the regular template's.
   const std::shared_ptr<Folder> regulars =
       groupsOfTemplate(templ).empty() ? nullptr : folderOf(folders, findTemplate(templ.world(), templ.name().c_str()));
@@ -458,7 +468,7 @@ bool hasUnsavedChanges(flecs::entity templ) {
     return false;
   }
   const std::shared_ptr<Folder> own = folderOf(folders, templ);
-  return own == nullptr || own->unsaved(templ);
+  return own != nullptr ? own->unsaved(templ) : elsewhere(folders, templ) == nullptr;
 }
 
 }  // namespace plum::dev

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "plum/assets/library_assets.hpp"
 #include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -43,30 +44,37 @@ class Assets : public std::enable_shared_from_this<Assets> {
   // `root` is where the caches look.
   void follow(const fs::path& root, AssetWatchConfig config) {
     config_ = std::move(config);
-    watcher_.reset();
-    root_ = root;
-    watcher_ = std::make_unique<FileWatcher>(
-        root, isLoadable, FileWatcher::look(root, isLoadable), config_.interval,
-        [weak = weak_from_this(), poster = uiPoster(flecs::world{world_})](const FileWatcher::Seen& seen) {
-          std::vector<std::string> files = seen.changed;
-          files.insert(files.end(), seen.gone.begin(), seen.gone.end());
-          poster.post([weak, files = std::move(files)] {
-            if (const std::shared_ptr<Assets> assets = weak.lock()) {
-              assets->take(files);
-            }
-          });
-          return std::vector<std::string>{};
-        });
+    watchers_.clear();
+    followOne(root, "");
+    for (const LibraryAssets& library : libraryAssets()) {
+      followOne(library.directory, library.name + "/");
+    }
   }
 
  private:
+  // The files below `directory`, which the program calls `prefix` and their path in it.
+  void followOne(const fs::path& directory, const std::string& prefix) {
+    watchers_.push_back(std::make_unique<FileWatcher>(
+        directory, isLoadable, FileWatcher::look(directory, isLoadable), config_.interval,
+        [weak = weak_from_this(), poster = uiPoster(flecs::world{world_}), directory, prefix](const FileWatcher::Seen& seen) {
+          std::vector<std::string> files = seen.changed;
+          files.insert(files.end(), seen.gone.begin(), seen.gone.end());
+          poster.post([weak, directory, prefix, files = std::move(files)] {
+            if (const std::shared_ptr<Assets> assets = weak.lock()) {
+              assets->take(directory, prefix, files);
+            }
+          });
+          return std::vector<std::string>{};
+        }));
+  }
+
   // An entity whose image has the size of its file.
   struct Sized {
     flecs::entity entity;
     glm::vec2 size;
   };
 
-  void take(const std::vector<std::string>& files) {
+  void take(const fs::path& directory, const std::string& prefix, const std::vector<std::string>& files) {
     PLUM_ZONE_SCOPED;
     flecs::world world{world_};
     std::vector<Sized> sized;
@@ -77,17 +85,17 @@ class Assets : public std::enable_shared_from_this<Assets> {
     });
     std::vector<AssetReload> reports;
     for (const std::string& file : files) {
-      const fs::path path = root_ / pathOfName(file);
+      const fs::path path = directory / pathOfName(file);
       try {
         IImageCache* const images = imageCache(world);
         IFontCache* const fonts = fontCache(world);
         const bool used = assetKind(path) == AssetKind::Font ? fonts != nullptr && fonts->reload(path)
                                                              : images != nullptr && images->reload(path);
         if (used) {
-          reports.push_back({.file = file, .error = {}});
+          reports.push_back({.file = prefix + file, .error = {}});
         }
       } catch (const std::exception& error) {
-        reports.push_back({.file = file, .error = error.what()});
+        reports.push_back({.file = prefix + file, .error = error.what()});
       }
     }
     for (const Sized& image : sized) {
@@ -113,9 +121,8 @@ class Assets : public std::enable_shared_from_this<Assets> {
   }
 
   ecs_world_t* world_;  // not a flecs::world, which would keep it alive
-  fs::path root_;
   AssetWatchConfig config_;
-  std::unique_ptr<FileWatcher> watcher_;  // last: its thread ends first
+  std::vector<std::unique_ptr<FileWatcher>> watchers_;  // last: their threads end first
 };
 
 // World singleton; the watcher goes, and its thread ends, with the world.
