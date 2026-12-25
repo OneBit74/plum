@@ -830,7 +830,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: keys window closed$/, 'the window closed');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
-    await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
+    // Beside its close button, where that is now: the Inspector's steps widened the panel for a
+    // moment, which moved it, by more or less with how far a turn of the wheel zooms here.
+    const { result } = await send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+      const at = document.querySelector('[aria-description="Hide the panel"]').getBoundingClientRect();
+      return [at.left - 30, at.top + at.height / 2];
+    })()` });
+    const [x, y] = result.result.value;
+    await drag([x, y], [x - 300, y - 150]);
     const from = await expectLine(/sandbox: panel from (\S+) (\S+)/, 'drag start');
     const to = await expectLine(/sandbox: panel at (\S+) (\S+)/, 'drag end');
     const dx = to[1] - from[1];
