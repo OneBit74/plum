@@ -44,7 +44,8 @@ It says the same as `makeTemplates` did:
 - `node` is an entity. Its name is a `Part`, that of the outermost one the name of the template.
 - In a node are its components, as in C++, and then its children.
 - A button is written out here: what `makeButton` does for you in C++ is several components and a
-  label. `link` tells the button which entity is its label.
+  label. `link` tells the button which entity is its label, and `WidgetPart` marks that label as a piece
+  of the button, so that the Inspector does not list it on its own.
 
 The second file is `add_bar.plum`:
 
@@ -159,8 +160,8 @@ Next, [Animation](19-animation.md): the rows come and go too suddenly.
 <summary>The button on the left</summary>
 
 Move the whole `node("remove", ...)` above `node("box", ...)`, and mind the commas. Then remove
-`.pushToEnd = true`, which would push the checkbox away. The code still finds both parts by name and does
-not care about their order.
+`.pushToEnd = true`, which would push the button to the right again, and the checkbox with it.
+The code still finds both parts by name and does not care about their order.
 
 </details>
 
