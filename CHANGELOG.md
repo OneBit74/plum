@@ -20,4 +20,5 @@ The first public version.
   three are experimental.
 - **Systems:** macOS (Apple Silicon), Linux, Windows (x86_64) and the browser.
 - **An Inspector** for development builds.
-- **A tutorial** of twelve lessons, and a guide.
+- **Testing:** `plum::UiTest` uses a UI as a person would, without a window.
+- **A tutorial** of 22 lessons, and a guide.

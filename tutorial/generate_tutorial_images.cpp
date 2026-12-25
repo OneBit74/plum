@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT-0
 // Fills in the lessons (lessons/*.md): between their markers (see markdown.hpp) goes the code from
-// lessons/*.cpp and examples/todo and, for GitHub, a picture of what it makes (lessons/images/<name>.png). Needs a
+// lessons/*.cpp, examples/todo and examples/tasks and, for GitHub, a picture of what it makes (lessons/images/<name>.png). Needs a
 // GPU; run it by hand after changing an example or how things look:
 //
 //   ./build/debug/tutorial/tutorial_images
@@ -62,10 +62,14 @@ std::string filledIn(std::string_view lesson, const std::map<std::string, std::s
 int main() try {
   const std::filesystem::path directory = PLUM_LESSONS_DIR;
   std::map<std::string, std::string> code;
-  for (const std::filesystem::path& folder : {directory, std::filesystem::path{PLUM_TODO_DIR}}) {
+  for (const std::filesystem::path& folder : {directory, std::filesystem::path{PLUM_TODO_DIR}, std::filesystem::path{PLUM_TASKS_DIR}, std::filesystem::path{PLUM_TASKS_DIR} / "templates"}) {
     for (const auto& file : std::filesystem::directory_iterator(folder)) {
       if (file.path().extension() == ".cpp" || file.path().extension() == ".hpp") {
         code.merge(guide::extractSnippets(guide::readFile(file.path())));
+      } else if (file.path().extension() == ".plum") {  // whole
+        std::string text = guide::readFile(file.path());
+        text.pop_back();
+        code[file.path().stem().string()] = std::move(text);
       }
     }
   }

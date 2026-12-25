@@ -7,10 +7,22 @@ add_library(tutorial_scene STATIC
   lessons/04_boxes_text_colors.cpp lessons/05_layout.cpp lessons/06_clicks_and_events.cpp
   lessons/07_state_and_bindings.cpp lessons/08_text_fields_and_keyboard.cpp
   lessons/09_lists_and_scrolling.cpp lessons/10_themes.cpp lessons/11_the_finished_app.cpp
-  lessons/13_keeping_data.cpp lessons/14_undo.cpp)
+  lessons/13_keeping_data.cpp lessons/14_undo.cpp
+  lessons/15_building_blocks.cpp lessons/16_templates.cpp lessons/17_behaviors.cpp
+  lessons/18_template_files.cpp lessons/19_animation.cpp lessons/20_for_everyone.cpp)
 target_include_directories(tutorial_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tutorial_scene PUBLIC plum_ecs plum_settings todo_scene)
 plum_target_defaults(tutorial_scene)
+
+# The app of part two, examples/tasks, for the lessons that run it. Its namespace is that of
+# examples/todo, whose app the lessons of part one run: here it gets another.
+add_library(tutorial_tasks_app STATIC lessons/tasks_app.cpp ${PROJECT_SOURCE_DIR}/examples/tasks/todo.cpp)
+target_compile_definitions(tutorial_tasks_app PRIVATE todo=tasks_app)
+target_include_directories(tutorial_tasks_app PRIVATE ${PROJECT_SOURCE_DIR}/examples/tasks)
+target_link_libraries(tutorial_tasks_app PRIVATE plum)
+plum_add_templates(tutorial_tasks_app ${PROJECT_SOURCE_DIR}/examples/tasks/templates NAME tasks_app_templates)
+plum_target_defaults(tutorial_tasks_app)
+target_link_libraries(tutorial_scene PUBLIC tutorial_tasks_app)
 file(GLOB lesson_texts CONFIGURE_DEPENDS lessons/*.md)
 set_source_files_properties(lessons.cpp PROPERTIES
   OBJECT_DEPENDS "${lesson_texts}"
@@ -48,6 +60,7 @@ if(TARGET plum_example_pictures)
   target_link_libraries(tutorial_images PRIVATE tutorial_scene plum_example_pictures)
   target_compile_definitions(tutorial_images PRIVATE
     PLUM_LESSONS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lessons"
-    PLUM_TODO_DIR="${PROJECT_SOURCE_DIR}/examples/todo")
+    PLUM_TODO_DIR="${PROJECT_SOURCE_DIR}/examples/todo"
+    PLUM_TASKS_DIR="${PROJECT_SOURCE_DIR}/examples/tasks")
   plum_target_defaults(tutorial_images)
 endif()

@@ -48,5 +48,11 @@ struct Lesson {
 [[nodiscard]] std::vector<Example> finishedApp();
 [[nodiscard]] std::vector<Example> keepingData();
 [[nodiscard]] std::vector<Example> undoAndRedo();
+[[nodiscard]] std::vector<Example> buildingBlocks();
+[[nodiscard]] std::vector<Example> templates();
+[[nodiscard]] std::vector<Example> behaviors();
+[[nodiscard]] std::vector<Example> templateFiles();
+[[nodiscard]] std::vector<Example> animation();
+[[nodiscard]] std::vector<Example> forEveryone();
 
 }  // namespace tutorial

@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-examples=(calculator clock paint plum todo)
+examples=(calculator clock paint plum tasks todo)
 if [[ "${1:-}" == --pages ]]; then
   echo ""
   echo "sandbox/"

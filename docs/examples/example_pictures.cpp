@@ -179,7 +179,9 @@ int render(const guide::Example& example, IWindow& window, IRenderer& renderer, 
   for (int frame = 0; frame < 30 && !shot; ++frame) {
     window.pollEvents();
     renderer.beginFrame(window.framebufferSize(), window.contentScale());
-    ui.update(root, {.seconds = 42.0F}, renderer);  // a fixed time: live labels show "42 s" in every run
+    // The first frames are a second earlier: what starts moving with the scene has come to rest.
+    // Then a fixed time: live labels show "42 s" in every run.
+    ui.update(root, {.seconds = frame < 2 ? 41.0F : 42.0F}, renderer);
     ui.draw(root, renderer);
     if (frame == 4) {
       renderer.requestScreenshot([&shot](const Screenshot& s) { shot = s; });

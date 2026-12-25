@@ -139,8 +139,9 @@ void addCode(flecs::entity parent, const Block& block, IClipboard* clipboard) {
   const flecs::entity card = spawn(parent, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{.width = SizeRule::grow()},
                                    surface(ThemeColor::Field, ThemeRadius::Control));
   const flecs::entity top = spawn(card, LayoutContainer{.direction = LayoutDirection::Row, .padding = {12, 6, 6, 0}, .align = LayoutAlign::Center});
-  const std::string language = block.language == "cpp" ? "C++" : block.language == "sh" ? "Terminal"
-                                                                                        : "Text";
+  const std::string language = block.language == "cpp" ? "C++" : block.language == "sh"  ? "Terminal"
+                                                             : block.language == "cmake" ? "CMake"
+                                                                                         : "Text";
   makeLabel(top, language, 12.0F, ThemeColor::TextDim);
   const State<bool> copied{false};
   const flecs::entity copy = makeButton(top, "Copy", {.role = ThemeColor::Field, .textSize = 12, .padding = {8, 3, 8, 3}});

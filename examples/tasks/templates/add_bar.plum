@@ -1,0 +1,17 @@
+// PLUM template 1
+// Where a new task is typed. What it does is the behavior "add-bar" in todo.cpp.
+node("AddBar",
+  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
+                  .align = LayoutAlign::Center},
+  Behaviors{.names = {"add-bar"}},
+  node("field",
+    TextField{.placeholder = "What needs to be done?"},
+    LayoutItem{.width = SizeRule::grow()}),
+  node("add",
+    LayoutContainer{.direction = LayoutDirection::Row, .padding = {14, 6, 14, 6}},
+    BoxVisual{},
+    Themed{.box = ThemeColor::Accent, .interactive = true,
+           .radius = ThemeRadius::Control},
+    Interactive{}, Focusable{}, Button{}, link<&Button::label>("addText"),
+    node("addText", TextVisual{.text = "Add", .size = 15},
+      Themed{.text = ThemeColor::TextOnAccent}, WidgetPart{})))

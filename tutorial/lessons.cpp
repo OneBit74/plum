@@ -48,6 +48,30 @@ constexpr unsigned char kKeepingData[] = {
 constexpr unsigned char kUndo[] = {
 #embed "lessons/14-undo.md"
 };
+constexpr unsigned char kBuildingBlocks[] = {
+#embed "lessons/15-building-blocks.md"
+};
+constexpr unsigned char kTemplates[] = {
+#embed "lessons/16-templates.md"
+};
+constexpr unsigned char kBehaviors[] = {
+#embed "lessons/17-behaviors.md"
+};
+constexpr unsigned char kTemplateFiles[] = {
+#embed "lessons/18-template-files.md"
+};
+constexpr unsigned char kAnimation[] = {
+#embed "lessons/19-animation.md"
+};
+constexpr unsigned char kForEveryone[] = {
+#embed "lessons/20-for-everyone.md"
+};
+constexpr unsigned char kTesting[] = {
+#embed "lessons/21-testing.md"
+};
+constexpr unsigned char kShipping[] = {
+#embed "lessons/22-shipping.md"
+};
 
 std::string_view text(std::span<const unsigned char> bytes) {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
@@ -71,6 +95,14 @@ const std::vector<Lesson>& lessons() {
       {"12-the-tools", text(kTheTools), {}},
       {"13-keeping-data", text(kKeepingData), keepingData()},
       {"14-undo", text(kUndo), undoAndRedo()},
+      {"15-building-blocks", text(kBuildingBlocks), buildingBlocks()},
+      {"16-templates", text(kTemplates), templates()},
+      {"17-behaviors", text(kBehaviors), behaviors()},
+      {"18-template-files", text(kTemplateFiles), templateFiles()},
+      {"19-animation", text(kAnimation), animation()},
+      {"20-for-everyone", text(kForEveryone), forEveryone()},
+      {"21-testing", text(kTesting), {}},
+      {"22-shipping", text(kShipping), {}},
   };
   return all;
 }

@@ -86,6 +86,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The web build on a phone's GPU (medium precision; `PLUM_WEB_GPU=1` covers this machine's; needs hardware).
       - `P3` Windows: a native build there (MSVC or clang-cl); ARM64 (llvm-mingw has the target).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
+      - `P2` macOS: `plum_package` makes no app bundle (`.app`, icon, signing), so only people with nix get a program (the tutorial's lesson 22 says so).
       - `P3` Portable Linux programs: AppImage or Flatpak when a program needs one; `shaderc` in the SDK.
       - `P3` The minimized-window pause on a desktop (owner).
       - `P3` An engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme.
@@ -208,8 +209,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` The web site (job `site` in `ci.yml`, never run), then its pages tried in Firefox, Safari and on a phone.
       - `P1` The hosted jobs that never ran: `linux` on x86_64, `asan` and `sdk` on macOS, and a pull request from a fork.
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
-7. **Tutorial: the rest of the series** (owner, 2026-12-24; part two before the announcement, 2026-12-25):
-   - `P1` Part two, the to-do app goes on: 15 bundles, 16 templates and variants, 17 behaviors, 18 template files (edited live in the page) and the Inspector, 19 animation, 20 keyboard and screen readers, 21 testing a UI, 22 packaging.
-   - `P3` Part three: shaders of your own, games, embedding.
+7. **Tutorial: part three** (owner, 2026-12-24):
+   - `P3` Lessons on shaders of your own, games, embedding.
 
 Out of scope for now: font hinting (small text is fitted to the pixel rows instead, see the notes, "Text"); an asset pipeline.

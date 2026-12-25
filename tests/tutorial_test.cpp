@@ -18,16 +18,21 @@
 
 #include "plum/assets/font_cache.hpp"
 #include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/behaviors.hpp"
+#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/links.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_file.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "fake_windows.hpp"
 #include "guide_snippets.hpp"
 #include "lessons.hpp"
+#include "lessons/app_templates.hpp"
 #include "markdown.hpp"
 #include "tutorial.hpp"
 #include "ui_fixture.hpp"
@@ -138,10 +143,14 @@ TEST(TutorialLessons, EveryFileIsALessonInOrder) {
 
 TEST(TutorialLessons, TheTextsShowTheCodeThatIsCompiled) {
   std::map<std::string, std::string> code;
-  for (const std::filesystem::path& folder : {kLessons, kLessons / "../../examples/todo"}) {
+  for (const std::filesystem::path& folder : {kLessons, kLessons / "../../examples/todo", kLessons / "../../examples/tasks", kLessons / "../../examples/tasks/templates"}) {
     for (const auto& file : std::filesystem::directory_iterator(folder)) {
       if (file.path().extension() == ".cpp" || file.path().extension() == ".hpp") {
         code.merge(plum::guide::extractSnippets(readFile(file.path())));
+      } else if (file.path().extension() == ".plum") {
+        std::string text = readFile(file.path());
+        text.pop_back();
+        code[file.path().stem().string()] = std::move(text);
       }
     }
   }
@@ -272,6 +281,12 @@ class TutorialExampleTest : public plum::testing_support::UiFixture {
     ASSERT_NE(text(shown).id(), 0U) << shown;
     click(center(text(shown)));
     frame();
+  }
+  void wait(int frames) {  // 60 a second
+    for (int i = 0; i < frames; ++i) {
+      now += 1.0F / 60.0F;
+      frame();
+    }
   }
   // The text field of an example that has one.
   flecs::entity field() {
@@ -732,6 +747,264 @@ TEST_F(TutorialExampleTest, ADragIsOneStep) {
   EXPECT_FLOAT_EQ(value(), 50.0F);
 }
 
+// ---- Part two, from lesson 15 on: the app of examples/tasks ------------------------------
+
+TEST_F(TutorialExampleTest, CardsAreBundles) {
+  build("cards");
+  EXPECT_FLOAT_EQ(text("A card").parent().get<plum::LayoutRect>().size.x, 220.0F);
+  const flecs::entity wide = text("A wider card").parent();
+  EXPECT_FLOAT_EQ(wide.get<plum::LayoutRect>().size.x, 320.0F);
+  EXPECT_FLOAT_EQ(wide.get<plum::LayoutContainer>().padding.x, 16.0F);  // what is not named stays
+  page.destruct();
+  build("card-function-use");
+  EXPECT_EQ(text("Today").parent(), text("Water the plants").parent());
+  page.destruct();
+  build("hint-use");
+  EXPECT_FLOAT_EQ(text("Tick a task when it is done.").get<plum::TextVisual>().size, 13.0F);
+  page.destruct();
+  build("urgent-card-use");
+  const flecs::entity urgent = text("Pay the rent").parent();
+  EXPECT_TRUE(urgent.has<plum::BorderVisual>());
+  EXPECT_EQ(urgent.get<plum::Themed>().border, plum::ThemeColor::Danger);
+  EXPECT_EQ(urgent.get<plum::Themed>().box, plum::ThemeColor::Surface);
+}
+
+TEST_F(TutorialExampleTest, InstancesFollowTheirTemplate) {
+  build("a-template");
+  const flecs::entity tag = text("home").parent();
+  clickText("Paint the template");
+  EXPECT_EQ(tag.get<plum::Themed>().box, plum::ThemeColor::Accent);
+  EXPECT_EQ(text("garden").parent().get<plum::Themed>().box, plum::ThemeColor::Accent);
+  EXPECT_NE(text("work").id(), 0U);  // values of their own stay
+  // The answers: a new child reaches them too, and they outlive the template.
+  const flecs::entity templ = plum::findTemplate(world, "Tag");
+  plum::spawn(templ, plum::LayoutItem{plum::SizeRule::fixed(6), plum::SizeRule::fixed(6)}, plum::surface(plum::ThemeColor::Danger));
+  plum::templateChanged(templ);
+  frame();
+  frame();
+  int children = 0;
+  tag.children([&](flecs::entity) { ++children; });
+  EXPECT_EQ(children, 2);
+  templ.destruct();
+  frame();
+  EXPECT_NE(text("home").id(), 0U);
+  EXPECT_GT(tag.get<plum::LayoutRect>().size.x, 0.0F);
+}
+
+TEST_F(TutorialExampleTest, AVariantFollowsInWhatItDoesNotSay) {
+  build("a-variant");
+  std::vector<flecs::entity> labels;
+  world.each([&](flecs::entity e, const plum::TextVisual& shown) {
+    if (shown.text == "Call Ada") {
+      labels.push_back(e.parent());
+    }
+  });
+  ASSERT_THAT(labels, SizeIs(2));
+  const auto themed = [&](std::size_t i) { return labels[i].get<plum::Themed>(); };
+  EXPECT_EQ(themed(0).radius, plum::ThemeRadius::Round);
+  EXPECT_EQ(themed(1).radius, plum::ThemeRadius::Round);
+  clickText("Make the corners square");
+  EXPECT_EQ(themed(0).radius, plum::ThemeRadius::Control);
+  EXPECT_EQ(themed(1).radius, plum::ThemeRadius::Control);
+  EXPECT_EQ((std::set{themed(0).box, themed(1).box}), (std::set{std::optional{plum::ThemeColor::Raised}, std::optional{plum::ThemeColor::Danger}}));
+}
+
+TEST_F(TutorialExampleTest, AnInstanceKeepsItsOwnValue) {
+  build("own-value");
+  int followed = 0;
+  int kept = 0;
+  clickText("Change the template");
+  world.each([&](flecs::entity e, const plum::TextVisual& shown) {
+    if (shown.text == "A note") {
+      const auto color = e.parent().get<plum::Themed>().box;
+      followed += color == plum::ThemeColor::Danger ? 1 : 0;
+      kept += color == plum::ThemeColor::Accent ? 1 : 0;
+    }
+  });
+  EXPECT_EQ(followed, 1);
+  EXPECT_EQ(kept, 1);
+}
+
+TEST_F(TutorialExampleTest, EachStepperHasItsOwnNumber) {
+  build("steppers");
+  clickText("+");  // of one of the two
+  clickText("+");
+  EXPECT_NE(text("2").id(), 0U);
+  EXPECT_NE(text("0").id(), 0U);
+  clickText("-");
+  EXPECT_NE(text("1").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, AnOptionalPartMayBeMissing) {
+  build("optional-part");
+  const flecs::entity counter = text("Reset").parent().parent();
+  click(center(plum::part(counter, "more")));
+  frame();
+  EXPECT_NE(text("1").id(), 0U);
+  clickText("Reset");
+  EXPECT_EQ(text("1").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, ATemplateFileIsEditedLive) {
+  build("live-template");
+  const auto edit = [&](const std::string& from, const std::string& to) {
+    std::string file = field().get<plum::TextField>().text;
+    ASSERT_NE(file.find(from), std::string::npos);
+    file.replace(file.find(from), from.size(), to);
+    field().ensure<plum::TextField>().text = file;
+    field().modified<plum::TextField>();
+    frame();
+    click(center(field()));
+    press(plum::Key::End);
+    type(U" ");  // the edit a person makes: TextChanged comes from the keyboard
+    frame();
+    frame();
+  };
+  edit("Change me", "Changed");
+  EXPECT_NE(text("Changed").id(), 0U);
+  edit("LayoutContainer{", "LayoutContainr{");
+  bool said = false;
+  world.each([&](const plum::TextVisual& shown) { said = said || shown.text.starts_with("Line 3: "); });
+  EXPECT_TRUE(said);
+  EXPECT_NE(text("Changed").id(), 0U);  // the last good one
+  edit("LayoutContainr{", "LayoutContainer{");
+  said = false;
+  world.each([&](const plum::TextVisual& shown) { said = said || shown.text.starts_with("Line "); });
+  EXPECT_FALSE(said);
+}
+
+// Lessons 16 and 17 make the app's templates in code, lesson 18 turns them into files that
+// "say the same".
+TEST_F(TutorialExampleTest, TheTemplateFilesSayWhatTheCodeSaid) {
+  struct NoParts {};
+  plum::behavior<NoParts>(world, "add-bar", [](flecs::entity, const NoParts&) {});
+  tutorial::app::makeTemplates(world);
+  tutorial::app::makeAddBar(world);
+  const flecs::entity both = plum::spawn(root, plum::LayoutContainer{});
+  const flecs::entity codeRow = plum::instantiate(both, plum::findTemplate(world, "TaskRow"));
+  const flecs::entity codeBar = plum::instantiate(both, plum::findTemplate(world, "AddBar"));
+  plum::findTemplate(world, "TaskRow").destruct();
+  plum::findTemplate(world, "AddBar").destruct();
+  const auto fromFile = [&](const char* name) {
+    const auto made = plum::readTemplate(world, readFile(kLessons / "../../examples/tasks/templates" / name));
+    EXPECT_TRUE(made) << made.error().message;
+    return plum::instantiate(both, *made);
+  };
+  const flecs::entity fileRow = fromFile("task_row.plum");
+  const flecs::entity fileBar = fromFile("add_bar.plum");
+  frame();
+  frame();
+  const auto same = [](this const auto& self, flecs::entity a, flecs::entity b) -> void {
+    ASSERT_EQ(a.has<plum::LayoutRect>(), b.has<plum::LayoutRect>());
+    if (a.has<plum::LayoutRect>()) {
+      EXPECT_EQ(a.get<plum::LayoutRect>().size, b.get<plum::LayoutRect>().size);
+    }
+    ASSERT_EQ(a.has<plum::Themed>(), b.has<plum::Themed>());
+    if (a.has<plum::Themed>()) {
+      const plum::Themed& at = a.get<plum::Themed>();
+      const plum::Themed& bt = b.get<plum::Themed>();
+      EXPECT_EQ(at.box, bt.box);
+      EXPECT_EQ(at.text, bt.text);
+      EXPECT_EQ(at.radius, bt.radius);
+      EXPECT_EQ(at.interactive, bt.interactive);
+    }
+    EXPECT_EQ(a.has<plum::Focusable>(), b.has<plum::Focusable>());
+    EXPECT_EQ(a.has<plum::Interactive>(), b.has<plum::Interactive>());
+    EXPECT_EQ(a.has<plum::Button>(), b.has<plum::Button>());
+    std::vector<flecs::entity> as;
+    std::vector<flecs::entity> bs;
+    a.children([&](flecs::entity e) { as.push_back(e); });
+    b.children([&](flecs::entity e) { bs.push_back(e); });
+    ASSERT_EQ(as.size(), bs.size());
+    for (std::size_t i = 0; i < as.size(); ++i) {
+      self(as[i], bs[i]);
+    }
+  };
+  same(codeRow, fileRow);
+  same(codeBar, fileBar);
+  // And the text in the button is what the program reads its name from.
+  EXPECT_EQ(plum::part(fileRow, "remove").get<plum::Button>().label.get<plum::TextVisual>().text, "Remove");
+}
+
+TEST_F(TutorialExampleTest, RowsCloseBeforeTheyGo) {
+  build("animated-todo");
+  wait(60);
+  const flecs::entity row = text("Pay the rent").parent().parent();
+  EXPECT_FLOAT_EQ(row.get<plum::Transform2D>().scale.y, 1.0F);
+  const flecs::entity remove = plum::part(row, "remove");
+  click(center(remove));
+  EXPECT_NE(text("3 tasks left").id(), 0U);
+  EXPECT_TRUE(row.is_alive());
+  wait(3);
+  EXPECT_LT(row.get<plum::Transform2D>().scale.y, 1.0F);
+  plum::Click again{};
+  plum::detail::sendClick(remove, again);  // the answer: a second click removes nothing more
+  wait(60);
+  EXPECT_FALSE(row.is_alive());
+  EXPECT_NE(text("2 tasks left").id(), 0U);
+  clickText("Undo remove");
+  frame();
+  EXPECT_NE(text("Pay the rent").id(), 0U);
+  EXPECT_LT(text("Pay the rent").parent().parent().get<plum::Transform2D>().scale.y, 1.0F);  // opens
+  wait(60);
+  EXPECT_NE(text("3 tasks left").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, ATweenGoesAndATransitionFollows) {
+  build("a-tween");
+  const flecs::entity button = text("Pop").parent();
+  flecs::entity box;
+  page.children([&](flecs::entity e) { box = e == button ? box : e; });
+  clickText("Pop");
+  float largest = 0.0F;
+  for (int i = 0; i < 60; ++i) {
+    wait(1);
+    largest = std::max(largest, box.get<plum::Transform2D>().scale.x);
+  }
+  EXPECT_GT(largest, 1.0F);  // outBack goes a little too far
+  EXPECT_FLOAT_EQ(box.get<plum::Transform2D>().scale.x, 1.0F);
+  page.destruct();
+
+  build("a-transition");
+  const flecs::entity change = text("Change").parent();
+  page.children([&](flecs::entity e) { box = e == change ? box : e; });
+  const float green = box.get<plum::BoxVisual>().color.r;
+  clickText("Change");
+  wait(3);
+  const float between = box.get<plum::BoxVisual>().color.r;
+  EXPECT_GT(between, green);
+  EXPECT_LT(between, 0.8F);
+  wait(60);
+  EXPECT_NEAR(box.get<plum::BoxVisual>().color.r, 0.8F, 0.001F);
+}
+
+TEST_F(TutorialExampleTest, AScreenReaderIsToldNames) {
+  build("read-aloud");
+  wait(30);
+  clickText("What does a screen reader get?");
+  frame();
+  std::string told;
+  world.each([&](const plum::TextVisual& shown) {
+    if (shown.text.contains('\n')) {
+      told = shown.text;
+    }
+  });
+  for (const char* line : {"TextInput \"New task\"", "Button \"Add\"", "CheckBox \"Water the plants\"", "Button \"Remove Water the plants\"",
+                           "Button \"Remove Call Ada\"", "2 tasks left"}) {
+    EXPECT_TRUE(told.contains(line)) << line << " in\n"
+                                     << told;
+  }
+}
+
+TEST_F(TutorialExampleTest, AShapeIsPressedWithTheKeyboard) {
+  build("own-button");
+  press(plum::Key::Tab);
+  press(plum::Key::Enter);
+  press(plum::Key::Space);
+  frame();
+  EXPECT_NE(text("Chosen 2 times").id(), 0U);
+}
+
 // ---- The window --------------------------------------------------------------------------
 
 class TutorialTest : public TutorialExampleTest {
@@ -795,7 +1068,7 @@ TEST_F(TutorialTest, StartsWithTheFirstLessonAndGoesOn) {
   window->go(static_cast<int>(tutorial::lessons().size()) - 1);
   frame();
   frame();
-  EXPECT_EQ(title(), "Undo");
+  EXPECT_EQ(title(), "Shipping it");
   EXPECT_EQ(text("Next lesson \u2192").id(), 0U);  // the last one
 }
 
