@@ -16,6 +16,7 @@
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -84,22 +85,11 @@ void onClick(flecs::entity e, Act act) {
 inline constexpr float kKeyStep = 0.02F;
 inline constexpr float kKeyPage = 0.1F;
 
-// The arrow key in a control's own coordinates, as it is drawn: the axis that lies closest to
-// where the arrow points (0: x, 1: y) and whether it goes up (1) or down (-1) along it. On a
-// slider turned upright, Up or Down move the knob.
-struct LocalArrow {
-  int axis{0};
-  float sign{1.0F};
-};
-std::optional<LocalArrow> localArrow(flecs::entity e, Key key);
 // Whether a control's key handler looks at the event at all: a press or repeat without
 // Control, Alt or Super (those make shortcuts).
 bool adjusts(const KeyEvent& event);
-// Makes `e` a Tab stop that is adjusted by keys: Enter and Space do not click it.
-void makeAdjustable(flecs::entity e);
-// Keeps the containers around `e` from scrolling by the keys it uses: those along its own
-// `axes`, as it is drawn now, and the paging keys. Every frame, as it may turn.
-void keepKeysAlong(flecs::entity e, glm::bvec2 axes);
+// Makes `e` a Tab stop that is adjusted by keys, along `axes` of its own.
+void makeAdjustable(flecs::entity e, Adjustable axes = {});
 
 // --- Popups (popup.cpp): dropdown lists, context menus, tooltips ---
 

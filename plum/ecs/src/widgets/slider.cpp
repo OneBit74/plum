@@ -135,7 +135,6 @@ void placeKnob(flecs::entity slider, const Slider& s) {
   if (rect == nullptr) {
     return;
   }
-  keepKeysAlong(slider, {true, false});
   if (FocusRingMargin* margin = slider.try_get_mut<FocusRingMargin>()) {  // the ring goes around the knob too
     margin->size = {s.knobSize * 0.5F, std::max(0.0F, (s.knobSize - rect->size.y) * 0.5F)};
   }

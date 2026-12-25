@@ -176,6 +176,20 @@ TEST_F(MaterialTest, ANameUsedAgainReplacesTheMaterialAndARefusedOneIsReported) 
   EXPECT_EQ(drawn.at(0).material.id, 3U);
 }
 
+TEST_F(MaterialTest, AnotherShaderUnderATakenNameIsReportedTheSameOneAgainIsNot) {
+  const std::array<std::uint8_t, 2> code{1, 2};
+  const std::array<MaterialShader, 1> mine{{{.name = "mine", .glsl = code}}};
+  ::testing::internal::CaptureStderr();
+  registerMaterials(world, renderer, mine);
+  registerMaterials(world, renderer, mine);  // a library installed again
+  EXPECT_EQ(::testing::internal::GetCapturedStderr(), "");
+  const std::array<std::uint8_t, 2> others{1, 2};
+  const std::array<MaterialShader, 1> another{{{.name = "mine", .glsl = others}}};
+  ::testing::internal::CaptureStderr();
+  registerMaterials(world, renderer, another);
+  EXPECT_THAT(::testing::internal::GetCapturedStderr(), HasSubstr("another material \"mine\""));
+}
+
 TEST_F(MaterialTest, ImagesComeByPathAndAreSharedWithOtherWorlds) {
   AssetConfig config{PLUM_TEST_ASSETS_DIR};
   ON_CALL(renderer, addImage(_)).WillByDefault(::testing::Return(ImageId{9}));

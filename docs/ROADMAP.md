@@ -217,9 +217,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    - `P2` Notices of a library: `plum_package` should collect them from what the program links; now the project appends them to `PLUM_NOTICES`.
    - `P2` `plum_widget_library(<target> ...)`: the above, the include directories and the check of PLUM's version in one CMake function.
    - `P2` The conventions in the guide: one `install(world, config)` that can be called again, names with a prefix (`acme-rating/Rating`; no dots, they are paths), source instead of binaries.
-   - `P2` A material registered under a name that is taken replaces the first without a word; behaviors and templates are refused. A warning, but not for the same shader again.
-   - `P2` `Accessible` for controls of one's own: value, range, step and checked state, and the reader's Increment, Decrement and SetValue as events (now the value can only go into the name).
-   - `P2` What a control of one's own needs and only `detail` has: a part whose press focuses the control around it (`FocusesParent`), arrow keys that belong to the control (`keepKeysAlong`). Also a theme role for an image's tint (`Themed` has none; the trial observes `Theme`).
    - `P2` Testing a widget outside PLUM: the package has no renderer without a GPU (`tests/mocks.hpp` and `UiFixture` are not installed).
    - `P2` A starter for libraries (`nix flake init -t ...#widgets`), made from the trial once the points above are done: the library, a gallery program, a test. Then a list of known libraries on the web site.
 

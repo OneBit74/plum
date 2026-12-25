@@ -212,6 +212,7 @@ struct Materials {
   struct Entry {
     MaterialHandle handle;
     bool usesTime{false};
+    std::array<const void*, 5> code{};  // of its shader: tells it from another of the same name
   };
   std::unordered_map<std::string, Entry> byName;
   std::unordered_set<std::string> missing;  // reported
@@ -800,7 +801,9 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   if (const ImageVisual* image = entity.try_get<ImageVisual>(); image != nullptr && image->image) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
-    renderer.drawImage({.image = image->image.id(renderer.contentScale()), .center = center, .size = size, .uv = image->uv, .slices = image->slices, .sourceSize = image->image.size(), .tint = image->tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+    const Themed* themed = entity.try_get<Themed>();
+    const glm::vec4 tint = themed != nullptr && themed->image ? themeOf(entity.world())[*themed->image] : image->tint;
+    renderer.drawImage({.image = image->image.id(renderer.contentScale()), .center = center, .size = size, .uv = image->uv, .slices = image->slices, .sourceSize = image->image.size(), .tint = tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
   }
   submitPathVisuals(entity, world, order, clip, renderer);
   if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {
@@ -948,12 +951,16 @@ void registerMaterials(const flecs::world& world, IRenderer& renderer, std::span
   Materials& all = world.ensure<Materials>();
   for (const MaterialShader& shader : shaders) {
     const std::string name{shader.name};
+    const std::array<const void*, 5> code{shader.glsl.data(), shader.essl.data(), shader.spirv.data(), shader.metal.data(), shader.dxbc.data()};
     if (const auto older = all.byName.find(name); older != all.byName.end()) {
+      if (older->second.code != code) {
+        detail::say(MessageLevel::Warning, "ecs", "another material \"%s\" replaces the one registered before", name.c_str());
+      }
       renderer.removeMaterial(older->second.handle);
       all.byName.erase(older);
     }
     try {
-      all.byName[name] = {.handle = renderer.addMaterial(shader), .usesTime = shader.usesTime};
+      all.byName[name] = {.handle = renderer.addMaterial(shader), .usesTime = shader.usesTime, .code = code};
       all.missing.erase(name);
     } catch (const std::exception& error) {
       detail::say(MessageLevel::Warning, "ecs", "%s", error.what());

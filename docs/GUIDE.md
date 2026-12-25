@@ -1701,6 +1701,7 @@ Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
 `Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
 `Raised`, `Surface`, `Accent`, `Text`; slider: `Field`, `Accent`; resize handle: `Border`).
 Their color fields are `optional`: set one to override the theme for that part.
+| `image` | `optional<ThemeColor>` | unset | Role for the `ImageVisual`'s `tint`: a white icon gets the theme's color. |
 
 <!-- guide-example: light-theme -->
 ```cpp
@@ -2077,7 +2078,9 @@ it opened (see [`Modal`](#modal)).
 | `Focused` | written by `FocusManager` | Has focus; receives `KeyInput`, `TextInput` and `TextComposition`. |
 | `FocusRing` | written by `FocusManager` | On the focus ring entity (see below). |
 
-A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Space (a
+A focused `Interactive` entity without `AcceptsText` or `Adjustable` is clicked by Enter or Space (a
+| `Adjustable{horizontal, vertical}` | data | On an `Interactive`, `Focusable` control whose value keys change, as a slider's (`{true, false}` by default). Enter and Space are no click on it, and containers around it do not scroll by its keys: the arrows along the axes named, PageUp, PageDown, Home, End. Its own `KeyInput` handler changes the value. |
+| `FocusesParent` | tag | On a part that takes the pointer itself (a slider's knob, a star of a rating): a press on it focuses the entity it is in. |
 `Click` event), unless a `KeyInput` observer already handled the key. Clicking anything
 that is not focusable clears focus. `FocusManager::focus(entity)` sets focus from code.
 
@@ -2089,6 +2092,10 @@ is rounded too (the entity's radius plus its distance).
 #### `FocusRingStyle`
 
 **world singleton** · `ecs/focus.hpp`
+`localArrow(control, key)` says what an arrow key means to a control as it is drawn, turned or
+not: a `LocalArrow{axis, sign}` (axis 0: its x, 1: its y; sign 1: up along it, -1: down), or nothing
+if the key is no arrow. On a slider turned upright, Up and Down move the knob.
+
 
 The focus ring's look; defaults apply when it is not set.
 
@@ -3640,6 +3647,14 @@ field's caret as readers are told it, and a list that scrolls as a reader asks.
 
 ### Widgets
 
+| `value` | `std::string` | `""` | The value as text, where a number does not say it ("Medium"). |
+| `checked` | `optional<bool>` | unset | With the roles `CheckBox`, `Switch`, `RadioButton`. |
+| `number`, `minimum`, `maximum`, `step` | `optional<double>` | unset | With the roles `Slider`, `SpinButton`, `ProgressIndicator`. |
+
+The last ones are for a control of your own; `bindWith<Accessible>` keeps them current. If the control
+is [`Adjustable`](#tags) too and has a `number`, readers offer to change it: the control gets
+`AdjustRequested{steps, value}`, and its handler sets the value as if the user had
+(`widget-template/src/rating.cpp` is an example).
 `ecs/widgets.hpp`. Sample widgets built from the components above.
 `registerWidgetComponents(world)` once, `updateWidgets(world, renderer)` every frame after
 layout (`UiSystem` does both): it sets new widgets up (their parts, components and observers), places their parts
@@ -4608,6 +4623,7 @@ itself; capture only the other entities the callback changes.
 | `TextChanged` | text field | After every edit. |
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
+| `AdjustRequested{steps, value}` | accessibility | A screen reader wants another value of an `Adjustable` control with an `Accessible::number`: `steps` up (1) or down (-1), or `value`, which may be outside the control's range. Does not bubble. |
 | `SelectionChanged{index}` | `Dropdown`, `RadioGroup` | The user chose another option. |
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing), or changed which are chosen (`TreeView::selection`). |
 | `TreeToggled{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
@@ -5976,6 +5992,10 @@ and puts it into the program. A shader that does not compile fails the
 build with its name and the compiler's message. It takes bgfx's `shaderc`, which PLUM's native
 package brings; for the web, Windows and portable Linux set `PLUM_SHADERC` (environment or CMake
 variable) to a native one of the same bgfx version, as PLUM's `nix develop` shells do.
+Materials of one program share their names. Another shader under a name that is taken replaces the first, with a
+warning; registering the same one again is fine. A library puts its name before its own
+(`plum_add_shaders` names them by directory: `shaders/my-widgets/glow.sc`).
+
 
 A Windows program can also run on Direct3D 11 (see [Windows](#windows-cross-compiled)), whose
 shaders need Microsoft's compiler. Set `PLUM_SHADERC_D3D` as well, to a `shaderc` that has it;

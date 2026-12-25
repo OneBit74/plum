@@ -96,6 +96,7 @@ add_executable(plum_tests
   key_layout_test.cpp
   directional_focus_test.cpp
   gamepad_test.cpp
+  own_control_test.cpp
   widget_library_test.cpp
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)

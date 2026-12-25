@@ -206,6 +206,31 @@ void describeScroll(flecs::entity scroller, AccessNode& node) {
   node.actions.push_back(AccessAction::SetScrollOffset);
 }
 
+// The value and state the application gives a control of its own.
+void describeValue(flecs::entity e, const Accessible& accessible, AccessNode& node) {
+  if (!accessible.value.empty()) {
+    node.value = accessible.value;
+  }
+  const auto take = [](auto& to, const auto& from) {
+    if (from) {
+      to = from;
+    }
+  };
+  take(node.checked, accessible.checked);
+  take(node.number, accessible.number);
+  take(node.minimum, accessible.minimum);
+  take(node.maximum, accessible.maximum);
+  take(node.step, accessible.step);
+  if (accessible.number && e.has<Adjustable>()) {
+    std::erase(node.actions, AccessAction::Click);
+    for (const AccessAction action : {AccessAction::Increment, AccessAction::Decrement, AccessAction::SetValue}) {
+      if (!std::ranges::contains(node.actions, action)) {
+        node.actions.push_back(action);
+      }
+    }
+  }
+}
+
 // Engine overlays that are not content.
 bool skipped(flecs::entity e) {
   if (e.has<Hidden>() || e.has<FocusRing>() || e.has<ScrollbarTrack>()) {
@@ -262,6 +287,7 @@ class TreeBuilder {
       }
       node.description = accessible->description;
       node.live = accessible->live;
+      describeValue(e, *accessible, node);
     }
     if (node.description.empty() && kinds_ != nullptr) {
       for (const auto help : kinds_->help) {
@@ -388,10 +414,19 @@ void scrollToRun(FieldEdit field, const AccessTextRun& run, glm::vec2 fieldSize)
   field.state.scroll.y = std::clamp(field.state.scroll.y, std::clamp(run.max.y - height, 0.0F, lowest), lowest);
 }
 
+// A control of the application's whose value a screen reader may change.
+bool isAdjustedByReaders(flecs::entity e) {
+  const Accessible* accessible = e.try_get<Accessible>();
+  return accessible != nullptr && accessible->number && e.has<Adjustable>();
+}
+
 // What a request does to an entity whose kind does not see to it.
 void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRequest& request) {
   switch (request.action) {
     case AccessAction::Click: {
+      if (e.has<Adjustable>()) {
+        break;  // changed, not pressed: as with Enter
+      }
       Click click{.position = centerOf(e)};
       detail::sendClick(e, click);
       break;
@@ -404,6 +439,14 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
         e.ensure<TextField>().text = request.text;
         e.modified<TextField>();
         e.emit<TextChanged>();
+      } else if (request.number && isAdjustedByReaders(e)) {
+        e.emit<AdjustRequested>({.value = request.number});
+      }
+      break;
+    case AccessAction::Increment:
+    case AccessAction::Decrement:
+      if (isAdjustedByReaders(e)) {
+        e.emit<AdjustRequested>({.steps = request.action == AccessAction::Increment ? 1 : -1});
       }
       break;
     case AccessAction::ShowContextMenu: {
@@ -604,12 +647,21 @@ void registerAccessibilityComponents(const flecs::world& world) {
 void detail::describeAccessibility(const flecs::world& world) {
   as<AccessRole>(world, kValue);
   as<AccessLive>(world, kValue);
+  reflectOptional<bool>(world);
+  reflectOptional<double>(world);
+  as<AdjustRequested>(world, ComponentRole::Event);
   as<Accessible>(world, kEditable)
       .member(&Accessible::role, "role")
       .member(&Accessible::name, "name")
       .member(&Accessible::description, "description")
       .member(&Accessible::hidden, "hidden")
-      .member(&Accessible::live, "live");
+      .member(&Accessible::live, "live")
+      .member(&Accessible::value, "value")
+      .member(&Accessible::checked, "checked")
+      .member(&Accessible::number, "number")
+      .member(&Accessible::minimum, "minimum")
+      .member(&Accessible::maximum, "maximum")
+      .member(&Accessible::step, "step");
   inGroup<Accessible>(world, ComponentGroup::Other);
 }
 
