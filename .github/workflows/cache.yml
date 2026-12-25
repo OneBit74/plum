@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: MPL-2.0
+# Fills the public binary cache, https://plum.cachix.org, from which `nix develop` in a new
+# project downloads PLUM and its libraries instead of compiling them. Runs for every push to
+# `main`, also when only Markdown changed: the packages are built from the whole repository, so
+# each commit has its own. The package's tests run first; what fails is not uploaded.
+#
+# Never runs for a private repository: anyone can read the cache. The secret CACHIX_AUTH_TOKEN
+# (may write to this one cache) is given to the uploading step only.
+name: Binary cache
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Projects may be pinned to any commit of main, so a newer push does not stop a running upload.
+concurrency:
+  group: cache-${{ github.sha }}
+
+jobs:
+  upload:
+    name: ${{ matrix.system }}
+    if: ${{ github.repository == 'OneBit74/plum' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: x86_64-linux, runner: ubuntu-latest }
+          - { system: aarch64-linux, runner: ubuntu-24.04-arm }
+          - { system: aarch64-darwin, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      # The libraries change rarely: they come from the cache itself.
+      - uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: |
+            max-jobs = auto
+            extra-substituters = https://plum.cachix.org
+            extra-trusted-public-keys = plum.cachix.org-1:7e1eApCBvptKCvZYuOb2WDrq57neAoZ/k6353MpPF/s=
+
+      - name: Build and test the packages
+        run: tools/cache-paths.sh "$RUNNER_TEMP/cache" > "$RUNNER_TEMP/paths"
+
+      - name: Upload them
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: nix run --inputs-from . nixpkgs#cachix -- push plum < "$RUNNER_TEMP/paths"

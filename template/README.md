@@ -30,8 +30,29 @@ then:
 its packages in the middle of a build. After changing `flake.nix` or updating PLUM, refresh it
 with the same command.
 
+The first time, this downloads PLUM and its libraries if you set up the binary cache (below), and
+compiles them otherwise.
+
 Without a dev shell: `nix run` builds and runs the packaged program (`nix build` leaves it in
 `result/`).
+
+### PLUM's binary cache
+
+`https://plum.cachix.org` has PLUM and its libraries compiled for Linux (x86_64, ARM) and macOS (Apple
+Silicon). To use it, add this to `/etc/nix/nix.conf` (Determinate Nix: `/etc/nix/nix.custom.conf`)
+and restart the Nix daemon or the computer:
+
+    extra-substituters = https://plum.cachix.org
+    extra-trusted-public-keys = plum.cachix.org-1:7e1eApCBvptKCvZYuOb2WDrq57neAoZ/k6353MpPF/s=
+
+On NixOS, in `configuration.nix`:
+
+    nix.settings.extra-substituters = [ "https://plum.cachix.org" ];
+    nix.settings.extra-trusted-public-keys = [ "plum.cachix.org-1:7e1eApCBvptKCvZYuOb2WDrq57neAoZ/k6353MpPF/s=" ];
+
+You then trust this cache for everything Nix installs on the computer, not only for this project. That
+is why `flake.nix` does not do it for you; Nix also ignores such a setting in a project unless you are
+one of its trusted users.
 
 ## Trying things while it runs
 

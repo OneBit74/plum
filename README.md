@@ -89,11 +89,12 @@ cmake --preset debug && cmake --build --preset debug
 ./build/debug/my_app
 ```
 
-[Lesson 2](tutorial/lessons/02-first-window.md) of the tutorial explains each step. For ways without Nix, see
+[Lesson 2](tutorial/lessons/02-first-window.md) of the tutorial explains each step, and how to download PLUM
+compiled from its [binary cache](template/README.md#plums-binary-cache). Without that, Nix compiles it. For ways without Nix, see
 the [template's README](template/README.md).
 
-To look around first, run the demo with every feature: `nix run github:OneBit74/plum`. The first time, this
-builds PLUM, which takes a while.
+To look around first, run the demo with every feature: `nix run github:OneBit74/plum`. Without
+the binary cache this first builds PLUM, which takes a while.
 
 ## Contribute
 

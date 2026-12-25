@@ -9,12 +9,25 @@ PLUM needs a very recent C++ compiler and several libraries. You do not have to 
 one: [Nix](https://nixos.org/download/) fetches the right version of each and keeps them apart from
 the rest of your system. It runs on Linux and macOS.
 
-Install Nix first. Then switch on its two features that PLUM uses, by adding this line to
-`~/.config/nix/nix.conf`:
+Install Nix first. Then add these lines to the file `/etc/nix/nix.conf`, which needs administrator
+rights (`sudo`):
 
 ```text
 experimental-features = nix-command flakes
+extra-substituters = https://plum.cachix.org
+extra-trusted-public-keys = plum.cachix.org-1:7e1eApCBvptKCvZYuOb2WDrq57neAoZ/k6353MpPF/s=
 ```
+
+The first line switches on two features of Nix that PLUM uses. The other two name PLUM's **binary
+cache**, a server with PLUM already compiled. The key lets Nix check that a download really comes from
+there. This means that you trust us with programs for your computer, for every project that uses Nix.
+If you would rather not, leave the two lines out: Nix then compiles PLUM itself, which takes much
+longer but gives you the same result.
+
+Restart the computer now, so that Nix reads the file again.
+
+> With Determinate Nix, use the file `/etc/nix/nix.custom.conf` instead. On NixOS, see "PLUM's binary
+> cache" in the [template's README](../../template/README.md).
 
 > To work without Nix, or on Windows, see "Without nix" in the
 > [template's README](../../template/README.md). The code in all lessons is the same.
@@ -53,6 +66,9 @@ A window opens, with a text and a button that counts clicks. If you do not get t
 
 - **Nix says that a file does not exist**, although you can see it: run `git add .` again. New files
   are invisible to Nix until then.
+- **`nix develop` compiles PLUM for a long time**: Nix does not use the binary cache. Check the lines
+  in `/etc/nix/nix.conf`, and that you restarted. It also happens when PLUM changed within the last
+  hour or so, as the cache is filled after each change. You can let it finish: it works all the same.
 - **`cmake` cannot find PLUM**: you are not in the dev shell. Enter it with `nix develop` as above.
   Every new terminal needs this.
 - **`cmake --preset` fails in some other way**: you may be in the wrong directory. It has to be the

@@ -15,7 +15,8 @@ work into something that does not fit, or that somebody is already doing. The
 ## Building and testing
 
 You need [Nix](https://nixos.org/download/) with `experimental-features = nix-command flakes`. It brings the
-compiler and all libraries. In a clone of the repository:
+compiler and all libraries. With PLUM's [binary cache](template/README.md#plums-binary-cache) you download the
+libraries instead of compiling them. In a clone of the repository:
 
 ```sh
 nix develop --profile .nix-profiles/dev

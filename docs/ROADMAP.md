@@ -204,7 +204,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    3. *Lessons for the launch* (`tutorial/lessons/`, all twelve are written):
       - `P1` The owner reads lessons 4 to 12 (lesson 12 has the owner's reasons for the tools since 2026-12-25).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
-      - `P1` A binary cache for both packages on the three systems of the flake (the owner makes the account).
+      - `P1` The binary cache (`cache.yml`, written, never run): the owner adds the secret `CACHIX_AUTH_TOKEN`; it fills with the first push to `main` after the repository is public. Then a new project's `nix develop` on each system must compile nothing of PLUM's. A project gets the newest commit of `main`, which the cache lacks until its upload is done: with the first release, let the template follow releases.
       - `P1` The Windows SDK as an archive, tried on a hosted Windows machine.
       - `P1` A macOS SDK (first: whether Xcode's compiler can build PLUM).
       - `P1` Releases: a version tag builds the SDKs (Linux's exists) and drafts the release; the template's README says how to start with nix and with an SDK.

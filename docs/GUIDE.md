@@ -101,6 +101,11 @@ delete the compiler's files while a build runs: the linker warns about missing
 directories and the next `nix develop` downloads everything again. The same goes for the
 other shells (`--profile .nix-profiles/web` for `.#web`).
 
+PLUM's binary cache saves compiling bgfx, flecs, Fruit and AccessKit, and in a project that uses PLUM
+also PLUM itself: see [how to set it up](../template/README.md#plums-binary-cache). It has the packages
+`default` and `dev` and the default shell of each pushed commit of `main`, for the flake's three
+systems.
+
 Environment variables:
 
 | Variable | Effect |
@@ -494,6 +499,11 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   and with the Windows tests in Wine. The screenshots and the Windows sandbox are uploaded as the
   artifacts `web-screenshots` and `sandbox-windows-x86_64`.
 - `ci-macos.yml`: `nix build` on Apple Silicon and the `asan` lane.
+- `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
+  cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
+  whole repository), and never while the repository is private, as anyone can read the cache.
+  `tools/cache-paths.sh <directory>` builds the same without uploading. The repository's secret
+  `CACHIX_AUTH_TOKEN` may write to the cache.
 
 Pull requests from forks run the same jobs, without secrets and with a token that can only read.
 In a private repository (a private fork, say) runs use the account's Actions minutes; there the
