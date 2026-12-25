@@ -197,7 +197,7 @@
             inherit runtimeLibs;
           };
 
-          meta.license = lib.licenses.mpl20;  # template, examples, sandbox, tutorial: MIT-0 (README)
+          meta.license = lib.licenses.mpl20;  # template, examples, sandbox, tutorial: MIT-0, the logo reserved (README)
 
           postFixup = lib.optionalString isLinux ''
             wrapProgram $out/bin/sandbox \

@@ -14,7 +14,7 @@ plum_target_defaults(sandbox_scene)
 
 add_executable(sandbox main.cpp)
 target_link_libraries(sandbox PRIVATE sandbox_scene plum_accessibility plum_app plum_assets plum_dev plum_ecs plum_platform plum_render plum_profile_memory)
-plum_program(sandbox ID plum-sandbox ICON icon)  # a stand-in icon: icon/plum.svg
+plum_program(sandbox ID plum-sandbox ICON ${PROJECT_SOURCE_DIR}/logo/icon)  # PLUM's logo, see logo/LICENSE.md
 plum_add_assets(sandbox ${PROJECT_SOURCE_DIR}/assets)
 plum_target_defaults(sandbox)
 if(EMSCRIPTEN)

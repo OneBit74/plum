@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Fails when a source file does not name its licence in its first lines: MPL-2.0 for the
-# engine, MIT-0 for the code people copy. template/ has no headers on purpose: its files
+# engine, MIT-0 for the code people copy, the logo's own terms. template/ has no headers on purpose: its files
 # become the project of whoever copies them. Data (.plum, .json) and fonts have none either.
 #   cmake -DROOT=<repository> -P tests/check_license_headers.cmake
 file(GLOB files RELATIVE ${ROOT} ${ROOT}/CMakeLists.txt ${ROOT}/flake.nix ${ROOT}/.githooks/*
@@ -11,6 +11,8 @@ foreach(directory bench cmake docs examples nix plum sandbox tests tools tutoria
     list(APPEND files ${found})
   endforeach()
 endforeach()
+file(GLOB_RECURSE logos RELATIVE ${ROOT} ${ROOT}/logo/*.svg)  # reserved, see logo/LICENSE.md
+list(APPEND files ${logos})
 list(REMOVE_DUPLICATES files)
 list(LENGTH files count)
 if(count LESS 100)
@@ -22,6 +24,8 @@ foreach(file IN LISTS files)
   set(license "MPL-2.0")
   if(file MATCHES "^(examples|sandbox|tutorial|docs/examples)/")
     set(license "MIT-0")
+  elseif(file MATCHES "^logo/")
+    set(license "LicenseRef-PLUM-logo")
   elseif(file MATCHES "^(plum/render/shaders/fs_text\\.sc|tests/slug_reference\\.hpp)$")
     set(license "MPL-2.0 AND MIT")  # ports of the Slug shader
   endif()

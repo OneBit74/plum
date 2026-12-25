@@ -224,7 +224,7 @@ endif()
 # Programs as the desktop sees them (plum_program, plum_package).
 if(WIN32)
   add_executable(windows_program program/windows_program.cpp)
-  plum_program(windows_program ICON ${PROJECT_SOURCE_DIR}/sandbox/icon)
+  plum_program(windows_program ICON ${PROJECT_SOURCE_DIR}/logo/icon)
   target_compile_features(windows_program PRIVATE cxx_std_26)
   plum_target_defaults(windows_program)
   add_executable(windows_program_test program/windows_program_test.cpp)

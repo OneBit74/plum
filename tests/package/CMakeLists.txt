@@ -33,7 +33,7 @@ endif()
 # A whole application (window, renderer, fonts, widgets): built and linked, not run.
 add_executable(calculator ${PLUM_SOURCE_DIR}/examples/calculator/main.cpp)
 target_link_libraries(calculator PRIVATE Plum::plum)
-plum_program(calculator ICON ${PLUM_SOURCE_DIR}/sandbox/icon)
+plum_program(calculator ICON ${PLUM_SOURCE_DIR}/logo/icon)
 plum_add_assets(calculator ${PLUM_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)
 
 # The project template (template/), built as a new project would: its own find_package(Plum).

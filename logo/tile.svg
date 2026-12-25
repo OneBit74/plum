@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- SPDX-License-Identifier: LicenseRef-PLUM-logo -->
+  <!-- Copyright (c) 2026 Alexander Jung. Reserved; what is allowed: logo/LICENSE.md -->
+  <!-- PLUM's logo on a tile, for places that want a full square. -->
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="#5b1f94"/>
+  <g transform="translate(37 33) scale(.71)">
+  <g stroke-width="18" stroke-linejoin="round">
+    <path d="M91 71.9V228.1A77 89 0 0 1 91 71.9Z" fill="#c79bf0" stroke="#c79bf0"/>
+    <path d="M121 61.4A77 89 0 0 1 202.8 129H121Z" fill="#f5ebff" stroke="#f5ebff"/>
+    <path d="M121 159H204.6A77 89 0 0 1 121 238.6Z" fill="#e2c8fa" stroke="#e2c8fa"/>
+  </g>
+  <path d="M127 48C127 34 130 24 138 14" fill="none" stroke="#8edb68" stroke-width="11" stroke-linecap="round"/>
+  <path d="M139 42C146 12 178 2 216 8C212 40 182 58 139 42Z" fill="#8edb68"/>
+  </g>
+</svg>

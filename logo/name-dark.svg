@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 764 256">
+  <!-- SPDX-License-Identifier: LicenseRef-PLUM-logo -->
+  <!-- Copyright (c) 2026 Alexander Jung. Reserved; what is allowed: logo/LICENSE.md -->
+  <!-- PLUM's logo with the name, for dark backgrounds. -->
+  <!-- The panels: an oval in three parts; the strokes round their corners. -->
+  <g stroke-width="18" stroke-linejoin="round">
+    <path d="M91 71.9V228.1A77 89 0 0 1 91 71.9Z" fill="#6f2bb0" stroke="#6f2bb0"/>
+    <path d="M121 61.4A77 89 0 0 1 202.8 129H121Z" fill="#803fb8" stroke="#803fb8"/>
+    <path d="M121 159H204.6A77 89 0 0 1 121 238.6Z" fill="#9c6eca" stroke="#9c6eca"/>
+  </g>
+  <!-- The lit part of the right panels; what they show around it is the shadow. -->
+  <path d="M112 61.4V129A9 9 0 0 0 121 138H202A92 102 0 0 0 180.3 72.2A86 98 0 0 0 121 52.4A9 9 0 0 0 112 61.4Z" fill="#9a4fd8"/>
+  <path d="M112 238.6V159A9 9 0 0 1 121 150H201.4A92 102 0 0 1 112.1 240Z" fill="#c08df0"/>
+  <path d="M60 142C62 116 72 96 86 84" fill="none" stroke="#bea0db" stroke-width="11" stroke-linecap="round"/>
+  <circle cx="60" cy="164" r="5.5" fill="#bea0db"/>
+  <path d="M127 48C127 34 130 24 138 14" fill="none" stroke="#6b3f22" stroke-width="12" stroke-linecap="round"/>
+  <path d="M125 44C125 34 128 25 135 16" fill="none" stroke="#a56a3c" stroke-width="4" stroke-linecap="round"/>
+  <path d="M139 42C146 12 178 2 216 8C212 40 182 58 139 42Z" fill="#7cc75c"/>
+  <path d="M139 42Q176 32 216 8C212 40 182 58 139 42Z" fill="#4a9a3a"/>
+  <path d="M139 42Q176 32 204 15" fill="none" stroke="#d6f3c4" stroke-width="4" stroke-linecap="round"/>
+  <g transform="translate(284 8)" fill="none" stroke="#f4eefa" stroke-width="30">
+    <path d="M15 180V75H54A31 31 0 0 1 54 137H15M129 60V165H192M224 60V122A42 42 0 0 0 308 122V60"/>
+    <path d="M335 180V60H362L402 114L442 60H469V180H439V110L402 158L365 110V180Z" fill="#f4eefa" stroke="none"/>
+  </g>
+</svg>

@@ -347,8 +347,9 @@ plum_package(my_app
 - `plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])` makes it a program
   with a window, as the desktop sees it. Call it before `plum_package`.
   - `ICON`: square PNG files in several sizes (16, 32, 48 and 256 are a good set) and an SVG file
-    if you have one; a directory stands for all of them in it. The icons in `template/icon` and
-    `sandbox/icon` are a stand-in drawn for PLUM (a plum, MIT-0): use your own.
+    if you have one; a directory stands for all of them in it. The icon in `template/icon` is a
+    stand-in (a plum, MIT-0), and the one in `logo/icon` is PLUM's logo, which is
+    reserved (`logo/LICENSE.md`): use your own.
   - `ID`: the program's name for the desktop, the same in every version; by default the target's
     name in small letters with `-` for `_`. Give it to the window, so that the desktop
     finds the program's icon: `plum::WindowConfig{.title = "My app", .applicationId = PLUM_APP_ID}`.
@@ -402,7 +403,7 @@ unpack it (without its top directory) into `~/.local`, with `~/.local/bin` in `P
 
 PLUM is under the MPL-2.0: open and closed programs can use it, linked statically too, and
 your own files stay under your licence. The code in this guide, `template/`, `examples/` and
-`sandbox/` is under MIT-0, so copy it without a credit. When you give a program to others:
+`sandbox/` is under MIT-0, so copy it without a credit (not PLUM's logo, `logo/LICENSE.md`). When you give a program to others:
 
 - tell its users where to get the source of the PLUM version in it (a link is enough while it
   works); if you changed PLUM's files, publish the changed files under the MPL-2.0;

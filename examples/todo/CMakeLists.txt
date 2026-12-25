@@ -7,7 +7,7 @@ plum_target_defaults(todo_scene)
 
 add_executable(todo main.cpp)
 target_link_libraries(todo PRIVATE todo_scene plum)
-plum_program(todo ICON ${PROJECT_SOURCE_DIR}/sandbox/icon)
+plum_program(todo ICON ${PROJECT_SOURCE_DIR}/logo/icon)
 plum_add_assets(todo ${PROJECT_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)
 if(EMSCRIPTEN)
   set_target_properties(todo PROPERTIES SUFFIX ".html")

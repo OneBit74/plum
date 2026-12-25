@@ -1,5 +1,10 @@
 # PLUM
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo/name-dark.svg">
+  <img src="logo/name-light.svg" height="128" alt="PLUM">
+</picture>
+
 **PLUM** (Portable Layout & UI Machine): one UI engine for desktop applications and games.
 
 User guide (components, frame loop, recipes): [docs/GUIDE.md](docs/GUIDE.md).
@@ -80,6 +85,9 @@ publish the changes you made to those files under the MPL. Your own files stay y
 Code meant to be copied is under [MIT-0](licenses/MIT-0.txt) instead, which asks for nothing,
 not even a credit: `template/`, `examples/`, `sandbox/`, `tutorial/`, `docs/examples/` and the code shown
 in the guide (`docs/GUIDE.md`).
+
+PLUM's logo (`logo/`) is reserved. Show it to refer to PLUM, but do not use it for your own work:
+[logo/LICENSE.md](logo/LICENSE.md).
 
 Fonts, the Slug shader code and the libraries PLUM links have their own licences:
 [THIRD_PARTY.md](THIRD_PARTY.md).

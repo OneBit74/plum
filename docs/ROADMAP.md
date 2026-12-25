@@ -76,7 +76,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Windows: Direct3D 11 has never run (Wine on the Mac offers it only feature level 9_3): the GPU tests on a PC (`-DPLUM_BUILD_GPU_TESTS=ON -DPLUM_GPU_TEST_BACKENDS=direct3d11`, with `PLUM_SHADERC_D3D` for their materials; the fonts' path is compiled in), the sandbox with `PLUM_BGFX_RENDERER=direct3d11`, and then whether it or Vulkan should be the default (needs hardware).
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
-      - `P3` PLUM's own icon (`sandbox/icon` and `template/icon` hold a stand-in).
       - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 with real drivers and a compositor (the `linux` lane has software ones; needs hardware).
       - `P2` Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`): trying it on GNOME and KDE with a GPU: title bars (libdecor), moving between monitors of different scales, owner windows, clipboard, dropped files, key repeat (needs hardware); then whether it becomes the default there.
       - `P2` Native Wayland: a minimized or covered window can stop the program, as presenting waits for the compositor (Mesa's FIFO). GLFW does not tell that a window is suspended (`xdg_toplevel` has the state).
