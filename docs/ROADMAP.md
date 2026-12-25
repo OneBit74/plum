@@ -57,6 +57,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.
       - `P3` Hit areas for text runs.
       - `P2` Touch as input of its own: a finger is a mouse with its button down, so a swipe scrolls nothing (web; other systems not looked at). The tutorial's page has a script for it (`tutorial/web/touch.js`), which cannot know what is under the finger: a swipe up or down over a vertical slider or a drawing scrolls too. With it kinetic (fling) scrolling.
+      - `P2` Touchpads in a browser: Emscripten's GLFW rounds each small wheel event up to a whole step (48 px) and passes sideways movement on in raw pixels, so slow scrolling should be coarse and too fast (read in its source, not tried). Needs exact amounts from the page's own `wheel` events, and a decision on speed and pinch zoom.
    5. *Paths:*
       - `P3` Hit tests on strokes and fills (a `PathVisual` does not take the pointer yet).
       - `P3` Layout measuring a `PathVisual` (now it needs a size given).

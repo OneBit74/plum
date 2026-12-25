@@ -12,18 +12,20 @@
   const canvas = document.getElementById('canvas');
   canvas.style.touchAction = 'none';  // the browser neither scrolls nor zooms the page itself
   let touch = null;                   // the finger followed: {id, x, y (where it began), lastY, time, speed, mode, timer}
-  let rest = 0;                       // pixels scrolled that make no whole step yet
   let gliding = 0;                    // the animation frame of a swipe that goes on by itself
 
   const mouse = (type, x, y) =>
     canvas.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1, bubbles: true, cancelable: true }));
+  const wheel = (steps) =>
+    canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: steps * 100, bubbles: true, cancelable: true }));
+  // Emscripten's GLFW makes a whole step of anything smaller, and a slow finger would scroll in
+  // jumps. So a part of a step is sent as one step more and then one back: the engine adds up
+  // what arrives between two frames.
   const scroll = (pixels) => {
-    rest += pixels;
-    const steps = Math.trunc(rest / kWheelStep);
-    if (steps !== 0) {
-      rest -= steps * kWheelStep;
-      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: steps * 100, bubbles: true, cancelable: true }));
-    }
+    if (pixels === 0) return;
+    const direction = Math.sign(pixels);
+    wheel(pixels / kWheelStep + direction);
+    wheel(-direction);
   };
   const drag = () => {
     touch.mode = 'drag';
@@ -53,7 +55,6 @@
   listen('touchstart', (event) => {
     if (touch) return;  // a second finger
     cancelAnimationFrame(gliding);
-    rest = 0;
     const { identifier: id, clientX: x, clientY: y } = event.changedTouches[0];
     touch = { id, x, y, lastY: y, time: event.timeStamp, speed: 0, mode: '' };
     touch.timer = setTimeout(drag, kHeldMs);
