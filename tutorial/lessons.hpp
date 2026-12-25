@@ -46,5 +46,7 @@ struct Lesson {
 [[nodiscard]] std::vector<Example> listsAndScrolling();
 [[nodiscard]] std::vector<Example> themes();
 [[nodiscard]] std::vector<Example> finishedApp();
+[[nodiscard]] std::vector<Example> keepingData();
+[[nodiscard]] std::vector<Example> undoAndRedo();
 
 }  // namespace tutorial

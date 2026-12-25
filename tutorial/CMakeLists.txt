@@ -6,7 +6,8 @@ add_library(tutorial_scene STATIC
   lessons/01_what_a_ui_is.cpp lessons/02_answers.cpp lessons/03_entities_and_components.cpp
   lessons/04_boxes_text_colors.cpp lessons/05_layout.cpp lessons/06_clicks_and_events.cpp
   lessons/07_state_and_bindings.cpp lessons/08_text_fields_and_keyboard.cpp
-  lessons/09_lists_and_scrolling.cpp lessons/10_themes.cpp lessons/11_the_finished_app.cpp)
+  lessons/09_lists_and_scrolling.cpp lessons/10_themes.cpp lessons/11_the_finished_app.cpp
+  lessons/13_keeping_data.cpp lessons/14_undo.cpp)
 target_include_directories(tutorial_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tutorial_scene PUBLIC plum_ecs plum_settings todo_scene)
 plum_target_defaults(tutorial_scene)

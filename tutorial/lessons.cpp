@@ -42,6 +42,12 @@ constexpr unsigned char kFinishedApp[] = {
 constexpr unsigned char kTheTools[] = {
 #embed "lessons/12-the-tools.md"
 };
+constexpr unsigned char kKeepingData[] = {
+#embed "lessons/13-keeping-data.md"
+};
+constexpr unsigned char kUndo[] = {
+#embed "lessons/14-undo.md"
+};
 
 std::string_view text(std::span<const unsigned char> bytes) {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
@@ -63,6 +69,8 @@ const std::vector<Lesson>& lessons() {
       {"10-themes", text(kThemes), themes()},
       {"11-the-finished-app", text(kFinishedApp), finishedApp()},
       {"12-the-tools", text(kTheTools), {}},
+      {"13-keeping-data", text(kKeepingData), keepingData()},
+      {"14-undo", text(kUndo), undoAndRedo()},
   };
   return all;
 }

@@ -37,6 +37,7 @@ constexpr std::string_view kRepository = "https://github.com/OneBit74/plum/blob/
 constexpr std::string_view kLessonLink = "lesson:";
 constexpr float kTextSize = 16.0F;
 constexpr float kCodeSize = 13.5F;
+constexpr int kPartTwo = 12;           // the index of its first lesson
 constexpr float kTextWidth = 760.0F;  // longer lines are hard to read
 
 std::string scrollKey(std::string_view lesson) { return "tutorial/read/" + std::string{lesson}; }
@@ -274,13 +275,20 @@ void Tutorial::buildList(flecs::entity parent) const {
   const flecs::entity title = makeLabel(name, "Learn PLUM", 19.0F);
   title.ensure<TextVisual>().fontPath = kStrongFont;
   title.modified<TextVisual>();
+  const flecs::entity all = spawn(list, LayoutContainer{.gap = 4, .align = LayoutAlign::Stretch}, LayoutItem{.height = SizeRule::grow(), .minSize = {0, 0}}, ScrollContainer{});
   for (int i = 0; i < static_cast<int>(lessons().size()); ++i) {
+    if (i == kPartTwo) {
+      const flecs::entity part = spawn(all, LayoutContainer{.padding = {10, 12, 10, 4}});
+      makeLabel(part, "Part two", 12.0F, ThemeColor::TextDim);
+    }
     const std::string label = std::to_string(i + 1) + ".  " + parseLesson(lessons()[static_cast<std::size_t>(i)].markdown).title();
-    const flecs::entity button = makeButton(list, label, {.role = ThemeColor::Surface, .textSize = 14, .padding = {10, 7, 10, 7}});
+    const flecs::entity button = makeButton(all, label, {.role = ThemeColor::Surface, .textSize = 14, .padding = {10, 7, 10, 7}});
     bindWith<Themed>(button, [current = current_, i](Themed& themed) { themed.box = current.get() == i ? ThemeColor::Raised : ThemeColor::Surface; });
     button.observe<Click>([this, i](Click&) { go(i); });
   }
-  const flecs::entity bottom = spawn(list, row(8), LayoutItem{.pushToEnd = true});
+  LayoutContainer below = row(8);
+  below.padding = {0, 12, 0, 0};
+  const flecs::entity bottom = spawn(list, below, LayoutItem{.shrink = 0});
   bind(spawn(bottom, ToggleSwitch{.label = "Light theme"}), &ToggleSwitch::on, light_);
 }
 

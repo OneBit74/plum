@@ -19,6 +19,7 @@
 #include "plum/assets/font_cache.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/links.hpp"
+#include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -609,6 +610,128 @@ TEST_F(TutorialExampleTest, TheFinishedAppRuns) {
   EXPECT_NE(text("2 tasks left").id(), 0U);
 }
 
+// Lesson 13.
+TEST_F(TutorialExampleTest, TheAppStartsWithWhatWasSaved) {
+  build("saved-tasks");
+  EXPECT_NE(text("(nothing yet)").id(), 0U);  // the first tasks are not saved until something changes
+  click(center(field()));
+  type(U"Water the plants");
+  press(plum::Key::Enter);
+  frame();
+  clickText("Learn PLUM");
+  frame();
+  EXPECT_NE(text("tasks=1 x Learn PLUM\\n2 - Water the plants\\n").id(), 0U);
+  const flecs::entity before = text("Water the plants");
+  clickText("Close it and start it again");
+  frame();
+  EXPECT_FALSE(before.is_alive());
+  EXPECT_NE(text("Water the plants").id(), 0U);
+  EXPECT_NE(text("1 task left").id(), 0U);
+  page.destruct();
+
+  build("saved-switch");
+  EXPECT_EQ(plum::currentTheme(world), "Dark");
+  clickText("Light theme");
+  EXPECT_EQ(plum::currentTheme(world), "Light");
+}
+
+// Lesson 14.
+TEST_F(TutorialExampleTest, StepsAreUndoneAndRedone) {
+  build("undo-counter");
+  for (const char* button : {"Click me", "Click me", "Click me", "Undo", "Undo"}) {
+    clickText(button);
+  }
+  EXPECT_NE(text("Clicked 1 times").id(), 0U);
+  clickText("Redo");
+  EXPECT_NE(text("Clicked 2 times").id(), 0U);
+  clickText("Click me");
+  clickText("Redo");  // a new step replaced the ones taken back
+  EXPECT_NE(text("Clicked 3 times").id(), 0U);
+  page.destruct();
+
+  build("redo-button");
+  const flecs::entity redo = text("Redo add").parent();
+  clickText("Redo add");
+  EXPECT_TRUE(redo.has<plum::Hidden>());
+}
+
+TEST_F(TutorialExampleTest, EveryChangeOfTheTasksIsUndone) {
+  build("undo-todo");
+  const flecs::entity undo = text("Undo ").parent();
+  EXPECT_TRUE(undo.has<plum::Hidden>());
+  const auto undone = [&](const std::string& button) {
+    clickText(button);
+    EXPECT_NE(text("Learn PLUM").id(), 0U);
+    EXPECT_NE(text("Water the plants").id(), 0U);
+    EXPECT_NE(text("Call Ada").id(), 0U);
+    EXPECT_NE(text("2 tasks left").id(), 0U);
+    EXPECT_TRUE(undo.has<plum::Hidden>());
+  };
+  clickText("Remove");
+  EXPECT_FALSE(undo.has<plum::Hidden>());
+  undone("Undo remove");
+  clickText("Call Ada");
+  EXPECT_NE(text("1 task left").id(), 0U);
+  undone("Undo tick");
+  const float place = center(text("Remove done").parent()).x;
+  clickText("Remove done");
+  EXPECT_EQ(text("Water the plants").id(), 0U);
+  undone("Undo remove done");
+  EXPECT_FLOAT_EQ(center(text("Remove done").parent()).x, place);
+  click(center(field()));
+  type(U"Pay the rent");
+  press(plum::Key::Enter);
+  frame();
+  EXPECT_NE(text("3 tasks left").id(), 0U);
+  undone("Undo add");
+}
+
+// "It gets the keys first while the cursor is in it."
+TEST_F(TutorialExampleTest, TheFieldHasItsOwnUndo) {
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
+  build("undo-todo");
+  const plum::KeyModifiers ctrl{.control = true};
+  clickText("Call Ada");
+  EXPECT_NE(text("1 task left").id(), 0U);
+  click(center(field()));
+  type(U"word");
+  press(plum::Key::Z, ctrl);
+  frame();
+  EXPECT_EQ(field().get<plum::TextField>().text, "");
+  EXPECT_NE(text("1 task left").id(), 0U);
+  click({790, 590});  // beside the field
+  press(plum::Key::Z, ctrl);
+  frame();
+  EXPECT_NE(text("2 tasks left").id(), 0U);
+  press(plum::Key::Y, ctrl);
+  frame();
+  EXPECT_NE(text("1 task left").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, ADragIsOneStep) {
+  build("undo-slider");
+  flecs::entity slider;
+  world.each([&](flecs::entity e, const plum::Slider&) { slider = e; });
+  const auto value = [&] { return slider.get<plum::Slider>().value; };
+  const auto drag = [&](float to) {
+    const glm::vec2 from = center(slider);
+    for (int i = 0; i <= 4; ++i) {
+      frame({.position = from + glm::vec2{to * static_cast<float>(i) / 4.0F, 0}, .primaryDown = true});
+    }
+    frame({.position = from + glm::vec2{to, 0}});
+    frame();
+  };
+  drag(60.0F);
+  const float first = value();
+  EXPECT_GT(first, 60.0F);
+  drag(-60.0F);
+  EXPECT_LT(value(), 40.0F);
+  clickText("Undo");
+  EXPECT_FLOAT_EQ(value(), first);
+  clickText("Undo");
+  EXPECT_FLOAT_EQ(value(), 50.0F);
+}
+
 // ---- The window --------------------------------------------------------------------------
 
 class TutorialTest : public TutorialExampleTest {
@@ -636,8 +759,8 @@ class TutorialTest : public TutorialExampleTest {
   }
   flecs::entity scroller() {
     flecs::entity found;
-    world.each([&](flecs::entity e, const plum::ScrollContainer&) {
-      if (e.get<plum::LayoutRect>().size.y > 400.0F) {
+    world.each([&](flecs::entity e, const plum::ScrollContainer&, const plum::Persist& kept) {
+      if (kept.key.starts_with("tutorial/read/")) {
         found = e;
       }
     });
@@ -672,7 +795,7 @@ TEST_F(TutorialTest, StartsWithTheFirstLessonAndGoesOn) {
   window->go(static_cast<int>(tutorial::lessons().size()) - 1);
   frame();
   frame();
-  EXPECT_EQ(title(), "The tools behind PLUM");
+  EXPECT_EQ(title(), "Undo");
   EXPECT_EQ(text("Next lesson \u2192").id(), 0U);  // the last one
 }
 

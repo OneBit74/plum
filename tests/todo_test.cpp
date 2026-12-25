@@ -8,6 +8,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "saving.hpp"
 #include "todo.hpp"
 #include "ui_fixture.hpp"
 
@@ -95,6 +96,22 @@ TEST_F(TodoTest, TasksAreDoneAndRemoved) {
   frame();
   EXPECT_THAT(titles().size(), 1U);
   EXPECT_EQ(todo::summary(tasks.peek()), "1 task left");
+}
+
+using Codec = plum::SettingCodec<std::vector<todo::Task>>;
+
+TEST(TodoSaving, TasksBecomeTextAndBack) {
+  const std::vector<todo::Task> tasks{{.id = 3, .title = "Learn  PLUM x - 2", .done = true}, {.id = 1, .title = "\u00fc"}};
+  EXPECT_EQ(Codec::encode(tasks), "3 x Learn  PLUM x - 2\n1 - \u00fc\n");
+  EXPECT_EQ(Codec::decode(Codec::encode(tasks)), tasks);
+  EXPECT_EQ(Codec::decode(""), std::vector<todo::Task>{});
+}
+
+// A file is input: what makes no sense is not half read.
+TEST(TodoSaving, UnreadableTextIsNoList) {
+  for (const char* text : {"one - Learn PLUM\n", "1 - Learn PLUM\nwhat\n", "1\n", "1 -\n", "\n"}) {
+    EXPECT_EQ(Codec::decode(text), std::nullopt) << text;
+  }
 }
 
 TEST(TodoSummary, CountsWhatIsLeft) {

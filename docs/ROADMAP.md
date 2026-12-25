@@ -208,8 +208,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` The web site (job `site` in `ci.yml`, never run), then its pages tried in Firefox, Safari and on a phone.
       - `P1` The hosted jobs that never ran: `linux` on x86_64, `asan` and `sdk` on macOS, and a pull request from a fork.
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
-7. **Tutorial: the rest of the series** (owner, 2026-12-24; after the launch):
-   - `P2` Keeping a UI manageable: bundles, templates and template files (edited live in the page), variants and groups, behaviors, undo, saved settings, the Inspector, testing a UI.
-   - `P2` Going further: animation, accessibility, shaders of your own, games and embedding, packaging.
+7. **Tutorial: the rest of the series** (owner, 2026-12-24; part two before the announcement, 2026-12-25):
+   - `P1` Part two, the to-do app goes on: 15 bundles, 16 templates and variants, 17 behaviors, 18 template files (edited live in the page) and the Inspector, 19 animation, 20 keyboard and screen readers, 21 testing a UI, 22 packaging.
+   - `P3` Part three: shaders of your own, games, embedding.
 
 Out of scope for now: font hinting (small text is fitted to the pixel rows instead, see the notes, "Text"); an asset pipeline.

@@ -13,7 +13,7 @@ type something, press Enter, tick a task, remove one.
 <img src="images/todo-app.png" width="351" alt="The finished to-do app: a text field, an Add button and three tasks">
 <!-- /demo -->
 
-By the last lesson you will have written every part of it.
+By lesson 11 you will have written every part of it.
 
 ## A program that waits
 

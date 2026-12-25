@@ -84,10 +84,12 @@ one, it did so with this tutorial.
 [GoogleTest](https://google.github.io/googletest/) runs PLUM's tests, and
 [Tracy](https://github.com/wolfpld/tracy) shows where the time goes when a program is too slow.
 
-## The end, and what now
+## The end of part one
 
 You started with an empty window and built an app. Here is what to do next:
 
+- Go on with [part two](13-keeping-data.md), where the app learns to keep its tasks and to take back
+  mistakes. More lessons are on their way.
 - Build something small of your own. It is the best way to find out what you have not understood yet.
 - Keep the [guide](../../docs/GUIDE.md) at hand. It has every component, and recipes to copy.
 - Look at the [examples](../../examples): a calculator, a clock and a paint program, each in one file.

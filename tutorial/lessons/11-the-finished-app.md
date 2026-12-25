@@ -245,14 +245,15 @@ Build and start it. If the linker complains about an undefined symbol such as `t
 
 ## What is missing
 
-Close the program and start it again: the tasks are gone. Keeping them is a topic of its own, and
-"Settings kept between runs" in the [guide](../../docs/GUIDE.md) shows how. Other things to try now:
+Close the program and start it again: the tasks are gone. [Lesson 13](13-keeping-data.md) keeps them.
+Other things to try now:
 
 - a switch for the light theme;
 - a button that sorts the tasks;
 - a field that shows only tasks containing what you type.
 
-The guide has a recipe for most of what you will want next. Its section "Component reference" is the
+The [guide](../../docs/GUIDE.md) has a recipe for most of what you will want next. Its section "Component reference" is the
 place to look up what a component can do.
 
-You can build a UI now. The [last lesson](12-the-tools.md) is about the tools under it.
+You can build a UI now. The [next lesson](12-the-tools.md) is about the tools under it. It ends part one.
+Part two then makes this app one that you would want to use every day.
