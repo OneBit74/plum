@@ -358,8 +358,10 @@ TEST_P(GpuMaterialTest, PartialRedrawsWindowsAndTexturesShowTheSame) {
   const Screenshot partly = capture([&] { scene(6); });
   renderer->setPartialRedraw(false);
   const Screenshot wholly = capture([&] { scene(6); });
-  EXPECT_EQ(maxError(partly, wholly), 0);
-  EXPECT_NE(maxError(wholly, capture([&] { scene(5); })), 0);
+  // One step of 255: Mesa's software OpenGL on x86_64 rounds a blended pixel differently in a
+  // part of the window than in all of it. What a frame before left is far more.
+  EXPECT_LE(maxError(partly, wholly), 1);
+  EXPECT_GT(maxError(wholly, capture([&] { scene(5); })), 20);
 
   renderer->setPartialRedraw(true);
   const TextureSurface texture = renderer->addTextureSurface(window->framebufferSize());
@@ -385,7 +387,7 @@ TEST_P(GpuMaterialTest, PartialRedrawsWindowsAndTexturesShowTheSame) {
   }
   ASSERT_TRUE(other);
   if (second->framebufferSize() == window->framebufferSize()) {
-    EXPECT_EQ(maxError(*other, wholly), 0);
+    EXPECT_LE(maxError(*other, wholly), 1);
   }
   renderer->removeSurface(surface);
 }
