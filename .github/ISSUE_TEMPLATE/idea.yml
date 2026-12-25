@@ -1,0 +1,16 @@
+name: Idea
+description: Something PLUM should be able to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to build?
+      description: Tell us about the goal first; there may be a way already.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could PLUM help?
+      description: How it might look in code, or how other libraries do it.

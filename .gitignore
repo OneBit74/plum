@@ -8,3 +8,5 @@ plum.tar.gz
 .DS_Store
 .nix-profiles/
 /compile_commands.json
+.claude/worktrees/
+.claude/settings.local.json

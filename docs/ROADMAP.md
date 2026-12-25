@@ -200,7 +200,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
       - `P3` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
-6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 3; 4 and 5 beside it; 6 last (1, the engine pieces, and 2, the tutorial app, are built).
+6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 3; 4 beside it; 6 last (1, the engine pieces, 2, the tutorial app, and 5, the README, the files for contributors and their CI, are done).
    3. *Lessons for the launch* (`tutorial/lessons/`, all twelve are written):
       - `P1` The owner reads lessons 4 to 12 (lesson 12 has the owner's reasons for the tools since 2026-12-25).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
@@ -208,14 +208,11 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` The Windows SDK as an archive, tried on a hosted Windows machine.
       - `P1` A macOS SDK (first: whether Xcode's compiler can build PLUM).
       - `P1` Releases: a version tag builds the SDKs (Linux's exists) and drafts the release; the template's README says how to start with nix and with an SDK.
-   5. *The repository's front door:*
-      - `P1` A README for newcomers: picture, links to the demo and the tutorial, a short example, the state per platform.
-      - `P1` CONTRIBUTING (pull requests are open to everyone), SECURITY, code of conduct, CHANGELOG, forms for issues and pull requests.
-      - `P1` Hosted CI that checks pull requests: the `linux` and `asan` lanes and macOS too, working without secrets for forks.
-      - `P1` Texts that say the repository is private (guide, `ci-macos.yml`).
    6. *The step itself:*
       - `P1` A workflow that publishes the tutorial, the sandbox and the examples on GitHub Pages; the pages tried in Chrome, Firefox, Safari and on a phone.
       - `P1` The history rewritten (owner: GitHub's noreply address, the Vim swap file gone, commits kept), pushed to a new repository, as GitHub can still serve replaced commits.
+      - `P1` The repository's settings: private vulnerability reporting (SECURITY.md and the code of conduct point to it), protection of `main`, approval for the first CI run of new contributors. The README links to the live tutorial and demo once the pages exist.
+      - `P1` The hosted jobs that never ran: `linux` on x86_64, `asan` on macOS, and a pull request from a fork.
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
 7. **Tutorial: the rest of the series** (owner, 2026-12-24; after the launch):
    - `P2` Keeping a UI manageable: bundles, templates and template files (edited live in the page), variants and groups, behaviors, undo, saved settings, the Inspector, testing a UI.

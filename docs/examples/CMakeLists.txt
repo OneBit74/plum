@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT-0
 # The guide's example pictures: the examples (also built into the tests, which check that
 # docs/GUIDE.md shows their code) and guide_images, which renders them and updates the guide.
-add_library(plum_guide_examples STATIC guide_examples.cpp)
+add_library(plum_guide_examples STATIC guide_examples.cpp showcase.cpp)
 target_include_directories(plum_guide_examples PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(plum_guide_examples PUBLIC plum_ecs)
 plum_add_shaders(plum_guide_examples shaders NAME guide_shaders)  # the recipe with materials

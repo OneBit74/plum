@@ -1,0 +1,37 @@
+name: Problem
+description: Something does not work, or not as the guide says.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: A picture helps when something looks wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code that shows it
+      description: The smaller the better. Or say where it happens in the sandbox or an example.
+      render: cpp
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Operating system, graphics card, and on Linux the desktop (X11 or Wayland). For the web, the browser.
+      placeholder: Fedora 44, GNOME on Wayland, Radeon RX 7600
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PLUM version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What the program printed
+      description: Please look through it for private things first, such as file names.
+      render: text

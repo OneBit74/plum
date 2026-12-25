@@ -39,4 +39,7 @@ extern IFileDialogs* dialogs;
 /// The example called `name` (throws std::out_of_range for an unknown name).
 [[nodiscard]] const Example& example(const std::string& name);
 
+/// The picture at the top of README.md (showcase.cpp).
+[[nodiscard]] Example showcase();
+
 }  // namespace plum::guide

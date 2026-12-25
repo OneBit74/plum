@@ -5,24 +5,49 @@
   <img src="logo/name-light.svg" height="128" alt="PLUM">
 </picture>
 
-**PLUM** (Portable Layout & UI Machine): one UI engine for desktop applications and games.
+A C++ library for user interfaces, in desktop programs and in games. The same code runs on macOS,
+Linux and Windows, and in the browser.
 
-User guide (components, frame loop, recipes): [docs/GUIDE.md](docs/GUIDE.md).
+<img src="docs/images/showcase.png" width="954" alt="A music library made with PLUM: playlists in a tree, songs in a table, and a panel with a cover, a slider, a dropdown and switches">
 
-Cross-platform 2D engine. Code lives in the `plum::` namespace, headers under `<plum/...>`, CMake targets `plum_*`, build options and environment variables `PLUM_*`. Stack: C++26, nix, CMake, bgfx, GLFW, glm, flecs, Tracy, Fruit, gtest.
+- **New to UI programming?** The [tutorial](tutorial/lessons/01-what-a-ui-is.md) takes you from an empty
+  window to a finished app. You need to know C++, nothing else.
+- **Looking something up?** The [guide](docs/GUIDE.md) has every component, and recipes to copy.
+- **Want to see code?** The [examples](examples) are small, complete programs.
+
+## What it looks like in code
+
+A text that counts how often a button was clicked:
+
+```cpp
+const plum::State<int> count{0};
+
+const flecs::entity label = plum::makeLabel(page, "");
+plum::bindText(label, [count] {
+  return "Clicked " + std::to_string(count.get()) + " times";
+});
+
+const flecs::entity button = plum::makeButton(page, "Click me");
+button.observe<plum::Click>([count](plum::Click&) { count.set(count.get() + 1); });
+```
+
+The click changes the number and nothing else; the text follows. Everything on the screen is an entity
+with components, in the entity component system [flecs](https://www.flecs.dev/flecs/).
 
 ## Why PLUM?
 
-Desktop toolkits rarely fit into a game, and game UIs rarely make a good desktop program.
-PLUM does both with one C++ library. You get what desktop users expect: tables, trees, docking,
-menu bars, several native windows, undo, input methods and screen reader support. You also get
-what games need: everything drawn on the GPU, custom shaders, gamepad navigation, animation, and
-UI inside your own bgfx renderer or on a texture in the world. Text is drawn from its curves, so
-it stays sharp at any size and angle. A table of 100,000 rows takes about 0.6 ms of CPU time per
-frame while scrolling (Apple M4), and an idle program can stop drawing. The UI is plain
-[flecs](https://github.com/SanderMertens/flecs) entities and components, so you extend it the way
-you build it, and in development builds the Inspector (F12) lets you pick and edit elements while
-the program runs. The same code builds for macOS, Linux, Windows and the browser.
+Desktop toolkits rarely fit into a game, and game UIs rarely make a good desktop program. PLUM does
+both.
+
+- **For the desktop:** tables, trees, docking, menu bars, several native windows, undo, input methods
+  and screen reader support.
+- **For games:** everything is drawn on the GPU, with custom shaders, gamepad navigation and
+  animation. The UI can also run inside your own [bgfx](https://github.com/bkaradzic/bgfx) renderer, or
+  on a texture in the world.
+- **Sharp text** at any size and angle, because it is drawn from its curves.
+- **Fast:** a table of 100,000 rows costs no more than one of 10,000: about 1.6 ms of CPU time per
+  frame while it scrolls, on an Apple M4. A program where nothing happens can stop drawing.
+- **An Inspector** in development builds: press F12, pick an element and edit it while the program runs.
 
 How it compares:
 
@@ -35,45 +60,45 @@ How it compares:
 - **RmlUi** brings HTML and CSS to games. In PLUM the UI is typed C++, or template files that
   reload while you develop, and windows, file dialogs and screen readers are included.
 
-PLUM is young: the API may still change before 1.0. macOS is the most tested platform; Windows and
-Linux builds pass their tests but have seen little real hardware, and embedding, UI in textures and
-custom shaders are marked [experimental](docs/GUIDE.md#what-stays-compatible).
+## How far it is
 
-## Build
+PLUM is young. The version is 0.2, and until 1.0 a new minor version may change the API
+([what stays compatible](docs/GUIDE.md#what-stays-compatible)). Embedding, UI in textures, custom shaders
+and native Wayland are experimental.
 
-    mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev   # a GC root for the shell
-    cmake --preset debug
-    cmake --build --preset debug
-    ctest --preset debug
-    ./build/debug/sandbox/sandbox
-    ./build/debug/examples/calculator/calculator   # a small complete app in one file
-    ./build/debug/examples/clock/clock             # another: an analog clock
-    ./build/debug/examples/paint/paint             # a small paint program
-    ./build/debug/examples/plum/plum_fruit         # a plum drawn from boxes and paths
-    ./build/debug/examples/todo/todo               # the to-do list the tutorial builds
-    ./build/debug/tutorial/tutorial                # the tutorial, for those new to UI programming
+| System | State |
+|---|---|
+| macOS (Apple Silicon) | Developed here every day; all tests pass, also on the GPU |
+| Linux (x86_64, ARM) | All tests pass, with the GPU in software; little used on real desktops so far |
+| Windows (x86_64) | Built on other systems; the tests pass in Wine, but nobody has run it on a real PC yet |
+| Browser (WebGL 2) | Tested in Chrome; Safari and phones are untried |
 
-Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
+If you try PLUM on one of the less used systems, a [report](../../issues/new/choose) helps, also when
+everything works.
 
-A new project: copy `template/` (or `nix flake init -t github:OneBit74/plum`).
+## Start a project
 
-## Layout
+PLUM needs a very recent compiler: GCC 16 or clang 22. [Nix](https://nixos.org/download/) brings it, with all the
+libraries, on Linux and macOS. In an empty directory:
 
-    plum/core        profiling macros, shared deps (glm, Fruit), C++26 requirement
-    plum/platform    IWindow + GLFW implementation
-    plum/render      IRenderer + bgfx implementation
-    plum/ecs         flecs components
-    plum/app         Application main loop (depends on interfaces only)
-    sandbox          composition root: wires implementations with Fruit
-    examples         small complete programs (calculator, clock, paint, plum)
-    template         a project to copy for a new application using PLUM
-    tests            gtest/gmock; mocks replace the window and renderer
+```sh
+nix flake init -t github:OneBit74/plum
+git init && git add .
+nix develop --profile .nix-profiles/dev
+cmake --preset debug && cmake --build --preset debug
+./build/debug/my_app
+```
 
-## Dependencies from outside nixpkgs
+[Lesson 2](tutorial/lessons/02-first-window.md) of the tutorial explains each step. For ways without Nix, see
+the [template's README](template/README.md).
 
-Fruit, flecs and bgfx (via bgfx.cmake, plus bx/bimg/bgfx sources) are non-flake inputs
-in `flake.nix`, pinned by `flake.lock`. `nix/*.nix` builds them with the same stdenv as
-the engine (GCC 16 on Linux, clang 22 on Apple Silicon macOS). Build one alone with `nix build .#fruit`, `.#flecs` or `.#bgfx`.
+To look around first, run the demo with every feature: `nix run github:OneBit74/plum`. The first time, this
+builds PLUM, which takes a while.
+
+## Contribute
+
+Problems, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). What is planned is in the
+[roadmap](docs/ROADMAP.md). Please report security problems [privately](SECURITY.md).
 
 ## License
 

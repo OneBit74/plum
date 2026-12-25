@@ -32,6 +32,8 @@ int main(int argc, char** argv) try {
     ok = ok && widths.at(example.name) > 0;
     content[example.name] = {.code = snippet->second, .title = example.title, .width = widths.at(example.name)};
   }
+  // Shown in README.md only.
+  ok = guide::renderExamples({guide::showcase()}, guidePath.parent_path() / "images").at("showcase") > 0 && ok;
   const std::string text = guide::readFile(guidePath);
   const std::string updated = guide::updateGuide(text, content);
   if (updated != text) {
