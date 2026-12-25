@@ -16,6 +16,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/persistence.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -511,6 +512,10 @@ void AssetBrowser::load() {
 }
 
 void AssetBrowser::loadImage() {
+  if (imageCache(area_.world()) == nullptr) {  // the application's (shareAssets)
+    showNote("No preview: this program does not load images (registerImageAssets)");
+    return;
+  }
   image_ = spawn(area_, floatingAt({0.0F, 0.0F}), DrawOrder{.z = 1.0F}, ImageVisual{.path = loaded_});
   const ImageHandle handle = image_.get<ImageVisual>().image;
   if (!handle || handle.isMissing()) {

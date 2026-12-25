@@ -6453,7 +6453,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   drawn, so new files show up (at the latest when the pointer moves over the window) and a
   previewed file that changed is loaded again. Previews go through the application's
   caches: an image or font the application itself holds shows as the application loaded
-  it, also after its file changed. On the web the tree shows the preloaded files.
+  it, also after its file changed. A program without `registerImageAssets()` has no image cache:
+  its images are listed, and a note instead of the preview says why. On the web the tree shows the preloaded files.
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer

@@ -579,6 +579,16 @@ TEST_F(AssetBrowserTest, AnImageIsFittedOverACheckeredBackdropInTheInspectorsWin
   EXPECT_TRUE(says("5 bytes"));
 }
 
+// The file is fine: the application has no cache to load it with.
+TEST_F(AssetBrowserTest, SaysWhenTheApplicationLoadsNoImages) {
+  registerFontAssets(*world, *injector->get<IFontCache*>());
+  open();
+  select("images/icon.png");
+  EXPECT_TRUE(says("this program does not load images"));
+  EXPECT_FALSE(says("cannot be read as an image"));
+  EXPECT_TRUE(images.empty());
+}
+
 TEST_F(AssetBrowserTest, AChangedImageIsLoadedAgainAndADeletedOneGoes) {
   registerCaches();
   open();
