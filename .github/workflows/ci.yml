@@ -145,7 +145,7 @@ jobs:
 
       # What the browser tests ran on, for the job `site`.
       - name: Keep the web site
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
         uses: actions/upload-pages-artifact@v5
         with:
           path: build/web-site/plum
@@ -198,7 +198,7 @@ jobs:
   site:
     name: publish the web site
     needs: [native, linux, web, windows]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
