@@ -806,22 +806,26 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(five.x, five.y);
     await expectLine(/sandbox: pad 5$/, 'button 5 clicked');
     // A made-up gamepad: the page asks the browser for its state each frame.
-    const hold = async (button) => {
-      await send('Runtime.evaluate', {expression: `
+    // The page itself lets go of the button after two frames: released from here, it was held for
+    // as long as a busy machine took, and after 0.4 s the D-pad moved the focus once more.
+    const press = async (button) => {
+      await send('Runtime.evaluate', {expression: `{
+        let left = 2;
+        const count = () => { if (--left > 0) requestAnimationFrame(count); };
+        requestAnimationFrame(count);
         document.hasFocus = () => true;
         navigator.getGamepads = () => [{ index: 0, id: 'Test pad', connected: true, mapping: 'standard', axes: [0, 0, 0, 0],
-          buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === ${button}, value: i === ${button} ? 1 : 0 })) }];`});
-      await frames();
+          buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: left > 0 && i === ${button}, value: left > 0 && i === ${button} ? 1 : 0 })) }];
+      }`});
+      await frames(5);
     };
     try {
-      await hold(-1);
+      await press(-1);
       await expectLine(/sandbox: gamepad 1: connected$/, 'the gamepad noticed');
-      await hold(14);
+      await press(14);
       await expectLine(/sandbox: gamepad 1: D-pad left$/, 'the D-pad');
-      await hold(-1);
-      await hold(0);
+      await press(0);
       await expectLine(/sandbox: pad 4$/, 'the button to the left pressed by A');
-      await hold(-1);
     } finally {
       await send('Runtime.evaluate', {expression: 'delete navigator.getGamepads; delete document.hasFocus;'});
       await frames();
