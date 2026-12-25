@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT-0
 // The program of lesson 2, whole: it is built as tutorial_first_window.
 // clang-format off
+// NOLINTBEGIN(bugprone-exception-escape): without error handling, to keep the lesson short
 // guide:begin first-window
 #include <flecs.h>
 #include <fruit/fruit.h>
@@ -58,4 +59,5 @@ int main() {
   });
 }
 // guide:end
+// NOLINTEND(bugprone-exception-escape)
 // clang-format on

@@ -110,6 +110,7 @@ class NoPageAddress final : public IPageAddress {
 
 }  // namespace
 
+// NOLINTNEXTLINE(performance-unnecessary-value-param): kept in a browser
 std::unique_ptr<IPageAddress> makePageAddress([[maybe_unused]] std::function<void()> wake) {
 #if defined(__EMSCRIPTEN__)
   return std::make_unique<BrowserAddress>(std::move(wake));

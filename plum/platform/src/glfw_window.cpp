@@ -1107,8 +1107,9 @@ class SystemUrlOpener final : public IUrlOpener {
   INJECT(SystemUrlOpener()) = default;
   bool open(std::string_view url) override {
     if (!isOpenableUrl(url)) {
-      detail::say(MessageLevel::Warning, "platform", "not opened, only http, https and mailto addresses are: %.*s",
-                  static_cast<int>(std::min<std::size_t>(url.size(), 200)), url.data());
+      const std::string start{url.substr(0, 200)};
+      detail::say(MessageLevel::Warning, "platform", "not opened, only http, https and mailto addresses are: %s",
+                  start.c_str());
       return false;
     }
     return detail::openWithSystem(std::string{url});

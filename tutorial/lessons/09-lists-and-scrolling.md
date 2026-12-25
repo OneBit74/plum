@@ -19,11 +19,12 @@ const plum::State<std::vector<Task>> tasks{
     {{1, "Water the plants"}, {2, "Pay the rent"}}};
 
 const flecs::entity list = plum::spawn(page, plum::LayoutContainer{.gap = 6});
-plum::bindEach(list, tasks, &Task::id, [](flecs::entity parent, plum::State<Task> task) {
-  const flecs::entity row = plum::makeLabel(parent, "");
-  plum::bindText(row, [task] { return task.get().title; });
-  return row;
-});
+plum::bindEach(list, tasks, &Task::id,
+               [](flecs::entity parent, const plum::State<Task>& task) {
+                 const flecs::entity row = plum::makeLabel(parent, "");
+                 plum::bindText(row, [task] { return task.get().title; });
+                 return row;
+               });
 
 plum::makeButton(page, "Add a task").observe<plum::Click>([tasks](plum::Click&) {
   tasks.mutate([](std::vector<Task>& all) {
@@ -65,7 +66,7 @@ struct Task {
 const plum::State<std::vector<Task>> tasks{
     {{1, "Water the plants"}, {2, "Pay the rent", true}, {3, "Call Ada"}}};
 
-const auto makeRow = [tasks](flecs::entity parent, plum::State<Task> task) {
+const auto makeRow = [tasks](flecs::entity parent, const plum::State<Task>& task) {
   const flecs::entity row = plum::spawn(
       parent, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8,
                                     .align = plum::LayoutAlign::Center});
@@ -158,11 +159,12 @@ const plum::State<std::vector<Task>> tasks{
     {{1, "Water the plants"}, {2, "Pay the rent"}, {3, "Call Ada"}}};
 
 const flecs::entity list = plum::spawn(page, plum::LayoutContainer{.gap = 6});
-plum::bindEach(list, tasks, &Task::id, [](flecs::entity parent, plum::State<Task> task) {
-  const flecs::entity row = plum::makeLabel(parent, "");
-  plum::bindText(row, [task] { return task.get().title; });
-  return row;
-});
+plum::bindEach(list, tasks, &Task::id,
+               [](flecs::entity parent, const plum::State<Task>& task) {
+                 const flecs::entity row = plum::makeLabel(parent, "");
+                 plum::bindText(row, [task] { return task.get().title; });
+                 return row;
+               });
 
 plum::makeButton(page, "Sort by title").observe<plum::Click>([tasks](plum::Click&) {
   tasks.mutate([](std::vector<Task>& all) { std::ranges::sort(all, {}, &Task::title); });

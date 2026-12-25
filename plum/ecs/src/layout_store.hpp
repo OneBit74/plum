@@ -100,10 +100,12 @@ class LayoutStore {
       store_.running_ = outer_;
       if (!outer_) {
         for (const flecs::entity_t e : store_.invalidateLater_) {
-          store_.invalidate(e);
+          if (const auto it = store_.nodes_.find(e); it != store_.nodes_.end()) {
+            it->second.invalidate();
+          }
         }
         for (const flecs::entity_t e : store_.eraseLater_) {
-          store_.erase(e);
+          store_.nodes_.erase(e);
         }
         store_.invalidateLater_.clear();
         store_.eraseLater_.clear();
