@@ -10,6 +10,7 @@ set -euo pipefail
 if ! command -v /usr/bin/lockf >/dev/null; then
   exec "$@"  # Linux: the VM and hosted runners have one checkout
 fi
-common="$(cd "$(git -C "$(dirname "$0")" rev-parse --git-common-dir)" && pwd)"
+# Git answers relative to where it runs, except in a worktree.
+common="$(cd "$(dirname "$0")" && cd "$(git rev-parse --git-common-dir)" && pwd)"
 mkdir -p "$(dirname "$common")/build"
 exec /usr/bin/lockf -k "$(dirname "$common")/build/window.lock" "$@"
