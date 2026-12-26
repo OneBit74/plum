@@ -58,6 +58,17 @@ std::string nameOf(flecs::entity component) {
 
 }  // namespace
 
+namespace {
+
+// The value a change gave a field; empty for the other kinds of changes.
+PresentedValue valueOf(const TemplateChange& change) {
+  return change.kind == TemplateChange::Kind::Field
+             ? presentField(change.component, change.field, readField(change.entity, change.component, change.field).value_or(""))
+             : PresentedValue{};
+}
+
+}  // namespace
+
 // --- DetailPanel ---
 
 DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, StructureEditor& editor, int& writes, float textSize,
@@ -246,7 +257,7 @@ void DetailPanel::showApplicable(flecs::entity button, const TemplateChange& cha
 void DetailPanel::apply(const std::vector<TemplateChange>& changes) {
   std::string text;
   for (const TemplateChange& left : editor_.apply(changes)) {
-    text += "\n" + changeText(left) + ": " + applyProblem(left);
+    text += "\n" + changeText(left, valueOf(left).text) + ": " + applyProblem(left);
   }
   setText(notice_, text.empty() ? text : "Not applied:" + text);
   setShown(notice_, !text.empty());
@@ -624,9 +635,10 @@ void DetailPanel::refreshChanges() {
   }
   std::vector<ChangeRow> rows;
   std::ranges::transform(found, std::back_inserter(rows), [this](TemplateChange& change) {
-    std::string text = changeText(change);
+    const PresentedValue value = valueOf(change);
+    std::string text = changeText(change, value.text);
     std::string problem = applyProblem(change);
-    return ChangeRow{.change = std::move(change), .text = std::move(text), .problem = std::move(problem), .button = {}, .apply = {}};
+    return ChangeRow{.change = std::move(change), .text = std::move(text), .color = value.color, .problem = std::move(problem), .button = {}, .apply = {}};
   });
   const std::string title =
       (whole ? "Changes to " : "Not here, unlike in ") + (from.is_valid() ? std::string{from.name().c_str()} : "") +
@@ -643,7 +655,7 @@ void DetailPanel::refreshChanges() {
   buildChanges(whole);
 }
 
-std::string DetailPanel::changeText(const TemplateChange& change) const {
+std::string DetailPanel::changeText(const TemplateChange& change, const std::string& shown) const {
   using Kind = TemplateChange::Kind;
   const auto entityName = [](flecs::entity e) {
     const Part* part = e.try_get<Part>();
@@ -652,7 +664,7 @@ std::string DetailPanel::changeText(const TemplateChange& change) const {
   const std::string where = change.entity == target_ ? "" : entityName(change.entity) + ": ";
   switch (change.kind) {
     case Kind::Field: {
-      std::string value = readField(change.entity, change.component, change.field).value_or("");
+      std::string value = shown;
       constexpr std::size_t kLongest = 40;
       if (value.size() > kLongest) {
         std::size_t end = kLongest;
@@ -717,6 +729,9 @@ void DetailPanel::buildChanges(bool whole) {
         BoxVisual{}, Themed{.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Control}, Interactive{});
     makeLabel(line, row.text, size_, ThemeColor::Text).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
         .ensure<TextVisual>().wrap = true;
+    if (row.color) {
+      setSwatchColor(makeSwatch(line), *row.color);
+    }
     line.observe<Click>([this, entity = row.change.entity](Click& click) {
       if (!click.handled && select_ && entity.is_alive()) {
         click.handled = true;

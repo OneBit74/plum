@@ -6599,7 +6599,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     base is dimmed, what differs is highlighted, and `+` marks what was added. **Edit base**
     goes to the same entity of the base.
   - **Changes to Card (4)**, above the components when the root of a variant or an instance is
-    selected, lists everything it does differently: a field with its value, `+` for added and
+    selected, lists everything it does differently: a field with its value (`164 px`, `End`, a
+    color with its swatch; only lists are JSON), `+` for added and
     `−` for removed components and entities. **Revert**, **Remove** or **Restore** takes one of
     them back, **Revert all changes** all in one undo step; **Apply** and **Apply all changes**
     give them to the template instead; a click on a row selects the

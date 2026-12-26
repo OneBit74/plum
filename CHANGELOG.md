@@ -14,6 +14,8 @@ patch version (0.2.1) does not.
   `resizable` is off; `size` follows, and `Persist` keeps it.
 - **The web:** `plum_program` makes a program a page, with PLUM's own HTML or yours (`WEB_PAGE`). Remove your
   own `SUFFIX`, WebGL and `--shell-file` settings.
+- **The Inspector** shows the values in its list of changes as people read them (`164 px`, a color's swatch),
+  no longer as JSON.
 
 ## 0.2.0 (2026-12-26)
 

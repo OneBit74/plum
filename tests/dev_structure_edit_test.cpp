@@ -970,8 +970,8 @@ class ChangesListTest : public TemplateEditTest {
     }
     shownChildren(section).back().children([&](flecs::entity row) {
       const std::vector<flecs::entity> parts = shownChildren(row);
-      if (parts.size() == 3) {  // the text, Revert (Remove, Restore), Apply
-        rows.emplace_back(parts[0].get<TextVisual>().text, parts[1]);
+      if (parts.size() >= 3) {  // the text, perhaps a color's swatch, Revert (Remove, Restore), Apply
+        rows.emplace_back(parts[0].get<TextVisual>().text, parts[parts.size() - 2]);
       }
     });
     return rows;
@@ -1011,6 +1011,49 @@ TEST_F(ChangesListTest, AFreshInstanceOrVariantHasNone) {
   chooseInTree(makeVariant(world, "Red", card));
   EXPECT_THAT(rows(), ElementsAre());
   EXPECT_TRUE(says("Changes to Card (0)"));
+}
+
+TEST_F(ChangesListTest, ValuesAreShownAsPeopleReadThem) {
+  one.set<LayoutItem>({.width = SizeRule::fixed(164), .height = SizeRule::percent(50)});
+  card.set<LayoutItem>({});
+  templateChanged(card);
+  frame();
+  const auto write = [this]<typename C>(const char* field, const char* json) { ASSERT_TRUE(writeField<C>(one, field, json)) << field; };
+  write.operator()<BoxVisual>("color", R"({"x":0.2,"y":0.4,"z":0.6,"w":1})");
+  write.operator()<BoxVisual>("size", R"({"x":12.5,"y":30})");
+  write.operator()<LayoutContainer>("gap", "7.25");
+  write.operator()<LayoutContainer>("align", "\"End\"");
+  write.operator()<LayoutContainer>("wrap", "true");
+  ASSERT_TRUE(writeField<TextVisual>(part(one, "title"), "text", R"("Say \"hi\"")"));
+  chooseInTree(one);
+  EXPECT_THAT(rows(), ::testing::IsSupersetOf({
+                          "BoxVisual.color = #336699 [Revert]",
+                          "BoxVisual.size = 12.5, 30 [Revert]",
+                          "LayoutContainer.gap = 7.25 [Revert]",
+                          "LayoutContainer.align = End [Revert]",
+                          "LayoutContainer.wrap = yes [Revert]",
+                          "LayoutItem.width = 164 px [Revert]",
+                          "LayoutItem.height = 50 % [Revert]",
+                          "title: TextVisual.text = \"Say \"hi\"\" [Revert]",
+                      }));
+  for (const std::string& row : rows()) {
+    EXPECT_THAT(row, ::testing::Not(::testing::HasSubstr("{"))) << "no JSON";
+  }
+  // The color's row has a swatch of it; the others have none.
+  for (const auto& [text, button] : rowsAndButtons()) {
+    const std::vector<flecs::entity> parts = shownChildren(button.parent());
+    ASSERT_EQ(parts.size(), text.starts_with("BoxVisual.color") ? 4U : 3U) << text;
+    if (parts.size() == 4) {
+      bool shown = false;
+      parts[1].children([&](flecs::entity inside) {
+        inside.children([&](flecs::entity e) {
+          const BoxVisual* box = e.try_get<BoxVisual>();
+          shown = shown || (box != nullptr && box->color == glm::vec4{0.2F, 0.4F, 0.6F, 1.0F});
+        });
+      });
+      EXPECT_TRUE(shown);
+    }
+  }
 }
 
 // With a real font from the start: texts have widths.
