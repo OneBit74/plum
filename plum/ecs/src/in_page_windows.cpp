@@ -11,6 +11,7 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "widgets/widget_parts.hpp"
@@ -64,7 +65,12 @@ void showInPage(flecs::entity root, flecs::entity window, int count, glm::vec2 v
   if (first.is_valid()) {
     placeBefore(row, first);
   }
-  window.set<InCanvasWindow>({.title = title, .close = close, .position = config.position});
+  // In the corner, within the window's padding and in front of what is added later.
+  flecs::entity grip;
+  if (config.resizable) {
+    grip = spawn(window, ResizeHandle{.vertical = true}, DrawOrder{.z = 1.0F}).add<WidgetPart>();
+  }
+  window.set<InCanvasWindow>({.title = title, .close = close, .grip = grip, .position = config.position, .size = config.size});
 }
 
 }  // namespace
@@ -85,13 +91,18 @@ void syncInPageWindows(flecs::entity root, glm::vec2 viewport) {
     if (inCanvas.title.is_alive() && inCanvas.title.get<TextVisual>().text != config.title) {
       setLabel(inCanvas.title, config.title);
     }
-    // Resized by code: the window follows.
-    if (const LayoutItem* item = entity.try_get<LayoutItem>();
-        item != nullptr && (item->width.value != config.size.x || item->height.value != config.size.y)) {
+    // Resized by code: the window follows; by its grip: `size` follows.
+    if (config.size != inCanvas.size) {
+      inCanvas.size = config.size;
       LayoutItem& resized = entity.ensure<LayoutItem>();
       resized.width = SizeRule::fixed(config.size.x);
       resized.height = SizeRule::fixed(config.size.y);
       entity.modified<LayoutItem>();
+    } else if (const LayoutItem* item = entity.try_get<LayoutItem>(); item != nullptr) {
+      if (const glm::vec2 dragged{item->width.value, item->height.value}; dragged != inCanvas.size) {
+        inCanvas.size = dragged;
+        entity.ensure<NativeWindow>().size = dragged;
+      }
     }
     // Moved by code: the window follows; dragged by the user: `position` follows.
     if (config.position && config.position != inCanvas.position) {

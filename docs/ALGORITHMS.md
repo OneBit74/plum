@@ -1482,7 +1482,8 @@ in the same commit (see `CLAUDE.md`).
 - **Native window position, both ways.** `NativeWindowHost::applyChanges` keeps the last applied
   position per window: a component value that differs is applied to the OS window; else
   the OS window's position, when it moved more than a quarter pixel, is written to the
-  component (in-canvas windows: their `Transform2D` converted with `toScreen`).
+  component (in-canvas windows: their `Transform2D` converted with `toScreen`; their size likewise, between
+  `NativeWindow::size` and the `LayoutItem` their grip sets).
 - **Torn-off tabs.** Saving finds every `Tabs` whose `TabsOrigin` chain ends at the
   persisted bar and that sits in a `DetachedTabsWindow`, grouped by window; the wanted
   `key/detached/...` values are compared with the stored keys under that prefix (stale

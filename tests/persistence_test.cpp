@@ -540,6 +540,20 @@ TEST_F(PersistenceTest, AnInCanvasWindowSavedOutsideTheSmallerPageOpensInsideIt)
   EXPECT_GE(at.y, 0.0F);
 }
 
+TEST_F(PersistenceTest, AnInCanvasWindowKeepsTheSizeItsGripGaveIt) {
+  SettingsStore store;
+  store.set("tool/size", glm::vec2{320, 180});
+  ui.setSettings(&store);
+  const flecs::entity tool = makeNativeWindow(world, {.title = "Tool", .size = {200, 100}}).set<Persist>({"tool"});
+  frame(0.0F);
+  ASSERT_TRUE(tool.has<InCanvasWindow>());
+  EXPECT_EQ(tool.get<LayoutItem>().width.value, 320.0F);
+  tool.ensure<LayoutItem>().width = SizeRule::fixed(350);  // as the grip does
+  tool.modified<LayoutItem>();
+  frame(0.1F);
+  EXPECT_EQ(store.get<glm::vec2>("tool/size"), (glm::vec2{350, 180}));
+}
+
 TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   FakeWindowSystem system{1.0F};
   FakeWindow mainWindow({.width = 1000, .height = 700, .position = glm::vec2{50, 60}}, 1.0F);

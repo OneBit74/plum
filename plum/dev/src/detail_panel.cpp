@@ -76,7 +76,7 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, StructureEdit
   redo_.observe<Click>([this](Click&) { history_.redo(); });
   title_ = makeLabel(panel_, "Nothing selected", size_, ThemeColor::Text);
   title_.ensure<TextVisual>().wrap = true;
-  origin_ = spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+  origin_ = spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center, .wrap = true},
                   Hidden{});
   originText_ = makeLabel(origin_, "", size_, ThemeColor::TextDim);
   originText_.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
@@ -687,6 +687,8 @@ void DetailPanel::buildChanges(bool whole) {
   const ButtonStyle small{.textSize = size_, .padding = {5, 1, 5, 1}};
   const Foldable section = addFoldable(changes_, kChangesKey, changesTitle_);
   if (whole && !changeRows_.empty()) {
+    // The panel does not scroll sideways: a row that cannot narrow would push it out of its pane.
+    section.header.ensure<LayoutContainer>().wrap = true;
     const flecs::entity all = compose(makeButton(section.header, "Revert all changes", small),
                                       Tooltip{.text = "Makes it what its template is, in one undo step"});
     all.observe<Click>([this](Click& click) {

@@ -52,6 +52,7 @@ class InspectorReporter {
   flecs::entity window_;
   std::map<std::string, glm::vec2> movedTo_;  // where anchorMoving() last logged them
   std::optional<float> gap_;
+  glm::vec2 size_{0.0F};  // the window's in the page, as reported
   std::string variant_;  // what was reported of the selected one
   std::string undo_;
   bool selectMode_{false};

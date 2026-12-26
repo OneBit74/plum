@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -15,6 +17,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/list_view.hpp"
+#include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/spawn.hpp"
@@ -27,6 +30,8 @@
 #include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "plum/text/font_face.hpp"
+#include "plum/text/slug_font_data.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
 #include "handles.hpp"
@@ -37,7 +42,9 @@
 namespace plum {
 namespace {
 
+using ::testing::_;
 using ::testing::ElementsAre;
+using ::testing::Return;
 using testing_support::DevModeTest;
 using testing_support::inInspector;
 
@@ -759,7 +766,7 @@ class TemplateUsesTest : public TemplateEditTest {
     flecs::entity found;
     dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& text) {
       if (text.text.starts_with(title + " (") && dev::isShown(e)) {
-        found = e.parent().parent();
+        found = e.parent().parent().parent();  // heading, header, section
       }
     });
     return found;
@@ -950,7 +957,7 @@ class ChangesListTest : public TemplateEditTest {
     flecs::entity found;
     dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& text) {
       if (text.text.starts_with("Changes to ") || text.text.starts_with("Not here, ")) {
-        found = e.parent().parent();
+        found = e.parent().parent().parent();  // the title is in a row in the section's header
       }
     });
     return found;
@@ -1004,6 +1011,54 @@ TEST_F(ChangesListTest, AFreshInstanceOrVariantHasNone) {
   chooseInTree(makeVariant(world, "Red", card));
   EXPECT_THAT(rows(), ElementsAre());
   EXPECT_TRUE(says("Changes to Card (0)"));
+}
+
+// With a real font from the start: texts have widths.
+class ChangesListWidthTest : public ChangesListTest {
+ protected:
+  void SetUp() override {
+    const auto font = std::make_shared<SlugFont>(
+        FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}},
+        U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;()[]{}+-=/#\"");
+    ON_CALL(renderer, font(_)).WillByDefault(Return(font));
+    ChangesListTest::SetUp();
+  }
+};
+
+TEST_F(ChangesListWidthTest, ALongTitleAndItsButtonsStayInTheirPane) {
+  const flecs::entity base = makeVariant(world, "CardWithALongName", card);
+  const flecs::entity variant = makeVariant(world, "Tight", base);
+  ASSERT_TRUE(writeField<LayoutContainer>(variant, "gap", "7"));
+  chooseInTree(variant);
+  // As it opens, and narrower.
+  for (const float width : {760.0F, 620.0F}) {
+    inInspector(ui, [this, width] {
+      const flecs::entity window = dev::inspectorWindow(ui);
+      window.ensure<NativeWindow>().size.x = width;
+      window.modified<NativeWindow>();
+    });
+    for (int i = 0; i < 4; ++i) {
+      frame();
+    }
+    ASSERT_TRUE(says("Changes to CardWithALongName (1)"));
+    const flecs::entity section = list();
+    flecs::entity split = section;
+    while (!split.has<SplitPane>()) {
+      split = split.parent();
+    }
+    const auto right = [](flecs::entity e) {
+      return e.get<WorldTransform2D>().matrix[2].x + e.get<LayoutRect>().size.x;
+    };
+    ASSERT_NEAR(right(split), width - 12.0F, 1.0F) << "the window has that width";
+    for (flecs::entity e = section; e != split; e = e.parent()) {
+      EXPECT_LE(right(e), right(split) + 0.5F) << width;
+    }
+    const std::vector<flecs::entity> header = shownChildren(shownChildren(section).front());
+    ASSERT_EQ(header.size(), 3U) << "the arrow with the title, Revert all changes, Apply all changes";
+    for (const flecs::entity part : header) {
+      EXPECT_LE(right(part), right(section) + 0.5F) << width;
+    }
+  }
 }
 
 TEST_F(ChangesListTest, WhatIsInViewStaysThereWhenTheListGrows) {

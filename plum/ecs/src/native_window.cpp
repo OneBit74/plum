@@ -39,7 +39,9 @@ void detail::describeNativeWindows(const flecs::world& world) {
   as<InCanvasWindow>(world, kComputed)
       .member(&InCanvasWindow::title, "title")
       .member(&InCanvasWindow::close, "close")
-      .member(&InCanvasWindow::position, "position");
+      .member(&InCanvasWindow::grip, "grip")
+      .member(&InCanvasWindow::position, "position")
+      .member(&InCanvasWindow::size, "size");
   inGroup<NativeWindow>(world, ComponentGroup::PopupsAndWindows);
 }
 

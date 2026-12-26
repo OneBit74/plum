@@ -130,6 +130,13 @@ void InspectorReporter::anchorPanels(flecs::entity inspector) {
     inPage.close.set<Anchor>({"InspectorClose"});
     logAnchorsWhenLaidOut(inspector);
   }
+  // The grip that resizes it, in its corner: where it is whenever the size has changed.
+  if (const LayoutRect* rect = inspector.try_get<LayoutRect>();
+      rect != nullptr && rect->size != size_ && inspector.has<WorldTransform2D>()) {
+    size_ = rect->size;
+    reportHandle("Inspector", "Grip", glm::vec2{inspector.get<WorldTransform2D>().matrix * glm::vec3{size_ - 6.0F, 1.0F}});
+    report("inspector size %.0f %.0f", static_cast<double>(size_.x), static_cast<double>(size_.y));
+  }
   // Only once laid out: the window's anchors above are logged together, when all of them are.
   if (const flecs::entity row = treeRow(dev::entityTree(*ui_), root_.id()); row.is_valid() && row.has<LayoutRect>()) {
     anchor("InspectorRoot", row);
