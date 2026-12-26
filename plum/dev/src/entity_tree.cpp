@@ -14,6 +14,8 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/template_groups.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui_texture.hpp"
 
@@ -153,7 +155,7 @@ struct Builder {
   std::vector<TreeItem> items;
 
   void add(flecs::entity e, int depth) {
-    TreeItem item{.key = e.id(), .label = entityLabel(e), .depth = depth, .icon = iconIndex(e)};
+    TreeItem item{.key = e.id(), .label = instanceMark(e) + entityLabel(e), .depth = depth, .icon = iconIndex(e)};
     if (!expanded.contains(e.id())) {
       item.hasChildren = anyShownChild(e, filter);
       items.push_back(std::move(item));
@@ -167,7 +169,7 @@ struct Builder {
   // Lists `e` if it or a descendant matches the filter text; returns whether it did.
   bool addMatching(flecs::entity e, int depth) {
     const std::size_t at = items.size();
-    items.push_back({.key = e.id(), .label = entityLabel(e), .depth = depth, .icon = iconIndex(e)});
+    items.push_back({.key = e.id(), .label = instanceMark(e) + entityLabel(e), .depth = depth, .icon = iconIndex(e)});
     bool listed = containsText(items.back().label, filter.text);
     auto child = [&](flecs::entity c) { listed = addMatching(c, depth + 1) || listed; };
     forShownChildren(e, filter, child);
@@ -237,6 +239,23 @@ std::string entityLabel(flecs::entity entity) {
     label += " " + inQuotes(*kind.text);
   }
   return label + "  #" + std::to_string(indexOf(entity));
+}
+
+std::string templateLabel(flecs::entity templ) {
+  std::string groups;
+  for (const flecs::entity group : groupsOfTemplate(templ)) {
+    groups += (groups.empty() ? "" : ", ") + std::string{group.name().c_str()};
+  }
+  return (groups.empty() ? "" : groups + " / ") + templ.name().c_str();
+}
+
+std::string instanceMark(flecs::entity entity) {
+  const InstanceOf* of = entity.try_get<InstanceOf>();
+  if (of == nullptr) {
+    return {};
+  }
+  const flecs::entity node = entity.world().entity(of->node);
+  return node.is_alive() && node.has<Template>() ? "<" + std::string{node.name().c_str()} + "> " : std::string{};
 }
 
 std::string entityShortLabel(flecs::entity entity) {

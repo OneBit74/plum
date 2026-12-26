@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -15,6 +16,8 @@
 namespace plum::dev {
 namespace {
 
+constexpr std::string_view kFolded = "\xE2\x80\xBA";    // U+203A, as the tree view's arrows
+constexpr std::string_view kUnfolded = "\xE2\x8C\x84";  // U+2304
 constexpr float kCell = 8.0F;  // the backdrop's squares
 constexpr glm::vec2 kSwatch{36.0F, 18.0F};
 constexpr glm::vec2 kSwatchInside = kSwatch - 2.0F;  // within its border
@@ -64,6 +67,43 @@ void setShown(flecs::entity e, bool shown) {
       e.add<Hidden>();
     }
   }
+}
+
+Foldable makeFoldable(flecs::entity parent, const std::string& title, float textSize, ThemeColor color,
+                      std::set<flecs::entity_t>& folded, flecs::entity_t key) {
+  Foldable parts;
+  parts.section =
+      spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 3, .align = LayoutAlign::Stretch});
+  parts.header = spawn(
+      parts.section,
+      LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 3, 4, 3}, .gap = 6, .align = LayoutAlign::Center},
+      BoxVisual{}, Themed{.box = color, .interactive = true, .radius = ThemeRadius::Control}, Interactive{});
+  const bool isFolded = folded.contains(key);
+  const flecs::entity arrow =
+      makeLabel(parts.header, std::string{isFolded ? kFolded : kUnfolded}, textSize, ThemeColor::TextDim);
+  arrow.set<LayoutItem>({SizeRule::fixed(std::round(textSize)), SizeRule::fit()});
+  parts.title = makeLabel(parts.header, title, textSize, ThemeColor::Text);
+  parts.title.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  parts.body = spawn(parts.section, LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 0, 0, 4}, .gap = 3, .align = LayoutAlign::Stretch});
+  if (isFolded) {
+    parts.body.add<Hidden>();
+  }
+  parts.header.observe<Click>([&folded, key, body = parts.body, arrow](Click& click) {
+    if (click.handled) {
+      return;
+    }
+    click.handled = true;
+    const bool fold = !folded.contains(key);
+    if (fold) {
+      folded.insert(key);
+      body.add<Hidden>();
+    } else {
+      folded.erase(key);
+      body.remove<Hidden>();
+    }
+    setText(arrow, std::string{fold ? kFolded : kUnfolded});
+  });
+  return parts;
 }
 
 bool isShown(flecs::entity e) { return e.is_valid() && e.is_alive() && !detail::hiddenInTree(e); }

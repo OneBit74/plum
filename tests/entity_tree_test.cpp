@@ -16,6 +16,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "mocks.hpp"
@@ -194,6 +195,16 @@ TEST_F(EntityTreeTest, AFilterListsEveryMatchWithItsAncestors) {
   EXPECT_THAT(lines(items({}, {.text = "Text \"Apply\""})), ElementsAre());
   EXPECT_THAT(lines(items({}, {.widgetParts = true, .text = "Text \"Apply\""})),
               ElementsAre("Root/0", "Column/1", "Button \"Apply\"/2", "Text \"Apply\"/3"));
+}
+
+TEST_F(EntityTreeTest, AnInstanceSaysItsTemplateAndTheFilterFindsIt) {
+  const flecs::entity card = makeTemplate(world, "Card", LayoutContainer{});
+  spawn(card, TextVisual{.text = "Title"});
+  const flecs::entity one = instantiate(root, card);
+  spawn(root, BoxVisual{});
+  EXPECT_THAT(lines(items({root.id(), one.id()})), ElementsAre("Root/0", "<Card> Column/1", "Text \"Title\"/2", "Box/1"));
+  EXPECT_THAT(lines(items({}, {.text = "<card>"})), ElementsAre("Root/0", "<Card> Column/1"));
+  EXPECT_TRUE(entityLabel(one).starts_with("Column")) << "in a title the template has a line of its own";
 }
 
 TEST_F(EntityTreeTest, WhereAnEntityIsShown) {

@@ -6296,7 +6296,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). An icon before it
   says what shows on screen: a window, a button, another widget, a text, an image, a path
   or a box (also a container with a background); entities that draw nothing have none. The
-  templates' tree has the same icons. It is rebuilt
+  templates' tree has the same icons. An instance of a [template](#templates) has the
+  template's name first (`<Card> Column`); **Filter** with `<Card>` lists them. It is rebuilt
   from the application's world after each application update, for the expanded entities
   only (collapsed ones cost nothing but a check for children), so it follows additions,
   deletions and moves in the same frame. A click selects an entity (`selected(ui)`).
@@ -6475,6 +6476,14 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     group less (one has to stay). The groups are saved in the files of their versions, so one
     made here is there again in the next run once a version is saved; after renaming a group
     its versions are unsaved. Priority and Enabled are the program's and not in the files.
+  - **Where a template is used:** with a template selected (its root), foldable lists above
+    its components say it. **Variants**: those of variants are indented below them, each with
+    the number of its own instances. **Used in templates**: the templates that hold an
+    instance of it themselves; what a variant has from its base, or a template from another
+    one inside it, is not listed again. **Instances**: those in the application, folded at
+    first, with the entity each is in; an instance that came with another template's is not
+    among them (see *Used in templates*). A click on a row, or Enter, selects what it stands
+    for; the arrow keys only go through the list. A long list scrolls by itself.
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an
     override) are highlighted, with **Revert** and **Apply** beside them and **Revert all** and
