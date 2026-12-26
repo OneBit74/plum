@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -102,6 +103,13 @@ TEST_F(ImageCacheTest, MissingFilesGetOneSharedPlaceholder) {
   b.reset();
   EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
   EXPECT_FALSE(cache->load("images/pixels-4x2.png").isMissing());
+}
+
+TEST_F(ImageCacheTest, AnEmptyFileGetsThePlaceholder) {
+  const std::filesystem::path file = std::filesystem::temp_directory_path() / ("plum-empty-image-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".png");
+  std::ofstream{file};
+  EXPECT_TRUE(cache->load(file).isMissing());
+  std::filesystem::remove(file);
 }
 
 TEST_F(ImageCacheTest, ImagesTheRendererRejectsGetThePlaceholder) {

@@ -2,9 +2,14 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <span>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "plum/render/image_data.hpp"
 
@@ -83,6 +88,18 @@ TEST(ImageDataTest, DecodesPngToPremultipliedRgba) {
   EXPECT_EQ(pixelAt(image, 0, 2, 1),
             (std::array<int, 4>{premultiply(10, 40), premultiply(20, 40), premultiply(30, 40), 40}));
   EXPECT_EQ(pixelAt(image, 0, 3, 1), (std::array<int, 4>{200, 100, 50, 255}));
+}
+
+// As a program that is still writing the file leaves it.
+TEST(ImageDataTest, UnfinishedFilesDoNotCrash) {
+  EXPECT_THROW((void)plum::decodeImage({}), std::runtime_error);
+  std::ifstream file{kImages / "pixels-4x2.png", std::ios::binary};
+  const std::string whole{std::istreambuf_iterator<char>{file}, {}};
+  ASSERT_GT(whole.size(), 50U);
+  for (std::size_t length = 0; length < whole.size() / 2; ++length) {
+    const std::vector<char> start(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(length));  // of its own, for the sanitizer
+    EXPECT_THROW((void)plum::decodeImage(std::as_bytes(std::span{start})), std::runtime_error) << length;
+  }
 }
 
 TEST(ImageDataTest, FailsOnMissingFilesAndGarbage) {

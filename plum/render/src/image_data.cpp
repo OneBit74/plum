@@ -180,6 +180,9 @@ ImageData forLinearBlending(const ImageData& image) {
 }
 
 ImageData decodeImage(std::span<const std::byte> encoded) {
+  if (encoded.empty()) {  // bimg reads from it all the same
+    throw std::runtime_error("decodeImage: no data (an empty file?)");
+  }
   bx::DefaultAllocator allocator;
   bimg::ImageContainer* container = bimg::imageParse(
       &allocator, encoded.data(), static_cast<std::uint32_t>(encoded.size()),
