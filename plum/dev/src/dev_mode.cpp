@@ -228,6 +228,8 @@ class Inspector final : public DevHooks {
       const IWindow* os = ui_->nativeWindow(state_.windowOf(render->panel()));
       view_->updateMiddlePan(os != nullptr ? os->pointer() : devInput_.pointer);
       view_->showSelection(ui);  // what that update selected
+      const flecs::entity shown = templateHolding(selected());
+      preview_.keepOnly(ui, shown.is_valid() ? std::span{&shown, 1} : std::span<const flecs::entity>{});
     }
     recordSelection();
     state_.pointedOut = detail_ && detail_->shown() == selected() ? detail_->pointedOut() : flecs::entity{};
@@ -510,7 +512,7 @@ class Inspector final : public DevHooks {
   }
 
   void close(UiSystem& ui) {
-    preview_.drop(ui);
+    preview_.keepOnly(ui, {});
     app_.close();
     view_->endDrags();
     if (templates_) {

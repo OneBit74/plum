@@ -60,7 +60,7 @@ void ViewInteraction::showSelection(UiSystem& ui) {
     return;
   }
   if (!detail::isWithin(shown_, view_->root())) {
-    view_->showOnly(preview_.root());  // the whole template, with the selection in it
+    view_->showOnly(preview_.root(templateHolding(target)));  // the whole template, with the selection in it
     view_->fitAgain();                 // not as another one was zoomed or panned by hand
   }
   view_->pickedInView(shown_);

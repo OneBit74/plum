@@ -282,10 +282,10 @@ class TemplateEditTest : public StructureEditTest {
   }
   // The instance the render view shows for a template (nothing: an invalid entity).
   [[nodiscard]] flecs::entity preview() const {
-    const flecs::entity holder = world.lookup("plum-dev-preview");
+    const flecs::entity previews = world.lookup("plum-dev-preview");
     flecs::entity found;
-    if (holder.is_valid()) {
-      holder.children([&](flecs::entity e) { found = e; });
+    if (previews.is_valid()) {
+      previews.children([&](flecs::entity holder) { holder.children([&](flecs::entity e) { found = e; }); });
     }
     return found;
   }

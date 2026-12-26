@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "template_preview.hpp"
 
+#include <algorithm>
 #include <functional>
+#include <utility>
 
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/components.hpp"
@@ -35,22 +37,27 @@ flecs::entity findStandIn(flecs::entity in, flecs::entity node) {
 flecs::entity TemplatePreview::standInFor(UiSystem& ui, flecs::entity target) {
   const flecs::entity templ = templateHolding(target);
   if (!templ.is_valid()) {
-    drop(ui);
     return target;
   }
   // What takes part in layout is an item of a container around it, as in the application:
   // alone it would be a layout root, which fills the window unless a rule says otherwise.
   const bool inContainer = templ.has<LayoutContainer>() || templ.has<LayoutItem>();
-  if (template_ != templ || !holder_.is_alive() || !root().is_valid() ||
-      holder_.has<LayoutContainer>() != inContainer) {
-    drop(ui);
-    template_ = templ;
-    holder_ = target.world().entity(kPreviewName).set<Transform2D>({}).add<BehaviorsOff>().add<detail::ExactTemplate>();
-    if (inContainer) {
-      compose(holder_, LayoutContainer{.align = LayoutAlign::Start}, LayoutItem{SizeRule::fit(), SizeRule::fit()});
+  auto at = std::ranges::find(previews_, templ, &Preview::templ);
+  if (at == previews_.end()) {
+    at = previews_.insert(at, {.templ = templ, .holder = {}});
+  }
+  if (!at->holder.is_alive() || !root(templ).is_valid() || at->holder.has<LayoutContainer>() != inContainer) {
+    if (at->holder.is_alive()) {
+      at->holder.destruct();
     }
-    instantiate(holder_, templ);
-    ui.setDevRoots({holder_});
+    // Below one entity of that name, by which isPreview() knows them.
+    const flecs::entity all = target.world().entity(kPreviewName);
+    at->holder = target.world().entity().child_of(all).set<Transform2D>({}).add<BehaviorsOff>().add<detail::ExactTemplate>();
+    if (inContainer) {
+      compose(at->holder, LayoutContainer{.align = LayoutAlign::Start}, LayoutItem{SizeRule::fit(), SizeRule::fit()});
+    }
+    instantiate(at->holder, templ);
+    showTo(ui);
     ++state_.writes;  // laid out in this frame
   }
   const std::function<void(flecs::entity)> strip = [&strip](flecs::entity e) {
@@ -59,34 +66,55 @@ flecs::entity TemplatePreview::standInFor(UiSystem& ui, flecs::entity target) {
     e.remove<Modal>();
     e.children(strip);
   };
-  strip(root());
+  const flecs::entity top = root(templ);
+  strip(top);
   // The nearest entity with one that stands for it (a part a widget makes again has none).
   flecs::entity found;
   for (flecs::entity node = target; !found.is_valid(); node = node.parent()) {
-    found = node == templ ? root() : findStandIn(root(), node);
+    found = node == templ ? top : findStandIn(top, node);
   }
   return found;
 }
 
-void TemplatePreview::drop(UiSystem& ui) {
-  if (holder_.is_valid() && holder_.is_alive()) {
-    holder_.destruct();
+void TemplatePreview::keepOnly(UiSystem& ui, std::span<const flecs::entity> templates) {
+  const auto gone = std::ranges::stable_partition(previews_, [&](const Preview& preview) {
+    return preview.templ.is_alive() && std::ranges::contains(templates, preview.templ);
+  });
+  if (gone.empty()) {
+    return;
   }
-  if (holder_.is_valid()) {
-    ui.setDevRoots({});
+  flecs::entity all;
+  for (const Preview& preview : gone) {
+    if (preview.holder.is_alive()) {
+      all = preview.holder.parent();
+      preview.holder.destruct();
+    }
   }
-  holder_ = {};
-  template_ = {};
+  previews_.erase(gone.begin(), gone.end());
+  if (previews_.empty() && all.is_valid()) {
+    all.destruct();
+  }
+  showTo(ui);
 }
 
-flecs::entity TemplatePreview::root() const {
+void TemplatePreview::showTo(UiSystem& ui) const {
+  std::vector<flecs::entity> roots;
+  for (const Preview& preview : previews_) {
+    roots.push_back(preview.holder);
+  }
+  ui.setDevRoots(std::move(roots));
+}
+
+flecs::entity TemplatePreview::root(flecs::entity templ) const {
   flecs::entity found;
-  holder_.children([&](flecs::entity child) { found = child; });
+  if (const auto at = std::ranges::find(previews_, templ, &Preview::templ); at != previews_.end() && at->holder.is_alive()) {
+    at->holder.children([&](flecs::entity child) { found = child; });
+  }
   return found;
 }
 
 flecs::entity TemplatePreview::standsFor(flecs::entity entity) const {
-  if (!holder_.is_valid() || !entity.is_valid() || !entity.is_alive() || !isPreview(entity)) {
+  if (previews_.empty() || !entity.is_valid() || !entity.is_alive() || !isPreview(entity)) {
     return {};
   }
   for (flecs::entity e = entity; e.is_valid() && e.id() != 0; e = e.parent()) {
@@ -94,8 +122,11 @@ flecs::entity TemplatePreview::standsFor(flecs::entity entity) const {
       const flecs::entity node = e.world().entity(of->node);
       return node.is_alive() ? node : flecs::entity{};
     }
+    if (const auto at = std::ranges::find(previews_, e, &Preview::holder); at != previews_.end()) {
+      return at->templ;
+    }
   }
-  return template_;
+  return {};
 }
 
 }  // namespace plum::dev

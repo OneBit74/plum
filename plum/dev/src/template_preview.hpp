@@ -3,7 +3,11 @@
 
 // An entity of a template has no place in the application: to look at it and to drag its
 // handles, the render view shows an instance made for that (outside the application's
-// scene), whose entities stand for the template's.
+// scene), whose entities stand for the template's. Each template that is looked at has one,
+// however many views show it.
+
+#include <span>
+#include <vector>
 
 #include <flecs.h>
 
@@ -20,10 +24,11 @@ class TemplatePreview {
   /// stands for it in the preview, which is made when needed: laid out with the application
   /// (setDevRoots), without behaviors and what would reach out of it.
   flecs::entity standInFor(UiSystem& ui, flecs::entity target);
-  void drop(UiSystem& ui);
+  /// The previews of other templates than these go: what no view shows any more.
+  void keepOnly(UiSystem& ui, std::span<const flecs::entity> templates);
 
-  /// The previewed template's instance.
-  [[nodiscard]] flecs::entity root() const;
+  /// The instance that previews `templ`; invalid: none.
+  [[nodiscard]] flecs::entity root(flecs::entity templ) const;
   /// The template's entity that `entity` of the preview stands for (a widget's part: its
   /// widget's); invalid for the application's own entities.
   [[nodiscard]] flecs::entity standsFor(flecs::entity entity) const;
@@ -34,9 +39,14 @@ class TemplatePreview {
   }
 
  private:
+  struct Preview {
+    flecs::entity templ;
+    flecs::entity holder;  // in the application's world, around the instance
+  };
+  void showTo(UiSystem& ui) const;  // lays them out with the application
+
   InspectorState& state_;
-  flecs::entity holder_;  // in the application's world, around the instance
-  flecs::entity template_;
+  std::vector<Preview> previews_;
 };
 
 }  // namespace plum::dev
