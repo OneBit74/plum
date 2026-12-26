@@ -94,10 +94,14 @@ struct AssetFilesTest : ::testing::Test {
   AssetFilesTest& operator=(const AssetFilesTest&) = delete;
 
   // A test asset under another name.
+  // In one step, as many editors save: a watcher that looks between the copy and its new time
+  // would see two changes.
   void put(const std::string& asset, const std::string& as) const {
-    fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / asset, folder / as, fs::copy_options::overwrite_existing);
+    const fs::path copy = folder / (as + ".new");
+    fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / asset, copy, fs::copy_options::overwrite_existing);
     // Copies made quickly one after the other can have equal times.
-    fs::last_write_time(folder / as, fs::file_time_type::clock::now());
+    fs::last_write_time(copy, fs::file_time_type::clock::now());
+    fs::rename(copy, folder / as);
   }
   void write(const std::string& as, std::string_view text) const {
     std::ofstream{folder / as, std::ios::binary | std::ios::trunc} << text;
