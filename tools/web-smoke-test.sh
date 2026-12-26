@@ -38,9 +38,10 @@ check() {
   local page="$1" name="$2" console problem=""
   local log="$work/$name.log" screenshot="$screenshots/web-$name.png"
   rm -f "$screenshot"
-  # --virtual-time-budget lets the page load, compile the wasm and render before the shot.
-  "$chromium" --headless=new --no-sandbox "${gl_flags[@]}" \
-    --window-size=1280,720 --virtual-time-budget=15000 --user-data-dir="$work/$name" \
+  # The picture is taken after 15 s: time to load, compile the wasm and draw. Not in virtual time:
+  # there Chrome often stopped for good on a page that always asks for its next frame (gravity).
+  timeout 120 "$chromium" --headless=new --no-sandbox "${gl_flags[@]}" \
+    --window-size=1280,720 --timeout=15000 --user-data-dir="$work/$name" \
     --enable-logging=stderr --v=0 --screenshot="$screenshot" \
     "http://127.0.0.1:$port/plum/$page" >/dev/null 2>"$log" || true
   console="$(grep 'CONSOLE' "$log" | sed 's/.*CONSOLE:[0-9]*\] //' || true)"
