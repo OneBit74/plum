@@ -20,10 +20,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."  # not from git, which takes this directory for the top in a hook (GIT_DIR)
 
-# In this order: the fastest answers first. One at a time, as there is memory for one build and
+# In this order: the fastest answers first, and tidy before mac, as it finds something more
+# often (both use the same build). One at a time, as there is memory for one build and
 # tests with windows or a browser need a quiet machine; the last two of these have neither and
 # run side by side, each with half of the compilers.
-lanes="mac tidy linux web windows asan portable template"
+lanes="tidy mac linux web windows asan portable template"
 together="portable template"
 common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 home="$(dirname "$common")/build/check"
