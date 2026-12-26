@@ -340,15 +340,23 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(cardRow.x, cardRow.y);
     await expectLine(/sandbox: inspector selected GalleryCard #\d+/, 'a template in the Templates tab');
     const below = await anchorOf('InspectorGap');  // under the detail panel's edge: scrolled up
-    await wheel(below.x, positionX.y + 60, 100);  // two notches
-    await wheel(below.x, positionX.y + 60, 100);
-    await pause(700);
-    const gapLine = lines.filter((line) => /sandbox: anchor InspectorGap /.test(line)).at(-1);
-    if (gapLine === undefined) {
-      throw new Error('the detail panel did not scroll');
-    }
-    const gap = gapLine.match(/InspectorGap (\S+) (\S+)/).slice(1).map(Number);
-    await click(gap[0], gap[1]);
+    // Scrolls the detail panel until the gap's field is in it, and says where. Notch by notch:
+    // one is a step of the wheel in Chromium on Linux and two on the Mac.
+    const gapInView = async () => {
+      for (let notch = 0; notch < 20; ++notch) {
+        await pause(700);  // the scrolling glides
+        const line = lines.filter((l) => /sandbox: anchor InspectorGap /.test(l)).at(-1);
+        if (line !== undefined) {  // else where it was: reported when it moves
+          [below.x, below.y] = line.match(/InspectorGap (\S+) (\S+)/).slice(1).map(Number);
+        }
+        if (below.y >= positionX.y && below.y <= positionX.y + 180) {
+          return [below.x, below.y];
+        }
+        await wheel(below.x, positionX.y + 60, below.y < positionX.y ? -100 : 100);
+      }
+      throw new Error('the detail panel did not scroll to the gap');
+    };
+    await click(...await gapInView());
     await key('ArrowUp', 'ArrowUp', 38, '');
     await expectLine(/sandbox: template GalleryCard gap 7, 4 of 4 cards follow/, 'every card with the template\'s new gap');
     await expectLine(/sandbox: inspector can undo Change LayoutContainer\.gap/, 'an undo step for the template');
@@ -372,7 +380,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
       }
       return line.match(new RegExp(`anchor ${name} (\\S+) (\\S+)`)).slice(1).map(Number);
     };
-    await click(...lastAnchor('InspectorGap'));
+    await click(...await gapInView());
     await key('ArrowUp', 'ArrowUp', 38, '');
     await expectLine(/sandbox: inspector variant Tight of GalleryCard, 1 changes/, 'the variant differs');
     await wheel(below.x, positionX.y + 60, -2000);
