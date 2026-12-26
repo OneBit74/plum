@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "plum/core/profiling.hpp"
@@ -15,6 +16,7 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/ecs/ui_texture.hpp"
+#include "panel_parts.hpp"
 #include "tree_edit.hpp"
 
 namespace plum::dev {
@@ -25,7 +27,7 @@ void EntitiesPanel::open(flecs::entity page, float textSize) {
     setFilterText(field.get<TextField>().text);
   });
   const flecs::entity options =
-      spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 16, .align = LayoutAlign::Center});
+      spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 12, .align = LayoutAlign::Center, .wrap = true});
   spawn(options, Checkbox{.checked = filter_.widgetParts, .label = "Widget parts", .textSize = textSize},
         Tooltip{.text = "Show the entities widgets make for themselves (labels, knobs, rows...)"})
       .observe<Toggled>([this](Toggled& toggled) {
@@ -38,6 +40,8 @@ void EntitiesPanel::open(flecs::entity page, float textSize) {
         filter_.internals = toggled.on;
         refresh();
       });
+  count_ = compose(makeLabel(options, "", textSize, ThemeColor::TextDim), Tooltip{.text = "Scene entities in the application"},
+                   Interactive{});
   // Sideways too: along an axis that does not scroll, its content's minimum would be its
   // own, and a long name would push it (clip and scrollbar with it) over the next pane.
   scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
@@ -61,6 +65,7 @@ void EntitiesPanel::close() {
   page_ = {};
   scroll_ = {};
   tree_ = {};
+  count_ = {};
   filter_.text.clear();
 }
 
@@ -98,11 +103,16 @@ void EntitiesPanel::setFilterText(const std::string& text) {
   refresh();
 }
 
+void EntitiesPanel::showCount() const {
+  setText(count_, std::to_string(state_.appRoot.world().count<Transform2D>()) + " entities");
+}
+
 void EntitiesPanel::refresh() {
   if (!tree_.is_alive() || !state_.appRoot.is_alive()) {
     return;
   }
   PLUM_ZONE_SCOPED_N("Inspector entity tree");
+  showCount();
   const std::vector<flecs::entity> tops = roots();
   const TreeView& view = tree_.get<TreeView>();
   std::vector<std::uint64_t> expanded = view.expanded;

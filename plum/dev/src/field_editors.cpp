@@ -294,7 +294,14 @@ flecs::entity FieldEditors::fieldRow(flecs::entity parent, const std::string& na
   const flecs::entity label = makeLabel(row, name, size_, ThemeColor::TextDim);
   label.set<LayoutItem>({SizeRule::fixed(kLabelWidth - indent), SizeRule::fit()});
   label.ensure<TextVisual>().wrap = true;
-  return row;
+  return spawn(row, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center, .wrap = true},
+               LayoutItem{SizeRule::grow(), SizeRule::fit()});
+}
+
+flecs::entity FieldEditors::labelOf(flecs::entity values) {
+  flecs::entity label;
+  values.parent().children([&](flecs::entity child) { label = label.is_valid() ? label : child; });
+  return label;
 }
 
 flecs::entity FieldEditors::add(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <span>
 #include <utility>
 
@@ -97,12 +98,10 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
       }
     });
   }
-  crumbs_ = spawn(top, LayoutContainer{.direction = LayoutDirection::Row, .gap = 2, .align = LayoutAlign::Center, .wrap = true},
-                  LayoutItem{SizeRule::grow(), SizeRule::fit()});
-  undo_ = compose(makeButton(top, "Undo", small), Tooltip{.text = "Nothing to undo"});
-  redo_ = compose(makeButton(top, "Redo", small), Tooltip{.text = "Nothing to redo"});
-  undo_.observe<Click>([this](Click&) { history_.undo(); });
-  redo_.observe<Click>([this](Click&) { history_.redo(); });
+  // One line that scrolls sideways: a deep entity's would push the fields down otherwise.
+  crumbs_ = spawn(top, LayoutContainer{.direction = LayoutDirection::Row, .gap = 2, .align = LayoutAlign::Center},
+                  LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                  ScrollContainer{.vertical = false, .horizontal = true, .showScrollbars = false});
   const flecs::entity heading =
       spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
   title_ = compose(makeLabel(heading, "Nothing selected", size_, ThemeColor::Text), LayoutItem{SizeRule::grow(), SizeRule::fit()});
@@ -184,22 +183,14 @@ void DetailPanel::refresh(double seconds) {
   }
   fields_.refresh();
   showOverrides();
-  const std::string undo = history_.canUndo().get() ? "Undo " + history_.undoLabel().get() : "Nothing to undo";
-  const std::string redo = history_.canRedo().get() ? "Redo " + history_.redoLabel().get() : "Nothing to redo";
-  if (undo_.get<Tooltip>().text != undo) {
-    undo_.ensure<Tooltip>().text = undo;
-  }
-  if (redo_.get<Tooltip>().text != redo) {
-    redo_.ensure<Tooltip>().text = redo;
-  }
 }
 
 namespace {
 
-// Dims the values in a field's row, all but `label` (its name) and `note`.
-void dimValues(flecs::entity e, bool dim, flecs::entity label, flecs::entity note) {
+// Dims a field's values, not the buttons beside them.
+void dimValues(flecs::entity e, bool dim) {
   e.children([&](flecs::entity child) {
-    if (child == label || child == note || child.has<Button>()) {
+    if (child.has<Button>()) {
       return;
     }
     if (const TextField* field = child.try_get<TextField>(); field != nullptr) {
@@ -214,7 +205,7 @@ void dimValues(flecs::entity e, bool dim, flecs::entity label, flecs::entity not
         child.modified<Themed>();
       }
     }
-    dimValues(child, dim, label, note);
+    dimValues(child, dim);
   });
 }
 
@@ -227,10 +218,9 @@ void DetailPanel::showOverrides() {
       continue;
     }
     if (!field.note.is_valid()) {
-      field.row.ensure<LayoutContainer>().wrap = true;  // below the values where they leave no room
-      field.row.modified<LayoutContainer>();
       field.note = compose(makeButton(field.row, "", {.role = ThemeColor::Surface, .textSize = size_, .padding = {4, 1, 4, 1}}),
                            Tooltip{});
+      field.note.ensure<LayoutContainer>().gap = 6;
       field.text = makeLabel(field.note, "", size_, ThemeColor::Text);
       field.swatch = makeSwatch(field.note);
       field.note.observe<Click>([this, component = field.component, name = field.field](Click& click) {
@@ -242,9 +232,7 @@ void DetailPanel::showOverrides() {
       });
     }
     setShown(field.note, other.has_value());
-    flecs::entity label;
-    field.row.children([&](flecs::entity child) { label = label.is_valid() ? label : child; });
-    dimValues(field.row, other.has_value(), label, field.note);
+    dimValues(field.row, other.has_value());
     if (!other) {
       continue;
     }
@@ -289,14 +277,8 @@ void DetailPanel::showTrail() {
     const std::string tip = to.is_valid() ? way + " to " + entityLabel(to) + " (" +
                                                 shortcutText({.key = key}, shortcutStyleOf(panel_.world())) + ")"
                                           : "Nothing to go " + (way == "Back" ? std::string{"back"} : "forward") + " to";
-    if (button.get<Tooltip>().text != tip) {
-      button.ensure<Tooltip>().text = tip;
-    }
-    const flecs::entity label = button.get<Button>().label;
-    if (const ThemeColor color = to.is_valid() ? ThemeColor::Text : ThemeColor::TextDim; label.get<Themed>().text != color) {
-      label.ensure<Themed>().text = color;
-      label.modified<Themed>();
-    }
+    setTip(button, tip);
+    setAvailable(button, to.is_valid());
   };
   show(back_, trail_->previous(target_), "Back", Key::LeftBracket);
   show(forward_, trail_->next(target_), "Forward", Key::RightBracket);
@@ -463,11 +445,10 @@ void DetailPanel::buildCrumbs() {
     return;
   }
   const flecs::world app = target_.world();
-  for (std::size_t i = 0; i < chain.size(); ++i) {
+  for (std::size_t i = 0; i + 1 < chain.size(); ++i) {  // not the entity itself: the title says it
     const flecs::entity e = app.entity(chain[i]);
-    if (i + 1 == chain.size()) {
-      makeLabel(crumbs_, crumbLabel(e), size_, ThemeColor::Text);
-      break;
+    if (i > 0) {
+      makeLabel(crumbs_, "\xE2\x80\xBA", size_, ThemeColor::TextDim);  // U+203A
     }
     const flecs::entity button =
         compose(makeButton(crumbs_, crumbLabel(e), {.role = ThemeColor::Surface, .textSize = size_, .padding = {4, 1, 4, 1}}),
@@ -476,8 +457,10 @@ void DetailPanel::buildCrumbs() {
       actions_.select(e);
     });
     crumbButtons_.emplace_back(e.id(), button);
-    makeLabel(crumbs_, "\xE2\x80\xBA", size_, ThemeColor::TextDim);  // U+203A
   }
+  // Its end shows: the nearest ancestors. Layout takes it back to the furthest there is.
+  crumbs_.ensure<ScrollState>().offset.x = std::numeric_limits<float>::max();
+  crumbs_.modified<ScrollState>();
 }
 
 flecs::entity DetailPanel::sectionHeader(flecs::entity component) const {
@@ -694,9 +677,7 @@ void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
       }
       // An instance's own values stand out, with a button that gives them up and one that
       // gives them to the template (in a second line where four numbers leave no room).
-      row.ensure<LayoutContainer>().wrap = true;
-      flecs::entity label;
-      row.children([&](flecs::entity child) { label = label.is_valid() ? label : child; });
+      const flecs::entity label = FieldEditors::labelOf(row);
       const flecs::entity revert =
           compose(makeButton(row, "Revert", {.textSize = size_, .padding = {5, 1, 5, 1}}), Hidden{},
                   Tooltip{.text = "This instance has a value of its own; give it the template's again"});

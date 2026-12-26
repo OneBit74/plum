@@ -127,6 +127,19 @@ class PinnedPanelsTest : public DevModeTest {
     settle();
   }
 
+  // The lists at the top left, the render view below them, the details right of both.
+  void expectDefaultPlaces() const {
+    const auto at = [](flecs::entity e) { return glm::vec2{e.get<WorldTransform2D>().matrix[2]}; };
+    const flecs::entity lists = mainPage("entities");
+    const flecs::entity render = mainPage("render");
+    const flecs::entity details = mainPage("details");
+    EXPECT_NEAR(at(render).x, at(lists).x, 1.0F);
+    EXPECT_GT(at(render).y, at(lists).y);
+    EXPECT_GT(at(details).x, at(lists).x);
+    EXPECT_NEAR(at(details).y, at(lists).y, 1.0F);
+    EXPECT_NEAR(at(details).y + details.get<LayoutRect>().size.y, at(render).y + render.get<LayoutRect>().size.y, 1.0F);
+  }
+
   SettingsStore store;
   int writes{0};  // of the test's own editor
   flecs::entity a = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {40, 40}});
@@ -160,7 +173,8 @@ TEST_F(PinnedPanelsTest, PinnedDetailsStayWhileOthersAreSelected) {
   EXPECT_EQ(a.get<BoxVisual>().size.x, 70.0F);
   EXPECT_EQ(b.get<BoxVisual>().size.x, 60.0F);
   EXPECT_EQ(dev::selected(ui), b);
-  press(pinned, "Undo");
+  EXPECT_FALSE(button(pinned, "Undo").is_valid()) << "one pair for the whole window";
+  press(dev::inspectorWindow(ui), "Undo");
   EXPECT_EQ(a.get<BoxVisual>().size.x, 40.0F);
 
   press(pinned, "Unpin");
@@ -182,10 +196,10 @@ TEST_F(PinnedPanelsTest, WhereTwoDetailsDoNotFitThePinnedOnesAreATabBehind) {
   pin(a, PinKind::Render);
   EXPECT_NE(page(a, PinKind::Render).parent(), mainPage("render").parent());
   pin(b, PinKind::Render);
-  EXPECT_EQ(page(b, PinKind::Render).parent().get<Tabs>().labels.size(), 1U) << "room for two pins";
+  EXPECT_EQ(page(b, PinKind::Render).parent(), mainPage("render").parent()) << "room for one pin only";
   // The headers and all below them stay in their panes.
   const auto right = [](flecs::entity e) { return e.get<WorldTransform2D>().matrix[2].x + e.get<LayoutRect>().size.x; };
-  for (const flecs::entity shown : {mainPage("render"), page(a, PinKind::Render), page(b, PinKind::Render)}) {
+  for (const flecs::entity shown : {mainPage("render"), page(a, PinKind::Render)}) {
     shown.world().each([&](flecs::entity e, const Button&) {
       if (dev::isShown(e) && button(shown, e.get<Button>().label.get<TextVisual>().text) == e) {
         EXPECT_LE(right(e), right(shown) + 0.5F);
@@ -284,13 +298,14 @@ TEST_F(PinnedPanelsTest, APinDoesNotGoIntoTheWindowOfAnother) {
 
 // A panel's window closes: the panel is back where it was, not among the lists.
 TEST_F(PinnedPanelsTest, ClosedPanelsGoBackToTheirPlaces) {
-  for (const bool together : {false, true}) {
-    SCOPED_TRACE(together ? "both in one window" : "details alone");
+  using Keys = std::vector<std::string_view>;
+  for (const Keys& torn : {Keys{"details"}, Keys{"render"}, Keys{"details", "render"}, Keys{"render", "details"}}) {
+    SCOPED_TRACE(::testing::PrintToString(torn));
     const std::size_t made = system.made.size();
-    detachTab(mainPage("details").parent(), 0, {900, 100});
+    detachTab(mainPage(torn.front()).parent(), 0, {900, 100});
     settle();
-    if (together) {
-      ASSERT_TRUE(dockTab(mainPage("render").parent(), 0, mainPage("details").parent(), DockSide::Bottom));
+    if (torn.size() == 2) {  // both in one window
+      ASSERT_TRUE(dockTab(mainPage(torn[1]).parent(), 0, mainPage(torn[0]).parent(), DockSide::Bottom));
       settle();
     }
     system.made.at(made)->closeRequested = true;
@@ -306,11 +321,58 @@ TEST_F(PinnedPanelsTest, ClosedPanelsGoBackToTheirPlaces) {
     EXPECT_EQ(mainPage("entities").parent().get<Tabs>().labels.size(), 4U);
     EXPECT_TRUE(dev::isShown(mainPage("entities")));
     settle();
-    const auto at = [](flecs::entity e) { return glm::vec2{e.get<WorldTransform2D>().matrix[2]}; };
-    EXPECT_GT(at(details).x, at(mainPage("entities")).x);
-    EXPECT_NEAR(at(details).x, at(render).x, 1.0F);
-    EXPECT_LT(at(details).y, at(render).y);
+    expectDefaultPlaces();
   }
+}
+
+TEST_F(PinnedPanelsTest, TheDetailsHaveTheFullHeightAndTheRenderViewIsBelowTheLists) {
+  expectDefaultPlaces();
+  system.made.front()->setSize({760, 680});  // the size it opens with
+  settle();
+  expectDefaultPlaces();
+  EXPECT_GT(mainPage("details").get<LayoutRect>().size.y, 550.0F);
+}
+
+TEST_F(PinnedPanelsTest, AnArrangementSavedBeforeIsKept) {
+  // As it was up to 0.2: the render view below the details.
+  ASSERT_TRUE(dockTab(mainPage("render").parent(), 0, mainPage("details").parent(), DockSide::Bottom));
+  settle();
+  dev::setEnabled(ui, false);
+  settle();
+  dev::setEnabled(ui, true);
+  settle();
+  const auto at = [](flecs::entity e) { return glm::vec2{e.get<WorldTransform2D>().matrix[2]}; };
+  EXPECT_NEAR(at(mainPage("render")).x, at(mainPage("details")).x, 1.0F);
+  EXPECT_GT(at(mainPage("render")).y, at(mainPage("details")).y);
+}
+
+// A window torn off has no Undo button of its own, but the keys.
+TEST_F(PinnedPanelsTest, TheUndoAndTrailKeysWorkInATornOffWindow) {
+  select(a);
+  select(b);
+  const flecs::entity stack = mainPage("details").parent();
+  inInspector(ui, [stack] { stack.parent().parent().emit<TabDetachRequested>({.index = 0, .screenPosition = {900, 100}, .tabs = stack}); });
+  settle();
+  ASSERT_EQ(system.made.size(), 2U);
+  const flecs::entity editor = dev::detailEditor(ui, world.component<BoxVisual>(), "size.x");
+  inInspector(ui, [editor] {
+    editor.ensure<NumberField>().value = 70;
+    editor.emit<ValueChanged>({70});
+  });
+  settle();
+  ASSERT_EQ(b.get<BoxVisual>().size.x, 70.0F);
+  const KeyModifiers primary = shortcutStyleOf(world) == ShortcutStyle::Mac ? KeyModifiers{.super = true} : KeyModifiers{.control = true};
+  const auto press = [&](Key key) {
+    system.made[1]->events = {KeyEvent{.key = key, .action = KeyAction::Press, .modifiers = primary}};
+    frame();
+    system.made[1]->events.clear();
+    settle();
+  };
+  system.made[0]->hasFocus = false;
+  press(Key::Z);
+  EXPECT_EQ(b.get<BoxVisual>().size.x, 60.0F);
+  press(Key::LeftBracket);
+  EXPECT_EQ(dev::selected(ui), a);
 }
 
 // A torn-off window takes other tabs beside its own, and what it covers takes none.

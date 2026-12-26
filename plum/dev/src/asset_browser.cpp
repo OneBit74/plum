@@ -182,7 +182,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
                            IClipboard* clipboard, float textSize)
     : root_(std::move(root)), state_(state), clipboard_(clipboard) {
   state_.changed = true;
-  split_ = spawn(parent, SplitPane{.vertical = true, .ratios = {1.0F, 1.0F}, .minPane = 80.0F},
+  split_ = spawn(parent, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 80.0F},
                  LayoutItem{SizeRule::grow(), SizeRule::grow()}, Persist{"plum-dev/assets"});
   // Sideways too, as the entity tree: a long name must not push the panel wider.
   const flecs::entity top = spawn(

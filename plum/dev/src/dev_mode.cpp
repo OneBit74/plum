@@ -16,6 +16,7 @@
 //   - ViewInteraction (view_interaction.hpp): the selected entity drawn on its own
 //     (render_view.hpp), with TemplatePreview (template_preview.hpp) for a template's
 //   - PinnedPanels (pinned_panels.hpp): more of those two, which stay on an entity
+//   - HistoryButtons (history_buttons.hpp): Undo and Redo, above the panels
 //   - AssetBrowser (asset_browser.hpp), AssetDrag (asset_drag.hpp): the application's files
 //   - ThemePanel (theme_panel.hpp): its themes
 #include "plum/dev/dev_mode.hpp"
@@ -26,7 +27,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -56,6 +56,7 @@
 #include "detail_panel.hpp"
 #include "entities_panel.hpp"
 #include "handles.hpp"
+#include "history_buttons.hpp"
 #include "inspector_state.hpp"
 #include "panel_parts.hpp"
 #include "pinned_panels.hpp"
@@ -208,7 +209,7 @@ class Inspector final : public DevHooks {
     if (updatePins()) {
       requestFrame(*world_);
     }
-    showCount(root.world());
+    history_.refresh();
     entities_.refresh();
     if (templates_) {
       templates_->refresh(root.world(), selected(), state_.writes, input.seconds);
@@ -578,7 +579,7 @@ class Inspector final : public DevHooks {
   }
 
   // The panel `key`, whose window was closed, goes back into the Inspector's: the trees and lists
-  // together, details and render over each other, right of those.
+  // together, the render view below them, the details right of both.
   void dockBack(std::string_view key) {
     const auto [from, index] = stackWith(key, false);
     if (index < 0 || state_.windowOf(from) == state_.window) {
@@ -589,14 +590,32 @@ class Inspector final : public DevHooks {
       return stack.is_valid() && dockTab(tabs, at, stack, side);
     };
     constexpr std::array<std::string_view, 4> kLists{"entities", "templates", "assets", "theme"};
-    const bool isList = std::ranges::contains(kLists, key);
-    const auto besideLists = [&](DockSide side) {
-      return std::ranges::any_of(kLists, [&](std::string_view list) { return dockAt(list, side); });
-    };
-    if (isList ? besideLists(DockSide::Center) || dockAt("details", DockSide::Left) || dockAt("render", DockSide::Left)
-               : dockAt(key == "details" ? "render" : "details", key == "details" ? DockSide::Top : DockSide::Bottom) ||
-                     besideLists(DockSide::Right)) {
-      return;
+    flecs::entity lists;  // the stack of the first list in the dock
+    for (const std::string_view list : kLists) {
+      lists = lists.is_valid() ? lists : stackWith(list, true).first;
+    }
+    const auto dockAtLists = [&, tabs = from, at = index](DockSide side) { return lists.is_valid() && dockTab(tabs, at, lists, side); };
+    if (std::ranges::contains(kLists, key)) {
+      if (dockAtLists(DockSide::Center) || dockAt("render", DockSide::Top) || dockAt("details", DockSide::Left)) {
+        return;
+      }
+    } else if (key == "render") {
+      if (dockAtLists(DockSide::Bottom) || dockAt("details", DockSide::Left)) {
+        return;
+      }
+    } else if (key == "details") {
+      const auto [render, at] = stackWith("render", true);
+      const SplitPane* around = lists.is_valid() ? lists.parent().try_get<SplitPane>() : nullptr;
+      const bool below = around != nullptr && around->vertical && render.is_valid() && render.parent() == lists.parent();
+      if (dockAtLists(DockSide::Right)) {
+        if (below) {  // it is under both now: back below the lists, so that the details have the full height
+          dockTab(render, at, lists, DockSide::Bottom);
+        }
+        return;
+      }
+      if (dockAt("render", DockSide::Right)) {
+        return;
+      }
     }
     // Only pinned panels there, or nothing.
     flecs::entity any;
@@ -653,7 +672,7 @@ class Inspector final : public DevHooks {
     assets_.reset();
     theme_.reset();
     state_.window = {};
-    count_ = {};
+    history_.close();
     closing_ = true;
     closedPanels_.clear();
     holder_ = Holder::None;
@@ -728,24 +747,31 @@ class Inspector final : public DevHooks {
     state_.window = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 680.0F}})
                         .set<Persist>({"plum-dev/inspector"});
     state_.window.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
-    useUndoStack(state_.window, state_.history);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
-    state_.window.observe<KeyInput>([this](KeyInput& input) { onTrailKey(input); });
+    connectKeys(state_.window);
     const float small = themeOf(*world_).smallTextSize;
-    selectSwitch_ = spawn(state_.window, ToggleSwitch{.on = app_.selectMode(), .label = "Select in the application", .textSize = small},
+    const flecs::entity top = spawn(state_.window, rowLayout(6));
+    selectSwitch_ = spawn(top, ToggleSwitch{.on = app_.selectMode(), .label = "Select in the application", .textSize = small},
                           Tooltip{.text = "Clicks in the application select what is drawn there; a second click on the "
                                           "same place selects its parent. Ctrl+Shift+C (Cmd+Shift+C on a Mac). Off: "
-                                          "Alt+click selects."});
+                                          "Alt+click selects." +
+                                          turnOffTip()});
+    spawn(top, LayoutItem{SizeRule::grow(), SizeRule::fixed(1)});  // the rest at the right
+    history_.open(top, state_.history, small);
     selectSwitch_.observe<Toggled>([this](Toggled& toggled) { setSelectMode(toggled.on); });
     // The panels are tabs of a dock (chunk 11): the entity tree on the left, the templates,
-    // the assets and the theme behind it; on the right the selected entity's details and,
-    // below them, the entity drawn on its own. Each can be dragged beside or into another
+    // the assets and the theme behind it, below them the selected entity drawn on its own; on the
+    // right its details, which need the most height. Each can be dragged beside or into another
     // stack, or out into a window of its own; the arrangement is kept (Persist).
     const flecs::entity dock = spawn(state_.window, DockSpace{.group = std::string{kDockGroup}},
                                      LayoutItem{SizeRule::grow(), SizeRule::grow()}, Persist{"plum-dev/dock"});
     dock_ = dock;
     dock.observe<TabDockRequested>([](TabDockRequested& r) { dockTab(r.tabs, r.index, r.stack, r.side); });
     dock.observe<TabMoveRequested>([](TabMoveRequested& r) { moveTab(r.tabs, r.index, r.to, r.at); });
-    dock.observe<TabDetachRequested>([](TabDetachRequested& r) { detachTab(r.tabs, r.index, r.screenPosition); });
+    dock.observe<TabDetachRequested>([this](TabDetachRequested& r) {
+      if (const flecs::entity window = detachTab(r.tabs, r.index, r.screenPosition); window.is_valid()) {
+        connectKeys(window);  // the buttons are in the main window only
+      }
+    });
     // A panel's own window closed: the panel goes back into the dock (they are never closed), a pinned one ends.
     dock.observe<TabCloseRequested>([this](TabCloseRequested& r) {
       const std::string key = tabKey(r.tabs.get<Tabs>(), static_cast<std::size_t>(r.index));
@@ -764,8 +790,9 @@ class Inspector final : public DevHooks {
     const auto stack = [small](flecs::entity parent, std::vector<std::string> labels, std::vector<std::string> keys) {
       return spawn(parent, Tabs{.labels = std::move(labels), .textSize = small, .detachable = true, .group = std::string{kDockGroup}, .keys = std::move(keys)});
     };
+    const flecs::entity leftSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
     const flecs::entity leftTabs =
-        stack(columns, {"Entities", "Templates", "Assets", "Theme"}, {"entities", "templates", "assets", "theme"});
+        stack(leftSplit, {"Entities", "Templates", "Assets", "Theme"}, {"entities", "templates", "assets", "theme"});
     const flecs::entity left = page(leftTabs);
     entities_.open(left, small);
     commands_.connect(entities_.tree(), entities_.scroll(), small);
@@ -774,9 +801,8 @@ class Inspector final : public DevHooks {
     assets_ = std::make_unique<AssetBrowser>(page(leftTabs), assetRoot(app), shownAssets_, config_.clipboard, small);
     theme_ = std::make_unique<ThemePanel>(page(leftTabs), app, state_.history, state_.writes, config_.clipboard, small);
     commands_.connect(templates_->tree(), templates_->scroll(), small);
-    const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
-    const flecs::entity detailTabs = stack(rightSplit, {"Details"}, {"details"});
-    const flecs::entity renderTabs = stack(rightSplit, {"Render"}, {"render"});
+    const flecs::entity renderTabs = stack(leftSplit, {"Render"}, {"render"});
+    const flecs::entity detailTabs = stack(columns, {"Details"}, {"details"});
     detailPage_ = page(detailTabs);
     renderPage_ = page(renderTabs);
     const auto pointOut = [this](const DetailPanel* panel) { pointing_ = panel; };
@@ -786,11 +812,6 @@ class Inspector final : public DevHooks {
     pins_.open(*world_, detailTabs, renderTabs, small, pointOut);
     assetDrag_ = std::make_unique<AssetDrag>(state_, *assets_, [this] { return dropPanels(); }, preview_, commands_.editor());
     detail_->show(selected());
-    count_ = makeLabel(state_.window, "", small, ThemeColor::TextDim);
-    shownCount_ = std::numeric_limits<std::size_t>::max();
-    makeLabel(state_.window, "F12 or closing this window turns dev mode off.", small, ThemeColor::TextDim)
-        .ensure<TextVisual>()
-        .wrap = true;
   }
 
   [[nodiscard]] DropPanels dropPanels() const {
@@ -804,17 +825,16 @@ class Inspector final : public DevHooks {
     return panels;
   }
 
-  // How many scene entities the application has: the Inspector looks into its world.
-  void showCount(const flecs::world& app) {
-    if (!count_.is_alive()) {
-      return;
-    }
-    const auto count = static_cast<std::size_t>(app.count<Transform2D>());
-    if (count != shownCount_) {
-      shownCount_ = count;
-      count_.ensure<TextVisual>().text = "Application: " + std::to_string(count) + " scene entities";
-      count_.modified<TextVisual>();
-    }
+  // The keys of the undo stack and of back and forward, in the Inspector's window or one torn off it.
+  void connectKeys(flecs::entity window) {
+    useUndoStack(window, state_.history);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac)
+    window.observe<KeyInput>([this](KeyInput& input) { onTrailKey(input); });
+  }
+
+  [[nodiscard]] std::string turnOffTip() const {
+    const std::string key =
+        config_.toggleKey == Key::Unknown ? "" : shortcutText({.key = config_.toggleKey, .primary = false}, shortcutStyleOf(*world_)) + " or c";
+    return "\n\n" + (key.empty() ? "C" : key) + "losing this window turns dev mode off.";
   }
 
   // Who holds the primary button pressed (an in-page Inspector): the press's world keeps the
@@ -848,8 +868,7 @@ class Inspector final : public DevHooks {
   flecs::entity root_;
   flecs::entity dock_;  // the panels' dock space in the window
   static constexpr std::string_view kDockGroup = "plum-dev";
-  flecs::entity count_;
-  std::size_t shownCount_{0};
+  HistoryButtons history_;
   int laidOutWrites_{0};  // the edits the application was laid out again after (InspectorState::writes)
   std::unique_ptr<DetailPanel> detail_;
   flecs::entity detailPage_;  // the tabs' pages of the two that follow the selection

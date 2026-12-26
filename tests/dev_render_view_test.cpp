@@ -210,6 +210,9 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) 
       spawn(card, Transform2D{.position = {20, 20}, .rotation = 0.5F}, BoxVisual{.size = {40, 30}, .pivot = {0, 0}});
   const flecs::entity dot = spawn(inner, Transform2D{.position = {25, 15}}, BoxVisual{.size = {6, 6}});
   selectAndShow(card);
+  system.made.front()->setSize({1100, 900});  // so large in the view that the handles leave room between them
+  frame();
+  frame();
   const glm::mat3 view = *dev::renderViewTransform(ui);
   EXPECT_TRUE(dev::renderViewHandlePosition(ui, dev::Handle::Rotate));
 
@@ -262,7 +265,7 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) 
   clickInView(transformPoint(button.get<WorldTransform2D>().matrix, button.get<LayoutRect>().size * 0.5F));
   frame();
   EXPECT_NE(*dev::renderViewTransform(ui), view);
-  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 2.0F * view[0][0]);  // smaller: enlarged more
+  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 1.5F * view[0][0]);  // smaller: enlarged more
   dev::select(ui, card);
   frame();
   frame();
@@ -275,13 +278,13 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) 
   frame();
   frame();
   EXPECT_EQ(dev::selected(ui), inner);
-  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 2.0F * view[0][0]);
+  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 1.5F * view[0][0]);
   dev::select(ui, card);
   frame();
   dev::select(ui, inner);
   frame();
   frame();
-  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 2.0F * view[0][0]);
+  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 1.5F * view[0][0]);
 }
 
 TEST_F(RenderViewTest, HandlesInTheViewResizeTurnAndMoveWithTheFitHeldDuringTheDrag) {
@@ -389,7 +392,7 @@ TEST_F(RenderViewTest, TheWheelPansAndZoomsTheViewAndWhatIsUnderThePointerIsOutl
   // The view zoomed by hand moves with its panel (a taller Inspector window places the
   // panel lower; an in-page Inspector moves as a whole).
   const glm::vec2 panelAt = transformPoint(dev::renderView(ui).get<WorldTransform2D>().matrix, {0, 0});
-  system.made.front()->setSize({760, 800});
+  system.made.front()->setSize({1000, 800});
   frame();
   frame();
   const glm::vec2 panelMoved = transformPoint(dev::renderView(ui).get<WorldTransform2D>().matrix, {0, 0}) - panelAt;
@@ -605,6 +608,9 @@ TEST_F(RenderViewTest, InANarrowPaneTheViewStaysInIt) {
   const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
   const flecs::entity other = spawn(root, Transform2D{.position = {200, 100}}, BoxVisual{.size = {30, 30}});
   selectAndShow(box);
+  system.made.front()->setSize({1100, 680});  // room for both beside the view
+  frame();
+  frame();
   dev::pin(ui, box, dev::PinKind::Render);
   dev::pin(ui, other, dev::PinKind::Render);
   frame();

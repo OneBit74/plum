@@ -58,10 +58,13 @@ class FieldEditors {
   [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const;
 
   /// A row (and rows below it for a struct's members) that edits a field, in the column
-  /// `parent`; returns the row with the field's name. `owner`: the described type the member
+  /// `parent`; returns what holds the values, right of the field's name: things put into it go
+  /// beside them, or below where they leave no room. `owner`: the described type the member
   /// belongs to (the component, or a struct inside it).
   flecs::entity add(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
                     flecs::entity owner, int depth = 0);
+  /// The field's name beside `values`, which add() returned.
+  [[nodiscard]] static flecs::entity labelOf(flecs::entity values);
   /// The same without editing.
   void addReadOnly(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
                    flecs::entity owner, int depth = 0);

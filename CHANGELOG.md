@@ -30,7 +30,9 @@ patch version (0.2.1) does not.
     selected; a double click or Enter selects the instance;
   - shows the values in its list of changes as people read them (`164 px`, a color's swatch), no longer as JSON;
   - tells entities apart: by the names of their parts, and rows and columns by the first text in them;
-  - says beside a field that has no effect what counts instead (the theme, the layout), and leads there.
+  - says beside a field that has no effect what counts instead (the theme, the layout), and leads there;
+  - shows more of the details: the render view is below the lists now (an arrangement you made stays),
+    and there is one pair of Undo and Redo buttons, at the top.
 
 ## 0.2.0 (2026-12-26)
 

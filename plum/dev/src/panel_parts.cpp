@@ -59,6 +59,20 @@ void setText(flecs::entity label, const std::string& text) {
   }
 }
 
+void setTip(flecs::entity e, const std::string& text) {
+  if (e.get<Tooltip>().text != text) {
+    e.ensure<Tooltip>().text = text;
+  }
+}
+
+void setAvailable(flecs::entity button, bool available) {
+  const flecs::entity label = button.get<Button>().label;
+  if (const ThemeColor color = available ? ThemeColor::Text : ThemeColor::TextDim; label.get<Themed>().text != color) {
+    label.ensure<Themed>().text = color;
+    label.modified<Themed>();
+  }
+}
+
 void setShown(flecs::entity e, bool shown) {
   if (shown == e.has<Hidden>()) {
     if (shown) {

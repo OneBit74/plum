@@ -470,7 +470,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
       await expectLine(new RegExp(`sandbox: inspector can undo ${back}`), `Undo back to ${back}`);
       await handlesOf();
     }
-    // The render view below the detail panel shows the panel (the selection) on its own:
+    // The render view below the lists shows the panel (the selection) on its own:
     // the pointer over it outlines what is drawn there, its right edge's handle resizes the
     // panel there too, Ctrl+wheel zooms the view about the pointer and the wheel pans it.
     const lastLine = async (pattern, what) => {  // the latest report (earlier ones are stale)

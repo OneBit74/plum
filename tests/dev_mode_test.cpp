@@ -112,14 +112,14 @@ TEST_F(DevModeTest, TheInspectorReadsTheApplicationsWorld) {
   frame();
   const auto countLine = [this] {
     for (const std::string& text : inspectorTexts()) {
-      if (text.starts_with("Application: ")) {
+      if (text.ends_with(" entities")) {
         return text;
       }
     }
     return std::string{};
   };
   const std::string before = countLine();
-  EXPECT_TRUE(before.ends_with(" scene entities")) << before;
+  EXPECT_FALSE(before.empty());
   makeWindow(root);
   frame();
   EXPECT_NE(countLine(), before);
@@ -360,7 +360,7 @@ TEST_F(DevModeTest, LongNamesInTheEntityTreeStayInTheirPane) {
   EXPECT_GE(spanIn(scroll, pane).x, -0.5F);
   EXPECT_LE(spanIn(scroll, pane).y, pane.get<LayoutRect>().size.x + 0.5F);
   flecs::entity split = pane;
-  while (!split.has<SplitPane>()) {
+  while (!split.has<SplitPane>() || split.get<SplitPane>().vertical) {
     split = split.parent();
   }
   EXPECT_LE(spanIn(scroll, split).y, split.get<LayoutRect>().size.x * 0.6F) << "not into the Details";

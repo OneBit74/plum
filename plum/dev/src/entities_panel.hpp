@@ -41,11 +41,13 @@ class EntitiesPanel {
  private:
   void setFilterText(const std::string& text);
   [[nodiscard]] std::vector<flecs::entity> roots() const;
+  void showCount() const;
 
   InspectorState& state_;
   flecs::entity page_;
   flecs::entity scroll_;
   flecs::entity tree_;
+  flecs::entity count_;  // how many scene entities the application has
   EntityTreeFilter filter_;
   bool reveal_{false};
   bool expandRoots_{false};    // opened without kept expansion: expand the top entities

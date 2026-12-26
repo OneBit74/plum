@@ -100,8 +100,6 @@ class DetailPanel {
   /// What says that something else counts instead of a field (overrideOf()); a click on it goes to
   /// the section of the component that does. Invalid while the field itself counts.
   [[nodiscard]] flecs::entity overrideNote(flecs::entity component, std::string_view field) const;
-  [[nodiscard]] flecs::entity undoButton() const { return undo_; }
-  [[nodiscard]] flecs::entity redoButton() const { return redo_; }
   /// The breadcrumb's button for `ancestor` of the shown entity (invalid: not shown).
   [[nodiscard]] flecs::entity crumb(flecs::entity ancestor) const;
 
@@ -154,8 +152,6 @@ class DetailPanel {
   DetailActions actions_;
   flecs::entity back_;     // to what was selected before
   flecs::entity forward_;
-  flecs::entity undo_;
-  flecs::entity redo_;
   flecs::entity origin_;      // the line about the template
   flecs::entity originText_;
   flecs::entity problems_;    // what keeps the template's behaviors from running

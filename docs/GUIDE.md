@@ -6373,13 +6373,14 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   screen-reader connection (its window only, `AccessWindows::NativeOnly`). Its frame
   demands are passed to the application's world, so `nextFrameIn(world)` covers them.
 - **Panels in a dock.** The entity tree (tab *Entities*), the templates (*Templates*) and the
-  asset browser (*Assets*) and the themes (*Theme*), behind it at first, the detail panel (*Details*) and the render
-  view (*Render*) are tabs of a `DockSpace` (see `DockSpace`): drag a tab
+  asset browser (*Assets*) and the themes (*Theme*), behind it at first, the render view (*Render*) below them
+  and the detail panel (*Details*) at the right are tabs of a `DockSpace` (see `DockSpace`): drag a tab
   onto an edge of another panel to put it beside, into the middle to stack it there, or
   out of the window into a window of its own (in the page: a window on the dev layer).
   Closing such a window puts its panels back into the dock; turning dev mode off closes
   them with the Inspector. The arrangement is kept (`plum-dev/dock`); panels torn off into
-  windows come back docked. A panel in the background of its stack does no work (the
+  windows come back docked. An arrangement kept by an older version stays as it was: drag the
+  tab *Render* below the tree for the new one. A panel in the background of its stack does no work (the
   render view is not fitted or drawn).
 - **The entity tree** lists the application's root and its native windows with their
   descendants, one row per entity: its name if it has one, what it is (`Button "OK"`,
@@ -6398,7 +6399,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   entities widgets made for themselves (tagged `WidgetPart`: a button's label, a slider's
   knob, a tree's rows; the application's entities inside them are listed either way);
   **Observers** shows flecs observers and systems (an entity's `observe` handlers are its
-  children). Below the tree: the number of scene entities.
+  children). Beside these switches: the number of scene entities.
 - **Editing the structure** in the entity tree, each change an undo step (`Add Box`,
   `Delete Button`, `Move Column`...):
   - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
@@ -6454,8 +6455,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   "Application"), by name within a group; each section of an
   editable component has a remove button (×).
 - **Undo:** every edit, addition and removal is a step on the Inspector's undo stack
-  (`undoStack(ui)`): the Undo and Redo buttons above the panel (their tooltips name the
-  step) and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac) in the Inspector go through it; a
+  (`undoStack(ui)`): the Undo and Redo buttons at the top of the window (their tooltips name the
+  step, and they are dimmed without one) and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac) in the
+  Inspector's window and those torn off it go through it; a
   drag on a color or a typing burst is one step. A text field with focus keeps the
   shortcuts for its own text. Removing a widget's component (a `Checkbox`) leaves the parts
   it made; adding it back makes new ones.
@@ -6472,12 +6474,13 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   of that press). Browsers may keep Ctrl+Shift+C for their own developer tools (Chrome):
   use the switch there.
 - **Breadcrumb:** above the detail panel the selected entity's ancestors, from the
-  window's root; a click selects one. Each is called by its name, its part's name, its template
+  window's root to its parent, on one line; where they do not fit, the nearest show and the wheel
+  scrolls to the others. A click selects one. Each is called by its name, its part's name, its template
   (`<Card>`) or what it is.
 - **Back and forward:** the arrow buttons before the breadcrumb go back to the entity that was
   selected before, however the selection got away from it (the breadcrumb, a tree, **Edit
   template**, a list, a click in the application), and forward again; so do Ctrl+[ and Ctrl+]
-  (Cmd on a Mac) in the Inspector's window. Their tooltips name where they lead; they are dimmed
+  (Cmd on a Mac) in the Inspector's windows. Their tooltips name where they lead; they are dimmed
   when there is nothing. Going through a tree with the arrow keys counts as one step, and deleted
   entities are passed over. In a web page use the buttons: the browser may take those keys
   for its own pages.
