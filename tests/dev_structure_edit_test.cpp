@@ -898,6 +898,56 @@ TEST_F(TemplateUsesTest, ArrowsGoThroughTheListAndEnterSelects) {
   EXPECT_EQ(dev::selected(ui), two);
 }
 
+// The template stays selected, so one can look through its instances.
+TEST_F(TemplateUsesTest, AClickOnAnInstanceOutlinesItInTheApplicationAndADoubleClickSelectsIt) {
+  one.set<Transform2D>({.position = {50, 60}});
+  two.set<Transform2D>({.position = {300, 200}});
+  chooseInTree(card);
+  settle();
+  unfold("Instances");
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Right));
+  const auto clickRow = [&](flecs::entity instance) {
+    const flecs::entity row = listRow(list("Instances"), instance.id());
+    ASSERT_TRUE(row.is_valid());
+    inInspector(ui, [row] { row.emit<Click>({}); });
+    settle();
+  };
+  const auto outlined = [&] { return dev::handlePosition(ui, dev::Handle::Move).value_or(glm::vec2{-1}); };
+  const auto centerOf = [](flecs::entity e) {
+    return glm::vec2{e.get<WorldTransform2D>().matrix * glm::vec3{e.get<LayoutRect>().size * 0.5F, 1}};
+  };
+  clickRow(one);
+  EXPECT_EQ(dev::selected(ui), card);
+  EXPECT_EQ(outlined(), centerOf(one));
+  // So do the arrow keys in the list.
+  keyInList("Instances", Key::Down);
+  EXPECT_EQ(dev::selected(ui), card);
+  EXPECT_EQ(outlined(), centerOf(two));
+  // Arrow keys in the application move the instance, not the template.
+  const glm::vec2 before = two.get<Transform2D>().position;
+  frame({press(Key::Right)});
+  EXPECT_EQ(two.get<Transform2D>().position, before + glm::vec2(1, 0));
+  EXPECT_EQ(dev::selected(ui), card);
+  // Folded away, the list points at nothing.
+  unfold("Instances");
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Right));
+  unfold("Instances");
+  EXPECT_EQ(outlined(), centerOf(two));
+  // A deleted one is no longer outlined.
+  two.destruct();
+  settle();
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Right));
+
+  const flecs::entity row = listRow(list("Instances"), one.id());
+  inInspector(ui, [row] {
+    row.emit<Click>({});
+    row.emit<Click>({});
+  });
+  settle();
+  EXPECT_EQ(dev::selected(ui), one);
+  EXPECT_EQ(outlined(), centerOf(one));
+}
+
 TEST_F(TemplateUsesTest, ManyInstancesHaveRowsInViewOnly) {
   for (int i = 0; i < 1000; ++i) {
     instantiate(panel, card);

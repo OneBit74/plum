@@ -230,6 +230,7 @@ class Inspector final : public DevHooks {
       view_->showSelection(ui);  // what that update selected
     }
     recordSelection();
+    state_.pointedOut = detail_ && detail_->shown() == selected() ? detail_->pointedOut() : flecs::entity{};
     if (assets_) {
       assets_->fit();
     }
@@ -323,7 +324,7 @@ class Inspector final : public DevHooks {
   // returned.
   std::span<const InputEvent> withoutNudges(flecs::entity root, std::span<const InputEvent> events,
                                             std::vector<InputEvent>& kept) {
-    const flecs::entity entity = selected();
+    const flecs::entity entity = state_.inApplication();
     if (!state_.window.is_valid() || !app_.selectMode() || dragging() || !entity.is_valid() || !handleRules(entity, root).move) {
       return events;
     }
@@ -364,6 +365,7 @@ class Inspector final : public DevHooks {
   // `showTree`: brings the tree that lists it to the front.
   void select(flecs::entity entity, bool showTree = true) {
     state_.selected = entity;
+    state_.pointedOut = {};
     const bool ofTemplate = templateHolding(entity).is_valid();
     entities_.revealSelection(entity.is_valid() && !ofTemplate);
     if (templates_ && ofTemplate) {

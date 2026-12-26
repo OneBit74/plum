@@ -2,8 +2,10 @@
 #pragma once
 
 // Part of the Inspector's detail panel: for a template, foldable lists of its variants, the
-// templates that use it and its instances in the application. A click on a row (or Enter)
-// selects what it stands for.
+// templates that use it and its instances in the application. A click on a variant or a template
+// (or Enter) selects it. An instance is only pointed out in the application by a click or the
+// arrow keys, so one can look through them with the template at hand; a double click or Enter
+// selects it.
 
 #include <array>
 #include <cstdint>
@@ -34,6 +36,9 @@ class TemplateUsesPanel {
 
   /// Shows where `entity` is used as it is now; nothing unless it is a template's root.
   void refresh(flecs::entity entity);
+
+  /// The instance chosen in the list of them while that shows; invalid: none.
+  [[nodiscard]] flecs::entity pointedOut() const;
 
   [[nodiscard]] flecs::entity root() const { return root_; }
   /// How often the user folded or unfolded a list.

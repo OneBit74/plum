@@ -23,6 +23,9 @@ struct InspectorState {
   // --- The application's world ---
   flecs::entity appRoot{};  // its root (its world is the inspected one)
   flecs::entity selected{};  // as last chosen; it may be gone by now: see selection()
+  /// An instance of the selected template to show in the application (chosen in the detail
+  /// panel's list of them): see inApplication().
+  flecs::entity pointedOut{};
   /// Selects an entity as a click does: also brings the tree that lists it to the front.
   std::function<void(flecs::entity)> select{};
   /// Selects an entity and leaves the panels in front as they are.
@@ -39,6 +42,9 @@ struct InspectorState {
 
   /// The selected entity; invalid when it was deleted.
   [[nodiscard]] flecs::entity selection() const;
+  /// What is outlined in the application's windows, with the handles, and moved by arrow keys
+  /// there: pointedOut, else the selection.
+  [[nodiscard]] flecs::entity inApplication() const;
   /// The Inspector window that shows `panel`: the Inspector's own, or the window its
   /// torn-off tab went into.
   [[nodiscard]] flecs::entity windowOf(flecs::entity panel) const;

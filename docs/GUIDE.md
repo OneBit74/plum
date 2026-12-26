@@ -6576,8 +6576,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     instance of it themselves; what a variant has from its base, or a template from another
     one inside it, is not listed again. **Instances**: those in the application, folded at
     first, with the entity each is in; an instance that came with another template's is not
-    among them (see *Used in templates*). A click on a row, or Enter, selects what it stands
-    for; the arrow keys only go through the list. A long list scrolls by itself.
+    among them (see *Used in templates*). A click on a variant or a template, or Enter, selects
+    it; the arrow keys only go through the list. A click on an **instance**, or going to it with
+    the arrow keys, leaves the template selected: the instance is outlined in the application,
+    with the handles to change it there. A double click, or Enter, selects it in the Inspector.
+    A long list scrolls by itself.
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an
     override) are highlighted, with **Revert** and **Apply** beside them and **Revert all** and

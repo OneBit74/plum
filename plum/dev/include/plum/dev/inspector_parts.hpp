@@ -37,7 +37,8 @@ namespace plum::dev {
 /// The entity under the pointer in select mode (outlined in the application's window);
 /// invalid when none is or select mode is off.
 [[nodiscard]] flecs::entity hovered(const UiSystem& ui);
-/// Where a handle of the selection is drawn (its center, in the coordinates of the
+/// Where a handle of the selection (of a template: of the instance chosen in the detail
+/// panel's list) is drawn (its center, in the coordinates of the
 /// application's window that shows the selection; Move: the selection's center); nullopt
 /// while dev mode is off, nothing is selected, or the selection has no such handle (a
 /// window root has none, an entity a layout places cannot be moved). Tests and tools.

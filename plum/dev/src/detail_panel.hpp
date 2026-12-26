@@ -46,11 +46,15 @@ class DetailPanel {
 
   /// Shows `entity` (of the application's world; invalid: nothing).
   void show(flecs::entity entity);
+  [[nodiscard]] flecs::entity shown() const { return target_; }
   /// Once per frame, before the Inspector's update: rebuilds the sections when the entity
   /// gained or lost components, and brings the editors up to the application's values.
   /// `seconds`: the frame's time (the template and what an instance does differently are
   /// looked at after an edit, else about twice a second).
   void refresh(double seconds);
+
+  /// The instance of the shown template chosen in the list of them; invalid: none.
+  [[nodiscard]] flecs::entity pointedOut() const { return uses_->pointedOut(); }
 
   /// The editor of `path` of `component` (see FieldEditor); invalid when not shown.
   /// "aliases.value" of Behaviors: the list of what its behaviors' part "value" can be.
