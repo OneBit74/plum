@@ -13,6 +13,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -77,8 +78,7 @@ void buildGravity(flecs::entity root) {
       window.remove<Grabbed>();
     } else if (!window.has<Grabbed>()) {
       const glm::vec2 middle = transformPoint(dial.get<WorldTransform2D>().matrix, dial.get<LayoutRect>().size * 0.5F);
-      const glm::mat3 toWindow = glm::inverse(window.get<WorldTransform2D>().matrix);
-      window.set<Grabbed>({.point = transformPoint(toWindow, middle), .target = middle});
+      window.set<Grabbed>({.point = toLocal(window, middle).value_or(glm::vec2{0}), .target = middle});
     }
   });
 }

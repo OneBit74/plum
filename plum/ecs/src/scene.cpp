@@ -1046,6 +1046,11 @@ void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
 
 }  // namespace
 
+std::optional<glm::vec2> toLocal(flecs::entity entity, glm::vec2 point) {
+  const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
+  return world != nullptr ? detail::toLocal(world->matrix, point) : std::nullopt;
+}
+
 flecs::entity stackingContextOf(flecs::entity entity) {
   flecs::entity outermost;
   for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {

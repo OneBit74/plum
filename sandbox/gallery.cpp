@@ -62,7 +62,6 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "plum/render/affine2d.hpp"
 
 namespace sandbox {
 
@@ -1402,7 +1401,7 @@ void materialsPage(flecs::entity tabs) {
                                      Anchor{"MaterialRipple"});
   ripple.observe<Click>([](flecs::entity self, Click& click) {
     // Where it was clicked, in its own coordinates.
-    const glm::vec2 local = transformPoint(glm::inverse(self.get<WorldTransform2D>().matrix), click.position);
+    const glm::vec2 local = toLocal(self, click.position).value_or(glm::vec2{0});
     const glm::vec2 from = local / self.get<LayoutRect>().size;
     MaterialVisual& material = self.ensure<MaterialVisual>();
     material.p0.x = from.x;

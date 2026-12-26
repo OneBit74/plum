@@ -1241,6 +1241,11 @@ layout components and widgets add it themselves; set it to place an entity by ha
 |---|---|---|---|
 | `matrix` | `mat3` | identity | The parent's world matrix × this entity's local transform. Entities without `Transform2D` pass the parent's matrix through. |
 
+`toLocal(entity, point)` (`ecs/scene.hpp`) takes a point of the window, such as `Click::position`, into the
+entity's own coordinates, also when the entity is turned or scaled: from `(0, 0)` at its corner to its
+`LayoutRect::size`. It returns a `std::optional`: empty for an entity scaled to nothing or not updated yet.
+`PointerHeld`, `Drop` and `WheelTurned` bring their point along as `local`.
+
 #### `DrawOrder`
 
 **data** · `ecs/components.hpp`
