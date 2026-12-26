@@ -177,8 +177,10 @@ namespace detail {
 DockZone dockZoneAt(flecs::entity from, glm::vec2 screen) {
   const std::string& group = from.get<Tabs>().group;
   DockZone found;
+  const flecs::entity front = windowAt(from.world(), screen);  // what is covered takes no drop
   from.world().each([&](flecs::entity dock, const DockSpace& space) {
-    if (found.stack.is_valid() || space.group != group || hiddenInTree(dock)) {
+    if (found.stack.is_valid() || space.group != group || hiddenInTree(dock) ||
+        (front.is_valid() && windowAround(dock) != front)) {
       return;
     }
     for (const flecs::entity stack : stacksOf(dock)) {

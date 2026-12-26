@@ -511,7 +511,12 @@ in the same commit (see `CLAUDE.md`).
   `has<Tabs>()` on the new entity would be false) and returns entities bound to the real
   world, not the handler's stage. `moveTab` places the page among the target's pages at
   once, or after the events when the reparenting was deferred (the page's parent has not
-  changed yet). An emptied `DetachedTabsWindow` is deleted after the events; `UiSystem`
+  changed yet). Torn off a stack of a `DockSpace`, the
+  `Tabs` stands in a `DockSpace` of its own in the window, whose `TabsOrigin` leads to the first one
+  (`tabsHome` goes up through both). Bars and docks take a drop only in the window in front at
+  that point (`windowAt`): the highest `WindowViewport::raised`, a count of openings and focus
+  changes, as systems do not tell the order; windows inside the page by their draw order. A
+  `DetachedTabsWindow` without tabs is deleted after the events; `UiSystem`
   skips window roots deleted during the frame. The close button of a `DetachedTabsWindow`
   (OS window or in-page ×) sends `TabCloseRequested` for each `Tabs` under it from the last
   index to the first, so closing one leaves the indices still to come valid.

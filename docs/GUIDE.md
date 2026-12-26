@@ -3925,7 +3925,10 @@ dock space: a stack, or a split of stacks and further splits. The user rearrange
   which takes half of the stack's room, elsewhere into the stack. While the tab is dragged,
   the area it would take is shown in the accent color over the stack.
 - Released on a bar it moves into that bar (`TabMoveRequested`); away from every stack
-  it gets a window of its own (`TabDetachRequested`), which can be dragged back.
+  it gets a window of its own (`TabDetachRequested`), which can be dragged back. That window
+  holds a `DockSpace` of the same group: other tabs can be docked beside the first one there
+  too, and the window closes when the last tab has left it.
+- Where windows overlap, the one in front takes the drop.
 - Stacks emptied by moves are removed; a split left with one pane gives its place to it.
   The last stack stays.
 

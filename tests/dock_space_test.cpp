@@ -200,10 +200,12 @@ TEST_F(DockSpaceTest, TabsTornOffUntilTheDockIsEmptyCanBeDockedBack) {
   EXPECT_TRUE(treeRoot().get<Tabs>().labels.empty());
   const auto torn = [](flecs::entity window) {
     flecs::entity found;
-    window.children([&found](flecs::entity c) {
-      if (c.has<Tabs>()) {
-        found = c;
-      }
+    window.children([&found](flecs::entity inner) {
+      inner.children([&found, inner](flecs::entity c) {
+        if (inner.has<DockSpace>() && c.has<Tabs>()) {  // tabs can be docked in there too
+          found = c;
+        }
+      });
     });
     return found;
   };

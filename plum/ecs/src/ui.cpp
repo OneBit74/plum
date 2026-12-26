@@ -285,6 +285,13 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
     WindowViewport& viewport = entity.ensure<WindowViewport>();
     viewport.size = glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} / (scale > 0.0F ? scale : 1.0F);
     place(viewport, *native.window);
+    const bool focused = native.window->isFocused();
+    if (viewport.raised == 0 || (focused && focusedNative_ != entity.id())) {
+      viewport.raised = ++raises_;
+    }
+    if (focused) {
+      focusedNative_ = entity.id();
+    }
     PointerState pointer = native.window->pointer();
     std::span<const InputEvent> events = native.window->inputEvents();
 #if PLUM_DEV_TOOLS

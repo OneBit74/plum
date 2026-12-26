@@ -335,7 +335,8 @@ void describeCore(const flecs::world& world) {
   as<WindowViewport>(world, kComputed)
       .member(&WindowViewport::size, "size")
       .member(&WindowViewport::screenOrigin, "screenOrigin")
-      .member(&WindowViewport::screenScale, "screenScale");
+      .member(&WindowViewport::screenScale, "screenScale")
+      .member(&WindowViewport::raised, "raised");
 }
 
 }  // namespace plum::detail

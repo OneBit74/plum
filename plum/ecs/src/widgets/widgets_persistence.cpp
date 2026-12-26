@@ -198,7 +198,8 @@ MovedTab findMovedTab(flecs::entity entity, const std::string& key, const Settin
     return moved;
   }
   entity.world().each([&](flecs::entity other, const Tabs& tabs) {
-    if (moved.index >= 0 || other == entity || !tabs.detachable || tabs.group != own.group || other.has<TabsOrigin>()) {
+    if (moved.index >= 0 || other == entity || !tabs.detachable || tabs.group != own.group || other.has<TabsOrigin>() ||
+        detachedWindowOf(other).is_valid()) {
       return;
     }
     const std::vector<std::string> keys = keysOf(tabs);

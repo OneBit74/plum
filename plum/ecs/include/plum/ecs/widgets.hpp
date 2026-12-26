@@ -286,13 +286,14 @@ struct TabMoveRequested {
   int at{0};
   flecs::entity tabs{};
 };
-/// On a Tabs made by detachTab(): the Tabs its first tab came from, where its requests go.
+/// On a Tabs made by detachTab(), and on the DockSpace around it in a window torn off another: the
+/// Tabs its first tab came from, or their DockSpace, where its requests go.
 struct TabsOrigin {
   flecs::entity origin{};
 };
 /// Tag on a tab dragged far enough out of its bar to be torn off.
 struct TearingOff {};
-/// Tag on a NativeWindow made by detachTab(): it closes when its last tab is moved away.
+/// Tag on a NativeWindow made by detachTab(): it closes when the last tab in it is moved away.
 struct DetachedTabsWindow {};
 /// Emitted on a Tabs entity when the user asks to close tab `index` (its close button, or
 /// Delete while it has focus). Call closeTab(tabs, index) to close it. `tabs`: the Tabs
@@ -322,7 +323,8 @@ bool moveTab(flecs::entity from, int index, flecs::entity to, int at);
 /// Moves tab `index` of `tabs` into a new native window (makeNativeWindow) placed near
 /// `screenPosition`, holding a Tabs with that one tab (same text size, group and options,
 /// detachable, so it can be dragged back). Returns the window's entity (invalid for a bad
-/// index). Without native windows it is shown when they are (see NativeWindow).
+/// index). Torn off a DockSpace's stack, the window holds a DockSpace of the same group around the
+/// Tabs, so tabs can be docked beside each other there too. Without native windows it is shown when they are (see NativeWindow).
 flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition);
 /// On the tab bar (the Tabs entity's first child); its tabs carry Tab.
 struct TabBar {
