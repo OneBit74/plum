@@ -38,12 +38,21 @@ check() {
   local page="$1" name="$2" console problem=""
   local log="$work/$name.log" screenshot="$screenshots/web-$name.png"
   rm -f "$screenshot"
-  # The picture is taken after 15 s: time to load, compile the wasm and draw. Not in virtual time:
-  # there Chrome often stopped for good on a page that always asks for its next frame (gravity).
+  # Not with Chrome's own --screenshot: it is taken when the page has loaded, often before the
+  # program in it runs. The browser writes the port it chose into its profile.
   timeout 120 "$chromium" --headless=new --no-sandbox "${gl_flags[@]}" \
-    --window-size=1280,720 --timeout=15000 --user-data-dir="$work/$name" \
-    --enable-logging=stderr --v=0 --screenshot="$screenshot" \
-    "http://127.0.0.1:$port/plum/$page" >/dev/null 2>"$log" || true
+    --window-size=1280,720 --user-data-dir="$work/$name" --remote-debugging-port=0 \
+    --enable-logging=stderr --v=0 about:blank >/dev/null 2>"$log" &
+  local browser=$! i
+  for ((i = 0; i < 300; ++i)); do
+    [[ ! -s "$work/$name/DevToolsActivePort" ]] || break
+    sleep 0.1
+  done
+  timeout 100 node tools/web-page-starts.mjs "$(head -n 1 "$work/$name/DevToolsActivePort")" \
+    "http://127.0.0.1:$port/plum/$page" "$screenshot" >"$work/$name.steps" 2>&1 ||
+    problem+=" $(grep -m 1 '^FAIL' "$work/$name.steps" || tail -n 1 "$work/$name.steps");"
+  kill "$browser" 2>/dev/null || true
+  wait "$browser" 2>/dev/null || true
   console="$(grep 'CONSOLE' "$log" | sed 's/.*CONSOLE:[0-9]*\] //' || true)"
   grep -q 'renderer: bgfx backend' <<<"$console" || problem+=" bgfx did not start;"
   ! grep -qiE 'uncaught|RuntimeError|Aborted|Failed to load resource' <<<"$console" || problem+=" an error in the page;"
