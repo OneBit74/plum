@@ -66,10 +66,18 @@ drag your app into the folder Applications.
 A Linux program needs a system at least as new as the one you built it on. "Packages of your own
 program" in the [guide](../../docs/GUIDE.md) shows how to build for older ones.
 
-On another Mac your app does not start at once: macOS says that it cannot check it. Whoever trusts you
-opens System Settings, goes to Privacy & Security and chooses "Open Anyway". Only programs that
-are signed with a paid Apple account are spared that. "A program for macOS" in the guide says what to do
-if you have one.
+A Mac app needs one more line before you give it away. macOS wants every app to be **signed**: a seal over
+all its files that shows whether somebody changed them. PLUM does not sign your app by itself, as it is
+yours. Put this above `plum_package`:
+
+```cmake
+plum_sign_mac_app(my_app)
+```
+
+This seal names nobody. So on another Mac your app does not start at once: macOS says that it cannot check
+it. Whoever trusts you opens System Settings, goes to Privacy & Security and chooses "Open Anyway". A seal
+with your name, which spares them that, needs a paid Apple account. "A program for macOS" in the guide
+says how.
 
 **Other people with Nix,** on Linux and macOS, need no package. Put your project on GitHub and they can
 start it with one command, with your names in it:

@@ -238,8 +238,8 @@ endfunction()
 # Portable Linux programs with a window (plum_program) also get a .desktop file and their icon,
 # so they are in the desktop's menu. TITLE: the name shown there (default: NAME). CATEGORIES:
 # where in the menu, from the freedesktop.org menu specification (default: Utility).
-# With the SDK for macOS they become a bundle, "<TITLE>.app" (PlumMacBundle.cmake), signed by
-# PLUM_CODESIGN_IDENTITY, a CMake variable.
+# With the SDK for macOS they become a bundle, "<TITLE>.app" (PlumMacBundle.cmake). It is signed
+# only if the project calls plum_sign_mac_app.
 #
 # EXTRA_COMPONENTS (PLUM's own build): only the program's install rules go into its package,
 # and each of these install components gets an archive of its own.
@@ -338,6 +338,12 @@ function(plum_package target)
     if(bundle AND NOT arg_EXTRA_COMPONENTS)
       set(CPACK_GENERATOR DragNDrop)  # a disk image with the program and a link to /Applications
       set(CPACK_DMG_VOLUME_NAME "${title}")
+      get_target_property(profile ${target} PLUM_NOTARY_PROFILE)
+      if(profile)
+        get_target_property(CPACK_PLUM_SIGN_IDENTITY ${target} PLUM_SIGN_IDENTITY)
+        set(CPACK_PLUM_NOTARY_PROFILE "${profile}")
+        set(CPACK_POST_BUILD_SCRIPTS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PlumNotarize.cmake")
+      endif()
     endif()
   else()
     set(system linux)

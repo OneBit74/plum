@@ -72,7 +72,6 @@ mkdir "$work/mounted"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mounted" "$image" >/dev/null
 cp -R "$work/mounted/My app.app" "$work/"
 hdiutil detach -force "$work/mounted" >/dev/null
-codesign --verify --strict --deep "$work/My app.app"
 [[ -f "$work/My app.app/Contents/MacOS/assets/fonts/Inter-Regular.ttf" ]] || {
   echo "macos-sdk-test: the program does not find its font" >&2
   exit 1

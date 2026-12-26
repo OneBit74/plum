@@ -10,4 +10,7 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/main.cpp "#include <cstdio>\nint main(int
 add_executable(my_program ${CMAKE_CURRENT_BINARY_DIR}/main.cpp)
 plum_program(my_program ICON ${PLUM_SOURCE_DIR}/template/icon)
 plum_add_assets(my_program ${PLUM_SOURCE_DIR}/assets FILES images/density.png images/rope.png)
+if(SIGN)
+  plum_sign_mac_app(my_program)
+endif()
 plum_package(my_program TITLE "${PROGRAM_TITLE}" DESCRIPTION "Tests; and more" CATEGORIES Graphics 2DGraphics)

@@ -8,14 +8,39 @@
 #                                             programDirectory() / PLUM_APP_ASSETS_DIR finds them
 #                      Resources/icon.icns, assets/, doc/<name>/  (notices)
 
-if(PLUM_MACOS_SDK)
-  set(PLUM_CODESIGN_IDENTITY "-" CACHE STRING
-    "who signs the program's bundle, a \"Developer ID Application: ...\" in the keychain; -: nobody (ad hoc)")
-endif()
+# plum_sign_mac_app(<target> [IDENTITY <name>] [NOTARY_PROFILE <profile>])
+#
+# Signs the application plum_package makes of <target>, at the end of `cmake --install` and in
+# `cpack`. PLUM signs nothing unless this is called. Call it before plum_package. Without PLUM's
+# SDK for macOS it does nothing, so a project can call it for every system.
+#
+# IDENTITY: a certificate in the keychain, "Developer ID Application: Your Name (TEAMID)". Without
+# one, or with an empty one, the signature names nobody ("ad hoc").
+# NOTARY_PROFILE: `cpack` also signs the .dmg, sends it to Apple's notary service, waits for the
+# answer and attaches it. The profile is the name given to `xcrun notarytool store-credentials`.
+# Needs IDENTITY.
+function(plum_sign_mac_app target)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "IDENTITY;NOTARY_PROFILE" "")
+  if(arg_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "plum_sign_mac_app: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+  endif()
+  get_target_property(packaged ${target} PLUM_NOTICES_DESTINATION)
+  if(packaged)
+    message(FATAL_ERROR "plum_sign_mac_app: call it before plum_package(${target})")
+  endif()
+  if(NOT arg_IDENTITY OR arg_IDENTITY STREQUAL "-")
+    set(arg_IDENTITY "-")
+    if(arg_NOTARY_PROFILE)
+      message(FATAL_ERROR "plum_sign_mac_app: NOTARY_PROFILE needs an IDENTITY, Apple takes no program signed by nobody")
+    endif()
+  endif()
+  set_target_properties(${target} PROPERTIES PLUM_SIGN_IDENTITY "${arg_IDENTITY}" PLUM_NOTARY_PROFILE "${arg_NOTARY_PROFILE}")
+endfunction()
 
 # _plum_install_mac_bundle(<target> <bundle> <title> <id> <install component>)
 #
-# The parts of <bundle> besides the program, its assets and its notices, and the signature.
+# The parts of <bundle> besides the program, its assets and its notices, and the signature if the
+# project asked for one (plum_sign_mac_app).
 function(_plum_install_mac_bundle target bundle title id component)
   set(directory "${CMAKE_CURRENT_BINARY_DIR}/plum_package/${target}")
   set(contents "${bundle}/Contents")
@@ -115,13 +140,17 @@ endfunction()
 function(_plum_finish_mac_bundle target bundle component)
   get_target_property(has_assets ${target} PLUM_HAS_ASSETS)
   if(has_assets)
-    # Only code may be in MacOS/, or the signature is refused; a link is fine.
+    # Only code may be in MacOS/, or the bundle cannot be signed; a link is fine.
     set(link "${CMAKE_CURRENT_BINARY_DIR}/plum_package/${target}/assets")
     file(CREATE_LINK "../Resources/assets" "${link}" SYMBOLIC)
     install(FILES "${link}" DESTINATION "${bundle}/Contents/MacOS" ${component})
   endif()
-  set(options --force --sign "${PLUM_CODESIGN_IDENTITY}")
-  if(NOT PLUM_CODESIGN_IDENTITY STREQUAL "-")
+  get_target_property(identity ${target} PLUM_SIGN_IDENTITY)
+  if(NOT identity)
+    return()
+  endif()
+  set(options --force --sign "${identity}")
+  if(NOT identity STREQUAL "-")
     list(APPEND options --options runtime --timestamp)  # what Apple's notary service asks for
   endif()
   list(JOIN options "]==] [==[" options)

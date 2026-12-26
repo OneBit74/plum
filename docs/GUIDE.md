@@ -326,7 +326,8 @@ CI runs both.
 
 `find_package(Plum)` also brings the CMake functions of this guide: `plum_add_templates`
 ([template files](#a-folder-of-template-files)), `plum_add_shaders`
-([materials](#materials-shaders-of-your-own)), `plum_program`, `plum_add_assets`, `plum_package` and
+([materials](#materials-shaders-of-your-own)), `plum_program`, `plum_add_assets`, `plum_package`,
+`plum_sign_mac_app` ([a program for macOS](#a-program-for-macos)) and
 `plum_widget_library` ([widgets in a library](#widgets-in-a-library)).
 
 A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a nix `flake.nix`
@@ -464,21 +465,33 @@ cd build/release && cpack
 - **ID:** Apple tells programs apart by it, all over the world, so give `plum_program` one that starts
   with a domain of yours: `ID com.example.my-app` (and `NAME my-app` to `plum_package`).
 - **Notices** are in the bundle, in `Contents/Resources/doc`.
-- **Signature.** Without more, the bundle is signed by nobody ("ad hoc"). It runs on the Mac that built
-  it. On others macOS refuses a downloaded one at first; the user has to allow it in System Settings,
-  Privacy & Security, "Open Anyway". To avoid that you need a membership in Apple's developer
-  program. Name its certificate, then have Apple check the file ("notarize" it) and attach the answer:
+- **PLUM signs nothing by itself.** An application without a signature starts on the Mac that built it. On
+  another Mac, macOS checks what was downloaded and finds this one's signature incomplete (it covers the
+  program, not the files beside it), so do not give it away like that.
 
-```sh
-cmake --preset release -DPLUM_CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-cmake --build --preset release && cd build/release && cpack
-codesign --sign "Developer ID Application: Your Name (TEAMID)" --timestamp packages/my-app-0.1.0-macos-arm64.dmg
-xcrun notarytool submit packages/my-app-0.1.0-macos-arm64.dmg --keychain-profile <profile> --wait
-xcrun stapler staple packages/my-app-0.1.0-macos-arm64.dmg
+`plum_sign_mac_app(<target> [IDENTITY <name>] [NOTARY_PROFILE <profile>])` signs it at the end of
+`cmake --install` and in `cpack`, if you want that. Call it before `plum_package`. On other systems, and
+without the macOS SDK, it does nothing.
+
+- `plum_sign_mac_app(my_app)`: a complete signature that names nobody ("ad hoc"). It needs no account.
+  macOS still refuses a downloaded copy at first, and its user has to allow it in System Settings,
+  Privacy & Security, "Open Anyway".
+- `IDENTITY`: your certificate in the keychain, from a paid membership in Apple's developer program.
+- `NOTARY_PROFILE`: `cpack` also signs the `.dmg`, sends it to Apple to be checked ("notarized"), waits for
+  the answer and attaches it. Then it opens without questions. `xcrun notarytool store-credentials
+  <profile>` asks for the account once. `cpack` fails if Apple refuses the program.
+
+The certificate is yours and not the project's, so take it from the command line. Empty, it signs ad hoc,
+as for everybody else who builds the project:
+
+```cmake
+plum_sign_mac_app(my_app IDENTITY "${MY_APP_IDENTITY}" NOTARY_PROFILE "${MY_APP_NOTARY_PROFILE}")
+plum_package(my_app TITLE "My app")
 ```
 
-  `xcrun notarytool store-credentials <profile>` asks for the account once. PLUM's own checks sign ad hoc
-  only.
+```sh
+cmake --preset release -DMY_APP_IDENTITY="Developer ID Application: Your Name (TEAMID)" -DMY_APP_NOTARY_PROFILE=my-app
+```
 
 ### Licences: giving a program away
 

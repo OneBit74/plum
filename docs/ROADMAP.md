@@ -88,7 +88,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Windows on ARM (owner, 2026-12-26: portability is PLUM's main selling point). First the x86_64 sandbox on an ARM PC, where Windows emulates it (never tried; needs hardware). Then an ARM64 build: llvm-mingw has the target; it needs a toolchain file and preset, the libraries and AccessKit for ARM64, an SDK in `release.yml`, and a machine for the tests (Wine runs the x86_64 ones; perhaps a hosted ARM runner).
       - `P3` Windows: a native build there (MSVC or clang-cl).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
-      - `P3` macOS bundles: signing with a Developer ID and notarizing were never tried (`PLUM_CODESIGN_IDENTITY`; needs a paid Apple account).
+      - `P3` macOS bundles: signing with a Developer ID and notarizing were never tried for real (`plum_sign_mac_app`; needs a paid Apple account).
       - `P3` Portable Linux programs: AppImage or Flatpak when a program needs one; `shaderc` in the SDK.
       - `P3` The minimized-window pause on a desktop (owner).
       - `P3` An engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme.
