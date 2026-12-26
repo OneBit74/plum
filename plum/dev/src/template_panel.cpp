@@ -30,13 +30,6 @@ namespace {
 constexpr float kLookEvery = 0.5F;  // seconds between looks at what is unsaved
 
 // "Button", for template groups "Fantasy, Rounded / Button".
-std::string labelOf(flecs::entity templ) {
-  std::string groups;
-  for (const flecs::entity group : groupsOfTemplate(templ)) {
-    groups += (groups.empty() ? "" : ", ") + std::string{group.name().c_str()};
-  }
-  return (groups.empty() ? "" : groups + " / ") + templ.name().c_str();
-}
 // Without a regular template of its name no version is shown.
 bool isShownVersion(flecs::entity templ) {
   return !groupsOfTemplate(templ).empty() && shownTemplate(templ) == templ &&
@@ -225,7 +218,7 @@ void TemplatePanel::addVersion(bool copy) {
   }
   const std::string name = current_.name().c_str();
   if (const flecs::entity there = findGroupTemplate(group_, name); there.is_valid()) {
-    say(labelOf(there) + " is there already");
+    say(templateLabel(there) + " is there already");
     if (there != current_) {
       select_(there);
     }
@@ -241,7 +234,7 @@ void TemplatePanel::setInGroup(bool in) {
     return;
   }
   const flecs::entity other = findGroupTemplate(group_, current_.name().c_str());
-  say(in && other.is_valid() ? labelOf(other) + " is there already"
+  say(in && other.is_valid() ? templateLabel(other) + " is there already"
                              : "It is for no other group: delete the version instead");
   inGroup_.ensure<Checkbox>().checked = !in;
   inGroup_.modified<Checkbox>();
@@ -391,13 +384,10 @@ void TemplatePanel::refreshTree() {
     const flecs::entity e = app.entity(item.key);
     if (e.has<Template>()) {
       const flecs::entity base = baseOf(e);
-      item.label = labelOf(e) + (base.is_valid() ? " : " + labelOf(base) : "") +
+      item.label = templateLabel(e) + (base.is_valid() ? " : " + templateLabel(base) : "") +
                    (isShownVersion(e) ? " (shown)" : "") +
                    (unsaved_.contains(e.id()) ? " \xE2\x80\xA2" : "");  // U+2022
       continue;
-    }
-    if (const InstanceOf* of = e.try_get<InstanceOf>(); of != nullptr && app.entity(of->node).has<Template>()) {
-      item.label = "<" + std::string{app.entity(of->node).name().c_str()} + "> " + item.label;  // a nested instance
     }
     if (const Part* part = e.try_get<Part>(); part != nullptr && !part->name.empty()) {
       item.label = part->name + ": " + item.label;
@@ -425,7 +415,7 @@ void TemplatePanel::remove(flecs::entity templ) {
     return;
   }
   if (const flecs::entity user = StructureEditor::userOf(templ); user.is_valid()) {
-    say(labelOf(user) +
+    say(templateLabel(user) +
         (baseOf(user) == templ ? " is a variant of " + std::string{templ.name().c_str()} + ": delete it first"
                                : " uses " + std::string{templ.name().c_str()} + ": take it out there first"));
     return;

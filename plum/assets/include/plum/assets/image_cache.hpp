@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <fruit/fruit.h>
 #include <glm/glm.hpp>
@@ -42,6 +43,7 @@ struct ImageEntry {
   mutable std::array<ImageVariant, 2> variants;  // one pixel per logical pixel, two
   mutable glm::uvec2 size{0};  // logical pixels; zero until known
   std::string key;  // cache key for loaded files; empty for added images
+  mutable std::vector<std::string> askedAs;  // the paths load() found it by
   bool missing{false};  // the placeholder shown for files that could not be loaded
 
   ImageEntry() = default;
@@ -101,6 +103,7 @@ class IImageCache {
 
   /// Loads `path` (relative to AssetConfig::root, or absolute) or returns the handle that
   /// is already live for it; paths that normalize to the same file share one image.
+  /// While it is live, its path is not looked up on the disk again, until a reload().
   /// "name@2x.png" beside "name.png" is the same image with twice the pixels: drawn where a
   /// window has more than one physical pixel per logical one, and loaded when that is first
   /// the case (as is "name.png" itself). The size stays that of "name.png"; with only the

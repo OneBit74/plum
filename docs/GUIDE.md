@@ -329,14 +329,15 @@ A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a 
 (PLUM as a flake input), CMake presets, a `main.cpp` (window, a counter's
 [behavior](#behaviors), F12 for the Inspector), a [template file](#template-files) for the
 counter's look and a font. For a library of widgets it is `widget-template/`.
-`nix flake init -t github:OneBit74/plum` copies it into a new project; its `README.md` explains
-the rest. The test `package_consumer` builds it against the installed package too, and
+`nix flake init -t github:OneBit74/plum` copies it into a new project, which uses
+PLUM's latest release; its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
 `tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
 
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
 with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while the program
 runs). The project template's dev shell uses the second and its package the first, so the
-program that is given away has no dev tools.
+program that is given away has no dev tools. The dev shell also prints a tip when Nix is not set up
+for PLUM's binary cache.
 
 ### Messages of the engine
 
@@ -536,10 +537,15 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
   Windows one also on Windows) and drafts a GitHub release with them, their checksums and the
-  changelog's section. A person publishes the draft. Started by hand, it only builds.
+  changelog's section. The tag, `version.hpp`, the changelog and the PLUM that the two templates'
+  `flake.nix` name must agree: change the templates in the release's commit. A person publishes the
+  draft. Started by hand, it only builds.
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
-  whole repository), and never while the repository is private, as anyone can read the cache.
+  whole repository), and for release tags, and never while the repository is private, as anyone can
+  read the cache. A release's packages are pinned there (`v<version>-<system>-plum`, `-plum-dev` and
+  `-shell`), so they stay when Cachix makes room; <https://app.cachix.org/api/v1/cache/plum/pin>
+  lists the pins.
   `tools/cache-paths.sh <directory>` builds the same without uploading. The repository's secret
   `CACHIX_AUTH_TOKEN` may write to the cache.
 
@@ -6214,6 +6220,7 @@ A library can link other widget libraries; the program gets the assets and notic
 before the program that links it (`add_subdirectory`, `FetchContent`); CMake stops if it comes after. In development
 builds on macOS and Linux the files are read where the library has them (`libraryAssets()`,
 `plum/assets/library_assets.hpp`), and [followed](#changing-images-and-fonts-while-the-application-runs) when they change.
+Where a path leads is looked up once while its image or font is in use; a reload looks again.
 
 ### Conventions
 
@@ -6306,7 +6313,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). An icon before it
   says what shows on screen: a window, a button, another widget, a text, an image, a path
   or a box (also a container with a background); entities that draw nothing have none. The
-  templates' tree has the same icons. It is rebuilt
+  templates' tree has the same icons. An instance of a [template](#templates) has the
+  template's name first (`<Card> Column`); **Filter** with `<Card>` lists them. It is rebuilt
   from the application's world after each application update, for the expanded entities
   only (collapsed ones cost nothing but a check for children), so it follows additions,
   deletions and moves in the same frame. A click selects an entity (`selected(ui)`).
@@ -6485,6 +6493,14 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     group less (one has to stay). The groups are saved in the files of their versions, so one
     made here is there again in the next run once a version is saved; after renaming a group
     its versions are unsaved. Priority and Enabled are the program's and not in the files.
+  - **Where a template is used:** with a template selected (its root), foldable lists above
+    its components say it. **Variants**: those of variants are indented below them, each with
+    the number of its own instances. **Used in templates**: the templates that hold an
+    instance of it themselves; what a variant has from its base, or a template from another
+    one inside it, is not listed again. **Instances**: those in the application, folded at
+    first, with the entity each is in; an instance that came with another template's is not
+    among them (see *Used in templates*). A click on a row, or Enter, selects what it stands
+    for; the arrow keys only go through the list. A long list scrolls by itself.
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an
     override) are highlighted, with **Revert** and **Apply** beside them and **Revert all** and

@@ -1219,7 +1219,8 @@ void addCounters(flecs::entity p) {
 // its color role (Themed) and a badge entity reach every card; the second card keeps its own
 // title (an override) until Revert, or until Apply gives that title to the template and so to
 // the others. The warning card is made from a variant of the template
-// (templates/gallery_warning_card.plum): it follows, too, but keeps its color. Add makes another instance. Print writes the template as
+// (templates/gallery_warning_card.plum): it follows, too, but keeps its color. The pair beside it is
+// another template with two cards in it. Add makes another instance. Print writes the template as
 // a file's text, Save into its file (with dev tools, where the source tree is).
 void templatesPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
@@ -1228,7 +1229,7 @@ void templatesPage(flecs::entity tabs) {
   const flecs::entity warning = findTemplate(world, "GalleryWarningCard");
   hint(p,
        "Cards made from one template: change the template and every card follows. The second keeps its own "
-       "title (an override) until Revert, or Apply gives it to all; the last is from a variant. Ornate shows the "
+       "title (an override) until Revert, or Apply gives it to all; below, one from a variant and a template with two. Ornate shows the "
        "versions of the template group Parchment, as the theme of that name does.");
   const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
@@ -1237,6 +1238,7 @@ void templatesPage(flecs::entity tabs) {
   }
   const flecs::entity variants = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
   const flecs::entity warned = instantiate(variants, warning);
+  instantiate(variants, findTemplate(world, "GalleryCardPair"));  // a template with instances of the card in it
   std::vector<flecs::entity> made;
   cards.children([&](flecs::entity c) { made.push_back(c); });
   part(made[1], "title").ensure<TextVisual>().text = "Own";

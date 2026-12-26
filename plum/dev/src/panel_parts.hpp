@@ -3,6 +3,7 @@
 
 // Small things the Inspector's panels share.
 
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -18,6 +19,16 @@ namespace plum::dev {
 void setText(flecs::entity label, const std::string& text);
 /// Adds or removes Hidden.
 void setShown(flecs::entity e, bool shown);
+/// A section with a header row; a click on that folds the body below it.
+struct Foldable {
+  flecs::entity section;  // around both
+  flecs::entity header;
+  flecs::entity title;    // the header's text
+  flecs::entity body;
+};
+/// `folded` remembers under `key` whether it is folded, and outlives the section.
+[[nodiscard]] Foldable makeFoldable(flecs::entity parent, const std::string& title, float textSize, ThemeColor color,
+                                    std::set<flecs::entity_t>& folded, flecs::entity_t key);
 /// Whether `e` shows: alive, and neither it nor anything around it is Hidden (the page of a
 /// tab in the background of its stack is).
 [[nodiscard]] bool isShown(flecs::entity e);

@@ -74,7 +74,7 @@ and native Wayland are experimental.
 | macOS (Apple Silicon) | Developed here every day; all tests pass, also on the GPU |
 | Linux (x86_64, ARM) | All tests pass, with the GPU in software; little used on real desktops so far |
 | Windows (x86_64) | Built on other systems; the tests pass in Wine, but nobody has run it on a real PC yet |
-| Browser (WebGL 2) | Tested in Chrome; Safari and phones are untried |
+| Browser (WebGL 2) | Works in Chrome, Firefox and Safari, also on a phone |
 
 If you try PLUM on one of the less used systems, a [report](../../issues/new/choose) helps, also when
 everything works.

@@ -4,7 +4,7 @@
   inputs = {
     # While developing PLUM next to your project, point this at your checkout:
     #   nix develop --override-input plum path:../plum
-    plum.url = "github:OneBit74/plum";
+    plum.url = "github:OneBit74/plum/v0.2.0"; # a release
     # One nixpkgs for everything: the engine and your program must share the toolchain.
     nixpkgs.follows = "plum/nixpkgs";
     flake-utils.follows = "plum/flake-utils";
@@ -76,6 +76,11 @@
           # device, use nixGL or the host's driver directory.
           shellHook = lib.optionalString isLinux ''
             export LD_LIBRARY_PATH=${lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib:$LD_LIBRARY_PATH
+          '' + ''
+            # A reminder; if you do without the binary cache on purpose, delete it.
+            if substituters="$(nix config show substituters 2>/dev/null)" && [[ "$substituters" != *plum.cachix.org* ]]; then
+              echo "Tip: Nix compiles PLUM itself here. To download it instead: https://github.com/OneBit74/plum/blob/main/template/README.md#plums-binary-cache" >&2
+            fi
           '';
         };
       }

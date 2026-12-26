@@ -1229,6 +1229,12 @@ in the same commit (see `CLAUDE.md`).
   its parent chain that the tree lists (walk from the root down, skipping hidden parts,
   stopping at an internal); selecting from code adds its whole parent chain to the
   expanded set.
+- **Where a template is used** (`plum/dev/src/template_uses.cpp`): looked up after an edit, else
+  twice a second. Variants: depth first over `variantsOf`, then one pass over all `InstanceOf`
+  with a hash map from template to count, instead of a pass for each. Templates that use it: a
+  walk over the entities of all templates for those whose `InstanceOf` names its root; inherited
+  ones name the entity in the base, so they drop out. Instances: a pass over `InstanceOf`.
+  The lists are virtualized (see List view); an unchanged result wakes nothing.
 - **Detail panel editors** are chosen from the field's flecs meta type, recursively: a
   primitive gets a checkbox (bool) or a number field (up to 32-bit integers and floats;
   64-bit ones would lose digits in a float and go to JSON), an enum a dropdown of its
@@ -1369,6 +1375,10 @@ in the same commit (see `CLAUDE.md`).
 - **Reference-counted handles** (`ImageHandle`, `FontHandle`, both `shared_ptr` based): the
   last copy releases the GPU resource. Caches map normalized paths to handles; missing
   images share one placeholder. GPU releases wait until after the frame that may use them.
+  A second map (`AskedPaths`, `asked_paths.hpp`) leads from paths as they were asked for to the
+  live entry, so a repeated load neither normalizes its path nor looks for it on the disk
+  (`assetFile()` has to, once the program links a library with assets). Its paths go with
+  their entry, and all of them at a `reload()`, as files may have come or gone.
 - **Hot reload** (`IImageCache::reload`, `IFontCache::reload`, `plum/dev/src/asset_files.cpp`).
   A `FileWatcher` posts the names of changed files, and of those that stayed away for two
   looks, to the UI thread. An image is decoded and uploaded as a new image first; then the
