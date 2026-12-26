@@ -87,6 +87,7 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/examples/calculator/calculator # a small complete app (see below)
 ./build/debug/examples/clock/clock           # another one: an analog clock
 ./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
+./build/debug/examples/gravity/gravity       # windows that fall, stack and tip over: own components and systems
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
 ./build/debug/examples/todo/todo             # the to-do list of the tutorial's first part
 ./build/debug/examples/tasks/tasks           # the same after its second part: undo, templates, a test
@@ -734,6 +735,13 @@ light, the shadow and shine are blurred boxes (`ShadowVisual` on a transparent c
 squashed by `Transform2D::scale`), the crease, stem and leaf veins are strokes tapered by
 width stops. Its parts carry rising `DrawOrder` z values: at equal z the renderer groups
 by material, which would draw every box under every path fill.
+`examples/gravity/` shows that the ECS is open to a program's own ideas: windows made with
+`makeWindow` fall, stack, tip over and swing from the pointer, because they have one more
+component, `Body`. `physics.cpp` defines it and the flecs systems that work on it together with
+the engine's `LayoutRect` (the shape) and `Transform2D` (the place); `simulate` runs them with
+`world.progress()` before `UiSystem::update`. `Weight` on anything inside a window, the engine's
+slider knobs included, moves its center of mass. Windows that rest keep exactly the same
+`Transform2D`, so partial redraws leave them alone, and once all rest no frame is drawn.
 `examples/embedded/` is a 3D program with a window and bgfx of its own that uses the engine for
 its UI (see [Embedding in a game](#embedding-in-a-game)).
 `examples/` holds such small programs; the sandbox shows every feature at once.

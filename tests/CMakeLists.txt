@@ -130,6 +130,8 @@ if(TARGET sandbox_scene)
   target_link_libraries(plum_tests PRIVATE sandbox_scene)
   target_sources(plum_tests PRIVATE todo_test.cpp)
   target_link_libraries(plum_tests PRIVATE todo_scene)
+  target_sources(plum_tests PRIVATE gravity_test.cpp)
+  target_link_libraries(plum_tests PRIVATE gravity_scene)
   target_sources(plum_tests PRIVATE tutorial_test.cpp)
   target_link_libraries(plum_tests PRIVATE tutorial_scene)
   target_compile_definitions(plum_tests PRIVATE PLUM_LESSONS_DIR="${PROJECT_SOURCE_DIR}/tutorial/lessons")
@@ -381,6 +383,19 @@ if(PLUM_BUILD_GPU_TESTS)
   foreach(backend IN LISTS PLUM_GPU_TEST_BACKENDS)
     add_test(NAME gpu_partial_redraw_${backend} COMMAND plum_gpu_renderer_tests)
     set_tests_properties(gpu_partial_redraw_${backend} PROPERTIES
+      LABELS gpu ENVIRONMENT PLUM_BGFX_RENDERER=${backend} TIMEOUT 120
+      RESOURCE_LOCK window)
+  endforeach()
+
+  # Partial redraws of examples/gravity: windows that do not move are not drawn.
+  add_executable(plum_gpu_gravity_tests gpu/gravity_test.cpp)
+  target_link_libraries(plum_gpu_gravity_tests PRIVATE gravity_scene plum_ecs plum_assets plum_platform plum_render
+    GTest::gtest_main)
+  target_compile_definitions(plum_gpu_gravity_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  plum_target_defaults(plum_gpu_gravity_tests)
+  foreach(backend IN LISTS PLUM_GPU_TEST_BACKENDS)
+    add_test(NAME gpu_gravity_${backend} COMMAND plum_gpu_gravity_tests)
+    set_tests_properties(gpu_gravity_${backend} PROPERTIES
       LABELS gpu ENVIRONMENT PLUM_BGFX_RENDERER=${backend} TIMEOUT 120
       RESOURCE_LOCK window)
   endforeach()
