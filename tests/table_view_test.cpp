@@ -222,6 +222,26 @@ class TableViewTest : public testing_support::UiFixture {
   int made{0};
 };
 
+TEST_F(TableViewTest, TheFocusOfARemovedRowGoesToTheSameCellOfTheNextOne) {
+  makeTable();
+  table.add<FocusMovesToNextRow>();
+  const auto box = [this](std::uint64_t key) {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const Checkbox&) {
+      if (e.parent().parent() == listRow(table, key)) {
+        found = e;
+      }
+    });
+    return found;
+  };
+  ui.focus().focus(box(2));
+  files.mutate([](std::vector<File>& v) { v.erase(v.begin() + 2, v.begin() + 4); });
+  step();
+  step();
+  ASSERT_TRUE(box(4).is_valid());
+  EXPECT_EQ(ui.focus().focused(), box(4));
+}
+
 TEST_F(TableViewTest, RowsExistForWhatIsInViewUnderAHeaderThatStays) {
   makeTable();
   expectFilled("in the first frames");

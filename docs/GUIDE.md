@@ -2117,6 +2117,7 @@ it opened (see [`Modal`](#modal)).
 | `FocusesParent` | tag | On a part that takes the pointer itself (a slider's knob, a star of a rating): a press on it focuses the entity it is in. |
 | `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
+| `FocusMovesToNextRow` | tag | On what has the rows of a list (the container of `bindEach`, the list of `bindList`, the table of `bindTable`): the focus of a removed row goes to the next one. See [Lists](#lists-bindeach). |
 | `NoFocusRing` | tag | No focus ring while it has focus (a popup menu that shows its own highlight). |
 | `FocusRequest{target, pending}` | world singleton | Set by `requestFocus(world, entity)`: the `FocusManager` moves focus there at its next update (an invalid entity clears focus). For code without the `FocusManager`, such as widgets; safe inside event handlers. |
 | `Focused` | written by `FocusManager` | Has focus; receives `KeyInput`, `TextInput` and `TextComposition`. |
@@ -2776,6 +2777,12 @@ when the list is sorted or an item is inserted above it.
 - The rows stay together where the first of them was among the container's other children
   (a header before them stays before them). Equal keys are matched in order; changing an
   item's key gives it a new row.
+- **The focus of a removed row** is lost with it, and the next Tab starts at the top of the window.
+  Put the tag `FocusMovesToNextRow` on `container`, and it goes to the next row that stays, else
+  to the one before, and there to the same control: after Enter on a row's "Remove" button the next
+  row's has the focus. Rows that are `Hidden` or have nothing to focus are passed over. A
+  `requestFocus` of the program's own wins. The tag works with `bindList` and `bindTable` too, also
+  when the next item had no row yet.
 - Rows are created in `updateBindings` and their bindings run in the same update; new rows
   are laid out in the frame the list changed.
 
@@ -4523,8 +4530,9 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
   focus or the press, and the current item's row, stay. New rows are complete (bindings run,
   laid out) in the frame they come into view, also after a jump.
 - `makeRow`'s `item` and `index` States, writing back with `item.mutate(...)` and equal keys
-  work as in `bindEach`. A change written after the row is gone (from a timer, say) is lost:
-  change the list instead.
+  work as in `bindEach`, and so does `FocusMovesToNextRow` on `list` (the focus of a row that can
+  be selected goes to the current item's row in any case). A change written after the row is gone
+  (from a timer, say) is lost: change the list instead.
 - Binding again replaces the rows; `clone()` copies the list's look, not its items.
 
 | Field | Type | Default | Meaning |
@@ -5751,7 +5759,8 @@ field.observe<plum::TextSubmitted>([field, errands, nextId] {
 
 const flecs::entity list = plum::spawn(
     window,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch},
+    plum::FocusMovesToNextRow{});  // a removed row's focus goes to the next one
 plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
   const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
   const flecs::entity check = plum::spawn(row,

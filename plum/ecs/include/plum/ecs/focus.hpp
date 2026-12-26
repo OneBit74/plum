@@ -48,6 +48,12 @@ struct AcceptsText {};
 /// Tag: pressing this entity or anything inside it leaves focus where it is (scrollbars,
 /// a dropdown's popup list).
 struct KeepsFocus {};
+/// Tag on what has the rows of a list (the container of bindEach(), the ListView of bindList(),
+/// the TableView of bindTable()): when an item is removed and its row has or holds the focus,
+/// the focus goes to the next row that stays, else to the one before, and there to the same
+/// control as in the row that goes (to its "Remove" button, say). Without it the focus is lost
+/// with the row. A program that asked for the focus elsewhere meanwhile (requestFocus) gets that.
+struct FocusMovesToNextRow {};
 /// Tag: no focus ring around this entity while it has focus (a popup menu showing its own
 /// highlight).
 struct NoFocusRing {};

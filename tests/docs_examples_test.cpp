@@ -669,6 +669,10 @@ TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
   EXPECT_EQ(after[0], before[1]);
   EXPECT_EQ(after[1], before[2]);
   EXPECT_EQ(labels(), (std::vector<std::string>{"Post the letter (done)", "Call the plumber", "Tea"}));
+
+  // The next row's × has the focus now: Enter removes that one too.
+  step({press(plum::Key::Enter)});
+  EXPECT_EQ(labels(), (std::vector<std::string>{"Call the plumber", "Tea"}));
 }
 
 TEST_F(RecipeTest, ALongListMakesTheRowsInViewSelectsAndDeletes) {

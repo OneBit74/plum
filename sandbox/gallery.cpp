@@ -635,7 +635,8 @@ void accessibilityPage(flecs::entity tabs) {
 }
 
 // A to-do list kept in one State; the rows follow it by key (bindEach), so sorting moves
-// the row entities (focus stays on the moved row) and deleting removes only that row.
+// the row entities (focus stays on the moved row) and deleting removes only that row; its focus goes to the
+// next one.
 struct TodoItem {
   int id{};
   std::string title;
@@ -683,11 +684,11 @@ void todoList(flecs::entity p) {
   });
 
   const flecs::entity list = spawn(p,
-                                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4},
-                                                   .gap = 2, .align = LayoutAlign::Stretch},
+                                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4}, .gap = 2, .align = LayoutAlign::Stretch},
                                    LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
                                    ScrollContainer{},
-                                   surface(ThemeColor::Field, ThemeRadius::Control));
+                                   surface(ThemeColor::Field, ThemeRadius::Control),
+                                   FocusMovesToNextRow{});  // Enter on one × after the other
   bindEach(list, items, [](const TodoItem& i) { return i.id; }, [items](flecs::entity parent, const State<TodoItem>& item) {
     const flecs::entity row = spawn(parent, rowLayout(6));
     const flecs::entity check = spawn(row, Checkbox{.textSize = 13.0F}, LayoutItem{SizeRule::grow(), SizeRule::fit()});

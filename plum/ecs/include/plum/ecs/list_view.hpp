@@ -224,7 +224,8 @@ class StateListItems final : public ListItems {
 /// its `item` writes the change into the list, as in bindEach(); do so from the row, not
 /// later (after a request, say): the row may be gone, then change the list. `key(item)` is
 /// anything itemKey() takes. Rows are made while widgets are updated, so with a UiSystem or
-/// updateWidgets() only. Binding again replaces what the list showed.
+/// updateWidgets() only. Binding again replaces what the list showed. FocusMovesToNextRow on the
+/// list works as with bindEach().
 template <typename T, typename KeyFn, typename MakeRow>
   requires std::invocable<KeyFn, const T&> &&
            (std::invocable<MakeRow, flecs::entity, State<T>> ||

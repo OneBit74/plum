@@ -370,6 +370,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 
 - `bindEach(container, State<std::vector<T>>, key, makeRow)`: one row per item matched by key; kept rows are the same entities (focus, scroll, typed text stay) and only changed items' rows re-run; a row writing its item State writes back into the list unless the list changed (list wins).
 - `bindList` (2026-12-23, `list_view.hpp`): the same call with rows only for what is in view; see `ListView` under ECS: widgets.
+- The focus of a removed row (2026-12-26; `FocusMovesToNextRow` in `focus.hpp`, `moveFocusToNextRow` in `bindings.cpp`, `handFocusOn` in `widgets/list_rows.cpp`; `RowFocusTest`, `ListViewTest`, `TableViewTest`): a tag on the container rather than an argument of `bindEach`, because `bindTable` ends in its cells, and a template can have a tag. Off by default (the app decides). The same control is the nth focusable entity of the row, not a named part: rows of one list are made by one function. An asked-for focus that has not arrived yet counts as the focus, so two rows removed in quick succession work. While a row leaves with an animation it keeps the focus: it goes on when the item is removed.
 - Not done: animated moves, binding to a field of a row's item.
 
 ### Accessibility

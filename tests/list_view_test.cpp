@@ -228,6 +228,49 @@ class ListViewTest : public testing_support::UiFixture {
   int made{0};
 };
 
+TEST_F(ListViewTest, TheFocusOfARemovedRowGoesToTheSameControlOfTheNextItem) {
+  for (const SelectionMode mode : {SelectionMode::None, SelectionMode::Single}) {
+    SCOPED_TRACE(static_cast<int>(mode));
+    tasks.mutate([](std::vector<Task>& v) {
+      v.clear();
+      for (int i = 0; i < kCount; ++i) {
+        v.push_back({.id = i, .title = "Task " + std::to_string(i)});
+      }
+    });
+    std::map<int, flecs::entity> buttons;
+    list = spawn(root, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{SizeRule::fixed(200), SizeRule::fixed(kView)},
+                 ScrollContainer{.smooth = false}, ListView{.selection = {.mode = mode}, .rowHeight = kHeight}, FocusMovesToNextRow{});
+    bindList(list, tasks, &Task::id, [&buttons](flecs::entity parent, const State<Task>& task) {
+      const flecs::entity row = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row});
+      spawn(row, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(10)}, Interactive{}, Focusable{});
+      buttons[task.peek().id] = spawn(row, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(10)}, Interactive{}, Focusable{});
+      return row;
+    });
+    step();
+    step();
+    const auto drop = [this](int first, int end) {
+      tasks.mutate([=](std::vector<Task>& v) { std::erase_if(v, [=](const Task& t) { return t.id >= first && t.id < end; }); });
+      step();
+      step();
+    };
+    ui.focus().focus(buttons[2]);
+    drop(2, 3);
+    EXPECT_EQ(focused(), buttons[3]);
+    drop(3, 500);  // the next one had no row yet
+    ASSERT_TRUE(row(500).is_valid());
+    EXPECT_EQ(focused(), buttons[500]);
+    step();
+    EXPECT_GE(topOf(row(500)), 0.0F);
+    EXPECT_LE(topOf(row(500)), kView - kHeight);
+    drop(500, kCount);  // the last ones: back
+    EXPECT_EQ(focused(), buttons[1]);
+    drop(0, 2);
+    EXPECT_FALSE(focused().is_valid());
+    list.destruct();
+    step();
+  }
+}
+
 TEST_F(ListViewTest, OnlyWhatIsInViewHasRowsAndTheContentIsAsHighAsAll) {
   makeList();
   EXPECT_LE(rows().size(), 5U + 9U);

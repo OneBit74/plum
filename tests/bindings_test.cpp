@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -11,7 +13,9 @@
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -447,6 +451,104 @@ TEST_F(EachTest, NewRowsAreLaidOutInTheFrameOfTheClick) {
   EXPECT_TRUE(all[3].has<plum::LayoutRect>());
   EXPECT_EQ(all[3].get<plum::TextVisual>().text, "nine");
   EXPECT_GT(all[3].get<plum::Transform2D>().position.y, all[2].get<plum::Transform2D>().position.y);
+}
+
+// --- The focus of a removed row ---
+
+class RowFocusTest : public EachTest {
+ protected:
+  // Rows with two buttons, "keep <title>" and "remove <title>"; the second removes the item.
+  void makeList(bool tagged = true) {
+    plum::makeLabel(window, "Tasks");  // the list has other children
+    plum::bindEach(window, tasks, &Task::id, [this](flecs::entity parent, const State<Task>& task) {
+      const flecs::entity row = plum::spawn(parent, plum::rowLayout(4));
+      keep[task.peek().id] = plum::makeButton(row, "keep");
+      remove[task.peek().id] = plum::makeButton(row, "remove");
+      remove[task.peek().id].observe<plum::Click>([this, task](plum::Click&) { drop({task.peek().id}); });
+      return row;
+    });
+    if (tagged) {
+      window.add<plum::FocusMovesToNextRow>();
+    }
+    tasks.set({{1, "one"}, {2, "two"}, {3, "three"}, {4, "four"}});
+    frame();
+  }
+  void drop(const std::vector<int>& ids) {
+    tasks.mutate([&](std::vector<Task>& v) { std::erase_if(v, [&](const Task& t) { return std::ranges::contains(ids, t.id); }); });
+  }
+  flecs::entity focused() { return ui.focus().focused(); }
+
+  std::map<int, flecs::entity> keep;
+  std::map<int, flecs::entity> remove;
+};
+
+TEST_F(RowFocusTest, GoesToTheSameControlOfTheNextRowElseOfTheOneBefore) {
+  makeList();
+  ui.focus().focus(remove[3]);
+  frame({press(plum::Key::Enter)});
+  EXPECT_FLOAT_EQ(ui.nextFrameIn(world), 0.0F) << "a window that sleeps wakes for it";
+  frame();
+  EXPECT_EQ(focused(), remove[4]);
+  frame({press(plum::Key::Enter)});  // the last one: back
+  frame();
+  EXPECT_EQ(focused(), remove[2]);
+  frame({press(plum::Key::Enter)});
+  frame({press(plum::Key::Enter)});  // in the very next frame
+  frame();
+  EXPECT_TRUE(tasks.peek().empty());
+  EXPECT_FALSE(focused().is_valid());
+}
+
+TEST_F(RowFocusTest, PassesOverRowsThatGoTooAndThoseWithoutControls) {
+  makeList();
+  ui.focus().focus(keep[2]);
+  keep[3].parent().add<plum::Hidden>();
+  drop({1, 2});
+  frame();
+  frame();
+  EXPECT_EQ(focused(), keep[4]);
+  drop({4});
+  frame();
+  frame();
+  EXPECT_FALSE(focused().is_valid()) << "the only row left is hidden";
+}
+
+TEST_F(RowFocusTest, FollowsTheOldOrderWhenTheListIsSortedMeanwhile) {
+  makeList();
+  ui.focus().focus(keep[2]);
+  tasks.set({{4, "four"}, {3, "three"}, {1, "one"}});
+  frame();
+  frame();
+  EXPECT_EQ(focused(), keep[3]);
+}
+
+TEST_F(RowFocusTest, StaysWhereItIsOrWhereTheProgramWantsIt) {
+  makeList();
+  ui.focus().focus(keep[1]);
+  drop({2});  // another row
+  frame();
+  frame();
+  EXPECT_EQ(focused(), keep[1]);
+  plum::requestFocus(world, remove[4]);
+  drop({1});
+  plum::updateBindings(world);
+  frame();
+  EXPECT_EQ(focused(), remove[4]);
+  // Asked for, but its row goes before the focus gets there.
+  plum::requestFocus(world, remove[4]);
+  drop({4});
+  frame();
+  frame();
+  EXPECT_EQ(focused(), remove[3]);
+}
+
+TEST_F(RowFocusTest, IsLostWithoutTheTag) {
+  makeList(false);
+  ui.focus().focus(remove[2]);
+  drop({2});
+  frame();
+  frame();
+  EXPECT_FALSE(focused().is_valid());
 }
 
 // --- Posting from other threads ---
