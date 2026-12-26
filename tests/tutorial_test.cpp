@@ -288,7 +288,7 @@ class TutorialExampleTest : public plum::testing_support::UiFixture {
   }
   void wait(int frames) {  // 60 a second
     for (int i = 0; i < frames; ++i) {
-      now += 1.0F / 60.0F;
+      uiSeconds += 1.0F / 60.0F;
       frame();
     }
   }
