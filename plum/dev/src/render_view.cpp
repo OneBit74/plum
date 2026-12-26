@@ -87,7 +87,7 @@ void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
     root_ = selection_;
   }
   picked_ = {};
-  setText(caption_, root_.is_valid() ? "Render view: " + entityShortLabel(root_) : "Render view");
+  setText(caption_, root_.is_valid() ? "Render view: " + crumbLabel(root_) : "Render view");
   setShown(show_, !pinned_ && selection_.is_valid() && selection_ != root_);
   setShown(pin_, pinned_ || root_.is_valid());
   std::string note;

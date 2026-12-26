@@ -356,7 +356,7 @@ void DetailPanel::buildCrumbs() {
   std::ranges::reverse(chain);
   std::vector<std::string> names;
   for (const flecs::entity_t id : chain) {
-    names.push_back(entityShortLabel(target_.world().entity(id)));
+    names.push_back(crumbLabel(target_.world().entity(id)));
   }
   if (chain == crumbChain_ && names == crumbNames_) {
     return;
@@ -376,11 +376,11 @@ void DetailPanel::buildCrumbs() {
   for (std::size_t i = 0; i < chain.size(); ++i) {
     const flecs::entity e = app.entity(chain[i]);
     if (i + 1 == chain.size()) {
-      makeLabel(crumbs_, entityShortLabel(e), size_, ThemeColor::Text);
+      makeLabel(crumbs_, crumbLabel(e), size_, ThemeColor::Text);
       break;
     }
     const flecs::entity button =
-        compose(makeButton(crumbs_, entityShortLabel(e), {.role = ThemeColor::Surface, .textSize = size_, .padding = {4, 1, 4, 1}}),
+        compose(makeButton(crumbs_, crumbLabel(e), {.role = ThemeColor::Surface, .textSize = size_, .padding = {4, 1, 4, 1}}),
                 Tooltip{.text = entityLabel(e)});
     button.observe<Click>([this, e](Click&) {
       actions_.select(e);

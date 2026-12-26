@@ -467,7 +467,6 @@ TEST_F(TemplateEditTest, AnEditOfATemplateReachesItsInstancesAndUndoTakesItBack)
 
 TEST_F(TemplateEditTest, OverridesAreMarkedAndRevertedAsUndoSteps) {
   chooseInTree(part(one, "title"));
-  EXPECT_FALSE(says("Own"));
   const auto shownReverts = [&] {
     int count = 0;
     dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Button& button) {
@@ -623,7 +622,7 @@ TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
   redo();
 
   pressButton("Duplicate");
-  EXPECT_THAT(templateRows(), ElementsAre("Card", "Toolbar", "<Card> Column", "Toolbar2"));
+  EXPECT_THAT(templateRows(), ElementsAre("Card", "Toolbar", "<Card> Column \"Title\"", "Toolbar2"));
   pressButton("Delete");
   chooseInTree(fresh);
   pressButton("Delete");
@@ -873,7 +872,7 @@ TEST_F(TemplateUsesTest, InstancesAreFoldedAtFirstAndFollowTheApplication) {
   EXPECT_FALSE(dev::isShown(list("Instances")));
   unfold("Instances");
   EXPECT_TRUE(dev::isShown(list("Instances")));
-  EXPECT_THAT(rows("Instances"), ElementsAre("Column | in Root", "Column | in Root"));
+  EXPECT_THAT(rows("Instances"), ElementsAre("Column \"Title\" | in Root", "Column \"Own\" | in Root"));
   two.set_name("Second");
   instantiate(panel, card);
   dev::select(ui, one);  // looks again when it comes back
@@ -884,7 +883,7 @@ TEST_F(TemplateUsesTest, InstancesAreFoldedAtFirstAndFollowTheApplication) {
   EXPECT_FALSE(section("Instances").is_valid()) << "... as a whole";
   chooseInTree(card);
   settle();
-  EXPECT_THAT(rows("Instances"), ElementsAre("Column | in Root", "Second Column | in Root", "Column | in Column"));
+  EXPECT_THAT(rows("Instances"), ElementsAre("Column \"Title\" | in Root", "Second Column | in Root", "Column \"Title\" | in Column"));
 }
 
 TEST_F(TemplateUsesTest, ArrowsGoThroughTheListAndEnterSelects) {

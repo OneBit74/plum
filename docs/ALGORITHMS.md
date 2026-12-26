@@ -1232,7 +1232,9 @@ in the same commit (see `CLAUDE.md`).
   part move up; observers, systems and queries are skipped with their subtrees. The new
   list is compared with the TreeView's items, expanded and selected and written only when
   one differs, so the widget's own "nothing changed" check (see Tree view rows) keeps an
-  idle tree free of entity work. Keys are full entity ids (with generation): a recycled
+  idle tree free of entity work. A row, a column or a grid is labelled with the first text directly
+  inside it, looked for among its first 8 children only, so that a long list costs no more than a
+  short one. Keys are full entity ids (with generation): a recycled
   index is a new key.
 - **Filter:** the walk descends everywhere, appends each entity, and truncates the list
   back to where it was when neither the entity's label nor anything below it matched

@@ -41,13 +41,17 @@ enum class EntityIcon : std::uint8_t { Window, Button, Control, Text, Image, Pat
 /// a background: a box); nullopt for one that shows nothing itself.
 [[nodiscard]] std::optional<EntityIcon> entityIcon(flecs::entity entity);
 
-/// One line for an entity: its name if it has one, what it is (`Button`, `Text`, `Column`,
-/// `Window`...; the most telling component), its text in quotes where it has one, and its
-/// index as `#123`.
+/// One line for an entity: the name of its part of a template (`cover: `) and its own name if it
+/// has them, what it is (`Button`, `Text`, `Column`, `Window`...; the most telling component),
+/// its text in quotes where it has one (a row, a column or a grid without a name: the first
+/// directly inside it), and its index as `#123`.
 [[nodiscard]] std::string entityLabel(flecs::entity entity);
-/// A short name for breadcrumbs: the entity's name if it has one, else what it is
+/// A short name for undo steps: the entity's name if it has one, else what it is
 /// (`Button`, `Column`...).
 [[nodiscard]] std::string entityShortLabel(flecs::entity entity);
+/// The most telling short name, for breadcrumbs, tabs and captions: the entity's name, else its
+/// part's, else the template it was made from (`<Card>`), else what it is.
+[[nodiscard]] std::string crumbLabel(flecs::entity entity);
 
 /// A template's name, a version's with its groups before it: `Medieval / Button`.
 [[nodiscard]] std::string templateLabel(flecs::entity templ);
@@ -56,7 +60,7 @@ enum class EntityIcon : std::uint8_t { Window, Button, Control, Text, Image, Pat
 
 /// The items for `roots` and their shown descendants, depth first: children of the
 /// entities in `expanded` are listed, collapsed entities with shown children get
-/// `hasChildren`. Keys are the entities' ids, labels instanceMark() and entityLabel(), icons
+/// `hasChildren`. Keys are the entities' ids, labels entityLabel() with instanceMark() before what it is, icons
 /// those of entityIcon(). With a filter text, every match and its
 /// ancestors are listed instead (expand those with children to see them).
 [[nodiscard]] std::vector<TreeItem> entityTreeItems(std::span<const flecs::entity> roots,

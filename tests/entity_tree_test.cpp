@@ -100,14 +100,14 @@ TEST_F(EntityTreeTest, ListsTheChildrenOfExpandedEntitiesOnlyAndLeavesOutWidgetP
   frame();
 
   EXPECT_THAT(lines(items({})), ElementsAre("Root/0+"));
-  EXPECT_THAT(lines(items({root.id()})), ElementsAre("Root/0", "Column/1+", "Text \"Footer\"/1"));
+  EXPECT_THAT(lines(items({root.id()})), ElementsAre("Root/0", "Column \"Status\"/1+", "Text \"Footer\"/1"));
   EXPECT_THAT(lines(items({root.id(), panel.id()})),
-              ElementsAre("Root/0", "Column/1", "Button \"Apply\"/2", "Text \"Status\"/2", "Text \"Footer\"/1"));
+              ElementsAre("Root/0", "Column \"Status\"/1", "Button \"Apply\"/2", "Text \"Status\"/2", "Text \"Footer\"/1"));
   EXPECT_EQ(items({root.id()})[1].key, panel.id());  // keys are the entities' ids
 
   // Widget parts and observers on request.
   EXPECT_THAT(lines(items({root.id(), panel.id(), button.id()}, {.widgetParts = true})),
-              ElementsAre("Root/0", "Column/1", "Button \"Apply\"/2", "Text \"Apply\"/3", "Text \"Status\"/2",
+              ElementsAre("Root/0", "Column \"Status\"/1", "Button \"Apply\"/2", "Text \"Apply\"/3", "Text \"Status\"/2",
                           "Text \"Footer\"/1"));
   const std::vector<TreeItem> all = items({root.id(), panel.id(), button.id()}, {.widgetParts = true, .internals = true});
   EXPECT_TRUE(std::ranges::any_of(all, [](const TreeItem& item) { return item.label.starts_with("Observer"); }));
@@ -151,7 +151,7 @@ TEST_F(EntityTreeTest, ApplicationEntitiesInsideAHiddenPartMoveUp) {
   const flecs::entity holder = spawn(root, LayoutContainer{}).add<WidgetPart>();
   makeLabel(holder, "Page");
   EXPECT_THAT(lines(items({root.id()})), ElementsAre("Root/0", "Text \"Page\"/1"));
-  EXPECT_THAT(lines(items({root.id()}, {.widgetParts = true})), ElementsAre("Root/0", "Column/1+"));
+  EXPECT_THAT(lines(items({root.id()}, {.widgetParts = true})), ElementsAre("Root/0", "Column \"Page\"/1+"));
   holder.destruct();
   EXPECT_THAT(lines(items({root.id()})), ElementsAre("Root/0"));
 }
@@ -160,23 +160,23 @@ TEST_F(EntityTreeTest, ItemsFollowTheWorld) {
   const flecs::entity panel = spawn(root, LayoutContainer{});
   const flecs::entity first = makeLabel(panel, "One");
   const std::vector<std::uint64_t> expanded{root.id(), panel.id()};
-  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column/1", "Text \"One\"/2"));
+  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column \"One\"/1", "Text \"One\"/2"));
 
   const flecs::entity second = makeLabel(panel, "Two");
-  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column/1", "Text \"One\"/2", "Text \"Two\"/2"));
+  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column \"One\"/1", "Text \"One\"/2", "Text \"Two\"/2"));
   placeBefore(second, first);  // children keep their order
-  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column/1", "Text \"Two\"/2", "Text \"One\"/2"));
+  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column \"Two\"/1", "Text \"Two\"/2", "Text \"One\"/2"));
   second.ensure<TextVisual>().text = "Zwei";
-  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column/1", "Text \"Zwei\"/2", "Text \"One\"/2"));
+  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column \"Zwei\"/1", "Text \"Zwei\"/2", "Text \"One\"/2"));
   first.child_of(root);
-  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column/1", "Text \"Zwei\"/2", "Text \"One\"/1"));
+  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Column \"Zwei\"/1", "Text \"Zwei\"/2", "Text \"One\"/1"));
   panel.destruct();  // with its children; its id stays in `expanded` harmlessly
   EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Text \"One\"/1"));
   // A recycled id is another key: the new entity is not expanded by the old one's key.
   const flecs::entity again = spawn(root, LayoutContainer{});
   makeLabel(again, "Inside");
   EXPECT_NE(again.id(), panel.id());
-  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Text \"One\"/1", "Column/1+"));
+  EXPECT_THAT(lines(items(expanded)), ElementsAre("Root/0", "Text \"One\"/1", "Column \"Inside\"/1+"));
 }
 
 TEST_F(EntityTreeTest, AFilterListsEveryMatchWithItsAncestors) {
@@ -188,13 +188,13 @@ TEST_F(EntityTreeTest, AFilterListsEveryMatchWithItsAncestors) {
   frame();
   // Collapsed or not, case-insensitive, in labels (kinds, texts, indices).
   EXPECT_THAT(lines(items({}, {.text = "button"})),
-              ElementsAre("Root/0", "Column/1", "Button \"Apply\"/2", "Box/1", "Row/2", "Button \"Cancel\"/3"));
-  EXPECT_THAT(lines(items({}, {.text = "STATUS"})), ElementsAre("Root/0", "Column/1", "Text \"Status\"/2"));
+              ElementsAre("Root/0", "Column \"Status\"/1", "Button \"Apply\"/2", "Box/1", "Row/2", "Button \"Cancel\"/3"));
+  EXPECT_THAT(lines(items({}, {.text = "STATUS"})), ElementsAre("Root/0", "Column \"Status\"/1", "Text \"Status\"/2"));
   EXPECT_THAT(lines(items({}, {.text = "nothing like this"})), ElementsAre());
   // Widget parts match only when shown.
   EXPECT_THAT(lines(items({}, {.text = "Text \"Apply\""})), ElementsAre());
   EXPECT_THAT(lines(items({}, {.widgetParts = true, .text = "Text \"Apply\""})),
-              ElementsAre("Root/0", "Column/1", "Button \"Apply\"/2", "Text \"Apply\"/3"));
+              ElementsAre("Root/0", "Column \"Status\"/1", "Button \"Apply\"/2", "Text \"Apply\"/3"));
 }
 
 TEST_F(EntityTreeTest, AnInstanceSaysItsTemplateAndTheFilterFindsIt) {
@@ -202,9 +202,37 @@ TEST_F(EntityTreeTest, AnInstanceSaysItsTemplateAndTheFilterFindsIt) {
   spawn(card, TextVisual{.text = "Title"});
   const flecs::entity one = instantiate(root, card);
   spawn(root, BoxVisual{});
-  EXPECT_THAT(lines(items({root.id(), one.id()})), ElementsAre("Root/0", "<Card> Column/1", "Text \"Title\"/2", "Box/1"));
-  EXPECT_THAT(lines(items({}, {.text = "<card>"})), ElementsAre("Root/0", "<Card> Column/1"));
+  EXPECT_THAT(lines(items({root.id(), one.id()})), ElementsAre("Root/0", "<Card> Column \"Title\"/1", "Text \"Title\"/2", "Box/1"));
+  EXPECT_THAT(lines(items({}, {.text = "<card>"})), ElementsAre("Root/0", "<Card> Column \"Title\"/1"));
   EXPECT_TRUE(entityLabel(one).starts_with("Column")) << "in a title the template has a line of its own";
+}
+
+// Rows and columns are told apart by the text in them, an instance's entities by their parts.
+TEST_F(EntityTreeTest, ContainersSayTheTextInThemAndPartsTheirName) {
+  const flecs::entity card = makeTemplate(world, "Card", LayoutContainer{});
+  spawn(card, BoxVisual{}, Part{"cover"});
+  spawn(card, TextVisual{.text = "Title"}, Part{"title"});
+  const flecs::entity one = instantiate(root, card);
+  part(one, "title").ensure<TextVisual>().text = "Nocturnes";
+  EXPECT_THAT(lines(items({root.id(), one.id()})),
+              ElementsAre("Root/0", "<Card> Column \"Nocturnes\"/1", "cover: Box/2", "title: Text \"Nocturnes\"/2"));
+  EXPECT_THAT(lines(items({}, {.text = "cover"})), ElementsAre("Root/0", "<Card> Column \"Nocturnes\"/1", "cover: Box/2"));
+  EXPECT_EQ(dev::crumbLabel(one), "<Card>");
+  EXPECT_EQ(dev::crumbLabel(part(one, "cover")), "cover");
+  EXPECT_EQ(dev::crumbLabel(root), "Root");
+  EXPECT_EQ(dev::crumbLabel(world.entity("Toolbar").set<Transform2D>({})), "Toolbar");
+  EXPECT_EQ(dev::entityShortLabel(one), "Column") << "undo steps say what it is";
+
+  // Only a text directly inside, among the first children, and none a widget made.
+  const flecs::entity outer = spawn(root, LayoutContainer{});
+  const flecs::entity inner = spawn(outer, LayoutContainer{.direction = LayoutDirection::Row});
+  makeLabel(inner, "Deep").add<WidgetPart>();
+  for (int i = 0; i < 8; ++i) {
+    spawn(inner, BoxVisual{});
+  }
+  makeLabel(inner, "Late");
+  EXPECT_TRUE(entityLabel(outer).starts_with("Column  #")) << entityLabel(outer);
+  EXPECT_TRUE(entityLabel(inner).starts_with("Row  #")) << entityLabel(inner);
 }
 
 TEST_F(EntityTreeTest, WhereAnEntityIsShown) {

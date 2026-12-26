@@ -389,9 +389,6 @@ void TemplatePanel::refreshTree() {
                    (unsaved_.contains(e.id()) ? " \xE2\x80\xA2" : "");  // U+2022
       continue;
     }
-    if (const Part* part = e.try_get<Part>(); part != nullptr && !part->name.empty()) {
-      item.label = part->name + ": " + item.label;
-    }
     if (isAddition(e)) {
       item.label = "+ " + item.label;
     } else if (isInherited(e)) {

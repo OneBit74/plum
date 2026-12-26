@@ -6383,7 +6383,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   render view is not fitted or drawn).
 - **The entity tree** lists the application's root and its native windows with their
   descendants, one row per entity: its name if it has one, what it is (`Button "OK"`,
-  `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). An icon before it
+  `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). A row, a column or a
+  grid says the first text directly in it (`Column "Volume"`), and a named part of a template
+  its part's name first (`cover: Box`). An icon before it
   says what shows on screen: a window, a button, another widget, a text, an image, a path
   or a box (also a container with a background); entities that draw nothing have none. The
   templates' tree has the same icons. An instance of a [template](#templates) has the
@@ -6467,7 +6469,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   of that press). Browsers may keep Ctrl+Shift+C for their own developer tools (Chrome):
   use the switch there.
 - **Breadcrumb:** above the detail panel the selected entity's ancestors, from the
-  window's root; a click selects one.
+  window's root; a click selects one. Each is called by its name, its part's name, its template
+  (`<Card>`) or what it is.
 - **Back and forward:** the arrow buttons before the breadcrumb go back to the entity that was
   selected before, however the selection got away from it (the breadcrumb, a tree, **Edit
   template**, a list, a click in the application), and forward again; so do Ctrl+[ and Ctrl+]

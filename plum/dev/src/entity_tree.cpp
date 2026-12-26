@@ -78,6 +78,7 @@ struct Kind {
   std::string name;
   std::optional<std::string> text;
   std::optional<EntityIcon> icon{};
+  bool holds{false};  // it only places others
 };
 
 Kind kindOf(flecs::entity e) {
@@ -129,9 +130,9 @@ Kind kindOf(flecs::entity e) {
   }
   if (const auto* container = e.try_get<LayoutContainer>()) {
     if (!container->columns.empty()) {
-      return {"Grid", {}};
+      return {.name = "Grid", .text = {}, .holds = true};
     }
-    return {container->direction == LayoutDirection::Row ? "Row" : "Column", {}};
+    return {.name = container->direction == LayoutDirection::Row ? "Row" : "Column", .text = {}, .holds = true};
   }
   if (e.has<BoxVisual>()) {
     return {"Box", {}, EntityIcon::Box};
@@ -142,7 +143,61 @@ Kind kindOf(flecs::entity e) {
   return {"Entity", {}};
 }
 
+// The first text directly inside a row, a column or a grid, which are told apart by it: "" for
+// none among its first children (a long list is not looked through in every frame).
+std::string textInside(flecs::entity e) {
+  constexpr int kLooked = 8;
+  int looked = 0;
+  std::string found;
+  ecs_iter_t it = ecs_children(e.world(), e);
+  while (ecs_children_next(&it)) {
+    for (int i = 0; i < it.count; ++i) {
+      const flecs::entity child{e.world(), it.entities[i]};
+      const TextVisual* text = child.has<WidgetPart>() ? nullptr : child.try_get<TextVisual>();
+      if (text != nullptr) {
+        found = text->text;
+      }
+      if (!found.empty() || ++looked == kLooked) {
+        ecs_iter_fini(&it);
+        return found;
+      }
+    }
+  }
+  return found;
+}
+
+std::string partName(flecs::entity e) {
+  const Part* part = e.try_get<Part>();
+  return part != nullptr ? part->name : std::string{};
+}
+
 std::uint32_t indexOf(flecs::entity e) { return static_cast<std::uint32_t>(e.id()); }
+
+// `mark`: what stands before what the entity is, after its part's name.
+std::string labelOf(flecs::entity entity, const std::string& mark) {
+  std::string label = partName(entity);
+  bool named = !label.empty();
+  if (named) {
+    label += ": ";
+  }
+  label += mark;
+  if (const char* name = entity.name().c_str(); name != nullptr && *name != '\0') {
+    label += std::string{name} + " ";
+    named = true;
+  }
+  const Kind kind = kindOf(entity);
+  label += kind.name;
+  if (kind.text) {
+    label += " " + inQuotes(*kind.text);
+  } else if (kind.holds && !named) {
+    if (const std::string text = textInside(entity); !text.empty()) {
+      label += " " + inQuotes(text);
+    }
+  }
+  return label + "  #" + std::to_string(indexOf(entity));
+}
+
+std::string rowLabel(flecs::entity e) { return labelOf(e, instanceMark(e)); }
 
 int iconIndex(flecs::entity e) {
   const std::optional<EntityIcon> icon = entityIcon(e);
@@ -155,7 +210,7 @@ struct Builder {
   std::vector<TreeItem> items;
 
   void add(flecs::entity e, int depth) {
-    TreeItem item{.key = e.id(), .label = instanceMark(e) + entityLabel(e), .depth = depth, .icon = iconIndex(e)};
+    TreeItem item{.key = e.id(), .label = rowLabel(e), .depth = depth, .icon = iconIndex(e)};
     if (!expanded.contains(e.id())) {
       item.hasChildren = anyShownChild(e, filter);
       items.push_back(std::move(item));
@@ -169,7 +224,7 @@ struct Builder {
   // Lists `e` if it or a descendant matches the filter text; returns whether it did.
   bool addMatching(flecs::entity e, int depth) {
     const std::size_t at = items.size();
-    items.push_back({.key = e.id(), .label = instanceMark(e) + entityLabel(e), .depth = depth, .icon = iconIndex(e)});
+    items.push_back({.key = e.id(), .label = rowLabel(e), .depth = depth, .icon = iconIndex(e)});
     bool listed = containsText(items.back().label, filter.text);
     auto child = [&](flecs::entity c) { listed = addMatching(c, depth + 1) || listed; };
     forShownChildren(e, filter, child);
@@ -228,17 +283,20 @@ std::optional<EntityIcon> entityIcon(flecs::entity entity) {
   return std::nullopt;
 }
 
-std::string entityLabel(flecs::entity entity) {
-  std::string label;
-  if (const char* name = entity.name().c_str(); name != nullptr && *name != '\0') {
-    label = std::string{name} + " ";
+std::string entityLabel(flecs::entity entity) { return labelOf(entity, ""); }
+
+std::string crumbLabel(flecs::entity entity) {
+  if (entity.name().length() > 0) {
+    return entity.name().c_str();
   }
-  const Kind kind = kindOf(entity);
-  label += kind.name;
-  if (kind.text) {
-    label += " " + inQuotes(*kind.text);
+  if (std::string part = partName(entity); !part.empty()) {
+    return part;
   }
-  return label + "  #" + std::to_string(indexOf(entity));
+  if (std::string mark = instanceMark(entity); !mark.empty()) {
+    mark.pop_back();  // the space before what would follow
+    return mark;
+  }
+  return kindOf(entity).name;
 }
 
 std::string templateLabel(flecs::entity templ) {

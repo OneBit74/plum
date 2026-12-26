@@ -23,7 +23,7 @@ constexpr float kRenderWidth = 120.0F;
 
 // Told from others by the number the entity tree shows; short for render views, whose panes are narrow.
 std::string tabLabel(const PinnedPanels::Pin& pin) {
-  return entityShortLabel(pin.entity) + " #" + std::to_string(static_cast<std::uint32_t>(pin.entity.id())) +
+  return crumbLabel(pin.entity) + " #" + std::to_string(static_cast<std::uint32_t>(pin.entity.id())) +
          (pin.kind == PinKind::Details ? " details" : "");
 }
 

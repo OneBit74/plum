@@ -198,7 +198,7 @@ TEST_F(PinnedPanelsTest, ABreadcrumbInPinnedDetailsMovesTheSelectionOnly) {
   const flecs::entity inner = spawn(a, Transform2D{}, BoxVisual{.size = {5, 5}});
   pin(inner, PinKind::Details);
   select(b);
-  press(page(inner, PinKind::Details), dev::entityShortLabel(a));
+  press(page(inner, PinKind::Details), dev::crumbLabel(a));
   EXPECT_EQ(dev::selected(ui), a);
   EXPECT_TRUE(says(page(inner, PinKind::Details), dev::entityLabel(inner)));
 }
