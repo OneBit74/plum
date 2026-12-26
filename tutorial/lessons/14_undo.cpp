@@ -22,12 +22,12 @@ namespace {
 // Calls `change`, and records what it did to the tasks as one step.
 void record(plum::UndoStack& history, std::string label, const Tasks& tasks,
             const std::function<void()>& change) {
-  const std::vector<Task> before = tasks.peek();
+  std::vector<Task> before = tasks.peek();
   change();
   const std::vector<Task>& after = tasks.peek();
   if (after != before) {
     history.push(std::move(label), std::make_unique<plum::StateChange<std::vector<Task>>>(
-                                       tasks, before, after));
+                                       tasks, std::move(before), after));
   }
 }
 // guide:end
@@ -206,7 +206,7 @@ void undoSlider(flecs::entity page) {
       plum::LayoutItem{plum::SizeRule::fixed(220), plum::SizeRule::fixed(8)});
   plum::bind(slider, &plum::Slider::value, volume);
   slider.observe<plum::ValueChanged>([volume, history](plum::ValueChanged& changed) {
-    plum::setState(*history, "volume", volume, changed.value, true);
+    plum::setState(*history, "volume", volume, static_cast<float>(changed.value), true);
   });
   plum::makeButton(page, "Undo").observe<plum::Click>([history](plum::Click&) {
     history->undo();

@@ -56,10 +56,10 @@ class Assets : public std::enable_shared_from_this<Assets> {
   void followOne(const fs::path& directory, const std::string& prefix) {
     watchers_.push_back(std::make_unique<FileWatcher>(
         directory, isLoadable, FileWatcher::look(directory, isLoadable), config_.interval,
-        [weak = weak_from_this(), poster = uiPoster(flecs::world{world_}), directory, prefix](const FileWatcher::Seen& seen) {
+        [weak = weak_from_this(), poster = uiPoster(flecs::world{world_}), directory = directory, prefix = prefix](const FileWatcher::Seen& seen) {
           std::vector<std::string> files = seen.changed;
           files.insert(files.end(), seen.gone.begin(), seen.gone.end());
-          poster.post([weak, directory, prefix, files = std::move(files)] {
+          poster.post([weak, directory = directory, prefix = prefix, files = std::move(files)] {
             if (const std::shared_ptr<Assets> assets = weak.lock()) {
               assets->take(directory, prefix, files);
             }

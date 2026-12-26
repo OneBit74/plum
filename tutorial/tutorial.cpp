@@ -180,7 +180,7 @@ flecs::entity addFold(flecs::entity parent, const std::string& name) {
   const flecs::entity mark = makeLabel(button, "", kTextSize, ThemeColor::TextDim).set<LayoutItem>({.width = SizeRule::fixed(12), .shrink = 0});
   bindText(mark, [open] { return open.get() ? "\u2212" : "+"; });
   addText(button, {.text = name});
-  bindWith<Accessible>(button, [open, name](Accessible& said) { said.name = (open.get() ? "Hide: " : "Show: ") + name; });
+  bindWith<Accessible>(button, [open, name = name](Accessible& said) { said.name = (open.get() ? "Hide: " : "Show: ") + name; });
   button.observe<Click>([open](Click&) { open.set(!open.peek()); });
   const flecs::entity contents = spawn(fold, LayoutContainer{.gap = 14, .align = LayoutAlign::Stretch});
   bindShown(contents, [open] { return open.get(); });
