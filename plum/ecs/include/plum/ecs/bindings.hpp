@@ -117,6 +117,11 @@ void runBindingsIn(flecs::entity entity);
 /// longer listed). Marks the layout dirty when the order changed.
 void placeRows(flecs::entity container, std::span<const flecs::entity> rows, std::span<const flecs::entity> removed);
 
+/// Before placeRows() deletes `removed`: if one of them has the focus and `container` has
+/// FocusMovesToNextRow, asks for the focus for the row next to it in `before` (the rows there
+/// were, in their order).
+void moveFocusToNextRow(flecs::entity container, std::span<const flecs::entity> before, std::span<const flecs::entity> removed);
+
 /// The rows of a list (see bindEach()), matched to its items by key.
 template <typename T, typename K>
 class EachBinding final : public Binding {
@@ -185,9 +190,13 @@ class EachBinding final : public Binding {
     const std::vector<T>& items = items_.peek();
     // Old rows by key, in their order (equal keys are matched first to first).
     std::unordered_map<K, std::vector<std::size_t>> byKey;
+    std::vector<flecs::entity> before;
     for (std::size_t i = 0; i < rows_.size(); ++i) {
       if (present(rows_[i])) {
         byKey[rows_[i].key].push_back(i);
+        if (rows_[i].made) {
+          before.push_back(rows_[i].entity);
+        }
       }
     }
     std::unordered_map<K, std::size_t> taken;
@@ -240,6 +249,7 @@ class EachBinding final : public Binding {
       }
     }
     if (changed) {
+      moveFocusToNextRow(container, before, removed);
       placeRows(container, entities, removed);
     }
     rows_ = std::move(rows);
@@ -308,7 +318,8 @@ void bind(flecs::entity entity, T C::* field, State<T> state) {
 /// unless the list itself changed since the last update (then the list wins, as in bind()).
 /// The rows stay together where the first of them was among the container's other
 /// children (a header before them stays before them). Equal keys are allowed: they are
-/// matched in order. Changing an item's key makes a new row for it.
+/// matched in order. Changing an item's key makes a new row for it. With FocusMovesToNextRow on
+/// the container, the focus of a removed row goes to the row next to it.
 template <typename T, typename KeyFn, typename MakeRow>
   requires std::invocable<KeyFn, const T&> &&
            (std::invocable<MakeRow, flecs::entity, State<T>> ||

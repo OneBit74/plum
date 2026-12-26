@@ -60,4 +60,20 @@ for library in "$work"/plum/lib/*.a; do
     exit 1
   }
 done
+
+echo "--- the template as people get it"
+clean "$cmake" -S template -B "$work/app" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$work/plum" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+clean "$cmake" --build "$work/app" >"$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+(cd "$work/app" && clean "$(dirname "$cmake")/cpack") >"$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+image="$(echo "$work"/app/packages/my-app-*-macos-arm64.dmg)"
+ls -l "$image"
+mkdir "$work/mounted"
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$work/mounted" "$image" >/dev/null
+cp -R "$work/mounted/My app.app" "$work/"
+hdiutil detach -force "$work/mounted" >/dev/null
+[[ -f "$work/My app.app/Contents/MacOS/assets/fonts/Inter-Regular.ttf" ]] || {
+  echo "macos-sdk-test: the program does not find its font" >&2
+  exit 1
+}
 echo "macos-sdk-test: passed"

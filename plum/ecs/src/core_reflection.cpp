@@ -276,6 +276,7 @@ void describeFocusAndText(const flecs::world& world) {
   as<OutOfTabOrder>(world, kEditable);
   as<AcceptsText>(world, kEditable);
   as<KeepsFocus>(world, kEditable);
+  as<FocusMovesToNextRow>(world, kEditable);
   as<NoFocusRing>(world, kEditable);
   as<Focused>(world, kComputed);
   as<FocusRingStyle>(world, kEditable)
@@ -311,7 +312,7 @@ void describeFocusAndText(const flecs::world& world) {
   markColors(world.component<FocusRingStyle>(), {"color"});
   markColors(world.component<TextField>(),
              {"color", "placeholderColor", "selectionColor", "caretColor", "scrollbarColor"});
-  inGroup<Focusable, Adjustable, FocusesParent, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle, KeyboardShortcuts, FocusNavigation>(
+  inGroup<Focusable, Adjustable, FocusesParent, OutOfTabOrder, AcceptsText, KeepsFocus, FocusMovesToNextRow, NoFocusRing, FocusRingStyle, KeyboardShortcuts, FocusNavigation>(
       world, ComponentGroup::FocusAndKeys);
   inGroup<TextField>(world, ComponentGroup::Controls);
 }

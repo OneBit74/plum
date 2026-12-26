@@ -326,7 +326,8 @@ CI runs both.
 
 `find_package(Plum)` also brings the CMake functions of this guide: `plum_add_templates`
 ([template files](#a-folder-of-template-files)), `plum_add_shaders`
-([materials](#materials-shaders-of-your-own)), `plum_program`, `plum_add_assets`, `plum_package` and
+([materials](#materials-shaders-of-your-own)), `plum_program`, `plum_add_assets`, `plum_package`,
+`plum_sign_mac_app` ([a program for macOS](#a-program-for-macos)) and
 `plum_widget_library` ([widgets in a library](#widgets-in-a-library)).
 
 A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a nix `flake.nix`
@@ -401,10 +402,10 @@ plum_package(my_app
     beside it: a canvas as large as the browser's window. `WEB_PAGE` names an HTML file of your own
     instead (Emscripten's shell file: `{{{ SCRIPT }}}` stands where the program goes; `cmake/PlumWebPage.html`
     is the one to start from).
-  - **On Linux** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
+  - **On Linux and macOS** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
 - `plum_add_assets(<target> [<directory> [FILES <file>...]])` lets the program find its fonts
-  and images on every platform: next to itself on Windows and for portable Linux programs,
-  packed into the page's data on the web, in `<directory>` otherwise. The code uses
+  and images on every platform: next to itself on Windows, for portable Linux programs and with
+  the macOS SDK (copied when the program is linked), packed into the page's data on the web, in `<directory>` otherwise. The code uses
   `plum::programDirectory() / PLUM_APP_ASSETS_DIR` (see [Assets](#assets-images-and-fonts)).
   `FILES` takes only some files; an image brings its `name@2x.png` along. The assets of
   [widget libraries](#widgets-in-a-library) the program links come too, each library's in a directory
@@ -419,6 +420,7 @@ plum_package(my_app
   the desktop's menu: `TITLE` is the name shown there, `CATEGORIES` where
   ([main categories](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html);
   default `Utility`). Programs made with `CONSOLE`, or without `plum_program`, get none.
+  With the macOS SDK they become a [bundle](#a-program-for-macos).
 
 `cpack` makes, in `packages/` of the build directory:
 
@@ -426,6 +428,7 @@ plum_package(my_app
 |---|---|
 | the portable Linux package and toolchain | `my-app-0.1.0-linux-x86_64.tar.gz`, `my-app_0.1.0_amd64.deb` |
 | the Windows package and toolchain | `my-app-0.1.0-windows-x86_64.zip` |
+| the macOS SDK | `my-app-0.1.0-macos-arm64.dmg` (`CONSOLE`: `.tar.gz`) |
 | anything else | none: such a program needs the libraries of the machine that built it |
 
 For a `.deb` for Debian 12 and newer, with the `plum-sdk` archive unpacked in `<sdk>`:
@@ -443,6 +446,53 @@ It installs a command `my-app`. Built on Debian itself (without the toolchain fi
 asks for that Debian's C library or newer. The `.tar.gz` runs from anywhere; for the menu entry,
 unpack it (without its top directory) into `~/.local`, with `~/.local/bin` in `PATH`.
 
+#### A program for macOS
+
+Built with the [macOS SDK](../template/README.md#without-nix), `cmake --install` and `cpack` make an
+application of it, `My app.app`, called like `TITLE`. The `.dmg` shows it beside a link to the folder
+Applications, to drag it there. In the build directory the program stays an ordinary file.
+
+```sh
+cmake --preset release -DCMAKE_PREFIX_PATH="$HOME/plum" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+cmake --build --preset release
+cd build/release && cpack
+```
+
+- `CMAKE_OSX_DEPLOYMENT_TARGET` is the oldest macOS it is for. Without it that is the one it was
+  built on.
+- **Icon:** the PNG files of `plum_program` with 16, 32, 64, 128, 256, 512 and 1024 pixels; other
+  sizes are left out. Finder shows icons large, so add 512 and 1024.
+- **ID:** Apple tells programs apart by it, all over the world, so give `plum_program` one that starts
+  with a domain of yours: `ID com.example.my-app` (and `NAME my-app` to `plum_package`).
+- **Notices** are in the bundle, in `Contents/Resources/doc`.
+- **PLUM signs nothing by itself.** An application without a signature starts on the Mac that built it. On
+  another Mac, macOS checks what was downloaded and finds this one's signature incomplete (it covers the
+  program, not the files beside it), so do not give it away like that.
+
+`plum_sign_mac_app(<target> [IDENTITY <name>] [NOTARY_PROFILE <profile>])` signs it at the end of
+`cmake --install` and in `cpack`, if you want that. Call it before `plum_package`. On other systems, and
+without the macOS SDK, it does nothing.
+
+- `plum_sign_mac_app(my_app)`: a complete signature that names nobody ("ad hoc"). It needs no account.
+  macOS still refuses a downloaded copy at first, and its user has to allow it in System Settings,
+  Privacy & Security, "Open Anyway".
+- `IDENTITY`: your certificate in the keychain, from a paid membership in Apple's developer program.
+- `NOTARY_PROFILE`: `cpack` also signs the `.dmg`, sends it to Apple to be checked ("notarized"), waits for
+  the answer and attaches it. Then it opens without questions. `xcrun notarytool store-credentials
+  <profile>` asks for the account once. `cpack` fails if Apple refuses the program.
+
+The certificate is yours and not the project's, so take it from the command line. Empty, it signs ad hoc,
+as for everybody else who builds the project:
+
+```cmake
+plum_sign_mac_app(my_app IDENTITY "${MY_APP_IDENTITY}" NOTARY_PROFILE "${MY_APP_NOTARY_PROFILE}")
+plum_package(my_app TITLE "My app")
+```
+
+```sh
+cmake --preset release -DMY_APP_IDENTITY="Developer ID Application: Your Name (TEAMID)" -DMY_APP_NOTARY_PROFILE=my-app
+```
+
 ### Licences: giving a program away
 
 PLUM is under the MPL-2.0: open and closed programs can use it, linked statically too, and
@@ -454,9 +504,9 @@ your own files stay under your licence. The code in this guide, `template/`, `wi
 - include the notices of the code linked into it: the libraries, what they bundle, and on some
   systems the compiler's runtime. `plum_package` does this: it installs a `THIRD_PARTY.md` with
   what is in a program for that system and with PLUM's options, the texts it names (`licenses/`)
-  and PLUM's `LICENSE` into the program's `share/doc/<name>/plum`. FreeType's licence asks for a
+  and PLUM's `LICENSE` into the program's `share/doc/<name>/plum` (macOS: into the bundle). FreeType's licence asks for a
   credit in the documentation; that file has it. If you pack your program another way (a web
-  page, a macOS bundle), run `cmake --install` and take that directory along, or put its
+  page, say), run `cmake --install` and take that directory along, or put its
   content where users find it, such as an "About" page;
 - include the licence of each font and picture you ship. An asset list names it beside the
   font: `plum_add_assets(my_app assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)`;
@@ -2117,6 +2167,7 @@ it opened (see [`Modal`](#modal)).
 | `FocusesParent` | tag | On a part that takes the pointer itself (a slider's knob, a star of a rating): a press on it focuses the entity it is in. |
 | `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
+| `FocusMovesToNextRow` | tag | On what has the rows of a list (the container of `bindEach`, the list of `bindList`, the table of `bindTable`): the focus of a removed row goes to the next one. See [Lists](#lists-bindeach). |
 | `NoFocusRing` | tag | No focus ring while it has focus (a popup menu that shows its own highlight). |
 | `FocusRequest{target, pending}` | world singleton | Set by `requestFocus(world, entity)`: the `FocusManager` moves focus there at its next update (an invalid entity clears focus). For code without the `FocusManager`, such as widgets; safe inside event handlers. |
 | `Focused` | written by `FocusManager` | Has focus; receives `KeyInput`, `TextInput` and `TextComposition`. |
@@ -2776,6 +2827,12 @@ when the list is sorted or an item is inserted above it.
 - The rows stay together where the first of them was among the container's other children
   (a header before them stays before them). Equal keys are matched in order; changing an
   item's key gives it a new row.
+- **The focus of a removed row** is lost with it, and the next Tab starts at the top of the window.
+  Put the tag `FocusMovesToNextRow` on `container`, and it goes to the next row that stays, else
+  to the one before, and there to the same control: after Enter on a row's "Remove" button the next
+  row's has the focus. Rows that are `Hidden` or have nothing to focus are passed over. A
+  `requestFocus` of the program's own wins. The tag works with `bindList` and `bindTable` too, also
+  when the next item had no row yet.
 - Rows are created in `updateBindings` and their bindings run in the same update; new rows
   are laid out in the frame the list changed.
 
@@ -4523,8 +4580,9 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
   focus or the press, and the current item's row, stay. New rows are complete (bindings run,
   laid out) in the frame they come into view, also after a jump.
 - `makeRow`'s `item` and `index` States, writing back with `item.mutate(...)` and equal keys
-  work as in `bindEach`. A change written after the row is gone (from a timer, say) is lost:
-  change the list instead.
+  work as in `bindEach`, and so does `FocusMovesToNextRow` on `list` (the focus of a row that can
+  be selected goes to the current item's row in any case). A change written after the row is gone
+  (from a timer, say) is lost: change the list instead.
 - Binding again replaces the rows; `clone()` copies the list's look, not its items.
 
 | Field | Type | Default | Meaning |
@@ -5751,7 +5809,8 @@ field.observe<plum::TextSubmitted>([field, errands, nextId] {
 
 const flecs::entity list = plum::spawn(
     window,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch},
+    plum::FocusMovesToNextRow{});  // a removed row's focus goes to the next one
 plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
   const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
   const flecs::entity check = plum::spawn(row,

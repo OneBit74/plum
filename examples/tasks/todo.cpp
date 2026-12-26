@@ -70,27 +70,6 @@ void setDone(const Tasks& tasks, std::uint64_t id, bool done) {
   });
 }
 
-// guide:begin focus-next-function
-// Moves the focus to the button of the next row, or of the one before when there is none.
-void focusNext(flecs::entity row) {
-  flecs::entity next;
-  bool passed = false;
-  bool found = false;
-  row.parent().children([&](flecs::entity other) {
-    const flecs::entity remove = plum::part(other, "remove");
-    if (other == row) {
-      passed = true;
-    } else if (remove.is_valid() && !found) {  // the list has other things in it, too
-      next = remove;
-      found = passed;  // the first after the row; until then, the last before it
-    }
-  });
-  if (next.is_valid()) {
-    plum::requestFocus(row.world(), next);
-  }
-}
-// guide:end
-
 // A task: a checkbox with its title, and a button that removes it.
 flecs::entity makeRow(flecs::entity list, const Tasks& tasks, const plum::State<Task>& task,
                       plum::UndoStack& history) {
@@ -133,9 +112,6 @@ flecs::entity makeRow(flecs::entity list, const Tasks& tasks, const plum::State<
     said.name = "Remove " + task.get().title;
   });
   // guide:end
-  // guide:begin row-focus
-  remove.observe<plum::Click>([row](plum::Click&) { focusNext(row); });
-  // guide:end
   return row;
 }
 
@@ -177,6 +153,9 @@ void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& histor
 
   // guide:begin bundle-list-use
   const flecs::entity list = plum::spawn(parent, TaskList{});
+  // guide:end
+  // guide:begin row-focus
+  list.add<plum::FocusMovesToNextRow>();
   // guide:end
   // guide:begin empty-list
   const flecs::entity empty = plum::spawn(

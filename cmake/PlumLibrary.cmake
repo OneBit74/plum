@@ -172,7 +172,7 @@ function(_plum_take_libraries target)
     endif()
     if(EMSCRIPTEN)
       target_link_options(${target} PRIVATE "--preload-file=${assets}@/assets/${name}")
-    elseif(WIN32 OR PLUM_LINUX_PORTABLE)
+    elseif(WIN32 OR PLUM_LINUX_PORTABLE OR PLUM_MACOS_SDK)
       add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${assets}" "$<TARGET_FILE_DIR:${target}>/assets/${name}")
     elseif(NOT PLUM_APP_ASSETS_DIR OR NOT (PLUM_HAS_OWN_ASSETS OR PLUM_ASSETS_DESTINATION))

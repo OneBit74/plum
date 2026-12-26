@@ -462,6 +462,11 @@ in the same commit (see `CLAUDE.md`).
   calls `ecs_set_child_order` once, only when the order differs (then marks the layout
   dirty). Rows are made in `updateBindings`, outside event delivery, so deleting a row from
   its own button's click handler is safe.
+  With `FocusMovesToNextRow` the focus of a removed row is handed on before (`moveFocusToNextRow`):
+  climb from the focused entity to its row, note its place among the row's focusable entities, and
+  walk the old rows from there forward, then backward, to the first that stays and has any. Lists
+  and tables (`handFocusOn`) walk the old keys instead, as rows exist only in view, and the item
+  found gets a row. O(rows) or O(items), only when a row with the focus goes.
 - **Steps of what is linked** (`ui.cpp`, `internal/ui_steps.hpp`, `linked.hpp`). `UiSystem::update`
   is one fixed sequence. Those of its steps that belong to widgets and templates it calls through
   two tables of functions, null when the program does not link them, each named at its place

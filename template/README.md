@@ -134,7 +134,9 @@ CMake remembers the options, so later only the last two commands are needed. The
 
 For Linux without nix, build with PLUM's portable Linux package (`plum-sdk-...tar.gz`) and
 its toolchain; `cpack` in the build directory then makes a `.deb` and a `.tar.gz` for Debian
-12 and newer. With PLUM's Windows package it makes a `.zip`. The commands are in PLUM's user
+12 and newer. With PLUM's Windows package it makes a `.zip`, and with the macOS SDK (newer than
+0.2.0) a `.dmg` with the program as an application. PLUM does not sign that by itself: call
+`plum_sign_mac_app(my_app)` above `plum_package` before you give it to others. The commands are in PLUM's user
 guide, "Packages of your own program". Set `MAINTAINER` in `CMakeLists.txt` first.
 
 ## Things to know

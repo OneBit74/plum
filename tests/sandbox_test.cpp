@@ -716,6 +716,8 @@ TEST_F(SandboxTest, AListBoundToAStateAddsSortsAndRemovesByKey) {
   press(Key::Tab);
   press(Key::Enter);
   expectReport("list removed Apples");
+  press(Key::Enter);  // the focus is on the next row's button
+  expectReport("list removed Bread");
 }
 
 TEST_F(SandboxTest, AListOf10000RowsIsSelectedInByPointerAndKeyboard) {

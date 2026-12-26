@@ -154,6 +154,7 @@ void registerFocusComponents(const flecs::world& world) {
     world.set<detail::KeyFallbacks>({});
   }
   world.component<KeepsFocus>();
+  world.component<FocusMovesToNextRow>();
   world.component<FocusRingStyle>();
   world.component<FocusRing>();
   world.component<Focusable>();

@@ -17,43 +17,23 @@ Add a task, tick it, remove it. It works, until you remove a task. Its button ha
 and now it is gone. Your next Tab starts at the top of the window again. With twenty tasks, that is twenty
 times too many.
 
-The focus should go to a place that makes sense, here the button in the next row. This function finds
-it. It belongs into the `namespace` without a name, above `makeRow`:
-
-<!-- code: focus-next-function -->
-```cpp
-// Moves the focus to the button of the next row, or of the one before when there is none.
-void focusNext(flecs::entity row) {
-  flecs::entity next;
-  bool passed = false;
-  bool found = false;
-  row.parent().children([&](flecs::entity other) {
-    const flecs::entity remove = plum::part(other, "remove");
-    if (other == row) {
-      passed = true;
-    } else if (remove.is_valid() && !found) {  // the list has other things in it, too
-      next = remove;
-      found = passed;  // the first after the row; until then, the last before it
-    }
-  });
-  if (next.is_valid()) {
-    plum::requestFocus(row.world(), next);
-  }
-}
-```
-<!-- /code -->
-
-The scrollbar and the picture for the empty list are children of the list, too. They have no part
-`remove`, so the function passes over them. And
-in `makeRow`, one more handler for the button:
+The focus should go to a place that makes sense, here the button in the next row. PLUM does that if you
+ask for it. In `buildTodo`, below the line that makes `list`:
 
 <!-- code: row-focus -->
 ```cpp
-remove.observe<plum::Click>([row](plum::Click&) { focusNext(row); });
+list.add<plum::FocusMovesToNextRow>();
 ```
 <!-- /code -->
 
-An entity can have any number of handlers for the same event.
+This is a tag, like `Hidden` in [lesson 3](03-entities-and-components.md). When `bindEach` now deletes a
+row that has the focus, the focus goes to the next row, and there to the same button.
+
+Try it: press Enter on a "Remove" button several times, with a short pause for the row to close. One
+task after the other goes.
+
+Why is it not always so? In another app a different place may be better, say the text field. There you
+say it yourself, with `plum::requestFocus(world, entity)`.
 
 This is worth remembering: **whenever you delete what the user is working with, say where they are
 next.**
@@ -185,8 +165,7 @@ in it. `makeButton` and all of PLUM's controls bring everything along, so prefer
 <details>
 <summary>The last task</summary>
 
-There is no row after it, so the focus goes to the row before: `next` still holds the last button that
-was found. If it was the only task, nothing has the focus, and Tab begins with the text field. That is
-a good place when the list is empty.
+There is no row after it, so the focus goes to the row before. If it was the only task, nothing has
+the focus, and Tab begins with the text field. That is a good place when the list is empty.
 
 </details>

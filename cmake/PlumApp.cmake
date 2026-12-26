@@ -3,6 +3,7 @@
 # the installed package (find_package(Plum)), like plum_add_templates (PlumTemplates.cmake).
 include("${CMAKE_CURRENT_LIST_DIR}/PlumNotices.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/PlumLibrary.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/PlumMacBundle.cmake")
 
 # plum_program(<target> [ICON <file or directory>...] [ID <id>] [WEB_PAGE <file>] [CONSOLE])
 #
@@ -18,7 +19,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/PlumLibrary.cmake")
 # started it), contains the icon, and asks for UTF-8 as its code page, sharp windows on every
 # monitor and the current look of the system's own controls. CONSOLE: a program for the
 # terminal, which waits for it; no .desktop file is made for it either.
-# On Linux plum_package installs the icon and a .desktop file.
+# On Linux plum_package installs the icon and a .desktop file, and with PLUM's SDK for macOS it
+# makes a bundle with the icon. ID is the bundle's identifier; Apple wants "com.example.my-app".
 # On the web (Emscripten) the program becomes a page, <target>.html, with WebGL 2 and memory that
 # grows. WEB_PAGE: the HTML around it instead of PLUM's own, which is a canvas as large as the
 # browser's window: Emscripten's "shell file", with @PLUM_APP_ID@ replaced. CONSOLE: no page.
@@ -158,8 +160,8 @@ endfunction()
 # (plum_widget_library) come too, each library's below a directory of its name; without
 # <directory> only those.
 #
-# On Windows and for portable Linux programs they are copied next to the program, on the web
-# packed into the page's data; elsewhere the program reads <directory> itself. The CMake
+# On Windows, for portable Linux programs and with the SDK for macOS they are copied next to the
+# program, on the web packed into the page's data; elsewhere the program reads <directory> itself. The CMake
 # variable PLUM_APP_ASSETS_DIR overrides where it looks (a nix package: the installed copy).
 function(plum_add_assets target)
   cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "FILES")
@@ -193,7 +195,7 @@ function(plum_add_assets target)
     else()
       target_link_options(${target} PRIVATE "--preload-file=${directory}@/assets")
     endif()
-  elseif(WIN32 OR PLUM_LINUX_PORTABLE)
+  elseif(WIN32 OR PLUM_LINUX_PORTABLE OR PLUM_MACOS_SDK)
     # The program runs on another machine than it was built on.
     set(root "assets")
     set(copy "$<TARGET_FILE_DIR:${target}>/assets")
@@ -224,9 +226,10 @@ endfunction()
 # is inside the program on this system (share/doc/<name>/plum; a project can append files to
 # the list PLUM_NOTICES), and the assets and notices (share/doc/<name>/<library>) of the
 # libraries it links (plum_widget_library). `cpack` in the build directory then makes, in
-# packages/, for portable Linux programs and on Windows:
+# packages/, for portable Linux programs, on Windows and with PLUM's SDK for macOS:
 #   portable Linux  <name>-<version>-linux-<processor>.tar.gz and <name>_<version>_<arch>.deb
 #   Windows         <name>-<version>-windows-<processor>.zip
+#   macOS           <name>-<version>-macos-<processor>.dmg, for a program without a window .tar.gz
 # Other builds only get the install rules: their programs need the libraries of the machine
 # that built them. Call it once per project. NAME: default is the ID of plum_program, or the
 # target's name with "-" for "_". The version is the project's. DEPENDS: what the .deb needs
@@ -235,6 +238,8 @@ endfunction()
 # Portable Linux programs with a window (plum_program) also get a .desktop file and their icon,
 # so they are in the desktop's menu. TITLE: the name shown there (default: NAME). CATEGORIES:
 # where in the menu, from the freedesktop.org menu specification (default: Utility).
+# With the SDK for macOS they become a bundle, "<TITLE>.app" (PlumMacBundle.cmake). It is signed
+# only if the project calls plum_sign_mac_app.
 #
 # EXTRA_COMPONENTS (PLUM's own build): only the program's install rules go into its package,
 # and each of these install components gets an archive of its own.
@@ -260,6 +265,9 @@ function(plum_package target)
     set(component COMPONENT "${name}")
   endif()
 
+  get_target_property(console ${target} PLUM_CONSOLE)
+  set(notices_directory "share/doc/${name}")
+  set(bundle)
   # Portable Linux: program and assets in a directory of their own and a link in bin/, which
   # works unpacked anywhere and in /usr (programDirectory() follows the link).
   if(PLUM_LINUX_PORTABLE)
@@ -273,11 +281,20 @@ function(plum_package target)
     endif()
     file(CREATE_LINK "../lib/${name}/${output}" "${link}" SYMBOLIC)
     install(FILES "${link}" DESTINATION bin ${component})
-    get_target_property(console ${target} PLUM_CONSOLE)
     if(id AND NOT console)
       _plum_install_desktop_entry()
     endif()
-  elseif(WIN32)
+  elseif(PLUM_MACOS_SDK AND id AND NOT console)
+    set(title "${arg_TITLE}")
+    if(NOT title)
+      set(title "${name}")
+    endif()
+    string(REGEX REPLACE "[/:;\\\n]" "-" bundle "${title}.app")  # a file name, and one CMake can install
+    set(program_directory "${bundle}/Contents/MacOS")
+    set(assets_directory "${bundle}/Contents/Resources/assets")
+    set(notices_directory "${bundle}/Contents/Resources/doc/${name}")
+    _plum_install_mac_bundle(${target} "${bundle}" "${title}" "${id}" "${component}")
+  elseif(WIN32 OR PLUM_MACOS_SDK)
     set(program_directory bin)
     set(assets_directory bin/assets)
   else()
@@ -300,12 +317,12 @@ function(plum_package target)
 
   # What the libraries it links have (PlumLibrary.cmake).
   set_target_properties(${target} PROPERTIES PLUM_ASSETS_DESTINATION "${assets_directory}"
-    PLUM_NOTICES_DESTINATION "share/doc/${name}" PLUM_COMPONENT "${component}")
+    PLUM_NOTICES_DESTINATION "${notices_directory}" PLUM_COMPONENT "${component}")
   _plum_take_libraries_later(${target})
 
   # PLUM's licence and the notices of the libraries inside the program (PlumNotices.cmake).
-  plum_install_notices("${PLUM_NOTICES}" "share/doc/${name}/plum" ${component})
-  if(NOT PLUM_LINUX_PORTABLE AND NOT WIN32 AND NOT (PLUM_MACOS_SDK AND arg_EXTRA_COMPONENTS))
+  plum_install_notices("${PLUM_NOTICES}" "${notices_directory}/plum" ${component})
+  if(NOT PLUM_LINUX_PORTABLE AND NOT WIN32 AND NOT PLUM_MACOS_SDK)
     return()
   endif()
   if(NOT PROJECT_IS_TOP_LEVEL)
@@ -318,6 +335,16 @@ function(plum_package target)
   elseif(APPLE)
     set(system macos)
     set(CPACK_GENERATOR TGZ)
+    if(bundle AND NOT arg_EXTRA_COMPONENTS)
+      set(CPACK_GENERATOR DragNDrop)  # a disk image with the program and a link to /Applications
+      set(CPACK_DMG_VOLUME_NAME "${title}")
+      get_target_property(profile ${target} PLUM_NOTARY_PROFILE)
+      if(profile)
+        get_target_property(CPACK_PLUM_SIGN_IDENTITY ${target} PLUM_SIGN_IDENTITY)
+        set(CPACK_PLUM_NOTARY_PROFILE "${profile}")
+        set(CPACK_POST_BUILD_SCRIPTS "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PlumNotarize.cmake")
+      endif()
+    endif()
   else()
     set(system linux)
     set(CPACK_GENERATOR TGZ)
@@ -336,7 +363,7 @@ function(plum_package target)
   if(arg_EXTRA_COMPONENTS)
     set(CPACK_COMPONENTS_ALL ${name} ${arg_EXTRA_COMPONENTS})
     if(APPLE)
-      set(CPACK_COMPONENTS_ALL ${arg_EXTRA_COMPONENTS})  # a program for macOS would be a signed bundle
+      set(CPACK_COMPONENTS_ALL ${arg_EXTRA_COMPONENTS})  # the sandbox is for people who build PLUM
     endif()
     set(CPACK_COMPONENTS_GROUPING IGNORE)
     set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)

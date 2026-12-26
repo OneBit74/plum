@@ -77,6 +77,7 @@ void testKeyboard() {
   todo::addTask(app.tasks, "Two");
   app.test.wait(0.5);  // the rows come in: a button that moves is hard to click
   app.test.click("Remove One");
+  app.test.wait(0.5);
   check(app.test.focusedName() == "Remove Two", "the next row has the focus");
   app.test.press(plum::Key::Enter);
   app.test.wait(0.5);

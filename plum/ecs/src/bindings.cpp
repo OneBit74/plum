@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/bindings.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <iterator>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
+#include "focus_search.hpp"
 
 namespace plum {
 namespace {
@@ -78,6 +83,27 @@ void runBindingsIn(flecs::entity entity) {
         bindingsCreated.load(std::memory_order_relaxed) == created) {
       return;
     }
+  }
+}
+
+void moveFocusToNextRow(flecs::entity container, std::span<const flecs::entity> before, std::span<const flecs::entity> removed) {
+  if (removed.empty() || !container.has<FocusMovesToNextRow>()) {
+    return;
+  }
+  const std::optional<FocusInRow> focus = focusInRows(container);
+  if (!focus || !std::ranges::contains(removed, focus->row)) {
+    return;
+  }
+  std::unordered_set<flecs::entity_t> gone;
+  for (const flecs::entity row : removed) {
+    gone.insert(row.id());
+  }
+  const auto takesFocus = [&](flecs::entity row) {
+    return row.is_alive() && !gone.contains(row.id()) && requestFocusInRow(row, focus->place).is_valid();
+  };
+  const auto at = std::ranges::find(before, focus->row);
+  if (std::find_if(at, before.end(), takesFocus) == before.end()) {
+    (void)std::find_if(std::make_reverse_iterator(at), before.rend(), takesFocus);
   }
 }
 

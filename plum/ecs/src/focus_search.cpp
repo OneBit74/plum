@@ -7,6 +7,7 @@
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
@@ -103,6 +104,39 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
     out.push_back(entity);
   }
   entity.children([&](flecs::entity child) { collectFocusable(child, out); });
+}
+
+std::optional<FocusInRow> focusInRows(flecs::entity container) {
+  const flecs::world world = container.world().get_world();
+  std::optional<FocusInRow> found;
+  const auto look = [&](flecs::entity focused) {
+    for (flecs::entity e = focused; !found && alive(e); e = e.parent()) {
+      if (e.parent() == container) {
+        std::vector<flecs::entity> controls;
+        collectFocusable(e, controls);
+        const auto at = std::ranges::find(controls, focused);
+        found = FocusInRow{.row = e, .place = at != controls.end() ? static_cast<std::size_t>(at - controls.begin()) : 0};
+      }
+    }
+  };
+  if (const FocusRequest* request = world.try_get<FocusRequest>(); request != nullptr && request->pending) {
+    look(request->target);
+  } else {
+    world.query_builder().with<Focused>().build().each(look);  // each window has one
+  }
+  return found;
+}
+
+flecs::entity requestFocusInRow(flecs::entity row, std::size_t place) {
+  std::vector<flecs::entity> controls;
+  collectFocusable(row, controls);
+  if (controls.empty()) {
+    return {};
+  }
+  const flecs::entity target = controls[std::min(place, controls.size() - 1)];
+  requestFocus(row.world(), target);
+  requestFrame(row.world());  // the FocusManager's next update moves it
+  return target;
 }
 
 std::optional<glm::vec4> focusArea(flecs::entity entity) {

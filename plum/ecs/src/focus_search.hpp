@@ -3,6 +3,7 @@
 
 // Internal: which focusable entity lies in a direction (FocusManager::moveFocus).
 
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -24,6 +25,19 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out);
 /// The first control under `top` that Tab stops at and that is not scrolled out of view, else
 /// the first at all.
 [[nodiscard]] flecs::entity firstVisibleFocusable(flecs::entity top);
+
+/// Which row of a list has or holds the focus, and which of the row's focusable entities (itself
+/// included, in scene order) has it.
+struct FocusInRow {
+  flecs::entity row;
+  std::size_t place{0};
+};
+/// The focus in the children of `container`, or the one requestFocus() is about to put there;
+/// nullopt when it is elsewhere, or about to be.
+[[nodiscard]] std::optional<FocusInRow> focusInRows(flecs::entity container);
+/// Asks for the focus for the entity at `place` in `row`, its last one when it has fewer.
+/// Returns it; invalid: nothing in the row takes the focus.
+flecs::entity requestFocusInRow(flecs::entity row, std::size_t place);
 
 struct FocusStep {
   flecs::entity target;  // what to focus; invalid: nothing in that direction

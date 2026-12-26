@@ -152,6 +152,7 @@ void testKeyboard() {
   todo::addTask(app.tasks, "Two");
   app.test.wait(0.5);  // the rows come in: a button that moves is hard to click
   app.test.click("Remove One");
+  app.test.wait(0.5);
   check(app.test.focusedName() == "Remove Two", "the next row has the focus");
   app.test.press(plum::Key::Enter);
   app.test.wait(0.5);
@@ -182,9 +183,9 @@ cmake --build --preset debug
 ```
 
 You should read "All good". The lines about a missing image cache before it are fine: nothing is drawn, so
-the test does not need the picture. Now break something on purpose: remove the line with `focusNext(row)` in
-`makeRow`, build, and run it again. It says "FAILED: the next row has the focus". Always do this
-once with a new test. A test that cannot fail tests nothing.
+the test does not need the picture. Now break something on purpose: remove the line with
+`FocusMovesToNextRow` in `buildTodo`, build, and run it again. It says "FAILED: the next row has the
+focus". Always do this once with a new test. A test that cannot fail tests nothing.
 
 `ctest --test-dir build/debug` runs all tests of a project. That is useful once there are several, and it
 is the command to run on a server after each change.

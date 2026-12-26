@@ -865,7 +865,8 @@ flecs::entity recipeList(flecs::entity root) {
 
   const flecs::entity list = plum::spawn(
       window,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch},
+      plum::FocusMovesToNextRow{});  // a removed row's focus goes to the next one
   plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
     const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
     const flecs::entity check = plum::spawn(row,
