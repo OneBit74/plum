@@ -19,6 +19,15 @@ git init -q && git add -A  # flakes only see files git knows
 # shallow=1: CI checks the repository out without its history, which nix refuses otherwise.
 override=(--override-input plum "git+file://$plum?shallow=1" --no-write-lock-file)
 nix develop "${override[@]}" --command bash -c 'cmake --preset debug && cmake --build --preset debug'
+# The dev shell's tip appears without PLUM's binary cache in Nix's settings, and only then.
+tip="To download it instead"
+without="$(NIX_CONFIG="substituters = https://cache.nixos.org
+extra-substituters =" nix develop "${override[@]}" --command true 2>&1)"
+with="$(NIX_CONFIG="extra-substituters = https://plum.cachix.org" nix develop "${override[@]}" --command true 2>&1)"
+if [[ "$without" != *"$tip"* || "$with" == *"$tip"* ]]; then
+  echo "starter: the dev shell's tip about the binary cache is wrong" >&2
+  exit 1
+fi
 grep -q "PLUM_DEV_TOOLS=1" build/debug/compile_commands.json || {
   echo "starter: the dev shell's PLUM has no dev tools" >&2
   exit 1

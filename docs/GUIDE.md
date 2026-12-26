@@ -335,7 +335,8 @@ PLUM's latest release; its `README.md` explains the rest. The test `package_cons
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
 with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while the program
 runs). The project template's dev shell uses the second and its package the first, so the
-program that is given away has no dev tools.
+program that is given away has no dev tools. The dev shell also prints a tip when Nix is not set up
+for PLUM's binary cache.
 
 ### Messages of the engine
 

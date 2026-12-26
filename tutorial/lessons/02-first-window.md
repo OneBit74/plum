@@ -68,7 +68,8 @@ A window opens, with a text and a button that counts clicks. If you do not get t
 - **Nix says that a file does not exist**, although you can see it: run `git add .` again. New files
   are invisible to Nix until then.
 - **`nix develop` compiles PLUM for a long time**: Nix does not use the binary cache. Check the lines
-  in `/etc/nix/nix.conf`, and that you restarted. It also happens when PLUM changed within the last
+  in `/etc/nix/nix.conf`, and that you restarted. The shell prints a tip when the first of the two lines
+  for the cache is missing. It also happens when PLUM changed within the last
   hour or so, as the cache is filled after each change. You can let it finish: it works all the same.
 - **`cmake` cannot find PLUM**: you are not in the dev shell. Enter it with `nix develop` as above.
   Every new terminal needs this.
