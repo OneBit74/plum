@@ -350,8 +350,8 @@ TEST_F(DetailPanelTest, TagsAndComputedComponentsHaveAFoldingSectionEach) {
   };
   ASSERT_TRUE(label("Tags").is_valid());
   ASSERT_TRUE(label("Computed").is_valid());
-  const flecs::entity tags = label("Tags").parent().parent();  // label, header, section
-  const flecs::entity computed = label("Computed").parent().parent();
+  const flecs::entity tags = label("Tags").parent().parent().parent();  // label, heading, header, section
+  const flecs::entity computed = label("Computed").parent().parent().parent();
   // The tags by name, those the application sets with a remove button; the computed
   // components with their values; not what the application sets.
   for (const std::string_view name : {"KeepsFocus", "Marked"}) {
@@ -386,19 +386,19 @@ TEST_F(DetailPanelTest, TagsAndComputedComponentsHaveAFoldingSectionEach) {
   EXPECT_TRUE(box.has<KeepsFocus>());
 
   // Their headers do not look like a component's.
-  EXPECT_EQ(label("Tags").parent().get<Themed>().box, ThemeColor::Selection);
-  EXPECT_EQ(label("Computed").parent().get<Themed>().box, ThemeColor::Selection);
-  EXPECT_EQ(label("LayoutRect").parent().get<Themed>().box, ThemeColor::Raised);
+  EXPECT_EQ(label("Tags").parent().parent().get<Themed>().box, ThemeColor::Selection);
+  EXPECT_EQ(label("Computed").parent().parent().get<Themed>().box, ThemeColor::Selection);
+  EXPECT_EQ(label("LayoutRect").parent().parent().get<Themed>().box, ThemeColor::Raised);
 
   // Each folds on its own, and stays folded for the next entity.
   const auto isFolded = [&](std::string_view title) {
-    const flecs::entity header = label(title).parent();
+    const flecs::entity header = label(title).parent().parent();
     bool hidden = false;
     header.parent().children([&](flecs::entity c) { hidden = hidden || (c != header && c.has<Hidden>()); });
     return hidden;
   };
   frame();
-  const flecs::entity header = label("Computed").parent();
+  const flecs::entity header = label("Computed").parent().parent();
   inInspector(ui, [header] { header.emit<Click>({}); });
   frame();
   EXPECT_TRUE(isFolded("Computed"));
