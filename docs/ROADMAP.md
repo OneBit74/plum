@@ -22,6 +22,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
       - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
+      - `P2` The focus after a row is removed: an option of `bindEach` (and `bindList`) that gives it to the next row, or the one before. Now it is lost with the row, and a program moves it by hand (20 lines in `examples/tasks`, `focusNext`, taught by lesson 21).
       - `P3` List view: rows of different heights; typing to jump to an item.
       - `P3` Tree view: item icons.
       - `P3` Keys pressed in the frame a context menu opens go to the old focus (the popup takes focus a frame later).
