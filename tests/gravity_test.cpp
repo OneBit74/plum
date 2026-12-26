@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "dial.hpp"
 #include "gravity.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -22,7 +23,10 @@ using namespace plum;
 class GravityTest : public testing_support::UiFixture {
  protected:
   GravityTest() : UiFixture({720, 560}) {}
-  void SetUp() override { gravity::registerPhysics(world); }
+  void SetUp() override {
+    gravity::registerDials(world);
+    gravity::registerPhysics(world);
+  }
 
   // A window of 160 x 80.
   flecs::entity body(glm::vec2 position, float rotation = 0) {
@@ -45,6 +49,16 @@ class GravityTest : public testing_support::UiFixture {
         restedAt_ = now_;
       }
     }
+  }
+  // The button whose label has this text.
+  flecs::entity button(const std::string& text) {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const TextVisual& label) {
+      if (label.text == text) {
+        found = e.parent();
+      }
+    });
+    return found;
   }
   static glm::vec2 inRoom(flecs::entity e, glm::vec2 local) {
     return transformPoint(affine2D(e.get<Transform2D>().position, e.get<Transform2D>().rotation), local);
@@ -186,21 +200,12 @@ TEST_F(GravityTest, TheProgramsWindowsComeToRest) {
   // The knobs of sliders are heavy, and they are the engine's own entities.
   int knobs = 0;
   world.each([&](SliderKnob, const gravity::Weight&) { ++knobs; });
-  EXPECT_EQ(knobs, 2);
+  EXPECT_EQ(knobs, 1);
 }
 
 TEST_F(GravityTest, CratesAreDroppedAndRemovedWithTheirButtons) {
   gravity::buildWindows(root);
   run(4);
-  const auto button = [&](const std::string& text) {
-    flecs::entity found;
-    world.each([&](flecs::entity e, const TextVisual& label) {
-      if (label.text == text) {
-        found = e.parent();
-      }
-    });
-    return found;
-  };
   EXPECT_EQ(world.count<gravity::Body>(), 6);
   click(center(button("Drop another")));
   EXPECT_EQ(world.count<gravity::Body>(), 7);
@@ -225,6 +230,79 @@ TEST_F(GravityTest, SlidingAHeavyKnobMovesTheCenterOfMass) {
   slider.set<Slider>({.value = 1, .knobSize = 24});
   run(0.1F);
   EXPECT_GT(window.get<gravity::Body>().center.x, before + 50);
+}
+
+TEST_F(GravityTest, TheDialSetsWhereThingsFall) {
+  gravity::buildWindows(root);
+  run(4);
+  flecs::entity dial;
+  world.each([&](flecs::entity e, const gravity::VectorDial&) { dial = e; });
+  const glm::vec2 middle = center(dial);
+  // Up, straight, past the rim: as strong as it gets. The window with the dial stays under the pointer.
+  run(0.2F, {.position = middle + glm::vec2{0, -20}, .primaryDown = true});
+  for (int i = 0; i < 60; ++i) {
+    run(1.0F / 60, {.position = middle + glm::vec2{0, -100}, .primaryDown = true});
+    ASSERT_LT(glm::distance(center(dial), middle), 6) << i;
+  }
+  const glm::vec2 up = world.get<gravity::Physics>().gravity;
+  EXPECT_NEAR(up.x, 0, 300);
+  EXPECT_NEAR(glm::length(up), 4000, 1);
+  EXPECT_LT(up.y, 0);
+  run(1.0F / 60, {.position = middle + glm::vec2{0, -100}});
+
+  // Everything falls up and stays in the room; so does what is dropped then.
+  run(3);
+  for (int i = 0; i < 3; ++i) {
+    click(center(button("Drop another")));
+    run(2);
+  }
+  run(3);
+  EXPECT_TRUE(resting());
+  float highest = 560;
+  world.each([&](flecs::entity e, const gravity::Body&) {
+    highest = std::min(highest, heights(e).first);
+    EXPECT_GT(heights(e).first, -3);
+    EXPECT_LT(heights(e).second, 540);
+  });
+  EXPECT_LT(highest, 2);
+  EXPECT_EQ(world.count<gravity::Body>(), 9);
+}
+
+TEST_F(GravityTest, TheDialMeansTheScreensDirectionsWhenItsWindowIsTurned) {
+  const flecs::entity window = body({200, 200}, 1.2F);
+  window.remove<gravity::Body>();
+  const flecs::entity dial = gravity::makeVectorDial(window, {.value = {0, 1}, .max = 2}, "Force");
+  run(0.1F);
+  const glm::vec2 middle = center(dial);
+  // The arrow, a child, points down on the screen.
+  const auto arrow = [&] {
+    glm::vec2 along{0};
+    dial.children([&](flecs::entity part) {
+      if (part.has<PathVisual>()) {
+        along = glm::vec2{part.get<WorldTransform2D>().matrix[0]};
+      }
+    });
+    return along;
+  };
+  EXPECT_NEAR(arrow().y, 1, 0.001F);
+
+  run(0.1F, {.position = middle + glm::vec2{21, 0}, .primaryDown = true});  // half way to the right
+  EXPECT_NEAR(dial.get<gravity::VectorDial>().value.x, 1, 0.01F);
+  EXPECT_NEAR(dial.get<gravity::VectorDial>().value.y, 0, 0.01F);
+  EXPECT_NEAR(arrow().x, 1, 0.001F);
+  run(0.1F, {.position = middle + glm::vec2{1, 1}, .primaryDown = true});
+  EXPECT_EQ(dial.get<gravity::VectorDial>().value, glm::vec2(0));
+  run(0.1F, {.position = middle});
+
+  // It has the focus now: the arrow keys go by the screen too.
+  press(Key::Up);
+  EXPECT_NEAR(dial.get<gravity::VectorDial>().value.y, -0.1F, 0.001F);
+  press(Key::Home);
+  EXPECT_EQ(dial.get<gravity::VectorDial>().value, glm::vec2(0));
+
+  // The dial is round: its square's corner is not part of it.
+  click(transformPoint(dial.get<WorldTransform2D>().matrix, {4, 4}));
+  EXPECT_EQ(dial.get<gravity::VectorDial>().value, glm::vec2(0));
 }
 
 }  // namespace

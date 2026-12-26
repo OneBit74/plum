@@ -742,6 +742,8 @@ the engine's `LayoutRect` (the shape) and `Transform2D` (the place); `simulate` 
 `world.progress()` before `UiSystem::update`. `Weight` on anything inside a window, the engine's
 slider knobs included, moves its center of mass. Windows that rest keep exactly the same
 `Transform2D`, so partial redraws leave them alone, and once all rest no frame is drawn.
+`dial.cpp` is a control of the program's own: a round dial whose arrow sets the direction and
+strength of the gravity, by pointer or arrow keys, the same on the screen however it is turned.
 `examples/embedded/` is a 3D program with a window and bgfx of its own that uses the engine for
 its UI (see [Embedding in a game](#embedding-in-a-game)).
 `examples/` holds such small programs; the sandbox shows every feature at once.

@@ -39,6 +39,16 @@ glm::vec2 turned(glm::vec2 r) { return {-r.y, r.x}; }
 // From the entity's coordinates to the room's.
 glm::mat3 placeOf(const Transform2D& transform) { return affine2D(transform.position, transform.rotation); }
 
+std::array<glm::vec2, 4> cornersOf(const Transform2D& transform, glm::vec2 size) {
+  const glm::mat3 place = placeOf(transform);
+  return {transformPoint(place, {0, 0}), transformPoint(place, {size.x, 0}), transformPoint(place, size), transformPoint(place, {0, size.y})};
+}
+
+// Whether a body still falls into the room from above. Not one that only hit the ceiling hard.
+bool isAbove(const std::array<glm::vec2, 4>& corners) {
+  return std::ranges::any_of(corners, [](glm::vec2 corner) { return corner.y < -20; });
+}
+
 // ---- Weigh ---------------------------------------------------------------------------
 
 // Adds `mass` at the point `at`.
@@ -210,17 +220,21 @@ void solve(Grab& grab) {
 void collide(flecs::iter& it) {
   Physics& physics = it.world().get_mut<Physics>();
   const glm::vec2 room = physics.room;
-  // The floor and the sides: bodies too heavy to move, around the room and far above it.
+  // The floor, the sides and the ceiling: bodies too heavy to move. The sides go on far above the
+  // ceiling, which lets in what comes from there.
   constexpr float kInfinite = std::numeric_limits<float>::infinity();
   constexpr float kThick = 1000;
   constexpr float kHigh = -5000;
+  constexpr std::size_t kCeiling = 3;
+  constexpr std::size_t kWalls = 4;
   Body wall{.mass = kInfinite, .inertia = kInfinite};
   const auto box = [&wall](flecs::entity_t id, glm::vec2 min, glm::vec2 max) {
     return Solid{.id = id, .body = &wall, .center = {}, .corners = {min, {max.x, min.y}, max, {min.x, max.y}}};
   };
   std::vector<Solid> solids{box(0, {-kThick, room.y}, room + kThick),
                             box(1, {-kThick, kHigh}, {0, room.y}),
-                            box(2, {room.x, kHigh}, {room.x + kThick, room.y})};
+                            box(2, {room.x, kHigh}, {room.x + kThick, room.y}),
+                            box(kCeiling, {-kThick, -kThick}, {room.x + kThick, 0})};
   struct Held {
     std::size_t solid;
     glm::vec2 at;
@@ -233,7 +247,6 @@ void collide(flecs::iter& it) {
     const auto rects = it.field<const LayoutRect>(2);
     for (const auto i : it) {
       const glm::mat3 place = placeOf(transforms[i]);
-      const glm::vec2 size = rects[i].size;
       if (it.is_set(3)) {
         const Grabbed& grabbed = it.field<const Grabbed>(3)[i];
         held.push_back({solids.size(), transformPoint(place, grabbed.point), glm::clamp(grabbed.target, glm::vec2{0}, room)});
@@ -241,16 +254,16 @@ void collide(flecs::iter& it) {
       solids.push_back({.id = it.entity(i).id(),
                         .body = &bodies[i],
                         .center = transformPoint(place, bodies[i].center),
-                        .corners = {transformPoint(place, {0, 0}), transformPoint(place, {size.x, 0}),
-                                    transformPoint(place, size), transformPoint(place, {0, size.y})}});
+                        .corners = cornersOf(transforms[i], rects[i].size)});
     }
   }
 
   std::vector<Contact> contacts;
-  constexpr std::size_t kWalls = 3;
   for (std::size_t b = kWalls; b < solids.size(); ++b) {
     for (std::size_t a = 0; a < b; ++a) {
-      findContacts(solids[a], solids[b], contacts);
+      if (a != kCeiling || !isAbove(solids[b].corners)) {
+        findContacts(solids[a], solids[b], contacts);
+      }
     }
   }
   std::vector<Grab> grabs;
@@ -281,9 +294,11 @@ void collide(flecs::iter& it) {
 
 // ---- Fall and move -------------------------------------------------------------------
 
-void fall(flecs::iter& it, std::size_t, Body& body, const Grabbed* grabbed) {
+void fall(flecs::iter& it, std::size_t, Body& body, const Transform2D& transform, const LayoutRect& rect, const Grabbed* grabbed) {
   const float time = it.delta_time();
-  body.velocity.y += it.world().get<Physics>().gravity * time;
+  // What is above the room falls into it, wherever the gravity points.
+  const bool above = isAbove(cornersOf(transform, rect.size));
+  body.velocity += (above ? Physics{}.gravity : it.world().get<Physics>().gravity) * time;
   const float air = grabbed != nullptr ? 3.0F : 0.5F;  // so that one that is held does not swing for long
   body.velocity *= 1 - air * time;
   body.spin *= 1 - air * time;
@@ -311,7 +326,7 @@ void registerPhysics(flecs::world& world) {
   // They run in this order in world.progress(). The engine has no systems there: all are ours.
   world.system<Body, const LayoutRect>("Weigh windows").each(weighWindow);
   world.system<const Weight, const WorldTransform2D>("Weigh parts").each(weighPart);
-  world.system<Body, const Grabbed*>("Fall").with<LayoutRect>().each(fall);
+  world.system<Body, const Transform2D, const LayoutRect, const Grabbed*>("Fall").each(fall);
   world.system<Body, const Transform2D, const LayoutRect, const Grabbed*>("Collide").run(collide);
   world.system<Body, Transform2D, const LayoutRect>("Move").each(move);
   world.system<const Body, Transform2D>("Mark centers")

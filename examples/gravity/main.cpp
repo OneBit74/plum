@@ -21,6 +21,7 @@
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
 
+#include "dial.hpp"
 #include "gravity.hpp"
 
 using namespace plum;
@@ -48,6 +49,7 @@ int main() try {
   flecs::world world;  // after the injector, so it is destroyed first
   UiSystem ui(world, injector.get<IClipboard*>());
   registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");
+  gravity::registerDials(world);
   gravity::registerPhysics(world);
 
   const flecs::entity root = world.entity("scene").set<Transform2D>({});

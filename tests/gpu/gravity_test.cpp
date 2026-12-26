@@ -4,6 +4,7 @@
 #include <map>
 
 #include "gpu_app.hpp"
+#include "dial.hpp"
 #include "gravity.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
@@ -29,6 +30,7 @@ class GravityGpuTest : public testing_support::GpuAppTest {
 
 TEST_F(GravityGpuTest, WindowsThatRestAreNotDrawn) {
   flecs::world world = root.world();
+  gravity::registerDials(world);
   gravity::registerPhysics(world);
   spawn(root, LayoutContainer{}, surface(ThemeColor::Field));
   gravity::buildWindows(root);
@@ -54,6 +56,7 @@ TEST_F(GravityGpuTest, WindowsThatRestAreNotDrawn) {
 
 TEST_F(GravityGpuTest, ADraggedWindowIsDrawnWithoutTheOthers) {
   flecs::world world = root.world();
+  gravity::registerDials(world);
   gravity::registerPhysics(world);
   spawn(root, LayoutContainer{}, surface(ThemeColor::Field));
   gravity::buildWindows(root);
