@@ -3,8 +3,8 @@
 
 #include <algorithm>
 #include <atomic>
-#include <iterator>
 #include <optional>
+#include <ranges>
 #include <unordered_set>
 #include <utility>
 
@@ -102,8 +102,13 @@ void moveFocusToNextRow(flecs::entity container, std::span<const flecs::entity> 
     return row.is_alive() && !gone.contains(row.id()) && requestFocusInRow(row, focus->place).is_valid();
   };
   const auto at = std::ranges::find(before, focus->row);
-  if (std::find_if(at, before.end(), takesFocus) == before.end()) {
-    (void)std::find_if(std::make_reverse_iterator(at), before.rend(), takesFocus);
+  if (std::any_of(at, before.end(), takesFocus)) {
+    return;
+  }
+  for (const flecs::entity row : std::ranges::subrange(before.begin(), at) | std::views::reverse) {
+    if (takesFocus(row)) {
+      return;
+    }
   }
 }
 

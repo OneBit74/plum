@@ -1055,7 +1055,7 @@ TEST(NativeWindowWithoutSystemTest, IsResizedByItsGripAndTheComponentFollows) {
     const flecs::entity tool =
         plum::makeNativeWindow(world, {.title = "Tool", .size = {220, 120}, .position = glm::vec2{200, 50}});
     plum::spawn(tool, plum::LayoutItem{plum::SizeRule::fixed(100), plum::SizeRule::fixed(40)});
-    const auto frame = [&](plum::UiInput input = {}) { ui.update(root, input, renderer); };
+    const auto frame = [&](const plum::UiInput& input = {}) { ui.update(root, input, renderer); };
     frame();
     frame();
     ASSERT_TRUE(tool.get<plum::InCanvasWindow>().grip.is_valid());
