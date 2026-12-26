@@ -19,19 +19,11 @@
 namespace tutorial {
 
 namespace app {
-namespace {
-
-// As in the app since lesson 16.
-struct Row : plum::Bundle {
-  plum::LayoutContainer layout{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center};
-};
-
-}  // namespace
 
 // clang-format off
 // guide:begin make-templates
 void makeTemplates(const flecs::world& world) {
-  const flecs::entity row = plum::makeTemplate(world, "TaskRow", Row{});
+  const flecs::entity row = plum::makeTemplate(world, "TaskRow", plum::rowLayout());
   plum::spawn(row, plum::Checkbox{}, plum::Part{"box"});
   const flecs::entity remove =
       plum::makeButton(row, "Remove", {.textSize = 13, .padding = {8, 3, 8, 3}});

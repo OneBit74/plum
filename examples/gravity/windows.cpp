@@ -62,7 +62,7 @@ void buildBalance(flecs::entity root) {
 
 void buildGravity(flecs::entity root) {
   const flecs::entity window = makeFallingWindow(root, "Gravity", {223, -190}, 230);
-  const flecs::entity row = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 14, .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(window, rowLayout(14));
   const flecs::entity dial = makeVectorDial(row, {.value = {0, 1}, .max = 2}, "Gravity");
   const flecs::entity label = makeLabel(row, "1.0 g");
   dial.observe<VectorChanged>([label](VectorChanged& changed) {
@@ -85,7 +85,7 @@ void buildGravity(flecs::entity root) {
 
 void buildLopsided(flecs::entity root) {
   const flecs::entity window = makeFallingWindow(root, "Lopsided", {505, -250}, 200, 0.3F);
-  const flecs::entity row = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10, .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(window, rowLayout(10));
   const flecs::entity lead = spawn(row,
                                    LayoutContainer{.padding = glm::vec4{14, 18, 14, 18}},
                                    surface(ThemeColor::Accent, ThemeRadius::Control),

@@ -67,9 +67,7 @@ const plum::State<std::vector<Task>> tasks{
     {{1, "Water the plants"}, {2, "Pay the rent", true}, {3, "Call Ada"}}};
 
 const auto makeRow = [tasks](flecs::entity parent, const plum::State<Task>& task) {
-  const flecs::entity row = plum::spawn(
-      parent, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                    .align = plum::LayoutAlign::Center});
+  const flecs::entity row = plum::spawn(parent, plum::rowLayout());
   const flecs::entity box = plum::spawn(row, plum::Checkbox{});
   plum::bindWith<plum::Checkbox>(box, [task](plum::Checkbox& shown) {
     shown.label = task.get().title;

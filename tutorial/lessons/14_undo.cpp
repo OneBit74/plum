@@ -43,12 +43,9 @@ void setDone(const Tasks& tasks, std::uint64_t id, bool done) {
 }
 // guide:end
 
-const plum::LayoutContainer rowLayout{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                      .align = plum::LayoutAlign::Center};
-
 flecs::entity makeRow(flecs::entity list, const Tasks& tasks, const plum::State<Task>& task,
                       plum::UndoStack& history) {
-  const flecs::entity row = plum::spawn(list, rowLayout);
+  const flecs::entity row = plum::spawn(list, plum::rowLayout());
   const flecs::entity box = plum::spawn(row, plum::Checkbox{});
   plum::bindWith<plum::Checkbox>(box, [task](plum::Checkbox& shown) {
     shown.label = task.get().title;
@@ -75,7 +72,7 @@ flecs::entity makeRow(flecs::entity list, const Tasks& tasks, const plum::State<
 // Beside the one in todo.hpp.
 void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& history);
 void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& history) {
-  const flecs::entity top = plum::spawn(parent, rowLayout);
+  const flecs::entity top = plum::spawn(parent, plum::rowLayout());
   const flecs::entity field =
       plum::spawn(top, plum::TextField{.placeholder = "What needs to be done?"},
                   plum::LayoutItem{.width = plum::SizeRule::grow()});
@@ -107,7 +104,7 @@ void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& histor
   // guide:end
 
   // guide:begin undo-bottom
-  const flecs::entity bottom = plum::spawn(parent, rowLayout);
+  const flecs::entity bottom = plum::spawn(parent, plum::rowLayout());
   const flecs::entity left = plum::makeLabel(bottom, "", 0, plum::ThemeColor::TextDim);
   left.set<plum::LayoutItem>({.width = plum::SizeRule::grow()});
   plum::bindText(left, [tasks] { return summary(tasks.get()); });

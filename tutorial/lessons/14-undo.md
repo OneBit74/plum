@@ -159,7 +159,7 @@ function:
 
 <!-- code: undo-bottom -->
 ```cpp
-const flecs::entity bottom = plum::spawn(parent, rowLayout);
+const flecs::entity bottom = plum::spawn(parent, plum::rowLayout());
 const flecs::entity left = plum::makeLabel(bottom, "", 0, plum::ThemeColor::TextDim);
 left.set<plum::LayoutItem>({.width = plum::SizeRule::grow()});
 plum::bindText(left, [tasks] { return summary(tasks.get()); });

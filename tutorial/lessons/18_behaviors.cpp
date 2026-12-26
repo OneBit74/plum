@@ -20,18 +20,11 @@
 namespace tutorial {
 
 namespace app {
-namespace {
-
-struct Row : plum::Bundle {
-  plum::LayoutContainer layout{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center};
-};
-
-}  // namespace
 
 void makeAddBar(const flecs::world& world) {
   // clang-format off
   // guide:begin make-add-bar
-  const flecs::entity bar = plum::makeTemplate(world, "AddBar", Row{},
+  const flecs::entity bar = plum::makeTemplate(world, "AddBar", plum::rowLayout(),
                                                plum::Behaviors{.names = {"add-bar"}});
   plum::spawn(bar, plum::TextField{.placeholder = "What needs to be done?"},
               plum::LayoutItem{.width = plum::SizeRule::grow()}, plum::Part{"field"});
@@ -45,8 +38,6 @@ void makeAddBar(const flecs::world& world) {
 }  // namespace app
 
 namespace {
-
-const plum::LayoutContainer kRow{.direction = plum::LayoutDirection::Row, .gap = 10, .align = plum::LayoutAlign::Center};
 
 // clang-format off
 // guide:begin stepper-behavior
@@ -73,8 +64,7 @@ void steppers(flecs::entity page) {
 
   const flecs::entity stepper = plum::makeTemplate(
       page.world(), "Stepper",
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 10,
-                            .align = plum::LayoutAlign::Center},
+      plum::rowLayout(10),
       plum::Behaviors{.names = {"stepper"}});
   plum::makeButton(stepper, "-").set<plum::Part>({"less"});
   plum::makeLabel(stepper, "0").set<plum::Part>({"value"});
@@ -108,7 +98,7 @@ void addCounter(flecs::entity /*counter*/, const ResetParts& parts) {
 void optionalPart(flecs::entity page) {
   forgetTemplates(page.world(), {"CounterWithReset", "PlainCounter"});
   plum::behavior<ResetParts>(page.world(), "lesson-counter", addCounter);
-  const flecs::entity counter = plum::makeTemplate(page.world(), "PlainCounter", kRow, plum::Behaviors{.names = {"lesson-counter"}});
+  const flecs::entity counter = plum::makeTemplate(page.world(), "PlainCounter", plum::rowLayout(10), plum::Behaviors{.names = {"lesson-counter"}});
   plum::makeLabel(counter, "0").set<plum::Part>({"value"});
   plum::makeButton(counter, "+").set<plum::Part>({"more"});
   const flecs::entity withReset = plum::makeVariant(page.world(), "CounterWithReset", counter);

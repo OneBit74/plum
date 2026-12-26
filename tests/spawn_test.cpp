@@ -85,6 +85,10 @@ TEST(SpawnTest, StandardBundles) {
   const flecs::entity placed = spawn(world.entity(), floatingAt({5, 6}));
   EXPECT_TRUE(placed.has<Floating>());
   EXPECT_EQ(placed.get<Transform2D>().position, glm::vec2(5, 6));
+  const LayoutContainer row = spawn(world.entity(), rowLayout(12)).get<LayoutContainer>();
+  EXPECT_EQ(row.direction, LayoutDirection::Row);
+  EXPECT_EQ(row.align, LayoutAlign::Center);
+  EXPECT_EQ(row.gap, 12.0F);
 }
 
 }  // namespace

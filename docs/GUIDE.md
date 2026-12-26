@@ -1176,7 +1176,8 @@ entity and returns it. A **bundle** is a struct derived from `plum::Bundle` whos
 members (components or bundles, declared in the struct itself) are put one by one;
 `surface(color, radius)` (a `BoxVisual` with `Themed` box color and radius) and
 `floatingAt(position)` (`Floating` with a `Transform2D`) are bundles that come with the
-engine. See the recipe [Composing entities](#composing-entities-spawn-and-bundles).
+engine. `rowLayout(gap = 8)` returns the `LayoutContainer` of things beside each other on one line: a
+row, centered across it. See the recipe [Composing entities](#composing-entities-spawn-and-bundles).
 
 ```cpp
 spawn(panel, LayoutItem{SizeRule::grow(), SizeRule::fixed(64)},
@@ -3752,9 +3753,7 @@ Functions that create configured entities and return them, to set more on:
 <!-- guide-example: buttons -->
 ```cpp
 const flecs::entity window = plum::makeWindow(root, {.title = "Buttons"});
-const flecs::entity row = plum::spawn(
-    window,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+const flecs::entity row = plum::spawn(window, plum::rowLayout());
 plum::makeButton(row, "Cancel");
 plum::makeButton(row, "Save", {.role = plum::ThemeColor::Accent});
 plum::makeButton(row, "Delete", {.role = plum::ThemeColor::Danger});
@@ -4351,9 +4350,7 @@ const flecs::entity image = plum::spawn(
     plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 8, .align = plum::LayoutAlign::Stretch});
 plum::makeLabel(tabs, "Video settings");  // page 2
 plum::makeLabel(tabs, "Audio settings");  // page 3
-const flecs::entity quality = plum::spawn(
-    image,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 10, .align = plum::LayoutAlign::Center});
+const flecs::entity quality = plum::spawn(image, plum::rowLayout(10));
 plum::makeLabel(quality, "Quality").set<plum::LayoutItem>({plum::SizeRule::grow()});
 plum::spawn(quality, plum::NumberField{.value = 85, .min = 1, .max = 100});
 plum::makeLabel(image, "Exporting 3 of 8", 0.0F, plum::ThemeColor::TextDim);
@@ -5516,9 +5513,7 @@ is full.
 ```cpp
 const flecs::entity window =
     plum::makeWindow(root, {.width = plum::SizeRule::fixed(224), .gap = 8, .title = "Download"});
-const flecs::entity row = plum::spawn(
-    window,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+const flecs::entity row = plum::spawn(window, plum::rowLayout());
 const flecs::entity more = plum::makeButton(row, "More");
 // A busy square turning at a constant rate. Animated entities are Floating: layout does
 // not place them, so what the animation writes stays.
@@ -5753,11 +5748,8 @@ field.observe<plum::TextSubmitted>([field, errands, nextId] {
 const flecs::entity list = plum::spawn(
     window,
     plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
-plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                 [errands](flecs::entity rows, const plum::State<Errand>& errand) {
-  const flecs::entity row = plum::spawn(
-      rows,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});
+plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
+  const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
   const flecs::entity check = plum::spawn(row,
                                           plum::Checkbox{},
                                           plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fit()});
@@ -5776,8 +5768,7 @@ plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
       std::erase_if(v, [id](const Errand& e) { return e.id == id; });
     });
   });
-  return row;
-});
+  return row; });
 
 const flecs::entity left = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
 plum::bindText(left, [errands] {

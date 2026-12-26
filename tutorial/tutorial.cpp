@@ -42,8 +42,6 @@ constexpr float kTextWidth = 760.0F;  // longer lines are hard to read
 
 std::string scrollKey(std::string_view lesson) { return "tutorial/read/" + std::string{lesson}; }
 
-LayoutContainer row(float gap) { return {.direction = LayoutDirection::Row, .gap = gap, .align = LayoutAlign::Center}; }
-
 // ---- Text ------------------------------------------------------------------------------
 
 std::vector<TextSpan> spansOf(const InlineText& text) {
@@ -174,7 +172,7 @@ flecs::entity addFold(flecs::entity parent, const std::string& name) {
   const State<bool> open{false};
   const flecs::entity fold = spawn(parent, LayoutContainer{.gap = 14, .align = LayoutAlign::Stretch});
   const flecs::entity button = makeButton(fold, "", {.role = ThemeColor::Surface, .padding = {12, 8, 12, 8}});
-  LayoutContainer inside = row(10);
+  LayoutContainer inside = rowLayout(10);
   inside.padding = {12, 8, 12, 8};
   button.set(inside);
   const flecs::entity mark = makeLabel(button, "", kTextSize, ThemeColor::TextDim).set<LayoutItem>({.width = SizeRule::fixed(12), .shrink = 0});
@@ -272,7 +270,7 @@ void Tutorial::buildList(flecs::entity parent) const {
   const flecs::entity list = spawn(parent, LayoutContainer{.padding = {12, 20, 12, 16}, .gap = 4, .align = LayoutAlign::Stretch},
                                    surface(ThemeColor::Surface));
   bindShown(list, [narrow = narrow_] { return !narrow.get(); });
-  LayoutContainer heading = row(10);
+  LayoutContainer heading = rowLayout(10);
   heading.padding = {8, 0, 0, 14};
   const flecs::entity name = spawn(list, heading);
   addLogo(name, 38);
@@ -294,7 +292,7 @@ void Tutorial::buildList(flecs::entity parent) const {
     bindWith<Themed>(button, [current = current_, i](Themed& themed) { themed.box = current.get() == i ? ThemeColor::Raised : ThemeColor::Surface; });
     button.observe<Click>([this, i](Click&) { go(i); });
   }
-  LayoutContainer below = row(8);
+  LayoutContainer below = rowLayout();
   below.padding = {0, 12, 0, 0};
   const flecs::entity bottom = spawn(list, below, LayoutItem{.shrink = 0});
   bind(spawn(bottom, ToggleSwitch{.label = "Light theme"}), &ToggleSwitch::on, light_);
@@ -302,7 +300,7 @@ void Tutorial::buildList(flecs::entity parent) const {
 
 // On top of a narrow window: the same as a menu.
 void Tutorial::buildMenu(flecs::entity parent) const {
-  LayoutContainer bar = row(12);
+  LayoutContainer bar = rowLayout(12);
   bar.padding = {12, 8, 12, 8};
   const flecs::entity menu = spawn(parent, bar, surface(ThemeColor::Surface));
   bindShown(menu, [narrow = narrow_] { return narrow.get(); });

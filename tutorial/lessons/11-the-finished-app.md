@@ -122,13 +122,10 @@ The second part makes the row for one task, as in lesson 9:
 ```cpp
 namespace {
 
-const plum::LayoutContainer rowLayout{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                      .align = plum::LayoutAlign::Center};
-
 // A task: a checkbox with its title, and a button that removes it.
 flecs::entity makeRow(flecs::entity list, const Tasks& tasks,
                       const plum::State<Task>& task) {
-  const flecs::entity row = plum::spawn(list, rowLayout);
+  const flecs::entity row = plum::spawn(list, plum::rowLayout());
   const flecs::entity box = plum::spawn(row, plum::Checkbox{});
   plum::bindWith<plum::Checkbox>(box, [task](plum::Checkbox& shown) {
     shown.label = task.get().title;
@@ -164,7 +161,7 @@ The last part puts everything into the frame from lesson 5:
 ```cpp
 void buildTodo(flecs::entity parent, const Tasks& tasks) {
   // A field and a button. Enter in the one does what a click on the other does.
-  const flecs::entity top = plum::spawn(parent, rowLayout);
+  const flecs::entity top = plum::spawn(parent, plum::rowLayout());
   const flecs::entity field =
       plum::spawn(top, plum::TextField{.placeholder = "What needs to be done?"},
                   plum::LayoutItem{.width = plum::SizeRule::grow()});
@@ -193,7 +190,7 @@ void buildTodo(flecs::entity parent, const Tasks& tasks) {
                    return makeRow(rows, tasks, task);
                  });
 
-  const flecs::entity bottom = plum::spawn(parent, rowLayout);
+  const flecs::entity bottom = plum::spawn(parent, plum::rowLayout());
   const flecs::entity left = plum::makeLabel(bottom, "", 0, plum::ThemeColor::TextDim);
   plum::bindText(left, [tasks] { return summary(tasks.get()); });
   const flecs::entity clear = plum::makeButton(bottom, "Remove done");

@@ -69,7 +69,14 @@ flecs::entity spawn(flecs::entity parent, Components&&... components) {
   return compose(parent.world().entity().child_of(parent), std::forward<Components>(components)...);
 }
 
-// ---- Bundles for common combinations -----------------------------------------------------
+// ---- Common combinations -----------------------------------------------------------------
+
+/// The container of things beside each other on one line: a row, `gap` pixels apart, centered across it.
+///
+///     const flecs::entity buttons = spawn(window, rowLayout());
+[[nodiscard]] inline LayoutContainer rowLayout(float gap = 8.0F) {
+  return {.direction = LayoutDirection::Row, .gap = gap, .align = LayoutAlign::Center};
+}
 
 /// A box in a theme color: a BoxVisual whose color (and corner radius) Themed sets.
 struct Surface : Bundle {

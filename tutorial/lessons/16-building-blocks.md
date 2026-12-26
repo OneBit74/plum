@@ -2,9 +2,9 @@
 
 **After this lesson** you can give a name to things you build more than once, and `todo.cpp` is shorter.
 
-Look for `rowLayout` in `todo.cpp`. Three places use it, and that is good: when the gap between things
-changes, it changes everywhere. But it is only one component. Most things are made of several, always
-the same ones together. The box around the tasks alone needs four.
+Look for `plum::rowLayout()` in `todo.cpp`. Three places use it, and none of them has to say again what a
+row is. But it gives you only one component. Most things are made of several, always the same ones
+together. The box around the tasks alone needs four, and PLUM has no function for that: it is yours.
 
 ## A bundle
 
@@ -82,20 +82,7 @@ So the rule is short: **one entity, a bundle; several, a function.**
 
 ## In the app
 
-Two bundles go into the `namespace` without a name in `todo.cpp`. The first takes the place of
-`rowLayout`, which you can delete:
-
-<!-- code: bundle-row -->
-```cpp
-// Things beside each other, on one line.
-struct Row : plum::Bundle {
-  plum::LayoutContainer layout{.direction = plum::LayoutDirection::Row, .gap = 8,
-                               .align = plum::LayoutAlign::Center};
-};
-```
-<!-- /code -->
-
-Write `Row{}` wherever `rowLayout` was. The second is the box around the tasks:
+The box around the tasks becomes a bundle. It goes into the `namespace` without a name in `todo.cpp`:
 
 <!-- code: bundle-list -->
 ```cpp

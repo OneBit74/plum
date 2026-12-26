@@ -50,9 +50,7 @@ namespace {
 flecs::entity buttons(flecs::entity root) {
   // guide:begin buttons
   const flecs::entity window = plum::makeWindow(root, {.title = "Buttons"});
-  const flecs::entity row = plum::spawn(
-      window,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+  const flecs::entity row = plum::spawn(window, plum::rowLayout());
   plum::makeButton(row, "Cancel");
   plum::makeButton(row, "Save", {.role = plum::ThemeColor::Accent});
   plum::makeButton(row, "Delete", {.role = plum::ThemeColor::Danger});
@@ -143,9 +141,7 @@ flecs::entity tabsNumbersProgress(flecs::entity root) {
       plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 8, .align = plum::LayoutAlign::Stretch});
   plum::makeLabel(tabs, "Video settings");  // page 2
   plum::makeLabel(tabs, "Audio settings");  // page 3
-  const flecs::entity quality = plum::spawn(
-      image,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 10, .align = plum::LayoutAlign::Center});
+  const flecs::entity quality = plum::spawn(image, plum::rowLayout(10));
   plum::makeLabel(quality, "Quality").set<plum::LayoutItem>({plum::SizeRule::grow()});
   plum::spawn(quality, plum::NumberField{.value = 85, .min = 1, .max = 100});
   plum::makeLabel(image, "Exporting 3 of 8", 0.0F, plum::ThemeColor::TextDim);
@@ -697,9 +693,7 @@ flecs::entity recipeAnimation(flecs::entity root) {
   // guide:begin recipe-animation
   const flecs::entity window =
       plum::makeWindow(root, {.width = plum::SizeRule::fixed(224), .gap = 8, .title = "Download"});
-  const flecs::entity row = plum::spawn(
-      window,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+  const flecs::entity row = plum::spawn(window, plum::rowLayout());
   const flecs::entity more = plum::makeButton(row, "More");
   // A busy square turning at a constant rate. Animated entities are Floating: layout does
   // not place them, so what the animation writes stays.
@@ -872,11 +866,8 @@ flecs::entity recipeList(flecs::entity root) {
   const flecs::entity list = plum::spawn(
       window,
       plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
-  plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                   [errands](flecs::entity rows, const plum::State<Errand>& errand) {
-    const flecs::entity row = plum::spawn(
-        rows,
-        plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});
+  plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
+    const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
     const flecs::entity check = plum::spawn(row,
                                             plum::Checkbox{},
                                             plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fit()});
@@ -895,8 +886,7 @@ flecs::entity recipeList(flecs::entity root) {
         std::erase_if(v, [id](const Errand& e) { return e.id == id; });
       });
     });
-    return row;
-  });
+    return row; });
 
   const flecs::entity left = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
   plum::bindText(left, [errands] {

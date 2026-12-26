@@ -50,14 +50,6 @@ std::string summary(const std::vector<Task>& tasks) {
 
 namespace {
 
-// guide:begin bundle-row
-// Things beside each other, on one line.
-struct Row : plum::Bundle {
-  plum::LayoutContainer layout{.direction = plum::LayoutDirection::Row, .gap = 8,
-                               .align = plum::LayoutAlign::Center};
-};
-// guide:end
-
 // guide:begin bundle-list
 // The box around the tasks. It takes the room that is left, and scrolls.
 struct TaskList : plum::Bundle {
@@ -211,7 +203,7 @@ void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& histor
                    return makeRow(rows, tasks, task, history);
                  });
 
-  const flecs::entity bottom = plum::spawn(parent, Row{});
+  const flecs::entity bottom = plum::spawn(parent, plum::rowLayout());
   const flecs::entity left = plum::makeLabel(bottom, "", 0, plum::ThemeColor::TextDim);
   left.set<plum::LayoutItem>({.width = plum::SizeRule::grow()});
   // guide:begin summary-live

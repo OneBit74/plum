@@ -46,7 +46,7 @@ void liveTemplate(flecs::entity page) {
   const plum::State<std::string> problem{""};
   const flecs::entity message = plum::makeLabel(page, "", 13, plum::ThemeColor::Danger);
   plum::bindText(message, [problem] { return problem.get(); });
-  const flecs::entity shown = plum::spawn(page, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 12, .align = plum::LayoutAlign::Center});
+  const flecs::entity shown = plum::spawn(page, plum::rowLayout(12));
   const auto badge = plum::readTemplate(page.world(), kBadge);
   if (!badge) {
     problem.set(badge.error().message);

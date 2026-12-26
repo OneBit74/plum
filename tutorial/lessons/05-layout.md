@@ -89,7 +89,8 @@ A column decides where its children go from top to bottom. `align` decides the o
 - `Stretch`: as wide as the column.
 
 In a row it is the same, turned: `Center` puts a text and a taller button on one line. You will want
-that in almost every row.
+that in almost every row, so PLUM has a function for it: `plum::rowLayout()` returns a `LayoutContainer` for
+a row with `Center` and a gap of 8. Another gap goes into the parentheses, as in `plum::rowLayout(12)`.
 
 ## The frame of the to-do app
 
@@ -98,10 +99,7 @@ in both directions, so it gets all the height that the two rows leave. Drag the 
 
 <!-- guide-example: app-frame -->
 ```cpp
-const plum::LayoutContainer rowLayout{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                      .align = plum::LayoutAlign::Center};
-
-const flecs::entity top = plum::spawn(page, rowLayout);
+const flecs::entity top = plum::spawn(page, plum::rowLayout());
 plum::spawn(top, plum::LayoutItem{.width = plum::SizeRule::grow(),
                                   .height = plum::SizeRule::fixed(30)},
             plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
@@ -111,7 +109,7 @@ plum::spawn(page, plum::LayoutItem{.width = plum::SizeRule::grow(),
                                    .height = plum::SizeRule::grow()},
             plum::surface(plum::ThemeColor::Surface, plum::ThemeRadius::Control));
 
-const flecs::entity bottom = plum::spawn(page, rowLayout);
+const flecs::entity bottom = plum::spawn(page, plum::rowLayout());
 plum::makeLabel(bottom, "3 tasks left", 0, plum::ThemeColor::TextDim);
 plum::makeButton(bottom, "Remove done").set<plum::LayoutItem>({.pushToEnd = true});
 ```
