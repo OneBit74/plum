@@ -52,7 +52,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   // Header: icon, title, close button (pushed to the end). Dragging the header moves the panel.
   const flecs::entity header =
       spawn(panel,
-            LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center},
+            rowLayout(),
             Draggable{.target = panel},
             Anchor{"panelHeader"});
   header.observe<DragStart>([](DragStart& start) { report("panel from %.1f %.1f", start.position.x, start.position.y); });
@@ -108,8 +108,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
       .ensure<TextVisual>().wrap = true;
 
   // The engine's slider widget: a track with a knob; drag the knob or click the track.
-  const flecs::entity volume =
-      spawn(panel, LayoutContainer{.direction = LayoutDirection::Row, .gap = 12, .align = LayoutAlign::Center});
+  const flecs::entity volume = spawn(panel, rowLayout(12));
   makeLabel(volume, "Volume", 16.0F, light);
   const flecs::entity slider =
       spawn(volume,

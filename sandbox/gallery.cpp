@@ -62,7 +62,6 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "plum/render/affine2d.hpp"
 
 namespace sandbox {
 
@@ -167,7 +166,7 @@ void dragAndDropPage(flecs::entity tabs) {
   const flecs::entity todo = list("To do");
   list("Done");
   for (const char* task : {"Write docs", "Fix bug", "Review"}) {
-    makeButton(todo, task, {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
+    makeButton(todo, task, {.textSize = 13.0F, .padding = {8, 3, 8, 3}, .justify = LayoutJustify::Start})
         .set<Draggable>({.dropKind = "task", .returnUnlessDropped = true});
   }
   const flecs::entity trash = spawn(
@@ -186,9 +185,7 @@ void dragAndDropPage(flecs::entity tabs) {
 // Visuals beyond plain boxes, all from the theme or fixed colors.
 void shapesPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  const flecs::entity row = spawn(p,
-                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
-                                                  .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(p, rowLayout());
   const auto shape = [&](float width, float height, auto&&... components) {
     return spawn(row, LayoutItem{SizeRule::fixed(width), SizeRule::fixed(height)}, components...);
   };
@@ -233,8 +230,7 @@ void shapesPage(flecs::entity tabs) {
         floatingAt({104.0F, 22.0F}),
         TextVisual{.text = "ClipsChildren", .size = 13.0F},
         Themed{.text = ThemeColor::TextDim});
-  const flecs::entity pictures = spawn(p,
-                                       LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity pictures = spawn(p, rowLayout());
   // An image with a second file of twice the pixels (density@2x.png); the tile says which one
   // it is: "2x" on a screen with two pixels per logical one, "1x" on another.
   spawn(pictures, ImageVisual{.path = "images/density.png"}, Anchor{"DensityImage"});
@@ -341,7 +337,7 @@ void layoutPage(flecs::entity tabs) {
   // The mouse pointer's shape over each (PointerCursor). The turned one has the resize shape
   // of the grip above, along the way it is turned.
   hint(p, "Hover: the pointer's shape. The last one is turned, and so is its shape.");
-  const flecs::entity shapes = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+  const flecs::entity shapes = spawn(p, rowLayout(6),
                                      Anchor{"PointerShapes"});
   for (const auto& [name, shape, turn] :
        {std::tuple{"hand", PointerShape::Hand, 0.0F}, std::tuple{"cross", PointerShape::Crosshair, 0.0F},
@@ -507,9 +503,7 @@ void animationPage(flecs::entity tabs) {
   };
   const AnimatedField position = field(&Transform2D::position);
 
-  const flecs::entity moveRow = spawn(
-      p,
-      LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity moveRow = spawn(p, rowLayout());
   const flecs::entity move = makeButton(moveRow, "Move", {.textSize = 13.0F, .padding = {10, 3, 10, 3}})
                                  .set<Anchor>({"AnimationMove"});
   hint(moveRow, "Transition above, Spring below").ensure<LayoutItem>().width = SizeRule::grow();
@@ -530,9 +524,7 @@ void animationPage(flecs::entity tabs) {
     report("animation move %s", right ? "right" : "left");
   });
 
-  const flecs::entity tweenRow = spawn(
-      p,
-      LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity tweenRow = spawn(p, rowLayout());
   const flecs::entity run = makeButton(tweenRow, "Tween", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
   const flecs::entity easing = spawn(
       tweenRow,
@@ -608,9 +600,7 @@ void accessibilityPage(flecs::entity tabs) {
   accessStatus = makeLabel(p, "", kTextSize, ThemeColor::TextDim);
   accessFocus = makeLabel(p, "", kTextSize);
   accessFocus.ensure<TextVisual>().wrap = true;
-  const flecs::entity row = spawn(p,
-                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
-                                                  .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(p, rowLayout());
   // A picture the engine cannot describe by itself, and a decoration screen readers skip.
   spawn(row,
         BoxVisual{.size = {32, 32}},
@@ -619,8 +609,7 @@ void accessibilityPage(flecs::entity tabs) {
   spawn(row, BoxVisual{.size = {32, 2}}, Themed{.box = ThemeColor::Border}, Accessible{.hidden = true});
   makeLabel(row, "an image (described) and a line (hidden)", 13.0F, ThemeColor::TextDim);
   // A live region: spoken when its text changes, wherever the focus is.
-  const flecs::entity announce = spawn(p,
-                                       LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity announce = spawn(p, rowLayout());
   const State<int> saved{0};
   makeButton(announce, "Save", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
       .set<Anchor>({"AccessSave"})
@@ -658,9 +647,7 @@ void todoList(flecs::entity p) {
   const State<std::vector<TodoItem>> items{std::vector<TodoItem>{{1, "Milk"}, {2, "Bread"}, {3, "Apples"}}};
   const State<int> nextId{4};
 
-  const flecs::entity bar = spawn(p,
-                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 6,
-                                                  .align = LayoutAlign::Center});
+  const flecs::entity bar = spawn(p, rowLayout(6));
   const flecs::entity field = spawn(bar,
                                     TextField{.textSize = 13.0F, .placeholder = "New item"},
                                     LayoutItem{SizeRule::grow(), SizeRule::fit()},
@@ -702,9 +689,7 @@ void todoList(flecs::entity p) {
                                    ScrollContainer{},
                                    surface(ThemeColor::Field, ThemeRadius::Control));
   bindEach(list, items, [](const TodoItem& i) { return i.id; }, [items](flecs::entity parent, const State<TodoItem>& item) {
-    const flecs::entity row = spawn(parent,
-                                    LayoutContainer{.direction = LayoutDirection::Row, .gap = 6,
-                                                    .align = LayoutAlign::Center});
+    const flecs::entity row = spawn(parent, rowLayout(6));
     const flecs::entity check = spawn(row, Checkbox{.textSize = 13.0F}, LayoutItem{SizeRule::grow(), SizeRule::fit()});
     bindWith<Checkbox>(check, [item](Checkbox& c) {
       c.checked = item.get().done;
@@ -722,8 +707,7 @@ void todoList(flecs::entity p) {
           // The row is deleted by the binding after the events: safe to do from its own button.
           items.mutate([id](std::vector<TodoItem>& v) { std::erase_if(v, [id](const TodoItem& i) { return i.id == id; }); });
         });
-    return row;
-  });
+    return row; });
   const flecs::entity status = makeLabel(p, "", 13.0F, ThemeColor::TextDim);
   bindText(status, [items] {
     const auto done = std::ranges::count_if(items.get(), &TodoItem::done);
@@ -742,8 +726,7 @@ void longList(flecs::entity p) {
     }
   });
   const State<int> mode{2};
-  const flecs::entity bar = spawn(p,
-                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  const flecs::entity bar = spawn(p, rowLayout(6));
   const flecs::entity modes = spawn(bar,
                                     RadioGroup{.options = {"None", "Single", "Multiple"},
                                                .direction = LayoutDirection::Row,
@@ -869,8 +852,7 @@ void updateAccessView(flecs::entity root, const IAccessibility& access, float co
 // blob is a closed spline, filled and outlined.
 void pathsPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  const flecs::entity controls =
-      spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity controls = spawn(p, rowLayout());
   const flecs::entity look = spawn(
       controls,
       Dropdown{.options = {"Stroke", "Chain", "Rope", "Dots"}, .selected = 0, .textSize = 13.0F},
@@ -1194,8 +1176,7 @@ void addCounters(flecs::entity p) {
     parts.more->observe<Click>([step](Click&) { step(1); });
   });
   hint(p, "Counters: the template names a behavior, code that finds the parts it needs. Break renames one; the variant beside it has an alias for it.");
-  const flecs::entity row = spawn(
-      p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(p, rowLayout(6));
   const flecs::entity counter = findTemplate(world, "GalleryCounter");
   const flecs::entity first = instantiate(row, counter);
   instantiate(row, counter);
@@ -1375,8 +1356,7 @@ namespace {
 void materialsPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Shaders of the sandbox's own. The slider fills the glass; click the picture.");
-  const flecs::entity row = spawn(p,
-                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(p, rowLayout());
   const auto cell = [](float width, float height) { return LayoutItem{SizeRule::fixed(width), SizeRule::fixed(height)}; };
   // A button like any other: the material fills its box, the label is its child.
   const flecs::entity button = spawn(row,
@@ -1402,7 +1382,7 @@ void materialsPage(flecs::entity tabs) {
                                      Anchor{"MaterialRipple"});
   ripple.observe<Click>([](flecs::entity self, Click& click) {
     // Where it was clicked, in its own coordinates.
-    const glm::vec2 local = transformPoint(glm::inverse(self.get<WorldTransform2D>().matrix), click.position);
+    const glm::vec2 local = toLocal(self, click.position).value_or(glm::vec2{0});
     const glm::vec2 from = local / self.get<LayoutRect>().size;
     MaterialVisual& material = self.ensure<MaterialVisual>();
     material.p0.x = from.x;

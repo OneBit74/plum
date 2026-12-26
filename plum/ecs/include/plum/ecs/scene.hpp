@@ -6,6 +6,7 @@
 #include <span>
 
 #include <flecs.h>
+#include <glm/glm.hpp>
 
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
@@ -50,6 +51,11 @@ void shareAssets(const flecs::world& from, const flecs::world& to);
 /// instances follow at the next sync, without templateChanged().
 void placeBefore(flecs::entity child, flecs::entity sibling);
 void placeAfter(flecs::entity child, flecs::entity sibling);
+
+/// `point` (window pixels, as in the pointer's events) in `entity`'s own coordinates, whatever
+/// turned, scaled or moved it: from (0, 0) to its LayoutRect's size for a laid-out one. As of the last
+/// update. nullopt when it is scaled to nothing, or has no WorldTransform2D yet.
+[[nodiscard]] std::optional<glm::vec2> toLocal(flecs::entity entity, glm::vec2 point);
 
 /// The outermost StackingContext around `entity` (itself included), or an invalid entity.
 [[nodiscard]] flecs::entity stackingContextOf(flecs::entity entity);

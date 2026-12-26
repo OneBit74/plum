@@ -4,8 +4,6 @@
 #include "todo.hpp"
 
 #include <algorithm>
-#include <functional>
-#include <memory>
 #include <utility>
 
 #include "plum/plum.hpp"
@@ -50,14 +48,6 @@ std::string summary(const std::vector<Task>& tasks) {
 
 namespace {
 
-// guide:begin bundle-row
-// Things beside each other, on one line.
-struct Row : plum::Bundle {
-  plum::LayoutContainer layout{.direction = plum::LayoutDirection::Row, .gap = 8,
-                               .align = plum::LayoutAlign::Center};
-};
-// guide:end
-
 // guide:begin bundle-list
 // The box around the tasks. It takes the room that is left, and scrolls.
 struct TaskList : plum::Bundle {
@@ -70,18 +60,6 @@ struct TaskList : plum::Bundle {
   plum::ScrollContainer scroll;
 };
 // guide:end
-
-// Calls `change`, and records what it did to the tasks as one step.
-void record(plum::UndoStack& history, std::string label, const Tasks& tasks,
-            const std::function<void()>& change) {
-  std::vector<Task> before = tasks.peek();
-  change();
-  const std::vector<Task>& after = tasks.peek();
-  if (after != before) {
-    history.push(std::move(label), std::make_unique<plum::StateChange<std::vector<Task>>>(
-                                       tasks, std::move(before), after));
-  }
-}
 
 void setDone(const Tasks& tasks, std::uint64_t id, bool done) {
   tasks.mutate([&](std::vector<Task>& all) {
@@ -127,7 +105,7 @@ flecs::entity makeRow(flecs::entity list, const Tasks& tasks, const plum::State<
     shown.checked = task.get().done;
   });
   box.observe<plum::Toggled>([tasks, task, &history](plum::Toggled& toggled) {
-    record(history, "tick", tasks, [&] {
+    plum::recordChange(history, "tick", tasks, [&] {
       setDone(tasks, task.get().id, toggled.on);
     });
   });
@@ -144,7 +122,9 @@ flecs::entity makeRow(flecs::entity list, const Tasks& tasks, const plum::State<
   row.observe<plum::AnimationFinished>(
       [tasks, task, &history](flecs::entity self, plum::AnimationFinished&) {
         if (self.get<plum::Transform2D>().scale.y == 0) {  // not when it came in
-          record(history, "remove", tasks, [&] { removeTask(tasks, task.get().id); });
+          plum::recordChange(history, "remove", tasks, [&] {
+            removeTask(tasks, task.get().id);
+          });
         }
       });
   // guide:end
@@ -188,7 +168,7 @@ void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& histor
   const flecs::entity bar =
       plum::instantiate(parent, plum::findTemplate(parent.world(), "AddBar"));
   bar.observe<TitleEntered>([tasks, &history](TitleEntered& entered) {
-    record(history, "add", tasks, [&] { addTask(tasks, entered.title); });
+    plum::recordChange(history, "add", tasks, [&] { addTask(tasks, entered.title); });
   });
   // guide:end
   // guide:begin field-name
@@ -211,7 +191,7 @@ void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& histor
                    return makeRow(rows, tasks, task, history);
                  });
 
-  const flecs::entity bottom = plum::spawn(parent, Row{});
+  const flecs::entity bottom = plum::spawn(parent, plum::rowLayout());
   const flecs::entity left = plum::makeLabel(bottom, "", 0, plum::ThemeColor::TextDim);
   left.set<plum::LayoutItem>({.width = plum::SizeRule::grow()});
   // guide:begin summary-live
@@ -226,7 +206,7 @@ void buildTodo(flecs::entity parent, const Tasks& tasks, plum::UndoStack& histor
 
   const flecs::entity clear = plum::makeButton(bottom, "Remove done");
   clear.observe<plum::Click>([tasks, &history](plum::Click&) {
-    record(history, "remove done", tasks, [&] { removeDone(tasks); });
+    plum::recordChange(history, "remove done", tasks, [&] { removeDone(tasks); });
   });
   plum::bindShown(clear, [tasks] {
     return std::ranges::any_of(tasks.get(), &Task::done);

@@ -39,9 +39,7 @@ void addATask(flecs::entity page) {
   // guide:begin add-a-task
   const plum::State<std::string> last{"nothing yet"};
 
-  const flecs::entity row = plum::spawn(
-      page, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                  .align = plum::LayoutAlign::Center});
+  const flecs::entity row = plum::spawn(page, plum::rowLayout());
   const flecs::entity field =
       plum::spawn(row, plum::TextField{.placeholder = "What needs to be done?"},
                   plum::LayoutItem{.width = plum::SizeRule::fixed(220)});

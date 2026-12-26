@@ -116,7 +116,7 @@ without a name, and declare it in `todo.hpp`:
 <!-- code: make-templates -->
 ```cpp
 void makeTemplates(const flecs::world& world) {
-  const flecs::entity row = plum::makeTemplate(world, "TaskRow", Row{});
+  const flecs::entity row = plum::makeTemplate(world, "TaskRow", plum::rowLayout());
   plum::spawn(row, plum::Checkbox{}, plum::Part{"box"});
   const flecs::entity remove =
       plum::makeButton(row, "Remove", {.textSize = 13, .padding = {8, 3, 8, 3}});

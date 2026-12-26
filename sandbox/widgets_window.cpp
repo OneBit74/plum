@@ -271,8 +271,7 @@ void treePage(flecs::entity page) {
                             "cancels the drag. Ctrl (Cmd) or Shift with a click or the keys selects "
                             "several, which move together; Alt+arrows move them too"});
   const State<std::string> chosen{"Nothing selected"};
-  const flecs::entity treeFooter =
-      spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity treeFooter = spawn(page, rowLayout());
   const flecs::entity chosenLabel = makeLabel(treeFooter, "", 13.0F, ThemeColor::TextDim);
   chosenLabel.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   bindText(chosenLabel, [chosen] { return chosen.get(); });

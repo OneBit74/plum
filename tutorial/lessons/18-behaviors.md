@@ -39,8 +39,7 @@ plum::behavior<StepperParts>(page.world(), "stepper", addStepper);
 
 const flecs::entity stepper = plum::makeTemplate(
     page.world(), "Stepper",
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 10,
-                          .align = plum::LayoutAlign::Center},
+    plum::rowLayout(10),
     plum::Behaviors{.names = {"stepper"}});
 plum::makeButton(stepper, "-").set<plum::Part>({"less"});
 plum::makeLabel(stepper, "0").set<plum::Part>({"value"});
@@ -120,7 +119,7 @@ The bar's template goes to the end of `makeTemplates`:
 
 <!-- code: make-add-bar -->
 ```cpp
-const flecs::entity bar = plum::makeTemplate(world, "AddBar", Row{},
+const flecs::entity bar = plum::makeTemplate(world, "AddBar", plum::rowLayout(),
                                              plum::Behaviors{.names = {"add-bar"}});
 plum::spawn(bar, plum::TextField{.placeholder = "What needs to be done?"},
             plum::LayoutItem{.width = plum::SizeRule::grow()}, plum::Part{"field"});
@@ -140,7 +139,7 @@ In `buildTodo`, everything that made `top`, `field` and `add`, with `addTyped` a
 const flecs::entity bar =
     plum::instantiate(parent, plum::findTemplate(parent.world(), "AddBar"));
 bar.observe<TitleEntered>([tasks, &history](TitleEntered& entered) {
-  record(history, "add", tasks, [&] { addTask(tasks, entered.title); });
+  plum::recordChange(history, "add", tasks, [&] { addTask(tasks, entered.title); });
 });
 ```
 <!-- /code -->
@@ -206,7 +205,7 @@ The second counter is a variant of the first that adds the button:
 <summary>Only spaces</summary>
 
 The bar emits the event anyway, since it does not know what a good title is. `addTask` refuses it and
-returns `false`, the tasks stay the same, and so `record` adds no step. The field is emptied, which it
+returns `false`, the tasks stay the same, and so `recordChange` adds no step. The field is emptied, which it
 was not before.
 
 </details>

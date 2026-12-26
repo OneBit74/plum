@@ -110,7 +110,9 @@ remove.observe<plum::Click>([row, scale](plum::Click&) {
 row.observe<plum::AnimationFinished>(
     [tasks, task, &history](flecs::entity self, plum::AnimationFinished&) {
       if (self.get<plum::Transform2D>().scale.y == 0) {  // not when it came in
-        record(history, "remove", tasks, [&] { removeTask(tasks, task.get().id); });
+        plum::recordChange(history, "remove", tasks, [&] {
+          removeTask(tasks, task.get().id);
+        });
       }
     });
 ```

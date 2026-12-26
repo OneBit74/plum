@@ -47,9 +47,7 @@ void hideAHint(flecs::entity page) {
 void removeARow(flecs::entity page) {
   // clang-format off
   // guide:begin remove-a-row
-  const flecs::entity row = plum::spawn(
-      page, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                  .align = plum::LayoutAlign::Center});
+  const flecs::entity row = plum::spawn(page, plum::rowLayout());
   plum::makeLabel(row, "Water the plants");
   const flecs::entity remove = plum::makeButton(row, "Remove");
 

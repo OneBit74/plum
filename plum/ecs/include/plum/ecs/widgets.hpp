@@ -755,6 +755,7 @@ struct ButtonStyle {
   float textSize{0.0F};                 // 0: the theme's textSize
   glm::vec4 padding{14.0F, 6.0F, 14.0F, 6.0F};  // around the text: left, top, right, bottom
   ThemeRadius radius{ThemeRadius::Control};
+  LayoutJustify justify{LayoutJustify::Center};  // of the label in a button wider than it; Start for the rows of a list
 };
 
 /// A push button: a row container around a label, with theme colors that follow hover and

@@ -19,17 +19,9 @@ plum_program(sandbox ID plum-sandbox ICON ${PROJECT_SOURCE_DIR}/logo/icon)  # PL
 plum_add_assets(sandbox ${PROJECT_SOURCE_DIR}/assets)
 plum_target_defaults(sandbox)
 if(EMSCRIPTEN)
-  set_target_properties(sandbox PROPERTIES SUFFIX ".html")
-  target_link_options(sandbox PRIVATE
-    -sALLOW_MEMORY_GROWTH=1
-    -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
-    # Function names in stack traces, and stacks for uncaught errors in the console.
-    --profiling-funcs
-    "--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js"
-    # A bare page: just the canvas (Emscripten's default page locks the pointer on click).
-    "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
-  set_target_properties(sandbox PROPERTIES
-    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js;${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+  # Function names in stack traces, and stacks for uncaught errors in the console.
+  target_link_options(sandbox PRIVATE --profiling-funcs "--pre-js=${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js")
+  set_property(TARGET sandbox APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js")
 endif()
 plum_package(sandbox TITLE "PLUM sandbox" CATEGORIES Development
   DESCRIPTION "The sandbox of the PLUM UI engine: every widget and feature, to try by hand"

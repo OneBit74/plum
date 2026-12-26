@@ -43,7 +43,8 @@ It says the same as `makeTemplates` did:
 - The first line is needed. It names the version of the format.
 - `node` is an entity. Its name is a `Part`, that of the outermost one the name of the template.
 - In a node are its components, as in C++, and then its children.
-- A button is written out here: what `makeButton` does for you in C++ is several components and a
+- A file has values only, no functions of C++. So the row says in full what `rowLayout()` returns.
+- For the same reason a button is written out here: what `makeButton` does for you in C++ is several components and a
   label. `link` tells the button which entity is its label, and `WidgetPart` marks that label as a piece
   of the button, so that the Inspector does not list it on its own.
 

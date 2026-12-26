@@ -76,9 +76,7 @@ flecs::entity remembered(flecs::entity window, const char* key) {
 }
 
 flecs::entity captioned(flecs::entity parent, const char* caption) {
-  const flecs::entity row = spawn(parent,
-                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
-                                                  .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(parent, rowLayout());
   makeLabel(row, caption, 14.0F, ThemeColor::TextDim).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   return row;
 }

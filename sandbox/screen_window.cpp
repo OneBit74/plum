@@ -40,7 +40,7 @@ flecs::entity makeScreen(const flecs::world& world) {
           LayoutContainer{.padding = glm::vec4{10}, .gap = 6, .align = LayoutAlign::Stretch},
           BoxVisual{}, BorderVisual{.width = 2.0F},
           Themed{.box = ThemeColor::Window, .border = ThemeColor::Accent, .radius = ThemeRadius::Window});
-  const flecs::entity row = spawn(screen, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(screen, rowLayout());
   const State<int> presses{0};
   makeButton(row, "Press").set<Anchor>({"ScreenButton"}).observe<Click>([presses](Click&) {
     presses.set(presses.get() + 1);

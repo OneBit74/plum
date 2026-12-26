@@ -94,7 +94,7 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
   for (int i = 1; i <= 30; ++i) {
     const flecs::entity row =
         makeButton(list, "Row " + std::to_string(i),
-                   {.role = i % 2 == 0 ? ThemeColor::Raised : ThemeColor::Surface, .textSize = 14.0F, .padding = {8, 4, 8, 4}});
+                   {.role = i % 2 == 0 ? ThemeColor::Raised : ThemeColor::Surface, .textSize = 14.0F, .padding = {8, 4, 8, 4}, .justify = LayoutJustify::Start});
     if (i == 1 || i == 3) {
       row.set<Anchor>({"row" + std::to_string(i)});
     }

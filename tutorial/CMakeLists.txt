@@ -33,14 +33,11 @@ set(tutorial_fonts ${fonts} fonts/Inter-SemiBold.ttf fonts/JetBrainsMonoNL-Regul
 
 add_executable(tutorial main.cpp)
 target_link_libraries(tutorial PRIVATE tutorial_scene plum)
-plum_program(tutorial ID plum-tutorial ICON ${PROJECT_SOURCE_DIR}/logo/icon)
+plum_program(tutorial ID plum-tutorial ICON ${PROJECT_SOURCE_DIR}/logo/icon WEB_PAGE web/shell.html)
 plum_add_assets(tutorial ${PROJECT_SOURCE_DIR}/assets FILES ${tutorial_fonts} images/plum.png)
 plum_target_defaults(tutorial)
 if(EMSCRIPTEN)
-  set_target_properties(tutorial PROPERTIES SUFFIX ".html"
-    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
-  target_link_options(tutorial PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 --profiling-funcs
-    "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+  target_link_options(tutorial PRIVATE --profiling-funcs)
   # The plum on the loading page and the browser's tab.
   configure_file(${PROJECT_SOURCE_DIR}/logo/icon/plum.svg plum.svg COPYONLY)
   configure_file(${PROJECT_SOURCE_DIR}/logo/small.svg plum-small.svg COPYONLY)

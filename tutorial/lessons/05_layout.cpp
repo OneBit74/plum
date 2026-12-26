@@ -66,10 +66,7 @@ void appFrame(flecs::entity page) {
   page = resizable(page);
   // clang-format off
   // guide:begin app-frame
-  const plum::LayoutContainer rowLayout{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                        .align = plum::LayoutAlign::Center};
-
-  const flecs::entity top = plum::spawn(page, rowLayout);
+  const flecs::entity top = plum::spawn(page, plum::rowLayout());
   plum::spawn(top, plum::LayoutItem{.width = plum::SizeRule::grow(),
                                     .height = plum::SizeRule::fixed(30)},
               plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
@@ -79,7 +76,7 @@ void appFrame(flecs::entity page) {
                                      .height = plum::SizeRule::grow()},
               plum::surface(plum::ThemeColor::Surface, plum::ThemeRadius::Control));
 
-  const flecs::entity bottom = plum::spawn(page, rowLayout);
+  const flecs::entity bottom = plum::spawn(page, plum::rowLayout());
   plum::makeLabel(bottom, "3 tasks left", 0, plum::ThemeColor::TextDim);
   plum::makeButton(bottom, "Remove done").set<plum::LayoutItem>({.pushToEnd = true});
   // guide:end

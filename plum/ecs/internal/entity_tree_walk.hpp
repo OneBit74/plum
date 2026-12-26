@@ -13,6 +13,7 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/render/affine2d.hpp"
 
 namespace plum::detail {
@@ -65,12 +66,7 @@ namespace plum::detail {
   return invertible(world) ? std::optional{transformPoint(glm::inverse(world), point)} : std::nullopt;
 }
 
-/// `point` (window pixels) in `entity`'s own coordinates; nullopt at scale 0 and before the
-/// entity has a world transform.
-[[nodiscard]] inline std::optional<glm::vec2> toLocal(flecs::entity entity, glm::vec2 point) {
-  const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
-  return world != nullptr ? toLocal(world->matrix, point) : std::nullopt;
-}
+using plum::toLocal;  // for an entity: public, scene.hpp
 
 /// `point` (window pixels) in `entity`'s own coordinates when it is on the entity's laid-out
 /// rectangle (edges included, corners not rounded); else nullopt.

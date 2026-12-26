@@ -50,9 +50,7 @@ namespace {
 flecs::entity buttons(flecs::entity root) {
   // guide:begin buttons
   const flecs::entity window = plum::makeWindow(root, {.title = "Buttons"});
-  const flecs::entity row = plum::spawn(
-      window,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+  const flecs::entity row = plum::spawn(window, plum::rowLayout());
   plum::makeButton(row, "Cancel");
   plum::makeButton(row, "Save", {.role = plum::ThemeColor::Accent});
   plum::makeButton(row, "Delete", {.role = plum::ThemeColor::Danger});
@@ -143,9 +141,7 @@ flecs::entity tabsNumbersProgress(flecs::entity root) {
       plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 8, .align = plum::LayoutAlign::Stretch});
   plum::makeLabel(tabs, "Video settings");  // page 2
   plum::makeLabel(tabs, "Audio settings");  // page 3
-  const flecs::entity quality = plum::spawn(
-      image,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 10, .align = plum::LayoutAlign::Center});
+  const flecs::entity quality = plum::spawn(image, plum::rowLayout(10));
   plum::makeLabel(quality, "Quality").set<plum::LayoutItem>({plum::SizeRule::grow()});
   plum::spawn(quality, plum::NumberField{.value = 85, .min = 1, .max = 100});
   plum::makeLabel(image, "Exporting 3 of 8", 0.0F, plum::ThemeColor::TextDim);
@@ -192,7 +188,8 @@ flecs::entity contextMenu(flecs::entity root) {
   const flecs::world world = root.world();
   // guide:begin context-menu
   const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Files"});
-  const flecs::entity row = plum::makeButton(window, "report.pdf", {.role = plum::ThemeColor::Surface});
+  const flecs::entity row = plum::makeButton(window, "report.pdf",
+                                             {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
   row.set<plum::ContextMenu>(
          {.items = {{.label = "Open"},
                     {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
@@ -287,8 +284,10 @@ flecs::entity scrollList(flecs::entity root) {
                   plum::ReorderableChildren{});  // rows reorder by drag and drop
   for (int i = 1; i <= 20; ++i) {
     plum::makeButton(list, "file-" + std::to_string(i) + ".txt",
-                       {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
-                        .textSize = 14, .padding = {8, 4, 8, 4}});
+                     {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
+                      .textSize = 14,
+                      .padding = {8, 4, 8, 4},
+                      .justify = plum::LayoutJustify::Start});
   }
   // guide:end
   return window;
@@ -418,7 +417,8 @@ flecs::entity recipeDragAndDrop(flecs::entity root) {
   const flecs::entity list =
       plum::makeWindow(root, {.width = plum::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
   for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
-    const flecs::entity row = plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+    const flecs::entity row = plum::makeButton(
+        list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
     // Every row is both draggable and a drop target for rows. Rows are laid out: while one
     // is dragged it keeps its slot; dropped on another row it moves before or after it.
     plum::compose(row, plum::Draggable{.dropKind = "row"}, plum::DropTarget{.accepts = "row"});
@@ -456,7 +456,7 @@ flecs::entity recipeWidgets(flecs::entity root) {
                                          plum::LayoutContainer{.gap = 2, .align = plum::LayoutAlign::Stretch},
                                          plum::ReorderableChildren{.kind = "row"});
   for (const char* item : {"First", "Second", "Third"}) {
-    plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+    plum::makeButton(list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
   }
   list.observe<plum::Reordered>([status](plum::Reordered&) {
     status.ensure<plum::TextVisual>().text = "Reordered";
@@ -693,9 +693,7 @@ flecs::entity recipeAnimation(flecs::entity root) {
   // guide:begin recipe-animation
   const flecs::entity window =
       plum::makeWindow(root, {.width = plum::SizeRule::fixed(224), .gap = 8, .title = "Download"});
-  const flecs::entity row = plum::spawn(
-      window,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+  const flecs::entity row = plum::spawn(window, plum::rowLayout());
   const flecs::entity more = plum::makeButton(row, "More");
   // A busy square turning at a constant rate. Animated entities are Floating: layout does
   // not place them, so what the animation writes stays.
@@ -868,11 +866,8 @@ flecs::entity recipeList(flecs::entity root) {
   const flecs::entity list = plum::spawn(
       window,
       plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
-  plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                   [errands](flecs::entity rows, const plum::State<Errand>& errand) {
-    const flecs::entity row = plum::spawn(
-        rows,
-        plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});
+  plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
+    const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
     const flecs::entity check = plum::spawn(row,
                                             plum::Checkbox{},
                                             plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fit()});
@@ -891,8 +886,7 @@ flecs::entity recipeList(flecs::entity root) {
         std::erase_if(v, [id](const Errand& e) { return e.id == id; });
       });
     });
-    return row;
-  });
+    return row; });
 
   const flecs::entity left = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
   plum::bindText(left, [errands] {

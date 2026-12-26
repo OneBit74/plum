@@ -87,6 +87,7 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/examples/calculator/calculator # a small complete app (see below)
 ./build/debug/examples/clock/clock           # another one: an analog clock
 ./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
+./build/debug/examples/gravity/gravity       # windows that fall, stack and tip over: own components and systems
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
 ./build/debug/examples/todo/todo             # the to-do list of the tutorial's first part
 ./build/debug/examples/tasks/tasks           # the same after its second part: undo, templates, a test
@@ -289,7 +290,8 @@ with `add_subdirectory` or `FetchContent` links the same targets. A program that
   `CMAKE_FIND_ROOT_PATH` (the toolchain searches only below it):
   `cmake -DCMAKE_TOOLCHAIN_FILE=<Emscripten.cmake> -DCMAKE_FIND_ROOT_PATH=<prefix> ...`.
   `Plum::plum` brings the link flags PLUM needs (`-fexceptions`, the GLFW port, the stack
-  size) and `plum_add_assets` the `--preload-file`; the shell page stays yours.
+  size) and `plum_add_assets` the `--preload-file`, and `plum_program`
+  makes the program a page, `my_app.html` (see [Packages of your own program](#packages-of-your-own-program)).
 - The Windows package (`cmake --install build/windows --prefix ...`) contains its
   dependencies too, and the toolchain file your project uses, which finds the package it is in. On
   Windows itself or elsewhere, with the same llvm-mingw release (inside `nix develop .#windows` it is
@@ -376,7 +378,7 @@ plum_package(my_app
   MAINTAINER "Your Name <you@example.com>")
 ```
 
-- `plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])` makes it a program
+- `plum_program(<target> [ICON <file or directory>...] [ID <id>] [WEB_PAGE <file>] [CONSOLE])` makes it a program
   with a window, as the desktop sees it. Call it before `plum_package`.
   - `ICON`: square PNG files in several sizes (16, 32, 48 and 256 are a good set) and an SVG file
     if you have one; a directory stands for all of them in it. The icon in `template/icon` is a
@@ -392,6 +394,10 @@ plum_package(my_app
     program for the terminal instead, with a console and waited for. A manifest makes UTF-8 the
     code page, so `std::fopen` and paths made from `char` strings take UTF-8 names (Windows 10
     1903 and later), and asks for sharp windows on every monitor.
+  - **On the web** the program becomes a page, `<target>.html`, with its `.js`, `.wasm` and `.data`
+    beside it: a canvas as large as the browser's window. `WEB_PAGE` names an HTML file of your own
+    instead (Emscripten's shell file: `{{{ SCRIPT }}}` stands where the program goes; `cmake/PlumWebPage.html`
+    is the one to start from).
   - **On Linux** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
 - `plum_add_assets(<target> [<directory> [FILES <file>...]])` lets the program find its fonts
   and images on every platform: next to itself on Windows and for portable Linux programs,
@@ -740,6 +746,15 @@ light, the shadow and shine are blurred boxes (`ShadowVisual` on a transparent c
 squashed by `Transform2D::scale`), the crease, stem and leaf veins are strokes tapered by
 width stops. Its parts carry rising `DrawOrder` z values: at equal z the renderer groups
 by material, which would draw every box under every path fill.
+`examples/gravity/` shows that the ECS is open to a program's own ideas: windows made with
+`makeWindow` fall, stack, tip over and swing from the pointer, because they have one more
+component, `Body`. `physics.cpp` defines it and the flecs systems that work on it together with
+the engine's `LayoutRect` (the shape) and `Transform2D` (the place); `simulate` runs them with
+`world.progress()` before `UiSystem::update`. `Weight` on anything inside a window, the engine's
+slider knobs included, moves its center of mass. Windows that rest keep exactly the same
+`Transform2D`, so partial redraws leave them alone, and once all rest no frame is drawn.
+`dial.cpp` is a control of the program's own: a round dial whose arrow sets the direction and
+strength of the gravity, by pointer or arrow keys, the same on the screen however it is turned.
 `examples/embedded/` is a 3D program with a window and bgfx of its own that uses the engine for
 its UI (see [Embedding in a game](#embedding-in-a-game)).
 `examples/` holds such small programs; the sandbox shows every feature at once.
@@ -1161,7 +1176,8 @@ entity and returns it. A **bundle** is a struct derived from `plum::Bundle` whos
 members (components or bundles, declared in the struct itself) are put one by one;
 `surface(color, radius)` (a `BoxVisual` with `Themed` box color and radius) and
 `floatingAt(position)` (`Floating` with a `Transform2D`) are bundles that come with the
-engine. See the recipe [Composing entities](#composing-entities-spawn-and-bundles).
+engine. `rowLayout(gap = 8)` returns the `LayoutContainer` of things beside each other on one line: a
+row, centered across it. See the recipe [Composing entities](#composing-entities-spawn-and-bundles).
 
 ```cpp
 spawn(panel, LayoutItem{SizeRule::grow(), SizeRule::fixed(64)},
@@ -1225,6 +1241,11 @@ layout components and widgets add it themselves; set it to place an entity by ha
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `matrix` | `mat3` | identity | The parent's world matrix × this entity's local transform. Entities without `Transform2D` pass the parent's matrix through. |
+
+`toLocal(entity, point)` (`ecs/scene.hpp`) takes a point of the window, such as `Click::position`, into the
+entity's own coordinates, also when the entity is turned or scaled: from `(0, 0)` at its corner to its
+`LayoutRect::size`. It returns a `std::optional`: empty for an entity scaled to nothing or not updated yet.
+`PointerHeld`, `Drop` and `WheelTurned` bring their point along as `local`.
 
 #### `DrawOrder`
 
@@ -2571,8 +2592,10 @@ const flecs::entity list =
                 plum::ReorderableChildren{});  // rows reorder by drag and drop
 for (int i = 1; i <= 20; ++i) {
   plum::makeButton(list, "file-" + std::to_string(i) + ".txt",
-                     {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
-                      .textSize = 14, .padding = {8, 4, 8, 4}});
+                   {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
+                    .textSize = 14,
+                    .padding = {8, 4, 8, 4},
+                    .justify = plum::LayoutJustify::Start});
 }
 ```
 
@@ -2817,6 +2840,7 @@ State back, the slider follows through its binding, and nothing records that aga
 | `canUndo()`, `canRedo()`, `undoLabel()`, `redoLabel()` | `State`s for menus and buttons (`bindText`, `bindShown`, `bindWith`), kept current. |
 | `UndoCommand` | Your own changes: `undo()`, `redo()`, and optionally `absorb(next)` to merge a later change of the same thing. |
 | `setState(stack, label, state, value, mergeable)`, `StateChange<T>` | A `State` change as a step (nothing when the value is the same). |
+| `recordChange(stack, label, state, change, mergeable)` | Calls `change()` and records what it did to `state` as a step, whether it set or mutated it (nothing when the value is as before): for functions that know nothing of undo. Copies the whole value; for large data write an `UndoCommand`. |
 | `writeField(stack, label, entity, component, path, json, mergeable)`, `FieldChange` | A component field written by name (see [Reflection](#reflection-fields-by-name)) as a step; undo writes the old value back with the same rules. Nothing happens once the entity is gone. |
 | `useUndoStack(scope, stack)` | The undo shortcuts inside `scope` (keys bubble up from the focused entity; with nothing focused they go to the root) undo and redo `stack`, in the world's shortcut style; every `UserAction` inside `scope` ends merging. |
 | `undoShortcut(key, style)` | Whether a key is undo or redo: Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y; on a Mac Cmd+Z and Cmd+Shift+Z. |
@@ -3712,6 +3736,7 @@ Functions that create configured entities and return them, to set more on:
 | `textSize` | `float` | `0` | Label size; 0: the theme's `textSize`. |
 | `padding` | `vec4` | `{14, 6, 14, 6}` | Around the label: left, top, right, bottom. |
 | `radius` | `ThemeRadius` | `Control` | Corner role. |
+| `justify` | `LayoutJustify` | `Center` | Where the label is in a button wider than it (stretched, or in a grid): `Start` for buttons that are the rows of a list. |
 
 | `WindowStyle` field | Type | Default | Meaning |
 |---|---|---|---|
@@ -3729,9 +3754,7 @@ Functions that create configured entities and return them, to set more on:
 <!-- guide-example: buttons -->
 ```cpp
 const flecs::entity window = plum::makeWindow(root, {.title = "Buttons"});
-const flecs::entity row = plum::spawn(
-    window,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+const flecs::entity row = plum::spawn(window, plum::rowLayout());
 plum::makeButton(row, "Cancel");
 plum::makeButton(row, "Save", {.role = plum::ThemeColor::Accent});
 plum::makeButton(row, "Delete", {.role = plum::ThemeColor::Danger});
@@ -3902,7 +3925,8 @@ indices from the top menu down to it. A `separator` item is a thin line.
 <!-- guide-example: context-menu -->
 ```cpp
 const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Files"});
-const flecs::entity row = plum::makeButton(window, "report.pdf", {.role = plum::ThemeColor::Surface});
+const flecs::entity row = plum::makeButton(window, "report.pdf",
+                                           {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
 row.set<plum::ContextMenu>(
        {.items = {{.label = "Open"},
                   {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
@@ -4327,9 +4351,7 @@ const flecs::entity image = plum::spawn(
     plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 8, .align = plum::LayoutAlign::Stretch});
 plum::makeLabel(tabs, "Video settings");  // page 2
 plum::makeLabel(tabs, "Audio settings");  // page 3
-const flecs::entity quality = plum::spawn(
-    image,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 10, .align = plum::LayoutAlign::Center});
+const flecs::entity quality = plum::spawn(image, plum::rowLayout(10));
 plum::makeLabel(quality, "Quality").set<plum::LayoutItem>({plum::SizeRule::grow()});
 plum::spawn(quality, plum::NumberField{.value = 85, .min = 1, .max = 100});
 plum::makeLabel(image, "Exporting 3 of 8", 0.0F, plum::ThemeColor::TextDim);
@@ -5033,7 +5055,8 @@ The widget does it all (see Widgets): `list.set<plum::ReorderableChildren>({.kin
 const flecs::entity list =
     plum::makeWindow(root, {.width = plum::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
 for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
-  const flecs::entity row = plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+  const flecs::entity row = plum::makeButton(
+      list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
   // Every row is both draggable and a drop target for rows. Rows are laid out: while one
   // is dragged it keeps its slot; dropped on another row it moves before or after it.
   plum::compose(row, plum::Draggable{.dropKind = "row"}, plum::DropTarget{.accepts = "row"});
@@ -5083,7 +5106,7 @@ const flecs::entity list = plum::spawn(panel,
                                        plum::LayoutContainer{.gap = 2, .align = plum::LayoutAlign::Stretch},
                                        plum::ReorderableChildren{.kind = "row"});
 for (const char* item : {"First", "Second", "Third"}) {
-  plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+  plum::makeButton(list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
 }
 list.observe<plum::Reordered>([status](plum::Reordered&) {
   status.ensure<plum::TextVisual>().text = "Reordered";
@@ -5491,9 +5514,7 @@ is full.
 ```cpp
 const flecs::entity window =
     plum::makeWindow(root, {.width = plum::SizeRule::fixed(224), .gap = 8, .title = "Download"});
-const flecs::entity row = plum::spawn(
-    window,
-    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+const flecs::entity row = plum::spawn(window, plum::rowLayout());
 const flecs::entity more = plum::makeButton(row, "More");
 // A busy square turning at a constant rate. Animated entities are Floating: layout does
 // not place them, so what the animation writes stays.
@@ -5728,11 +5749,8 @@ field.observe<plum::TextSubmitted>([field, errands, nextId] {
 const flecs::entity list = plum::spawn(
     window,
     plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
-plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                 [errands](flecs::entity rows, const plum::State<Errand>& errand) {
-  const flecs::entity row = plum::spawn(
-      rows,
-      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});
+plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
+  const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
   const flecs::entity check = plum::spawn(row,
                                           plum::Checkbox{},
                                           plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fit()});
@@ -5751,8 +5769,7 @@ plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
       std::erase_if(v, [id](const Errand& e) { return e.id == id; });
     });
   });
-  return row;
-});
+  return row; });
 
 const flecs::entity left = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
 plum::bindText(left, [errands] {

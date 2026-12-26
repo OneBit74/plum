@@ -67,9 +67,7 @@ the program crashes. So ask PLUM to do it a moment later:
 
 <!-- guide-example: remove-a-row -->
 ```cpp
-const flecs::entity row = plum::spawn(
-    page, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 8,
-                                .align = plum::LayoutAlign::Center});
+const flecs::entity row = plum::spawn(page, plum::rowLayout());
 plum::makeLabel(row, "Water the plants");
 const flecs::entity remove = plum::makeButton(row, "Remove");
 
