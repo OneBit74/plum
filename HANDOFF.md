@@ -38,7 +38,7 @@ Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessi
 
 Licence (owner, 2026-12-22): MPL-2.0 for the engine, MIT-0 for `template/`, `widget-template/`, `examples/`, `sandbox/`, `tutorial/`, `docs/examples/` and the guide's code; the logo (`logo/`, and what `tutorial/logo.cpp` draws) is reserved (2026-12-25, `logo/LICENSE.md`); `THIRD_PARTY.md` lists the dependencies' licences and changes with them: after changing a pin or a dependency run `tools/notices.sh` (the test `notices_current` asks for it). New source files start with an SPDX header (the test `license_headers` checks it; `template/` has none on purpose).
 
-The version is 0.2.0 (`plum/core/version.hpp`; not released): the API was reviewed and changed on 2026-12-24. What is promised, experimental or left out of the promise: guide, "What stays compatible".
+The version is 0.2.0 (`plum/core/version.hpp`; tagged `v0.2.0` on 2026-12-26, the first release): the API was reviewed and changed on 2026-12-24. What is promised, experimental or left out of the promise: guide, "What stays compatible".
 
 Architecture decisions to preserve:
 

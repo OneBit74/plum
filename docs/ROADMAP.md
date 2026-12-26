@@ -205,7 +205,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). 4, then 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, and 5, the README, the files for contributors and their CI, are done).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
       - `P1` The binary cache (`cache.yml`, written, never run): it fills with the first push to `main`. Then a new project's `nix develop` on each system must compile nothing of PLUM's. A project gets the newest commit of `main`, which the cache lacks until its upload is done: with the first release, let the template follow releases.
-      - `P1` `release.yml` (written, never run): start it by hand once the repository is public, before the first tag. New in it: the Windows SDK on a real Windows, the macOS SDK on a hosted Mac, the ARM package's test on a hosted ARM machine.
    6. *The step itself:*
       - `P1` The web site (job `site` in `ci.yml`, never run), then its pages tried in Firefox, Safari and on a phone.
       - `P1` The hosted jobs that never ran: `linux` on x86_64, `asan` and `sdk` on macOS, and a pull request from a fork.

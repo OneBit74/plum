@@ -3,7 +3,7 @@
 What changed for programs that use PLUM. Until 1.0, a new minor version (0.3) may change the API, and a new
 patch version (0.2.1) does not.
 
-## 0.2.0 (not released yet)
+## 0.2.0 (2026-12-26)
 
 The first public version.
 
