@@ -6616,7 +6616,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     wherever **Revert** is: beside a field, for the whole entity, and in the list of changes
     (below) for each row and for all. Each click is one undo step. A dimmed **Apply** says in
     its tooltip why that change stays the instance's own; a click says so above the
-    components. The template is unsaved then, like after an edit: **Save** writes its file.
+    components. The template is unsaved then, like after an edit: the line about it says so, and
+    **Save** beside that writes its file, as the button in the *Templates* tab does.
   - **Make template** (menu) turns an entity with what is in it into a template, whose
     first instance it becomes; it keeps its event handlers and state. The template is named
     after it (its name, its part's name, or what it is). **Add instance** puts an instance

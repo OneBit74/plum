@@ -112,6 +112,11 @@ class DetailPanel {
   void showTrail();
   // Which template the entity belongs to, and which of its fields are its own.
   void showOrigin();
+  // The template that edits here change, or an instance's changes when they are applied; invalid: none.
+  [[nodiscard]] flecs::entity savedTemplate() const;
+  void save(bool force);
+  // The line below the one about the template.
+  void notify(const std::string& text, ThemeColor color);
   void revertAll();
   void applyAll();
   // Passes changes on to the template and says which could not be.
@@ -158,7 +163,9 @@ class DetailPanel {
   flecs::entity editTemplate_;
   flecs::entity revertAll_;
   flecs::entity applyAll_;
-  flecs::entity notice_;  // what could not be applied
+  flecs::entity save_;        // the template to its file, while it has unsaved changes
+  flecs::entity saveAnyway_;  // ... although the file would lose something
+  flecs::entity notice_;      // what could not be applied, what came of saving
   // A top-level field of an editable component: its name's label, its Revert and Apply buttons.
   struct Mark {
     flecs::entity component;

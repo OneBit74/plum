@@ -32,7 +32,8 @@ patch version (0.2.1) does not.
   - tells entities apart: by the names of their parts, and rows and columns by the first text in them;
   - says beside a field that has no effect what counts instead (the theme, the layout), and leads there;
   - shows more of the details: the render view is below the lists now (an arrangement you made stays),
-    and there is one pair of Undo and Redo buttons, at the top.
+    and there is one pair of Undo and Redo buttons, at the top;
+  - saves a template from the details, where you changed it or applied a change to it.
 
 ## 0.2.0 (2026-12-26)
 

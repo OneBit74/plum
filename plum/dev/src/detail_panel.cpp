@@ -32,6 +32,7 @@
 #include "entity_tree.hpp"
 #include "field_overrides.hpp"
 #include "panel_parts.hpp"
+#include "template_saving.hpp"
 
 namespace plum::dev {
 
@@ -112,7 +113,10 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
   originText_ = makeLabel(origin_, "", size_, ThemeColor::TextDim);
   originText_.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   originText_.ensure<TextVisual>().wrap = true;
-  editTemplate_ = compose(makeButton(origin_, "Edit template", small),
+  // Together: they go below the text where they do not fit beside it.
+  const flecs::entity buttons = spawn(
+      origin_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center, .wrap = true});
+  editTemplate_ = compose(makeButton(buttons, "Edit template", small),
                           Tooltip{.text = "Selects the template's entity: its changes reach every instance"});
   editTemplate_.observe<Click>([this](Click&) {
     if (const InstanceOf* of = target_.is_valid() && target_.is_alive() ? target_.try_get<InstanceOf>() : nullptr;
@@ -120,12 +124,19 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
       actions_.select(target_.world().entity(of->node));
     }
   });
-  revertAll_ = compose(makeButton(origin_, "Revert all", small),
+  revertAll_ = compose(makeButton(buttons, "Revert all", small),
                        Tooltip{.text = "Gives every field of this entity the template's value again"});
   revertAll_.observe<Click>([this](Click&) { revertAll(); });
-  applyAll_ = compose(makeButton(origin_, "Apply all", small),
+  applyAll_ = compose(makeButton(buttons, "Apply all", small),
                       Tooltip{.text = "Gives the template every value this entity has of its own; the other instances follow"});
   applyAll_.observe<Click>([this](Click&) { applyAll(); });
+  ButtonStyle accent = small;
+  accent.role = ThemeColor::Accent;
+  save_ = compose(makeButton(buttons, "Save", accent), Hidden{}, Tooltip{});
+  save_.observe<Click>([this](Click&) { save(false); });
+  saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
+                        Tooltip{.text = "Writes the file although the things named below are lost"});
+  saveAnyway_.observe<Click>([this](Click&) { save(true); });
   notice_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
   notice_.ensure<TextVisual>().wrap = true;
   problems_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
@@ -149,8 +160,8 @@ void DetailPanel::show(flecs::entity entity) {
   }
   target_ = entity;
   built_ = false;
-  setText(notice_, "");
-  setShown(notice_, false);
+  notify("", ThemeColor::Danger);
+  setShown(saveAnyway_, false);
   requestFrame(panel_.world());  // built before the Inspector's next update
 }
 
@@ -310,6 +321,16 @@ void DetailPanel::showOrigin() {
   if (from.is_valid() && !fromBase) {
     text += (text.empty() ? "From template " : "; from template ") + std::string{from.name().c_str()};
   }
+  const flecs::entity saved = savedTemplate();
+  const bool unsaved = saved.is_valid() && hasUnsavedChanges(saved);
+  if (unsaved) {
+    text += ", unsaved";
+    setTip(save_, "Writes the template " + std::string{saved.name().c_str()} + " to its file");
+  }
+  setShown(save_, unsaved);
+  if (!unsaved) {
+    setShown(saveAnyway_, false);
+  }
   setShown(origin_, !text.empty());
   setText(originText_, text);
   setShown(problems_, !problems.empty());
@@ -335,6 +356,35 @@ void DetailPanel::showOrigin() {
   // The list of changes has a button for a whole instance.
   setShown(revertAll_, any && instanceRoot(target_) != target_);
   setShown(applyAll_, any && instanceRoot(target_) != target_);
+}
+
+flecs::entity DetailPanel::savedTemplate() const {
+  if (!target_.is_valid() || !target_.is_alive()) {
+    return {};
+  }
+  const flecs::entity templ = templateHolding(target_);
+  return templ.is_valid() ? templ : templateOf(target_);
+}
+
+void DetailPanel::save(bool force) {
+  const flecs::entity templ = savedTemplate();
+  if (!templ.is_valid()) {
+    return;
+  }
+  const SaveReport report = saveAndReport(templ, force);
+  const bool done = report.status == SaveStatus::Saved || report.status == SaveStatus::Unchanged;
+  notify(report.text, done ? ThemeColor::TextDim : ThemeColor::Danger);
+  setShown(saveAnyway_, report.status == SaveStatus::Refused);
+  ++writes_;  // every panel looks again what is unsaved
+}
+
+void DetailPanel::notify(const std::string& text, ThemeColor color) {
+  setText(notice_, text);
+  setShown(notice_, !text.empty());
+  if (notice_.get<Themed>().text != color) {
+    notice_.ensure<Themed>().text = color;
+    notice_.modified<Themed>();
+  }
 }
 
 flecs::entity DetailPanel::editor(flecs::entity component, std::string_view path) const {
@@ -374,8 +424,7 @@ void DetailPanel::apply(const std::vector<TemplateChange>& changes) {
   for (const TemplateChange& left : editor_.apply(changes)) {
     text += "\n" + changeText(left, valueOf(left).text) + ": " + applyProblem(left);
   }
-  setText(notice_, text.empty() ? text : "Not applied:" + text);
-  setShown(notice_, !text.empty());
+  notify(text.empty() ? text : "Not applied:" + text, ThemeColor::Danger);
 }
 
 void DetailPanel::applyAll() {

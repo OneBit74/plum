@@ -22,6 +22,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "entity_tree.hpp"
 #include "panel_parts.hpp"
+#include "template_saving.hpp"
 #include "template_versions.hpp"
 
 namespace plum::dev {
@@ -481,28 +482,10 @@ void TemplatePanel::save(bool force) {
     say("Select a template to save");
     return;
   }
-  const TemplateSave result = saveTemplate(current_, {.force = force});
+  const SaveReport report = saveAndReport(current_, force);
   seenWrites_ = -1;  // look again
-  std::string text;
-  switch (result.status) {
-    case SaveStatus::Saved: text = "Saved to " + result.file; break;
-    case SaveStatus::Unchanged: text = result.file + " is up to date"; break;
-    case SaveStatus::Refused:
-      text = "Not saved, " + result.file + " would lose:";
-      saveAnyway_.remove<Hidden>();
-      break;
-    case SaveStatus::Failed: text = "Not saved:"; break;
-  }
-  for (const std::string& reason : result.reasons) {
-    text += "\n" + reason;
-  }
-  if (!result.commentsLeft.empty()) {
-    text += "\nComments left beside what was removed:";
-  }
-  for (const std::string& comment : result.commentsLeft) {
-    text += "\n" + comment;
-  }
-  say(text);
+  setShown(saveAnyway_, report.status == SaveStatus::Refused);
+  say(report.text);
 }
 
 }  // namespace plum::dev

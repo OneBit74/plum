@@ -46,6 +46,7 @@ using ::testing::_;
 using ::testing::ElementsAre;
 using ::testing::Return;
 using testing_support::DevModeTest;
+using testing_support::findInInspector;
 using testing_support::inInspector;
 
 class StructureEditTest : public DevModeTest {
@@ -360,6 +361,62 @@ TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
   EXPECT_EQ(dev::saveTemplate(notedOne, {.force = true}).status, dev::SaveStatus::Saved);
   pressButton("Save all");
   EXPECT_TRUE(says("No unsaved changes"));
+}
+
+// From the panel where the change was made, without going to the Templates tab.
+TEST_F(TemplateSaveTest, TheDetailsSaveTheTemplateTheyChange) {
+  write("plain.plum", "node(\"Plain\", node(\"text\", TextVisual{.text = \"A\"}), node(\"old\" /* why */))\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity plain = findTemplate(world, "Plain");
+  const flecs::entity instance = instantiate(root, plain);
+  const auto offered = [&](std::string_view label) {
+    bool found = false;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Button& button) {
+      found = found || (dev::isShown(e) && button.label.is_alive() && button.label.get<TextVisual>().text == label);
+    });
+    return found;
+  };
+  chooseInTree(part(instance, "text"));
+  EXPECT_FALSE(offered("Save")) << "nothing is unsaved";
+  part(instance, "text").set<TextVisual>({.text = "B"});
+  frame();
+  dev::select(ui, instance);
+  frame();
+  frame();
+  EXPECT_FALSE(offered("Save")) << "the instance's own";
+  pressButton("Apply all changes");
+  EXPECT_TRUE(says("From template Plain, unsaved"));
+  pressButton("Save");
+  EXPECT_TRUE(says("Saved to plain.plum"));
+  EXPECT_THAT(content("plain.plum"), ::testing::HasSubstr(".text = \"B\""));
+  EXPECT_FALSE(offered("Save"));
+  EXPECT_FALSE(says("From template Plain, unsaved"));
+
+  // Something would be lost: it says what, and saves only when asked again.
+  part(plain, "old").destruct();
+  templateChanged(plain);
+  dev::select(ui, part(plain, "text"));
+  frame();
+  frame();
+  EXPECT_FALSE(says("Saved to")) << "said of another entity";
+  const std::string before = content("plain.plum");
+  // The one in the details: the Templates tab is in front now and has a Save too.
+  const auto press = [&](std::string_view label) {
+    const flecs::entity details = findInInspector<Tooltip>(ui, [](const Tooltip& tip) { return tip.text.starts_with("Selects the template's"); }).parent();
+    flecs::entity button;
+    details.children([&](flecs::entity e) { button = e.has<Button>() && e.get<Button>().label.get<TextVisual>().text == label ? e : button; });
+    ASSERT_TRUE(dev::isShown(button)) << label;
+    inInspector(ui, [button] { button.emit<Click>({}); });
+    frame();
+    frame();
+  };
+  press("Save");
+  EXPECT_TRUE(says("Not saved, plain.plum would lose:")) << ::testing::PrintToString(inspectorTexts());
+  EXPECT_EQ(content("plain.plum"), before);
+  press("Save anyway");
+  EXPECT_NE(content("plain.plum"), before);
+  EXPECT_FALSE(dev::hasUnsavedChanges(plain));
+  EXPECT_FALSE(says("In template Plain, 1 instance, unsaved"));
 }
 
 TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedWithTheNamesOfTheirGroups) {
