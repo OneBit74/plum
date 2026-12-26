@@ -153,7 +153,8 @@ void describeScene(const flecs::world& world) {
       .member(&Themed::text, "text")
       .member(&Themed::border, "border")
       .member(&Themed::interactive, "interactive")
-      .member(&Themed::radius, "radius");
+      .member(&Themed::radius, "radius")
+      .member(&Themed::image, "image");
   internal<FrameDemand, Themes>(world);
   markColors(world.component<BoxVisual>(), {"color"});
   markColors(world.component<BorderVisual>(), {"color"});
@@ -268,6 +269,10 @@ void describeInteraction(const flecs::world& world) {
 
 void describeFocusAndText(const flecs::world& world) {
   as<Focusable>(world, kEditable);
+  as<Adjustable>(world, kEditable)
+      .member(&Adjustable::horizontal, "horizontal")
+      .member(&Adjustable::vertical, "vertical");
+  as<FocusesParent>(world, kEditable);
   as<OutOfTabOrder>(world, kEditable);
   as<AcceptsText>(world, kEditable);
   as<KeepsFocus>(world, kEditable);
@@ -306,7 +311,7 @@ void describeFocusAndText(const flecs::world& world) {
   markColors(world.component<FocusRingStyle>(), {"color"});
   markColors(world.component<TextField>(),
              {"color", "placeholderColor", "selectionColor", "caretColor", "scrollbarColor"});
-  inGroup<Focusable, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle, KeyboardShortcuts, FocusNavigation>(
+  inGroup<Focusable, Adjustable, FocusesParent, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle, KeyboardShortcuts, FocusNavigation>(
       world, ComponentGroup::FocusAndKeys);
   inGroup<TextField>(world, ComponentGroup::Controls);
 }

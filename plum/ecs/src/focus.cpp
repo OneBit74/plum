@@ -113,10 +113,35 @@ void requestFocus(const flecs::world& world, flecs::entity target) {
   request = {target, true};
 }
 
+std::optional<LocalArrow> localArrow(flecs::entity control, Key key) {
+  const bool sideways = key == Key::Left || key == Key::Right;
+  if (!sideways && key != Key::Up && key != Key::Down) {
+    return std::nullopt;
+  }
+  const int along = sideways ? 0 : 1;
+  const float way = key == Key::Right || key == Key::Down ? 1.0F : -1.0F;
+  const WorldTransform2D* world = control.try_get<WorldTransform2D>();
+  if (world == nullptr) {
+    return LocalArrow{.axis = along, .sign = way};
+  }
+  // How much of each of its axes points along the arrow; turned by 45 degrees both do, and it
+  // counts as not turned.
+  const auto part = [&](int axis) {
+    const glm::vec2 direction{world->matrix[axis]};
+    const float length = glm::length(direction);
+    return length > 0.0F ? direction[along] / length : 0.0F;
+  };
+  const float own = part(along);
+  const float other = part(1 - along);
+  const bool turned = std::abs(other) > std::abs(own) + 1e-3F;
+  return LocalArrow{.axis = turned ? 1 - along : along, .sign = (turned ? other : own) < 0.0F ? -way : way};
+}
+
 void registerFocusComponents(const flecs::world& world) {
+  world.component<Adjustable>();
   world.component<NoFocusRing>();
   world.component<detail::NotActivated>();
-  world.component<detail::FocusesParent>();
+  world.component<FocusesParent>();
   world.component<detail::FocusRingMargin>();
   world.component<FocusRequest>();
   if (!world.has<FocusRequest>()) {
@@ -259,7 +284,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   const bool blocked = modal.is_valid() && pointer != nullptr && !alive(pointer->pressTopmost());
   if (pointer != nullptr && pointer->pressedThisFrame() && !blocked && !keepsFocus(pointer->pressTopmost())) {
     flecs::entity target = pointer->pressTarget();
-    if (alive(target) && target.has<detail::FocusesParent>()) {
+    if (alive(target) && target.has<FocusesParent>()) {
       target = target.parent();
     }
     focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
@@ -344,7 +369,7 @@ void FocusManager::deliverKey(flecs::entity root, flecs::entity modal, const Key
   const bool activates = key.action == KeyAction::Press &&
                          (key.key == Key::Enter || key.key == Key::Space) &&
                          focused_.has<Interactive>() && !focused_.has<AcceptsText>() &&
-                         !focused_.has<detail::NotActivated>();
+                         !focused_.has<Adjustable>() && !focused_.has<detail::NotActivated>();
   if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
     Click click{.modifiers = key.modifiers};
     detail::sendClick(focused_, click, modal);

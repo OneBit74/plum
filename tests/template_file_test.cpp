@@ -460,7 +460,7 @@ TEST(TemplateFileTest, EveryEditableEngineComponentCanBeWrittenWithDesignatedIni
              ScrollContainer, BoxVisual, MaterialVisual, BorderVisual, GradientVisual, ShadowVisual, ImageVisual, TextVisual,
              PathVisual, PathThrough, PathImageVisual, ChainVisual, AtlasPageVisual, Theme, Themed,
              InteractiveColors, Interactive, TracksPointer, TakesWheel, PointerCursor, Link, StateFrom, Draggable, DropTarget,
-             FileDropTarget, SnapPoint, SnapAnchor, Focusable, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle,
+             FileDropTarget, SnapPoint, SnapAnchor, Focusable, Adjustable, FocusesParent, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle,
              KeyboardShortcuts, FocusNavigation, TextField, NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown,
              ColorPicker, ProgressBar, TreeView, ListView, TableView, Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren,
              ContextMenu, MenuBar, Tooltip, Modal, NativeWindow, UiTexture, ShowsUiTexture, Button, Accessible, Persist, Animated, Part, Behaviors>(world, seen);

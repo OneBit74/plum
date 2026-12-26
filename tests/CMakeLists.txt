@@ -98,6 +98,8 @@ add_executable(plum_tests
   key_layout_test.cpp
   directional_focus_test.cpp
   gamepad_test.cpp
+  own_control_test.cpp
+  widget_library_test.cpp
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
@@ -109,6 +111,14 @@ target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SO
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/render/shaders)  # dxbc/
 # The same files through the CMake function (template_folder_test.cpp).
 plum_add_templates(plum_tests template_files NAME testTemplates INCLUDES template_file_types.hpp)
+# The template for widget libraries, whose own test runs here too; package_consumer builds it
+# against the package.
+target_link_libraries(plum_tests PRIVATE My::widgets plum_testing)
+plum_add_assets(plum_tests)  # only the library's
+add_executable(widget_template_test ${PROJECT_SOURCE_DIR}/widget-template/tests/rating_test.cpp)
+target_link_libraries(widget_template_test PRIVATE My::widgets Plum::testing)
+plum_add_assets(widget_template_test)
+add_test(NAME widget_template_test COMMAND widget_template_test)
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
 target_link_libraries(plum_tests PRIVATE plum_guide_examples)
 target_compile_definitions(plum_tests PRIVATE
@@ -241,6 +251,11 @@ elseif(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME desktop_entry COMMAND ${CMAKE_COMMAND} -DPLUM_SOURCE_DIR=${PROJECT_SOURCE_DIR}
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/desktop_entry "-DGENERATOR=${CMAKE_GENERATOR}"
     -DCXX_COMPILER=${CMAKE_CXX_COMPILER} -P ${CMAKE_CURRENT_SOURCE_DIR}/program/check_desktop_entry.cmake)
+endif()
+if(NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME widget_library_cmake COMMAND ${CMAKE_COMMAND} -DPLUM_SOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/widget_library "-DGENERATOR=${CMAKE_GENERATOR}"
+    -DCOMPILER=${CMAKE_CXX_COMPILER} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_widget_library.cmake)
 endif()
 
 # A build without dev tools has none of their code: no Inspector in the sandbox's binary.

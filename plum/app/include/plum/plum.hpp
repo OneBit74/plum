@@ -15,6 +15,7 @@
 #include "plum/app/application.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
+#include "plum/assets/library_assets.hpp"
 #include "plum/assets/program_directory.hpp"
 #include "plum/core/file.hpp"
 #include "plum/core/ids.hpp"

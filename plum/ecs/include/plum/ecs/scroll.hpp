@@ -127,7 +127,7 @@ struct FingerDrags {
 
 /// On a widget that uses some of the scrolling keys itself: while the focus is in it, the
 /// containers around it do not scroll by those too. As it stands, a widget with rows (a
-/// ListView, which scrolls to where it goes); a slider takes the arrows along its axis.
+/// ListView, which scrolls to where it goes). A control with a value has Adjustable instead.
 struct TakesScrollKeys {
   bool upDown{true};
   bool leftRight{false};

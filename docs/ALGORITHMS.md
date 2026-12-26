@@ -742,13 +742,13 @@ in the same commit (see `CLAUDE.md`).
   35%; the larger axis decides, and to change between the axes the other must be 1.3 times
   as large. One held direction (stick or D-pad, the latest) has a time of its next repeat, for
   which a frame is requested; a direction taken up while gamepads are switched off has none.
-- **Arrow keys on a turned control** (`localArrow` in `widget_parts.cpp`; sliders, the color
+- **Arrow keys on a turned control** (`localArrow` in `focus.cpp`; sliders, the color
   picker's parts, dividers). With the arrow's direction a in window coordinates and the
   control's axes x, y (the columns of its world transform, normalized), the arrow belongs to
   the axis with the larger |axis . a| and goes up it when the product is positive; within
   0.001 (turned by 45 degrees) the control counts as not turned, so each axis always has one
-  pair of arrows. `keepKeysAlong` writes the same answer into `TakesScrollKeys`, by which the
-  containers around it know which keys not to scroll by.
+  pair of arrows. For an `Adjustable` control `ScrollInteraction` asks the same question, so the
+  containers around it do not scroll by the arrows along its axes.
 - **Focus around modals.** A stack of (modal, focus when it opened), checked each frame:
   closed modals are popped and focus returns to the earliest popped entry when nothing
   took focus since; a newly shown modal is pushed before focus moves into it. Every focus

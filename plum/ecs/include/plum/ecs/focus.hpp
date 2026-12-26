@@ -25,6 +25,21 @@ struct Focusable {};
 /// Shift+Tab pass over it (HTML's tabindex="-1"). Groups that are one Tab stop with arrow
 /// keys inside (radio groups, tab bars) put it on all but their current item.
 struct OutOfTabOrder {};
+/// On an Interactive and Focusable control with a value that keys change, as a slider's: Enter
+/// and Space are no click on it, and while it has the focus the containers around it do not
+/// scroll by the keys that are its own: the arrows along the axes named here, PageUp, PageDown,
+/// Home and End. The axes are the control's own, turned with it (localArrow() tells which arrow
+/// is which). Its KeyInput handler changes the value. If Accessible gives it a number, screen
+/// readers can change it too (AdjustRequested).
+struct Adjustable {
+  bool horizontal{true};
+  bool vertical{false};
+
+  friend bool operator==(const Adjustable&, const Adjustable&) = default;
+};
+/// Tag on a part of a control that takes the pointer itself (a slider's knob, a star of a
+/// rating): a press on it focuses the entity it is in, as one beside it does.
+struct FocusesParent {};
 /// Tag maintained by FocusManager: the entity has keyboard focus.
 struct Focused {};
 /// Tag: the entity edits text, so Enter and Space reach it as input instead of
@@ -45,6 +60,16 @@ struct FocusRequest {
   bool pending{false};
 };
 void requestFocus(const flecs::world& world, flecs::entity target);
+
+/// An arrow key in a control's own coordinates, as it is drawn: the axis that lies closest to
+/// where the arrow points (0: x, 1: y) and whether it goes up (1) or down (-1) along it. On a
+/// slider turned upright, Up or Down move the knob.
+struct LocalArrow {
+  int axis{0};
+  float sign{1.0F};
+};
+/// `key` for `control`; nullopt when it is no arrow.
+[[nodiscard]] std::optional<LocalArrow> localArrow(flecs::entity control, Key key);
 
 /// Events emitted on entities (subscribe with entity.observe<T>(...)).
 struct FocusGained {};
@@ -197,13 +222,9 @@ class FocusManager {
 };
 
 namespace detail {
-/// Tag on a control that is adjusted, not pressed (a slider): Enter and Space are no click on
-/// it, they only go to the observers around it.
+/// Tag on a control that Enter and Space do not click though it is not Adjustable (a read-only
+/// text field): they only go to the observers around it.
 struct NotActivated {};
-
-/// Tag on a part of a control that takes the pointer itself (a slider's knob): a press on it
-/// focuses the control around it, as one beside it does.
-struct FocusesParent {};
 
 /// How much larger than its rectangle a control is for the focus ring, on each side: parts
 /// reach out of it (a slider's knob).

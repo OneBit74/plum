@@ -90,6 +90,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` macOS: `plum_package` makes no app bundle (`.app`, icon, signing), so only people with nix get a program (the tutorial's lesson 23 says so).
       - `P3` Portable Linux programs: AppImage or Flatpak when a program needs one; `shaderc` in the SDK.
       - `P3` The minimized-window pause on a desktop (owner).
+      - `P2` Two helpers for tests of a UI, made side by side: `UiTest` (finds things by name; programs, lesson 22) and `testing::TestUi` (gestures, real fonts, what was drawn; widget libraries). Keep both or make one of them, before a release promises them (owner's decision).
       - `P3` An engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme.
       - `P3` The CMake package: no shared libraries, no pkg-config file.
       - `P3` The cross-built dependencies as a nix derivation (would cache them in the store, but CI's web and Windows jobs save no store, so they are built through ccache for now).

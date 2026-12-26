@@ -376,5 +376,10 @@
         path = ./template;
         description = "A new application using the PLUM engine (CMake, nix flake, main.cpp)";
       };
+      # `nix flake init -t github:OneBit74/plum#widgets`: widget-template/.
+      templates.widgets = {
+        path = ./widget-template;
+        description = "A new library of widgets for programs using the PLUM engine";
+      };
     };
 }

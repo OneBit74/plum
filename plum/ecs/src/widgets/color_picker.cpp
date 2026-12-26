@@ -100,7 +100,7 @@ void onPartKey(flecs::entity self, KeyInput& input) {
 }
 
 void makeAdjustablePart(flecs::entity part, flecs::entity picker, ColorPart which) {
-  makeAdjustable(part);
+  makeAdjustable(part, {.horizontal = true, .vertical = which == ColorPart::Field});
   part.set<ColorPartOf>({picker, which});
   part.observe<PointerHeld>([picker, which](PointerHeld& held) {
     if (const ColorPicker* options = widgetOf<ColorPicker>(picker); options != nullptr) {
@@ -302,11 +302,6 @@ void updateColorPicker(flecs::entity picker) {
   }
   const ColorPicker& p = picker.get<ColorPicker>();
   ColorPickerState& s = picker.ensure<ColorPickerState>();
-  keepKeysAlong(s.field, {true, true});
-  keepKeysAlong(s.hueBar, {true, false});
-  if (alive(s.alphaBar)) {
-    keepKeysAlong(s.alphaBar, {true, false});
-  }
   if (s.shown == p.color) {
     return;
   }

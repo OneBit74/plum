@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/font_cache.hpp"
+#include "plum/assets/library_assets.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -118,7 +119,7 @@ class FontCache final : public IFontCache {
 
  private:
   [[nodiscard]] std::filesystem::path fileOf(const std::filesystem::path& path) const {
-    return (path.is_absolute() ? path : root_ / path).lexically_normal();
+    return detail::assetFile(root_, path);
   }
   // The same font under a new id: layouts and drawn frames remember fonts by it.
   void addAgain(const detail::FontEntry& entry) const {

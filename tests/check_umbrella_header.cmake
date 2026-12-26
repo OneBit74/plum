@@ -5,8 +5,9 @@
 set(left_out
   plum/ecs/advanced.hpp plum/dev/inspector_parts.hpp  # no compatibility promise
   plum/ecs/linked.hpp plum/core/slot_map.hpp plum/core/profiling.hpp  # the engine's own
-  plum/render/embedded_renderer.hpp  # programs with a bgfx of their own
-  plum/ecs/ui_test.hpp plum/render/null_renderer.hpp)  # for tests
+  plum/testing/test_renderer.hpp plum/testing/test_ui.hpp  # tests only (Plum::testing)
+  plum/ecs/ui_test.hpp plum/render/null_renderer.hpp  # tests only
+  plum/render/embedded_renderer.hpp)  # programs with a bgfx of their own
 file(READ ${ROOT}/plum/app/include/plum/plum.hpp umbrella)
 file(GLOB headers ${ROOT}/plum/*/include/plum/*/*.hpp)
 set(wrong "")

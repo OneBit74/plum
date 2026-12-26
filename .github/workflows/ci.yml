@@ -67,9 +67,9 @@ jobs:
       - name: nix build (compiles and runs the tests)
         run: nix build -L
 
-      # PLUM with dev tools (compiled by GCC only here), and the project template built
+      # PLUM with dev tools (compiled by GCC only here), and the project templates built
       # against both packages as a new project would be.
-      - name: Project template (template/)
+      - name: Project templates (template/, widget-template/)
         run: tools/starter-test.sh
 
   linux:

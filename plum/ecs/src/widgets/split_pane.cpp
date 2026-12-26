@@ -346,7 +346,9 @@ void updateSplitPane(flecs::entity split) {
     }
   }
   for (const flecs::entity divider : dividers) {
-    keepKeysAlong(divider, {axis == 0, axis == 1});
+    if (const Adjustable along{.horizontal = axis == 0, .vertical = axis == 1}; !(divider.get<Adjustable>() == along)) {
+      divider.set<Adjustable>(along);
+    }
     const LayoutItem item = axis == 0 ? LayoutItem{SizeRule::fixed(s.divider), SizeRule::grow()}
                                       : LayoutItem{SizeRule::grow(), SizeRule::fixed(s.divider)};
     if (!divider.has<LayoutItem>() || !(divider.get<LayoutItem>() == item)) {

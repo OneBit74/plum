@@ -923,6 +923,15 @@ TEST_F(SandboxTest, TheKeysWindowsSlidersGoByTheKeysAlongThem) {
   expectReport("keys slider 9$");
 }
 
+TEST_F(SandboxTest, ALibrarysRatingIsClickedAndGoesByKeys) {
+  click(at("Rating", {0.8F, 0.0F}));  // the last star
+  expectReport("^rating 5$");
+  press(Key::Left);
+  expectReport("^rating 4$");
+  press(Key::Home);
+  expectReport("^rating 0$");
+}
+
 TEST_F(SandboxTest, AGamepadWorksTheKeysWindow) {
   const auto button = [this](GamepadButton pressed) {
     window.updateGamepads(std::vector{Gamepad{.buttons = Gamepad::bit(pressed)}});

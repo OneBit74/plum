@@ -101,6 +101,12 @@ bool isInside(flecs::entity entity) {
 // Whether a widget `entity` is in uses a scrolling key itself.
 bool takenByWidget(flecs::entity entity, Key key) {
   for (flecs::entity e = entity; alive(e); e = e.parent()) {
+    if (const Adjustable* own = e.try_get<Adjustable>()) {
+      const std::optional<LocalArrow> arrow = localArrow(e, key);
+      if (!arrow || (arrow->axis == 0 ? own->horizontal : own->vertical)) {
+        return true;
+      }
+    }
     if (const auto* takes = e.try_get<detail::TakesScrollKeys>()) {
       const bool sideways = key == Key::Left || key == Key::Right;
       if (sideways ? takes->leftRight : isArrow(key) ? takes->upDown

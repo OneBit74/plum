@@ -40,3 +40,6 @@ plum_add_assets(calculator ${PLUM_SOURCE_DIR}/assets FILES fonts/Inter-Regular.t
 if(PLUM_SOURCE_DIR AND EXISTS ${PLUM_SOURCE_DIR}/template/CMakeLists.txt)
   add_subdirectory(${PLUM_SOURCE_DIR}/template template)
 endif()
+
+# Widgets from libraries (plum_widget_library), as source.
+add_subdirectory(library)

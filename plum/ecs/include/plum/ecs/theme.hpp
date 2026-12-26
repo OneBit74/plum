@@ -78,7 +78,7 @@ struct Theme {
 [[nodiscard]] const Theme& themeOf(const flecs::world& world);
 
 /// Takes an entity's colors from theme roles instead of its visuals' own: `box` for its
-/// BoxVisual, `text` for its TextVisual, `border` for its BorderVisual. With `interactive`,
+/// BoxVisual, `text` for its TextVisual, `border` for its BorderVisual, `image` for its ImageVisual. With `interactive`,
 /// the box color follows the entity's state (or StateFrom's source) like
 /// InteractiveColors::fromBase(box color).
 /// `radius` takes the corner radius of all four corners from the theme instead of
@@ -89,6 +89,7 @@ struct Themed {
   std::optional<ThemeColor> border{};
   bool interactive{false};
   std::optional<ThemeRadius> radius{};
+  std::optional<ThemeColor> image{};  // the ImageVisual's tint: for white icons
 };
 
 /// The corner radii an entity's box uses, and its border and gradient unless they have

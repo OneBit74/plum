@@ -28,7 +28,7 @@ void registerFontAssets(const flecs::world& world, IFontCache& cache,
 
 /// Adds the shaders (what plum_add_shaders() generates) to `renderer` and lets
 /// MaterialVisual::material name them in this world. Can be called again with more; a name used
-/// again replaces the older one. One the renderer refuses is reported and counts as missing.
+/// again replaces the older one, with a warning if it is another shader. One the renderer refuses is reported and counts as missing.
 void registerMaterials(const flecs::world& world, IRenderer& renderer, std::span<const MaterialShader> shaders);
 
 /// Gives `to` the image and font caches, the default font and the materials registered in `from`

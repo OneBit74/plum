@@ -2,6 +2,7 @@
 # CMake functions for programs using PLUM: icon and Windows settings, assets, packages. Part of
 # the installed package (find_package(Plum)), like plum_add_templates (PlumTemplates.cmake).
 include("${CMAKE_CURRENT_LIST_DIR}/PlumNotices.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/PlumLibrary.cmake")
 
 # plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])
 #
@@ -49,6 +50,7 @@ function(plum_program target)
   endforeach()
   set_target_properties(${target} PROPERTIES PLUM_APP_ID "${id}" PLUM_ICONS "${images}" PLUM_CONSOLE "${arg_CONSOLE}")
   target_compile_definitions(${target} PRIVATE PLUM_APP_ID="${id}")
+  _plum_take_libraries_later(${target})
   if(NOT WIN32)
     return()
   endif()
@@ -128,23 +130,34 @@ function(_plum_with_double_images result directory)
   set(${result} "${files}" PARENT_SCOPE)
 endfunction()
 
-# plum_add_assets(<target> <directory> [FILES <file>...])
+# plum_add_assets(<target> [<directory> [FILES <file>...]])
 #
 # Gives <target> the assets in <directory> (or only FILES, relative to it) and defines
 # PLUM_APP_ASSETS_DIR for its code:
 #
 #   plum::AssetConfig{.root = plum::programDirectory() / PLUM_APP_ASSETS_DIR}
 #
-# An image in FILES brings its name@2x.png along.
+# An image in FILES brings its name@2x.png along. The assets of libraries that <target> links
+# (plum_widget_library) come too, each library's below a directory of its name; without
+# <directory> only those.
 #
 # On Windows and for portable Linux programs they are copied next to the program, on the web
 # packed into the page's data; elsewhere the program reads <directory> itself. The CMake
 # variable PLUM_APP_ASSETS_DIR overrides where it looks (a nix package: the installed copy).
-function(plum_add_assets target directory)
-  cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "FILES")
+function(plum_add_assets target)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "FILES")
+  list(POP_FRONT arg_UNPARSED_ARGUMENTS directory)
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "plum_add_assets: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
   endif()
+  set(own_assets ON)
+  if(NOT directory)
+    set(own_assets OFF)
+    set(directory "${CMAKE_CURRENT_BINARY_DIR}/plum_assets/none")
+    file(MAKE_DIRECTORY "${directory}")
+  endif()
+  set_target_properties(${target} PROPERTIES PLUM_HAS_ASSETS ON PLUM_HAS_OWN_ASSETS ${own_assets})
+  _plum_take_libraries_later(${target})
   get_filename_component(directory "${directory}" ABSOLUTE)
   if(NOT IS_DIRECTORY "${directory}")
     message(FATAL_ERROR "plum_add_assets: no directory ${directory}")
@@ -192,7 +205,8 @@ endfunction()
 #
 # Installs the program with its assets (plum_add_assets), PLUM's licence and the notices of what
 # is inside the program on this system (share/doc/<name>/plum; a project can append files to
-# the list PLUM_NOTICES). `cpack` in the build directory then makes, in
+# the list PLUM_NOTICES), and the assets and notices (share/doc/<name>/<library>) of the
+# libraries it links (plum_widget_library). `cpack` in the build directory then makes, in
 # packages/, for portable Linux programs and on Windows:
 #   portable Linux  <name>-<version>-linux-<processor>.tar.gz and <name>_<version>_<arch>.deb
 #   Windows         <name>-<version>-windows-<processor>.zip
@@ -266,6 +280,11 @@ function(plum_package target)
       install(DIRECTORY "${assets}/" DESTINATION "${assets_directory}" ${component})
     endif()
   endif()
+
+  # What the libraries it links have (PlumLibrary.cmake).
+  set_target_properties(${target} PROPERTIES PLUM_ASSETS_DESTINATION "${assets_directory}"
+    PLUM_NOTICES_DESTINATION "share/doc/${name}" PLUM_COMPONENT "${component}")
+  _plum_take_libraries_later(${target})
 
   # PLUM's licence and the notices of the libraries inside the program (PlumNotices.cmake).
   plum_install_notices("${PLUM_NOTICES}" "share/doc/${name}/plum" ${component})

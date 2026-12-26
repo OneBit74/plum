@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "my_widgets/rating.hpp"
 #include "plum/core/state.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
@@ -68,7 +69,7 @@ void connectTabs(flecs::entity tabs) {
   });
 }
 
-// Numbers: an integer and a decimal field; the copies (a State) fill the bar.
+// Numbers: an integer and a decimal field; the copies (a State) fill the bar; a rating.
 void numbersPage(flecs::entity page) {
   const State<double> copies{1.0};
   const flecs::entity fill = spawn(page, ProgressBar{});
@@ -92,6 +93,10 @@ void numbersPage(flecs::entity page) {
         NumberField{.min = -50, .max = 50, .buttons = false, .scrub = true, .width = 48, .textSize = 14.0F},
         Tooltip{.text = "No buttons: type a number, use Up/Down or drag sideways"})
       .observe<ValueChanged>([](ValueChanged& changed) { report("offset %.0f", changed.value); });
+  // A widget from a library, with its own icon, template file and keys (widget-template/).
+  const flecs::entity rating = my_widgets::makeRating(captioned(page, "Rating"), {.value = 3});
+  rating.set<Anchor>({"Rating"});
+  rating.observe<ValueChanged>([](ValueChanged& changed) { report("rating %.0f", changed.value); });
   placeAfter(fill, scaleRow);  // made first (Copies drives it), shown below the fields
 }
 
