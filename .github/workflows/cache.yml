@@ -4,26 +4,31 @@
 # `main`, also when only Markdown changed: the packages are built from the whole repository, so
 # each commit has its own. The package's tests run first; what fails is not uploaded.
 #
+# For a release's tag (v0.3.0) it also pins them: Cachix deletes what was not used for long when
+# the cache is full, but never a pinned path or what it refers to.
+#
 # Never runs for a private repository: anyone can read the cache. The secret CACHIX_AUTH_TOKEN
-# (may write to this one cache) is given to the uploading step only.
+# (may write to this one cache) is given to the uploading and pinning steps only.
 name: Binary cache
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 # Projects may be pinned to any commit of main, so a newer push does not stop a running upload.
+# A tag pushed together with its commit waits for that upload, then finds everything in the cache.
 concurrency:
   group: cache-${{ github.sha }}
 
 jobs:
   upload:
     name: ${{ matrix.system }}
-    if: ${{ github.repository == 'OneBit74/plum' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+    if: ${{ github.repository == 'OneBit74/plum' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
@@ -51,3 +56,14 @@ jobs:
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
         run: nix run --inputs-from . nixpkgs#cachix -- push plum < "$RUNNER_TEMP/paths"
+
+      # The links are the ones tools/cache-paths.sh made. A pin is one path, so each has its own.
+      - name: Pin the release's packages
+        if: github.ref_type == 'tag'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          for name in plum plum-dev shell; do
+            nix run --inputs-from . nixpkgs#cachix -- pin plum "$GITHUB_REF_NAME-${{ matrix.system }}-$name" \
+              "$(readlink -f "$RUNNER_TEMP/cache/$name")" --keep-forever
+          done

@@ -32,7 +32,8 @@ its packages in the middle of a build. After changing `flake.nix` or updating PL
 with the same command.
 
 The first time, this downloads PLUM and its libraries if you set up the binary cache (below), and
-compiles them otherwise.
+compiles them otherwise. The dev shell prints a tip while the cache is not set up; if you do without it
+on purpose, delete the tip from `shellHook` in `flake.nix`.
 
 Without a dev shell: `nix run` builds and runs the packaged program (`nix build` leaves it in
 `result/`).

@@ -335,7 +335,8 @@ PLUM's latest release; its `README.md` explains the rest. The test `package_cons
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
 with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while the program
 runs). The project template's dev shell uses the second and its package the first, so the
-program that is given away has no dev tools.
+program that is given away has no dev tools. The dev shell also prints a tip when Nix is not set up
+for PLUM's binary cache.
 
 ### Messages of the engine
 
@@ -540,7 +541,10 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   draft. Started by hand, it only builds.
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
-  whole repository), and never while the repository is private, as anyone can read the cache.
+  whole repository), and for release tags, and never while the repository is private, as anyone can
+  read the cache. A release's packages are pinned there (`v<version>-<system>-plum`, `-plum-dev` and
+  `-shell`), so they stay when Cachix makes room; <https://app.cachix.org/api/v1/cache/plum/pin>
+  lists the pins.
   `tools/cache-paths.sh <directory>` builds the same without uploading. The repository's secret
   `CACHIX_AUTH_TOKEN` may write to the cache.
 
