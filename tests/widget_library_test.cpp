@@ -24,14 +24,14 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "plum/testing/test_ui.hpp"
+#include "plum/testing/ui_test.hpp"
 
 namespace {
 
 namespace fs = std::filesystem;
 using my_widgets::Rating;
 using plum::ImageVisual;
-using plum::testing::TestUi;
+using plum::testing::UiTest;
 
 int stars(flecs::entity rating, bool litOnly = false) {
   int count = 0;
@@ -44,7 +44,7 @@ int stars(flecs::entity rating, bool litOnly = false) {
 }
 
 TEST(WidgetTemplate, FollowsStatesAndTheInspectorInTheSameFrame) {
-  TestUi test;
+  UiTest test;
   ASSERT_TRUE(my_widgets::install(test.world()).empty());
   const flecs::entity panel = plum::spawn(test.root(), plum::Transform2D{}, plum::LayoutContainer{});
   const flecs::entity rating = my_widgets::makeRating(panel, {.value = 2});
@@ -81,9 +81,10 @@ class LibraryAssetsTest : public ::testing::Test {
   }
   void TearDown() override { fs::remove_all(directory); }
 
-  // Of this process: ctest runs each test in one of its own, several at a time.
-  fs::path directory = fs::weakly_canonical(fs::temp_directory_path()) /
-                       ("plum-library-assets-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  // Of this process: ctest runs each test in one of its own, several at a time. The same for all
+  // tests in one: the library is linked once.
+  static inline const fs::path directory = fs::weakly_canonical(fs::temp_directory_path()) /
+                                           ("plum-library-assets-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   fs::path root = directory / "program";
   fs::path library = directory / "library";
 };
@@ -106,7 +107,7 @@ TEST_F(LibraryAssetsTest, AreFoundBelowTheLibrarysNameUnlessTheProgramHasItsOwn)
 #if PLUM_DEV_TOOLS
 TEST_F(LibraryAssetsTest, AreWatchedLikeTheProgramsOwn) {
   fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / "images/pixels-4x2.png", library / "star.png", fs::copy_options::overwrite_existing);
-  TestUi test{{.assets = root}};
+  UiTest test{{.assets = root}};
   const flecs::entity icon = plum::spawn(test.root(), plum::Transform2D{}, ImageVisual{.path = "test-library/star.png"});
   std::vector<std::string> reloaded;
   plum::dev::watchAssets(test.world(), {.interval = std::chrono::milliseconds(5), .reloaded = [&](const plum::dev::AssetReload& r) { reloaded.push_back(r.file); }});
@@ -125,7 +126,7 @@ TEST_F(LibraryAssetsTest, AreWatchedLikeTheProgramsOwn) {
 #if PLUM_DEV_TOOLS
 TEST_F(LibraryAssetsTest, ALibrarysTemplatesAreNotSavedIntoTheProgramsFolder) {
   write(root / "own.plum", "node(\"Own\")\n");
-  TestUi test;
+  UiTest test;
   my_widgets::install(test.world());
   plum::dev::watchTemplates(test.world(), {.directory = root.generic_string(), .files = {}});
   const flecs::entity own = plum::findTemplate(test.world(), "Own");
@@ -142,30 +143,5 @@ TEST_F(LibraryAssetsTest, ALibrarysTemplatesAreNotSavedIntoTheProgramsFolder) {
   EXPECT_EQ(std::distance(fs::directory_iterator(root), {}), 1);
 }
 #endif
-
-TEST(TestUi, DrivesControlsAsAUserDoes) {
-  TestUi test{{.assets = PLUM_TEST_ASSETS_DIR, .font = "fonts/Inter-Regular.ttf"}};
-  const flecs::entity panel = plum::spawn(test.root(), plum::Transform2D{.position = {200, 100}, .rotation = 0.4F}, plum::LayoutContainer{.gap = 10});
-  const flecs::entity box = plum::spawn(panel, plum::Checkbox{.label = "Sound"});
-  const flecs::entity field = plum::spawn(panel, plum::TextField{}, plum::LayoutItem{plum::SizeRule::fixed(200), plum::SizeRule::fixed(30)});
-  const flecs::entity slider = plum::spawn(panel, plum::Slider{.value = 0.0F}, plum::LayoutItem{plum::SizeRule::fixed(200), plum::SizeRule::fixed(6)});
-  test.frame(2);
-  EXPECT_TRUE(std::ranges::contains(test.renderer().texts, std::string{"Sound"}));
-  EXPECT_GT(box.get<plum::LayoutRect>().size.x, 40.0F);  // the font is a real one
-
-  test.click(box);
-  EXPECT_TRUE(box.get<plum::Checkbox>().checked);
-  EXPECT_EQ(test.accessNode(box)->checked, true);
-  test.click(field);
-  EXPECT_EQ(test.focused(), field);
-  test.type("gr\u00fcn");
-  test.press(plum::Key::Backspace);
-  EXPECT_EQ(field.get<plum::TextField>().text, "gr\u00fc");
-  test.click(slider);
-  EXPECT_NEAR(slider.get<plum::Slider>().value, 0.5F, 0.01F);
-  test.request(slider, plum::AccessAction::SetValue, 0.25);
-  EXPECT_EQ(slider.get<plum::Slider>().value, 0.25F);
-  EXPECT_EQ(test.accessNode(panel), std::nullopt);
-}
 
 }  // namespace

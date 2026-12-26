@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "plum/plum.hpp"
-#include "plum/ecs/ui_test.hpp"
+#include "plum/testing/ui_test.hpp"
 
 #include "my_app_templates.hpp"
 #include "saving.hpp"
@@ -37,7 +37,7 @@ void testTasks() {
 // The app as in main(), with a window that is only pretended.
 struct App {
   plum::UndoStack history;
-  plum::UiTest test;
+  plum::testing::UiTest test;
   todo::Tasks tasks;
 
   App() {
@@ -77,7 +77,7 @@ void testKeyboard() {
   todo::addTask(app.tasks, "Two");
   app.test.wait(0.5);  // the rows come in: a button that moves is hard to click
   app.test.click("Remove One");
-  check(app.test.focused() == "Remove Two", "the next row has the focus");
+  check(app.test.focusedName() == "Remove Two", "the next row has the focus");
   app.test.press(plum::Key::Enter);
   app.test.wait(0.5);
   check(app.tasks.peek().empty(), "Enter on it removes that one too");

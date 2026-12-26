@@ -5,10 +5,10 @@
 #include "plum/assets/program_directory.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/spawn.hpp"
-#include "plum/testing/test_ui.hpp"
+#include "plum/testing/ui_test.hpp"
 
 int main() {
-  plum::testing::TestUi test{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR, .font = "fonts/Inter-Regular.ttf"}};
+  plum::testing::UiTest test{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR, .font = "fonts/Inter-Regular.ttf"}};
   if (!my_widgets::install(test.world()).empty()) {
     return 1;
   }

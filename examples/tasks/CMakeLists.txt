@@ -20,7 +20,7 @@ plum_target_defaults(tasks)
 # Lesson 22 of the tutorial: uses the app without a window.
 if(PLUM_BUILD_TESTS AND NOT EMSCRIPTEN)
   add_executable(tasks_test todo_test.cpp)
-  target_link_libraries(tasks_test PRIVATE tasks_scene plum)
+  target_link_libraries(tasks_test PRIVATE tasks_scene plum plum_testing)
   plum_add_templates(tasks_test templates NAME my_app_templates)
   plum_target_defaults(tasks_test)
   add_test(NAME tasks_example COMMAND tasks_test)

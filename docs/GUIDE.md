@@ -652,7 +652,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_ecs` | The three above. |
 | `plum_app` | `Application`: the main loop. |
 | `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`), template files followed and saved while the application runs (`plum/dev/template_files.hpp`), and images and fonts followed (`plum/dev/asset_files.hpp`). Without `PLUM_DEV_TOOLS` only the headers, whose functions do nothing. |
-| `plum_testing` | `TestUi` and `TestRenderer`: a UI in a test, without a window or a GPU ([testing widgets](#testing-widgets)). Not in `Plum::plum`. |
+| `plum_testing` | `UiTest` and `TestRenderer`: a UI in a test, without a window or a GPU ([testing a UI](#testing-a-ui)). Not in `Plum::plum`. |
 
 ### Only what a program needs
 
@@ -6225,32 +6225,21 @@ What a program expects of a library, and what keeps two of them out of each othe
 
 ### Testing widgets
 
-`plum/testing/test_ui.hpp` (`Plum::testing`, not part of `Plum::plum`) drives a UI as a user does, without a window or a
-GPU, in any test framework or none. It takes entities and points, gives texts their real sizes and keeps what was drawn,
-as a widget's own tests need it. The tests of a program are shorter with [`UiTest`](#testing-a-ui), which finds things by
-their names:
+[`UiTest`](#testing-a-ui) drives a widget as a user does, without a window or a GPU. A widget's own test has its
+entities at hand, and may look at more than its name:
 
 ```cpp
-plum::testing::TestUi test{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR}};
+plum::testing::UiTest test{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR}};
 my_widgets::install(test.world());
 const flecs::entity rating = my_widgets::makeRating(test.root(), {.value = 2});
-test.frame();
 test.press(plum::Key::Tab);
 test.press(plum::Key::Right);
 assert(rating.get<my_widgets::Rating>().value == 3);
 assert(test.accessNode(rating)->number == 3.0);
 ```
 
-- `frame(count)` updates and draws; each frame is a sixtieth of a second later than the last, by a clock of the test's
-  own. The functions below make the frames they need.
-- `click(entity)` or `click(point)`, `movePointer`, `pointerDown`, `pointerUp`; `press(key, modifiers)`, `type(text)`;
-  `request(entity, AccessAction, number)` asks as a screen reader does. `center(entity)` is where `click` goes, turned
-  and scaled as the entity is drawn.
-- `accessNode(entity)` is what screen readers are told, `focused()` what has the focus, `ui()` the `UiSystem`.
-- `renderer()` has what the last frame drew (`boxes`, `texts`, `images`, `materials`): a `TestRenderer`, an `IRenderer`
-  that can be used alone too. There are no pixels: how a widget looks is for the eyes, in the gallery.
-- `TestUiConfig{size, assets, font}`: without `assets` images and fonts are not loaded, and without a `font` text has
-  no size. The test's `CMakeLists.txt` calls `plum_add_assets(<test>)`, which brings the libraries' assets.
+The test's `CMakeLists.txt` calls `plum_add_assets(<test>)`, which brings the libraries' assets. How a widget looks is
+for the eyes, in the gallery.
 
 ## Dev mode and the Inspector
 
@@ -6642,35 +6631,46 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
 
 ## Testing a UI
 
-`ecs/ui_test.hpp` (`plum_ui_core`; not in `plum/plum.hpp`, as a program does not need it;
-[experimental](#what-stays-compatible)). `plum::UiTest` is a world with a `UiSystem` and a root, without a
-window or a GPU. A test builds the UI in it as the program does, uses it as a person would, and checks
-what is there. It works with any test framework, or none:
+`plum/testing/ui_test.hpp` (`Plum::testing`, which a test links beside `Plum::plum`;
+[experimental](#what-stays-compatible)). `plum::testing::UiTest` is a world with a `UiSystem` and a root,
+without a window or a GPU. A test builds the UI in it as the program does, uses it as a person would, and
+checks what is there. It works with any test framework, or none:
 
 ```cpp
-plum::UiTest test;             // 800 x 600 logical pixels; UiTest{{400, 300}} for another size
+plum::testing::UiTest test;
 buildScene(test.root());
 test.click("Add one");
 EXPECT_TRUE(test.shows("Clicked 1 times"));
 ```
 
 Things are found by their accessible names (see [`Accessible`](#accessible)): the text of a button or label,
-or `Accessible::name`. So a test also shows what a screen reader can tell apart.
+or `Accessible::name`. So a test also shows what a screen reader can tell apart. Tests of
+[a widget of your own](#testing-widgets) can use its entities instead.
 
 | Function | Meaning |
 |---|---|
 | `root()`, `world()`, `ui()` | The entity to build the UI in, its world, its `UiSystem` (for services: settings, fakes of your own). |
 | `find(name, role)`, `shows(name, role)` | The first visible entity of that name, invalid when there is none; whether there is one. `role` (`AccessRole`) tells a button from a label of the same name. |
-| `click(name, role)`, `click(entity)` | Presses and releases the pointer in its middle; what lies over it gets the click. Throws `std::runtime_error`, with a list of what there is, when it is not there or hidden. |
+| `click(name, role)`, `click(entity)`, `click(point)` | Presses and releases the pointer in its middle (`center(entity)`: turned and scaled as it is drawn); what lies over it gets the click. Throws `std::runtime_error` when it is not there or hidden; for a name, with a list of what there is. |
 | `type(text)`, `press(key, modifiers)` | Text and keys for what has the focus. `Key::Tab` moves it. |
-| `focused()` | The name of what has the focus, empty when nothing has. |
+| `focused()`, `focusedName()` | What has the focus, invalid when nothing has; its name, empty when nothing has. |
 | `wait(seconds)` | Lets time pass, 60 frames a second, without waiting for it: for animations, tooltips and key repeat. |
+| `frame(count)` | Updates and draws that many times. |
+| `movePointer(point)`, `pointerDown()`, `pointerUp()` | A frame each: for drags and for what happens under the pointer. |
+| `accessNode(entity)`, `request(entity, action, number)` | What screen readers were told about it in the last frame, `nullopt` when it is no node of its own; asks for an `AccessAction` as one does (a frame). |
+| `renderer()` | What the last frame drew: `boxes`, `texts`, `images`, `materials`. There are no pixels. |
 | `describe()` | What is there, a line each, to print when a test fails. |
 
-Every function runs the frames its change needs. Not from event handlers. Texts have no size, as there are
-no fonts: whether something fits needs the real ones, which [`TestUi`](#testing-widgets) loads, or a picture. `NullRenderer`
-(`render/null_renderer.hpp`) is the `IRenderer` behind it, which draws nothing, for programs that run the
-UI by hand. A whole test program: `examples/tasks/todo_test.cpp`; the tutorial's lesson 22 explains it.
+`click`, `type`, `press` and what looks up a name run the frames a change needs to show. Nothing here may be
+called from event handlers.
+
+`UiTestConfig{size, assets, font}`: the window's size (800 x 600 logical pixels); the folder of images and
+fonts, without which none are loaded; and the default font in it, without which texts have no size. A test
+of what fits where needs both: `UiTest{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR, .font =
+"fonts/Inter-Regular.ttf"}}`, and `plum_add_assets` for the test in `CMakeLists.txt`.
+
+`TestRenderer` (`plum/testing/test_renderer.hpp`) is the `IRenderer` behind it, for programs that run the UI
+by hand. A whole test program: `examples/tasks/todo_test.cpp`; the tutorial's lesson 22 explains it.
 
 ## Pitfalls
 

@@ -1,4 +1,4 @@
-// Drives the widget as a user does, without a window or a GPU (plum/testing/test_ui.hpp).
+// Drives the widget as a user does, without a window or a GPU (plum/testing/ui_test.hpp).
 #include <cstdio>
 #include <vector>
 
@@ -11,7 +11,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "plum/testing/test_ui.hpp"
+#include "plum/testing/ui_test.hpp"
 
 namespace {
 
@@ -38,7 +38,7 @@ std::vector<flecs::entity> starsOf(flecs::entity rating) {
 
 int main() {
   using my_widgets::Rating;
-  plum::testing::TestUi test{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR}};  // plum_add_assets sets it
+  plum::testing::UiTest test{{.assets = plum::programDirectory() / PLUM_APP_ASSETS_DIR}};  // plum_add_assets sets it
   check(my_widgets::install(test.world()).empty(), "the template files are right");
   check(my_widgets::install(test.world()).empty(), "installing again");
 

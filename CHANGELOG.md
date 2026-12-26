@@ -20,8 +20,7 @@ The first public version.
   three are experimental.
 - **Systems:** macOS (Apple Silicon), Linux, Windows (x86_64) and the browser, there also
   with fingers.
-- **Widget libraries:** `plum_widget_library`, a template to start from (`nix flake init -t ...#widgets`),
-  and `Plum::testing`, which drives a UI in tests without a window or a GPU.
+- **Widget libraries:** `plum_widget_library`, a template to start from (`nix flake init -t ...#widgets`).
 - **An Inspector** for development builds.
-- **Testing:** `plum::UiTest` uses a UI as a person would, without a window.
+- **Testing:** `plum::testing::UiTest` uses a UI as a person would, without a window or a GPU.
 - **A tutorial** of 23 lessons, and a guide.

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
-// UiTest, the test driver programs use (plum/ecs/ui_test.hpp).
+// UiTest, the test driver programs use (plum/testing/ui_test.hpp).
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 
@@ -14,12 +15,13 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
-#include "plum/ecs/ui_test.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/testing/ui_test.hpp"
 
 namespace {
 
 using namespace plum;
+using plum::testing::UiTest;
 using ::testing::HasSubstr;
 
 flecs::entity column(flecs::entity root) { return spawn(root, LayoutContainer{.padding = glm::vec4{20}, .gap = 10}); }
@@ -50,6 +52,7 @@ TEST(UiTestDriver, ClicksWhatIsTurned) {
   button.observe<Click>([&clicks](Click&) { ++clicks; });
   test.click("Turned");
   EXPECT_EQ(clicks, 1);
+  EXPECT_EQ(UiTest::center(button), glm::vec2(300, 200));  // a box lies around its position
 }
 
 TEST(UiTestDriver, TypesAndMovesTheFocus) {
@@ -57,13 +60,13 @@ TEST(UiTestDriver, TypesAndMovesTheFocus) {
   const flecs::entity page = column(test.root());
   const flecs::entity field = spawn(page, TextField{.placeholder = "Name"}, LayoutItem{SizeRule::fixed(200)}, Accessible{.name = "Name"});
   makeButton(page, "Save");
-  EXPECT_EQ(test.focused(), "");
+  EXPECT_EQ(test.focusedName(), "");
   test.press(Key::Tab);
-  EXPECT_EQ(test.focused(), "Name");
+  EXPECT_EQ(test.focusedName(), "Name");
   test.type("Z\u00fcrich");
   EXPECT_EQ(field.get<TextField>().text, "Z\u00fcrich");
   test.press(Key::Tab);
-  EXPECT_EQ(test.focused(), "Save");
+  EXPECT_EQ(test.focusedName(), "Save");
 }
 
 TEST(UiTestDriver, WaitsForAnimations) {
@@ -92,6 +95,37 @@ TEST(UiTestDriver, SaysWhatThereIsWhenSomethingIsMissing) {
     EXPECT_THAT(error.what(), HasSubstr("Button \"Save\""));
   }
   EXPECT_THROW(test.click(hidden), std::runtime_error);
+}
+
+TEST(UiTestDriver, DrivesControlsAsAUserDoes) {
+  UiTest test{{.assets = PLUM_TEST_ASSETS_DIR, .font = "fonts/Inter-Regular.ttf"}};
+  const flecs::entity panel = spawn(test.root(), Transform2D{.position = {200, 100}, .rotation = 0.4F}, LayoutContainer{.gap = 10});
+  const flecs::entity box = spawn(panel, Checkbox{.label = "Sound"});
+  const flecs::entity field = spawn(panel, TextField{}, LayoutItem{SizeRule::fixed(200), SizeRule::fixed(30)});
+  const flecs::entity slider = spawn(panel, Slider{.value = 0.0F}, LayoutItem{SizeRule::fixed(200), SizeRule::fixed(6)});
+  test.frame(2);
+  EXPECT_TRUE(std::ranges::contains(test.renderer().texts, std::string{"Sound"}));
+  EXPECT_GT(box.get<LayoutRect>().size.x, 40.0F);  // the font is a real one
+
+  test.click(box);
+  EXPECT_TRUE(box.get<Checkbox>().checked);
+  EXPECT_EQ(test.accessNode(box)->checked, true);
+  test.click(field);
+  EXPECT_EQ(test.focused(), field);
+  test.type("gr\u00fcn");
+  test.press(Key::Backspace);
+  EXPECT_EQ(field.get<TextField>().text, "gr\u00fc");
+  test.click(slider);
+  EXPECT_NEAR(slider.get<Slider>().value, 0.5F, 0.01F);
+  test.request(slider, AccessAction::SetValue, 0.25);
+  EXPECT_EQ(slider.get<Slider>().value, 0.25F);
+  EXPECT_EQ(test.accessNode(panel), std::nullopt);
+
+  test.click(slider);  // brings the knob to the middle
+  test.pointerDown();
+  test.movePointer({700, 500});
+  test.pointerUp();
+  EXPECT_EQ(slider.get<Slider>().value, 1.0F);
 }
 
 }  // namespace

@@ -33,7 +33,7 @@ file `todo_test.cpp`:
 #include <vector>
 
 #include "plum/plum.hpp"
-#include "plum/ecs/ui_test.hpp"
+#include "plum/testing/ui_test.hpp"
 
 #include "my_app_templates.hpp"
 #include "saving.hpp"
@@ -78,7 +78,7 @@ tool understands that.
 
 ## A window that is only pretended
 
-For the UI, `plum::UiTest` pretends to be a window. It has a world and a root, and it runs frames, but it
+For the UI, `plum::testing::UiTest` pretends to be a window. It has a world and a root, and it runs frames, but it
 draws nothing. So a test is fast and runs on computers without a screen. This builds the app in one:
 
 <!-- code: test-app -->
@@ -86,7 +86,7 @@ draws nothing. So a test is fast and runs on computers without a screen. This bu
 // The app as in main(), with a window that is only pretended.
 struct App {
   plum::UndoStack history;
-  plum::UiTest test;
+  plum::testing::UiTest test;
   todo::Tasks tasks;
 
   App() {
@@ -152,7 +152,7 @@ void testKeyboard() {
   todo::addTask(app.tasks, "Two");
   app.test.wait(0.5);  // the rows come in: a button that moves is hard to click
   app.test.click("Remove One");
-  check(app.test.focused() == "Remove Two", "the next row has the focus");
+  check(app.test.focusedName() == "Remove Two", "the next row has the focus");
   app.test.press(plum::Key::Enter);
   app.test.wait(0.5);
   check(app.tasks.peek().empty(), "Enter on it removes that one too");
@@ -167,10 +167,12 @@ Add this to the end of `CMakeLists.txt`:
 ```cmake
 enable_testing()
 add_executable(my_app_test todo_test.cpp todo.cpp)
-target_link_libraries(my_app_test PRIVATE Plum::plum)
+target_link_libraries(my_app_test PRIVATE Plum::plum Plum::testing)
 plum_add_templates(my_app_test templates NAME my_app_templates)
 add_test(NAME my_app_test COMMAND my_app_test)
 ```
+
+`UiTest` is in a library of its own, `Plum::testing`, since your app does not need it.
 
 Build and run it:
 
@@ -192,8 +194,9 @@ the two; most often it is a typing error.
 
 ## What it cannot see
 
-`UiTest` does not know whether your app is beautiful, or whether a text fits into its box: it has no
-fonts, so all texts have the size zero. Look at that yourself.
+`UiTest` does not know whether your app is beautiful, or whether a text fits into its box: as we use
+it here it has no fonts, so all texts have the size zero. Look at that yourself. (It can load the real ones; the guide
+[says how](../../docs/GUIDE.md#testing-a-ui).)
 
 Do not test everything either. PLUM's own buttons are tested. Test what you wrote, and above all what
 went wrong before: when you find a mistake, first write the test that shows it, then correct it.
