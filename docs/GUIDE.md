@@ -6478,12 +6478,13 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 - **Pinned panels:** **Pin** in the details or above the render view (also *Pin details* and *Pin
   render view* in the trees' menu) opens another tab that stays on that entity while the others
   follow the selection: to compare entities, or to change one and watch another. Pin as many as
-  you like. Render views open beside each other; details too where the pane is wide enough, else
-  as a tab behind the usual ones. They are tabs like the others: drag them where you want
+  you like. Each opens beside the panel that follows the selection and the pins already there, all
+  as wide; where the pane gets too narrow for that (soonest for details), as a tab behind that panel. They are tabs like the others: drag them where you want
   them, or into a window of their own. There is still one selection: a click in a pinned render
   view, or on its details' breadcrumb, selects as anywhere else, and the pinned panel stays.
   Edits in pinned details change their own entity. A pinned template is shown as a whole, so a
-  variant and its base can be looked at together. **Unpin**, or closing its window, ends it. The
+  variant and its base can be looked at together. **Unpin**, or closing its window, ends it; the other panels go back to their
+  places when their window is closed. The
   panel of a deleted entity says so, and shows it again when Undo brings it back. Pins are kept
   while the program runs, not across a restart.
 - **Handles:** the selection is outlined in the application's window that shows it, turned

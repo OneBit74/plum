@@ -20,6 +20,8 @@
 //   - ThemePanel (theme_panel.hpp): its themes
 #include "plum/dev/dev_mode.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +32,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -318,9 +321,13 @@ class Inspector final : public DevHooks {
     forEachView([&](const ViewInteraction& view) { any = any || f(view); });
     return any;
   }
-  // Opens and closes pinned panels as asked for in the last update.
+  // Opens and closes pinned panels, and puts others back, as asked for in the last update.
   bool updatePins() {
-    return detail_ && renderPanel() != nullptr && pins_.update(detailPage_, renderPage_);
+    if (!detail_ || renderPanel() == nullptr) {
+      return false;
+    }
+    const bool back = dockAllBack();
+    return pins_.update(detailPage_, renderPage_) || back;
   }
   // The render view's panel; null while the window is closed.
   [[nodiscard]] RenderView* renderPanel() const { return view_ ? view_->view() : nullptr; }
@@ -554,28 +561,63 @@ class Inspector final : public DevHooks {
     }
   }
 
-  // Tab `index` of `tabs` (a panel in a window of its own, whose close button was pressed)
-  // goes back into the dock: into the first stack there.
-  void dockBack(flecs::entity tabs, int index) {
-    flecs::entity stack;
-    const std::function<void(flecs::entity)> find = [&](flecs::entity e) {
-      e.children([&](flecs::entity child) {
-        if (stack.is_valid()) {
-          return;
+  // The stack that has the tab `key`, and its index there; in the dock, or in any window.
+  [[nodiscard]] std::pair<flecs::entity, int> stackWith(std::string_view key, bool inDock) const {
+    std::pair<flecs::entity, int> found{flecs::entity{}, -1};
+    world_->each([&](flecs::entity stack, const Tabs& tabs) {
+      if (tabs.group != kDockGroup || (inDock && state_.windowOf(stack) != state_.window)) {
+        return;
+      }
+      for (std::size_t i = 0; i < tabs.labels.size(); ++i) {
+        if (tabKey(tabs, i) == key) {
+          found = {stack, static_cast<int>(i)};
         }
-        if (child.has<Tabs>()) {
-          stack = child;
-        } else if (child.has<SplitPane>()) {
-          find(child);
-        }
-      });
+      }
+    });
+    return found;
+  }
+
+  // The panel `key`, whose window was closed, goes back into the Inspector's: the trees and lists
+  // together, details and render over each other, right of those.
+  void dockBack(std::string_view key) {
+    const auto [from, index] = stackWith(key, false);
+    if (index < 0 || state_.windowOf(from) == state_.window) {
+      return;
+    }
+    const auto dockAt = [&, tabs = from, at = index](std::string_view beside, DockSide side) {
+      const flecs::entity stack = stackWith(beside, true).first;
+      return stack.is_valid() && dockTab(tabs, at, stack, side);
     };
-    if (dock_.is_alive()) {
-      find(dock_);
+    constexpr std::array<std::string_view, 4> kLists{"entities", "templates", "assets", "theme"};
+    const bool isList = std::ranges::contains(kLists, key);
+    const auto besideLists = [&](DockSide side) {
+      return std::ranges::any_of(kLists, [&](std::string_view list) { return dockAt(list, side); });
+    };
+    if (isList ? besideLists(DockSide::Center) || dockAt("details", DockSide::Left) || dockAt("render", DockSide::Left)
+               : dockAt(key == "details" ? "render" : "details", key == "details" ? DockSide::Top : DockSide::Bottom) ||
+                     besideLists(DockSide::Right)) {
+      return;
     }
-    if (stack.is_valid() && stack != tabs) {
-      dockTab(tabs, index, stack, DockSide::Center);
+    // Only pinned panels there, or nothing.
+    flecs::entity any;
+    world_->each([&](flecs::entity stack, const Tabs& tabs) {
+      if (tabs.group == kDockGroup && state_.windowOf(stack) == state_.window) {
+        any = stack;
+      }
+    });
+    if (any.is_valid()) {
+      dockTab(from, index, any, any.get<Tabs>().labels.empty() ? DockSide::Center : DockSide::Left);
     }
+  }
+
+  // The panels whose windows were closed in the last update; outside its events, so each one
+  // finds those before it in their places.
+  bool dockAllBack() {
+    const std::vector<std::string> keys = std::exchange(closedPanels_, {});
+    for (const std::string& key : keys) {
+      dockBack(key);
+    }
+    return !keys.empty();
   }
 
   void close(UiSystem& ui) {
@@ -613,6 +655,7 @@ class Inspector final : public DevHooks {
     state_.window = {};
     count_ = {};
     closing_ = true;
+    closedPanels_.clear();
     holder_ = Holder::None;
     keysToInspector_ = false;
   }
@@ -709,8 +752,9 @@ class Inspector final : public DevHooks {
       if (pins_.isPin(key)) {
         pins_.unpin(key);
       } else {
-        dockBack(r.tabs, r.index);
+        closedPanels_.push_back(key);
       }
+      requestFrame(*world_);
     });
     const flecs::entity columns = spawn(dock, SplitPane{.ratios = {320.0F, 430.0F}, .minPane = 120.0F});
     const auto page = [](flecs::entity tabs) {
@@ -810,6 +854,7 @@ class Inspector final : public DevHooks {
   std::unique_ptr<DetailPanel> detail_;
   flecs::entity detailPage_;  // the tabs' pages of the two that follow the selection
   flecs::entity renderPage_;
+  std::vector<std::string> closedPanels_;  // keys of panels whose windows were closed: they go back
   const DetailPanel* pointing_{nullptr};  // whose list of instances was used since the last selection
   std::unique_ptr<TemplatePanel> templates_;
   std::vector<std::uint64_t> keptTemplates_;  // expanded when the window last closed

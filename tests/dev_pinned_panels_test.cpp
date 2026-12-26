@@ -181,9 +181,11 @@ TEST_F(PinnedPanelsTest, WhereTwoDetailsDoNotFitThePinnedOnesAreATabBehind) {
   EXPECT_TRUE(dev::isShown(mainPage("details"))) << "it stays in front";
   pin(a, PinKind::Render);
   EXPECT_NE(page(a, PinKind::Render).parent(), mainPage("render").parent());
+  pin(b, PinKind::Render);
+  EXPECT_EQ(page(b, PinKind::Render).parent().get<Tabs>().labels.size(), 1U) << "room for two pins";
   // The headers and all below them stay in their panes.
   const auto right = [](flecs::entity e) { return e.get<WorldTransform2D>().matrix[2].x + e.get<LayoutRect>().size.x; };
-  for (const flecs::entity shown : {mainPage("render"), page(a, PinKind::Render)}) {
+  for (const flecs::entity shown : {mainPage("render"), page(a, PinKind::Render), page(b, PinKind::Render)}) {
     shown.world().each([&](flecs::entity e, const Button&) {
       if (dev::isShown(e) && button(shown, e.get<Button>().label.get<TextVisual>().text) == e) {
         EXPECT_LE(right(e), right(shown) + 0.5F);
@@ -231,9 +233,8 @@ TEST_F(PinnedPanelsTest, EachPinnedTemplateHasAPreviewOfItsOwn) {
   select(a);
   EXPECT_EQ(previews(), 2);
   EXPECT_TRUE(dev::applicationInstances(card).empty()) << "previews do not count";
-  EXPECT_EQ(page(card, PinKind::Render).parent(), page(red, PinKind::Render).parent()) << "the second joins the first";
-  EXPECT_TRUE(dev::renderViewTransform(ui, red)) << "in front";
-  EXPECT_FALSE(dev::renderViewTransform(ui, card));
+  EXPECT_TRUE(dev::renderViewTransform(ui, red)) << "beside each other";
+  EXPECT_TRUE(dev::renderViewTransform(ui, card));
   dev::unpin(ui, red, PinKind::Render);
   settle();
   EXPECT_EQ(previews(), 1);
@@ -246,10 +247,122 @@ TEST_F(PinnedPanelsTest, EachPinnedTemplateHasAPreviewOfItsOwn) {
 TEST_F(PinnedPanelsTest, PinningTwiceBringsTheTabToTheFront) {
   pin(a, PinKind::Details);
   pin(b, PinKind::Details);
+  const flecs::entity stack = page(a, PinKind::Details).parent();
+  ASSERT_TRUE(dockTab(page(b, PinKind::Details).parent(), 0, stack, DockSide::Center));
+  settle();
   EXPECT_FALSE(dev::isShown(page(a, PinKind::Details)));
   pin(a, PinKind::Details);
   EXPECT_THAT(dev::pinned(ui), SizeIs(2));
   EXPECT_TRUE(dev::isShown(page(a, PinKind::Details)));
+}
+
+// Each pin has a pane of its own beside the panel that follows the selection, all as wide.
+TEST_F(PinnedPanelsTest, PinsStandBesideEachOther) {
+  const flecs::entity c = spawn(root, Transform2D{}, BoxVisual{.size = {10, 10}});
+  const float lists = mainPage("entities").parent().get<LayoutRect>().size.x;
+  for (const flecs::entity e : {a, b, c}) {
+    pin(e, PinKind::Render);
+  }
+  const float width = mainPage("render").parent().get<LayoutRect>().size.x;
+  for (const flecs::entity e : {a, b, c}) {
+    const flecs::entity stack = page(e, PinKind::Render).parent();
+    EXPECT_EQ(stack.get<Tabs>().labels.size(), 1U);
+    EXPECT_NEAR(stack.get<LayoutRect>().size.x, width, 1.0F);
+  }
+  EXPECT_NEAR(mainPage("entities").parent().get<LayoutRect>().size.x, lists, 1.0F) << "the rest keeps its width";
+}
+
+TEST_F(PinnedPanelsTest, APinDoesNotGoIntoTheWindowOfAnother) {
+  pin(a, PinKind::Render);
+  const flecs::entity window = detachTab(page(a, PinKind::Render).parent(), 0, {900, 100});
+  settle();
+  pin(b, PinKind::Render);
+  EXPECT_EQ(windowRootOf(page(a, PinKind::Render)), window);
+  EXPECT_EQ(windowRootOf(page(b, PinKind::Render)), dev::inspectorWindow(ui));
+  EXPECT_NE(page(b, PinKind::Render).parent(), mainPage("render").parent());
+}
+
+// A panel's window closes: the panel is back where it was, not among the lists.
+TEST_F(PinnedPanelsTest, ClosedPanelsGoBackToTheirPlaces) {
+  for (const bool together : {false, true}) {
+    SCOPED_TRACE(together ? "both in one window" : "details alone");
+    const std::size_t made = system.made.size();
+    detachTab(mainPage("details").parent(), 0, {900, 100});
+    settle();
+    if (together) {
+      ASSERT_TRUE(dockTab(mainPage("render").parent(), 0, mainPage("details").parent(), DockSide::Bottom));
+      settle();
+    }
+    system.made.at(made)->closeRequested = true;
+    frame();
+    for (int i = 0; i < 10 && UiSystem::nextFrameIn(world) < 0.05F; ++i) {  // as a program that waits
+      frame();
+    }
+    EXPECT_TRUE(system.destroyed());
+    const flecs::entity details = mainPage("details");
+    const flecs::entity render = mainPage("render");
+    EXPECT_EQ(windowRootOf(details), dev::inspectorWindow(ui));
+    EXPECT_EQ(windowRootOf(render), dev::inspectorWindow(ui));
+    EXPECT_EQ(mainPage("entities").parent().get<Tabs>().labels.size(), 4U);
+    EXPECT_TRUE(dev::isShown(mainPage("entities")));
+    settle();
+    const auto at = [](flecs::entity e) { return glm::vec2{e.get<WorldTransform2D>().matrix[2]}; };
+    EXPECT_GT(at(details).x, at(mainPage("entities")).x);
+    EXPECT_NEAR(at(details).x, at(render).x, 1.0F);
+    EXPECT_LT(at(details).y, at(render).y);
+  }
+}
+
+// A torn-off window takes other tabs beside its own, and what it covers takes none.
+TEST_F(PinnedPanelsTest, TabsDockInATornOffWindow) {
+  const flecs::entity window = detachTab(mainPage("details").parent(), 0, {900, 300});
+  settle();
+  testing_support::FakeWindow& inspector = *system.made[0];
+  testing_support::FakeWindow& torn = *system.made[1];
+  torn.setSize({500, 400});
+  torn.place = inspector.place + glm::vec2{20, 40};  // over the lists
+  inspector.hasFocus = false;
+  settle();
+
+  // The Render tab from the Inspector's window to the right edge of the torn-off one.
+  const flecs::entity stack = mainPage("render").parent();
+  flecs::entity tab;
+  stack.world().each([&](flecs::entity e, const Tab&) { tab = e.parent().parent() == stack ? e : tab; });
+  ASSERT_TRUE(tab.is_valid());
+  const auto middle = [](flecs::entity e) {
+    return transformPoint(e.get<WorldTransform2D>().matrix, e.get<LayoutRect>().size * 0.5F);
+  };
+  const glm::vec2 from = middle(tab);
+  const flecs::entity target = mainPage("details").parent();
+  const glm::vec2 edge = transformPoint(target.get<WorldTransform2D>().matrix, target.get<LayoutRect>().size * glm::vec2{0.95F, 0.5F});
+  const glm::vec2 to = torn.place + edge - inspector.place;
+  const auto pointer = [&](glm::vec2 at, bool down) {
+    inspector.pointerState = {.position = at, .primaryDown = down, .inside = true};
+    frame();
+  };
+  pointer(from, true);
+  pointer(from + glm::vec2{0, 20}, true);
+  pointer(to, true);
+  pointer(to, true);
+  bool preview = false;
+  window.world().each([&](flecs::entity e, const BorderVisual&) {
+    preview = preview || (e.has<DockPreview>() && !e.has<Hidden>() && windowRootOf(e) == window);
+  });
+  EXPECT_TRUE(preview) << "shows where it would go";
+  pointer(to, false);
+  settle();
+  EXPECT_EQ(windowRootOf(mainPage("render")), window);
+  EXPECT_NE(mainPage("render").parent(), mainPage("details").parent()) << "beside it";
+  EXPECT_TRUE(dev::isShown(mainPage("render")));
+  EXPECT_TRUE(dev::isShown(mainPage("details")));
+  // One of them taken out again: the window stays with the other.
+  ASSERT_TRUE(dockTab(mainPage("details").parent(), 0, mainPage("entities").parent(), DockSide::Right));
+  settle();
+  EXPECT_TRUE(window.is_alive());
+  EXPECT_EQ(windowRootOf(mainPage("render")), window);
+  ASSERT_TRUE(dockTab(mainPage("render").parent(), 0, mainPage("details").parent(), DockSide::Bottom));
+  settle();
+  EXPECT_FALSE(window.is_alive());
 }
 
 TEST_F(PinnedPanelsTest, ClosingATornOffWindowUnpins) {

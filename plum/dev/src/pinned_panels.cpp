@@ -17,12 +17,37 @@
 namespace plum::dev {
 namespace {
 
-constexpr float kDetailsWidth = 320.0F;  // what details need: narrower, they run into the next pane
+// What a panel needs: narrower, details run into the next pane, and a render view shows little.
+constexpr float kDetailsWidth = 320.0F;
+constexpr float kRenderWidth = 120.0F;
 
-// Told from others of its kind by the number the entity tree shows.
+// Told from others by the number the entity tree shows; short for render views, whose panes are narrow.
 std::string tabLabel(const PinnedPanels::Pin& pin) {
   return entityShortLabel(pin.entity) + " #" + std::to_string(static_cast<std::uint32_t>(pin.entity.id())) +
-         (pin.kind == PinKind::Details ? " details" : " render");
+         (pin.kind == PinKind::Details ? " details" : "");
+}
+
+// Gives the panes of `row`, all in one split, equal parts of what they have together.
+void shareWidth(const std::vector<flecs::entity>& row) {
+  const flecs::entity split = row.front().parent();
+  SplitPane& pane = split.ensure<SplitPane>();
+  std::vector<std::size_t> places;
+  std::size_t place = 0;
+  float sum = 0.0F;
+  split.children([&](flecs::entity child) {
+    if (!child.has<Tabs>() && !child.has<SplitPane>()) {
+      return;  // a divider
+    }
+    if (std::ranges::contains(row, child) && place < pane.ratios.size()) {
+      places.push_back(place);
+      sum += pane.ratios[place];
+    }
+    ++place;
+  });
+  for (const std::size_t at : places) {
+    pane.ratios[at] = sum / static_cast<float>(places.size());
+  }
+  split.modified<SplitPane>();
 }
 
 int tabIndex(flecs::entity stack, std::string_view key) {
@@ -133,22 +158,39 @@ void PinnedPanels::add(flecs::entity entity, PinKind kind, flecs::entity beside)
     showPage(known->page, known->key);
     return;
   }
-  // Into the stack that has the last one of its kind, else into one of its own at the right of
-  // the panel that follows the selection, or behind that panel where two do not fit.
-  const auto last = std::ranges::find(pins_.rbegin(), pins_.rend(), kind, &Pin::kind);
-  const bool first = last == pins_.rend();
-  const flecs::entity stack = first ? beside.parent() : last->page.parent();
+  // Beside the panel that follows the selection and the pins that are there already, all as wide;
+  // where that gets too narrow, a tab behind that panel. Never into another pin's window.
+  const flecs::entity stack = beside.parent();
+  const std::vector<flecs::entity> row = rowOf(stack, kind);
+  float width = 0.0F;
+  for (const flecs::entity each : row) {
+    const LayoutRect* rect = each.try_get<LayoutRect>();
+    width += rect != nullptr ? rect->size.x : 0.0F;
+  }
+  const bool fits = width >= static_cast<float>(row.size() + 1) * (kind == PinKind::Details ? kDetailsWidth : kRenderWidth);
   Pin& pin = pins_.emplace_back(Pin{.kind = kind, .entity = entity, .key = "pin-" + std::to_string(++made_), .page = {}, .details = {}, .view = {}});
   build(pin, stack);
-  const int index = tabIndex(stack, pin.key);
-  const LayoutRect* rect = stack.try_get<LayoutRect>();
-  const bool fits = kind == PinKind::Render || (rect != nullptr && rect->size.x >= 2.0F * kDetailsWidth);
-  if (first && fits && dockTab(stack, index, stack, DockSide::Right)) {
-    return;
+  if (fits && dockTab(stack, tabIndex(stack, pin.key), row.back(), DockSide::Right)) {
+    shareWidth(rowOf(stack, kind));
   }
-  if (stack != beside.parent()) {  // else the panel that follows the selection stays in front
-    showPage(pin.page, pin.key);
+}
+
+// `stack` and the panes beside it that hold pins of `kind`, from the left.
+std::vector<flecs::entity> PinnedPanels::rowOf(flecs::entity stack, PinKind kind) const {
+  const flecs::entity split = stack.parent();
+  if (const SplitPane* pane = split.try_get<SplitPane>(); pane == nullptr || pane->vertical) {
+    return {stack};
   }
+  std::vector<flecs::entity> row;
+  split.children([&](flecs::entity pane) {
+    const bool pinned = pane.has<Tabs>() && std::ranges::any_of(pins_, [&](const Pin& pin) {
+                          return pin.kind == kind && pin.page.is_alive() && pin.page.parent() == pane;
+                        });
+    if (pane == stack || pinned) {
+      row.push_back(pane);
+    }
+  });
+  return row;
 }
 
 void PinnedPanels::build(Pin& pin, flecs::entity stack) {

@@ -74,6 +74,7 @@ class PinnedPanels {
 
   void add(flecs::entity entity, PinKind kind, flecs::entity beside);
   void remove(std::string_view key);
+  [[nodiscard]] std::vector<flecs::entity> rowOf(flecs::entity stack, PinKind kind) const;
   // A tab of `stack`, its last, with the pin's panel.
   void build(Pin& pin, flecs::entity stack);
   [[nodiscard]] std::vector<Pin>::iterator find(flecs::entity entity, PinKind kind);
