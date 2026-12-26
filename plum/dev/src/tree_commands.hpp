@@ -12,6 +12,7 @@
 
 #include "plum/ecs/focus.hpp"
 #include "inspector_state.hpp"
+#include "plum/dev/inspector_parts.hpp"
 #include "tree_edit.hpp"
 
 namespace plum::dev {
@@ -20,11 +21,11 @@ class TreeCommands {
  public:
   /// `removeTemplate`: deletes a template, or says why it cannot (the Templates panel).
   /// `picked`: called with a row's entity when it becomes the selection. `refused`: told why
-  /// a move of an entity of a template was refused.
+  /// a move of an entity of a template was refused. `pin`: opens a panel that stays on an entity.
   TreeCommands(InspectorState& state, std::function<void(flecs::entity)> removeTemplate,
-               std::function<void(flecs::entity)> picked, std::function<void(const std::string&)> refused)
-      : state_(state), removeTemplate_(std::move(removeTemplate)), picked_(std::move(picked)),
-        refused_(std::move(refused)) {}
+               std::function<void(flecs::entity)> picked, std::function<void(const std::string&)> refused,
+               std::function<void(flecs::entity, PinKind)> pin)
+      : state_(state), removeTemplate_(std::move(removeTemplate)), picked_(std::move(picked)), refused_(std::move(refused)), pin_(std::move(pin)) {}
 
   /// Handles `tree` (a TreeView whose keys are entities of the application) and the menu on
   /// the scroll area around its rows, for the row a right click selects.
@@ -42,6 +43,7 @@ class TreeCommands {
   std::function<void(flecs::entity)> removeTemplate_;
   std::function<void(flecs::entity)> picked_;
   std::function<void(const std::string&)> refused_;
+  std::function<void(flecs::entity, PinKind)> pin_;
   StructureEditor editor_{state_.history, state_.writes};
   flecs::entity clipboard_;  // copied or cut (application's world)
   bool cut_{false};

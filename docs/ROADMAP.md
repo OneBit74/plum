@@ -138,7 +138,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 5. **Dev mode, Inspector and templates** (owner, 2026-12-21; design, decisions and work chunks 1-18 in `docs/design/dev-mode-and-templates.md`): a dev mode switched by a function and compiled out without overhead; an Inspector in a native window (own flecs world) with dockable tabs; a select mode picking any visual in the application's UI; move/scale/rotate handles; an engine undo service; templates whose changes reach their instances at once, with named parts and compiled-in behaviors. Open:
    1. *Templates and variants* (chunks 12, 15, 18):
       - `P3` Choosing another base for a variant, or another template for an instance, in the Inspector (a file can change its base).
-      - `P3` A variant and its base side by side in the render view.
       - `P3` Template groups: what an instance in the scene changed on a part the other version lacks is lost, and the place of what was added between its parts can change (instances in templates keep both).
       - `P3` Values of undescribed components do not follow a template change (only their adding and removing).
       - `P3` Deleting a template leaves its instances as plain entities, and leaves its file.
@@ -177,6 +176,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A text field's typed text as a field (it lives in `TextEditor`).
       - `P3` Arrays as rows instead of JSON.
       - `P3` Removing a widget component leaves the parts it made on the screen, without effect; adding it back uses them again (widgets could delete their parts on removal).
+      - `P2` Changing several entities at once: selecting many in the entity tree (Ctrl, Shift), their shared fields edited together with mixed values shown, as one undo step, and handles for a group.
+      - `P3` Pinned panels are not kept across a restart (entity ids do not last).
+      - `P3` Details narrower than about 300 px run into the next pane (docked beside each other in a small window).
    6. *Render view* (chunk 10):
       - `P3` It redraws the subtree (no render to texture, so no pixel peeking or pixel grid when zoomed in; see 3.2).
       - `P3` Panning by Space needs the focus in the view (a click there first).

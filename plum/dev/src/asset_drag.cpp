@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "asset_drag.hpp"
 
+#include <algorithm>
 #include <filesystem>
 
 #include "plum/ecs/components.hpp"
@@ -27,8 +28,11 @@ AssetDrag::Drop AssetDrag::dropAt(const std::string& path, AssetKind kind, glm::
   const auto isThere = [&](flecs::entity panel) {
     return state_.windowOf(panel) == state_.windowOf(assets_.tree()) && isOnPanel(panel, at);
   };
-  const bool onDetails = isThere(details_.panel());
-  const bool onRender = !onDetails && isThere(view_.view()->panel());
+  const DropPanels panels = panels_();
+  const auto details = std::ranges::find_if(panels.details, [&](const DetailPanel* p) { return isThere(p->panel()); });
+  const auto over = std::ranges::find_if(panels.views, [&](const ViewInteraction* v) { return isThere(v->view()->panel()); });
+  const bool onDetails = details != panels.details.end();
+  const bool onRender = !onDetails && over != panels.views.end();
   const std::string file = path.substr(path.rfind('/') + 1);
   if (!onDetails && !onRender) {
     return {.says = file};
@@ -36,11 +40,11 @@ AssetDrag::Drop AssetDrag::dropAt(const std::string& path, AssetKind kind, glm::
   if (kind != AssetKind::Image && kind != AssetKind::Font) {
     return {.says = file + ": only images and fonts can be used"};
   }
-  if (!state_.selection().is_valid()) {
+  if (!(onDetails ? (*details)->shown() : (*over)->view()->root()).is_valid()) {
     return {.says = file + ": select an entity first"};
   }
   if (onDetails) {
-    const flecs::entity entity = state_.selection();
+    const flecs::entity entity = (*details)->shown();
     if (!StructureEditor::canUseAsset(entity, kind)) {
       return {.says = file + ": " + entityShortLabel(entity) + " has no text"};
     }
@@ -50,8 +54,8 @@ AssetDrag::Drop AssetDrag::dropAt(const std::string& path, AssetKind kind, glm::
                     entityShortLabel(entity),
             .entity = entity};
   }
-  const std::optional<glm::mat3> view = view_.view()->transform();
-  const flecs::entity root = view_.view()->root();
+  const std::optional<glm::mat3> view = (*over)->view()->transform();
+  const flecs::entity root = (*over)->view()->root();
   const std::optional<glm::vec2> inApplication = view ? detail::toLocal(*view, at) : std::nullopt;
   if (!inApplication || !root.is_valid()) {
     return {.says = file + ": nothing is drawn here"};
@@ -62,7 +66,7 @@ AssetDrag::Drop AssetDrag::dropAt(const std::string& path, AssetKind kind, glm::
   for (flecs::entity e = hit.is_valid() ? hit : root; e.is_valid() && e.id() != 0; e = e.parent()) {
     const flecs::entity entity = preview_.edited(e);
     if (kind == AssetKind::Font && StructureEditor::canUseAsset(e, kind)) {
-      return {.says = "Font of " + entityShortLabel(entity), .entity = entity, .outlined = e};
+      return {.says = "Font of " + entityShortLabel(entity), .entity = entity, .outlined = e, .view = *over};
     }
     if (kind == AssetKind::Image && (e.has<LayoutContainer>() || e == root) && StructureEditor::canHoldChildren(entity) &&
         (entity == e || !e.has<WidgetPart>())) {
@@ -70,7 +74,8 @@ AssetDrag::Drop AssetDrag::dropAt(const std::string& path, AssetKind kind, glm::
               .entity = entity,
               .child = true,
               .position = detail::toLocal(e, *inApplication).value_or(glm::vec2{0.0F}),
-              .outlined = e};
+              .outlined = e,
+              .view = *over};
     }
     if (e == root) {
       break;
@@ -92,6 +97,7 @@ void AssetDrag::update() {
   const AssetKind kind = assetKind(std::filesystem::path{std::u8string{drag->path.begin(), drag->path.end()}});
   const Drop drop = dropAt(drag->path, kind, drag->position);
   target_ = drag->released ? flecs::entity{} : drop.outlined;
+  over_ = drop.view;
   if (!drag->released) {
     showLabel(drop.says, drag->position);
     return;
@@ -103,13 +109,15 @@ void AssetDrag::update() {
   if (!drop.child) {
     editor_.useAsset(drop.entity, kind, drag->path);
   } else if (const flecs::entity made = editor_.addImage(drop.entity, drag->path, drop.position); made.is_valid()) {
-    const flecs::entity shown = view_.view()->root();
+    const flecs::entity shown = drop.view->view()->root();
     state_.selectQuietly(made);  // the Assets panel stays in front, for the next file
     if (!templateHolding(made).is_valid() && shown.is_valid()) {
-      view_.view()->pickedInView(made);  // the view stays on what it shows
+      drop.view->view()->pickedInView(made);  // the view stays on what it shows
     }
   }
-  view_.forgetClick();
+  if (drop.view != nullptr) {
+    drop.view->forgetClick();
+  }
 }
 
 void AssetDrag::showLabel(const std::string& text, glm::vec2 at) {

@@ -34,8 +34,8 @@ constexpr float kViewZ = 1.0e4F;
 
 }  // namespace
 
-RenderView::RenderView(flecs::entity parent, float textSize) {
-  header_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+RenderView::RenderView(flecs::entity parent, float textSize, const PinButton& pin) {
+  header_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center, .wrap = true},
                   LayoutItem{.width = SizeRule::grow(), .height = SizeRule::fit(), .shrink = 0.0F});  // the panel gives up room
   caption_ = compose(makeLabel(header_, "Render view", textSize, ThemeColor::TextDim),
                      LayoutItem{SizeRule::grow(), SizeRule::fit()},
@@ -53,6 +53,7 @@ RenderView::RenderView(flecs::entity parent, float textSize) {
   show_ = compose(makeButton(header_, "Show the selection", {.textSize = textSize, .padding = {10.0F, 3.0F, 10.0F, 3.0F}}),
                   Tooltip{.text = "Show only the selected entity in the render view"});
   show_.observe<Click>([this](Click&) { showOnly(selection_); });
+  pin_ = makePinButton(header_, pin, textSize);
   panel_ = spawn(parent,
                  LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Center,
                                  .justify = LayoutJustify::Center},
@@ -77,7 +78,7 @@ void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
   const flecs::entity before = selection_;
   selection_ = selection.is_alive() ? selection : flecs::entity{};
   const bool keep = selection_ == before || (selection_ == picked_ && detail::isWithin(selection_, root_));
-  if (!root_.is_alive() || !selection_.is_valid() || !keep) {
+  if (!pinned_ && (!root_.is_alive() || !selection_.is_valid() || !keep)) {
     if (root_ != selection_) {
       hand_.reset();  // a new root is fitted
     }
@@ -85,10 +86,11 @@ void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
   }
   picked_ = {};
   setText(caption_, root_.is_valid() ? "Render view: " + entityShortLabel(root_) : "Render view");
-  setShown(show_, selection_.is_valid() && selection_ != root_);
+  setShown(show_, !pinned_ && selection_.is_valid() && selection_ != root_);
+  setShown(pin_, pinned_ || root_.is_valid());
   std::string note;
   if (!root_.is_valid()) {
-    note = "Nothing selected";
+    note = pinned_ ? "Deleted" : "Nothing selected";
   } else if (root_.has<Hidden>()) {
     note = "Hidden";
   } else if (!drawnBounds(root_, renderer)) {

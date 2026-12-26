@@ -25,6 +25,7 @@
 
 #include "plum/ecs/scene.hpp"
 #include "plum/render/renderer.hpp"
+#include "panel_parts.hpp"
 
 namespace plum::dev {
 
@@ -32,7 +33,7 @@ class RenderView {
  public:
   /// Builds the view (a header line and the panel) as a child of `parent` (in the
   /// Inspector's world).
-  RenderView(flecs::entity parent, float textSize);
+  RenderView(flecs::entity parent, float textSize, const PinButton& pin);
   RenderView(const RenderView&) = delete;
   RenderView& operator=(const RenderView&) = delete;
   RenderView(RenderView&&) = delete;
@@ -50,6 +51,11 @@ class RenderView {
   /// backdrop and the root's subtree, through transform().
   void draw(IRenderer& renderer) const;
 
+  /// The root is `entity` from now on, whatever is selected (invalid: it was deleted).
+  void showPinned(flecs::entity entity) {
+    pinned_ = true;
+    root_ = entity;
+  }
   /// Keeps the fit as it is (while a handle in the view is dragged: what is under the
   /// pointer must not move or zoom with the edit).
   void freeze(bool frozen) { frozen_ = frozen; }
@@ -117,6 +123,8 @@ class RenderView {
   flecs::entity root_;  // in the application's world
   flecs::entity selection_;
   flecs::entity picked_;  // selected by a click in the view
+  flecs::entity pin_;
+  bool pinned_{false};
   bool frozen_{false};
   std::optional<glm::mat3> transform_;
   std::optional<glm::mat3> hand_;  // zoomed or panned by hand, relative to the panel: kept instead of fitting

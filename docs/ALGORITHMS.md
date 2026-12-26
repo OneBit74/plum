@@ -1155,7 +1155,8 @@ in the same commit (see `CLAUDE.md`).
   template's own. Cost: O(entities x depth).
 - **Template preview** (`plum/dev/src/template_preview.cpp`, `standInFor`). An entity of a template
   has no layout, so the Inspector's render view shows an instance under an entity outside
-  the scene, laid out with it (`UiSystem::setDevRoots`). The selection is mapped to it by
+  the scene, laid out with it (`UiSystem::setDevRoots`). Each template that a render view shows has
+  one, shared by all views; those no view shows go at the end of the frame (`keepOnly`). The selection is mapped to it by
   `InstanceOf` and clicks back the same way. A handle drag writes to the preview while it
   goes on; at its end the changed fields get their old values back there and the new ones
   are written to the template (`HandleDrag::finish`), whose sync brings them to every

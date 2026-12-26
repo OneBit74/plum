@@ -30,8 +30,9 @@ std::string counted(int count, const std::string& what) {
 
 }  // namespace
 
-TemplateUsesPanel::TemplateUsesPanel(flecs::entity parent, float textSize, std::function<void(flecs::entity)> select)
-    : size_(textSize), select_(std::move(select)) {
+TemplateUsesPanel::TemplateUsesPanel(flecs::entity parent, float textSize, std::function<void(flecs::entity)> select,
+                                     std::function<void()> pointOut)
+    : size_(textSize), select_(std::move(select)), pointOut_(std::move(pointOut)) {
   root_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .padding = {0, 0, 0, 6}, .gap = 6, .align = LayoutAlign::Stretch},
                 Hidden{});
   for (const Kind kind : {Variants, Nested, Instances}) {
@@ -54,6 +55,7 @@ void TemplateUsesPanel::build(Kind kind) {
   // The arrow keys only go through the list: the template stays selected.
   list.rows.observe<ListActivated>([this](ListActivated& row) { go(row.key); });
   if (kind == Instances) {
+    list.rows.observe<ListSelectionChanged>([this](ListSelectionChanged&) { pointOut_(); });
     list.rows.set<Tooltip>({.text = "Click an instance to see it outlined in the application, with handles to change it "
                                     "there. Double click it, or press Enter, to show its details here."});
   }
@@ -68,7 +70,9 @@ flecs::entity TemplateUsesPanel::makeRow(flecs::entity parent, Kind kind, const 
                               .align = LayoutAlign::Center});
   makeLabel(row, text, size_, ThemeColor::Text);
   makeLabel(row, detail, size_, ThemeColor::TextDim);
-  if (kind != Instances) {
+  if (kind == Instances) {
+    row.observe<Click>([this](Click&) { pointOut_(); });  // also the one that is chosen already
+  } else {
     row.observe<Click>([this](flecs::entity self, Click&) { go(self.get<ListRow>().key); });
   }
   return row;

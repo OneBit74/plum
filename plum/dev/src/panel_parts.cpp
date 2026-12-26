@@ -117,6 +117,15 @@ bool isOnPanel(flecs::entity panel, glm::vec2 at) {
   return isShown(panel) && detail::localInRect(panel, at).has_value();
 }
 
+flecs::entity makePinButton(flecs::entity parent, const PinButton& pin, float textSize) {
+  const flecs::entity button =
+      compose(makeButton(parent, pin.pinned ? "Unpin" : "Pin", {.textSize = textSize, .padding = {10.0F, 3.0F, 10.0F, 3.0F}}),
+              Tooltip{.text = pin.pinned ? "Closes this tab: it stays on its entity until then"
+                                         : "Opens another tab that stays on this entity while you select others"});
+  button.observe<Click>([press = pin.press](Click&) { press(); });
+  return button;
+}
+
 void showPage(flecs::entity page, std::string_view key) {
   flecs::entity tabs = page.parent();
   while (tabs.is_valid() && tabs.id() != 0 && !tabs.has<Tabs>()) {

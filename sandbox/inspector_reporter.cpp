@@ -88,6 +88,8 @@ void InspectorReporter::update() {
     anchorAssetsPanel(inspector);
     anchorFound("InspectorUndo", [&] { return buttonNamed(inspector.world(), "Undo"); });
     anchorFound("InspectorBack", [&] { return buttonNamed(inspector.world(), "\u2190"); });
+    anchorFound("InspectorPin", [&] { return buttonNamed(inspector.world(), "Pin", dev::renderView(*ui_).parent()); });
+    anchorMoving("InspectorUnpin", buttonNamed(inspector.world(), "Unpin"));
   }
 }
 
@@ -251,6 +253,14 @@ void InspectorReporter::reportState() {
     } else {
       report("inspector selected nothing");
     }
+  }
+  if (const std::vector<dev::PinnedPanel> pinned = dev::pinned(*ui_); pinned.size() != pinned_) {
+    if (pinned.size() > pinned_) {
+      report("inspector pinned %s", pinned.back().kind == dev::PinKind::Details ? "details" : "render view");
+    } else {
+      report("inspector unpinned");
+    }
+    pinned_ = pinned.size();
   }
   if (std::string readout = dev::handleReadout(*ui_); readout != readout_) {
     readout_ = std::move(readout);

@@ -154,8 +154,21 @@ class StructureEditor {
 /// The items of the trees' context menu, in the order StructureEditor's callers read
 /// MenuChosen::path: Add child (submenu in NewEntity's order), Add instance (submenu: the
 /// templates), Duplicate, Copy, Cut, Paste, Move up, Move down, Make template, Make
-/// variant (New variant on a template), Edit template, Delete (separators between groups).
-enum class TreeMenu : std::uint8_t { AddChild, AddInstance, MakeTemplate, MakeVariant, EditTemplate, Duplicate, Copy, Cut, Paste, MoveUp, MoveDown, Delete };
+/// variant (New variant on a template), Edit template, Pin details, Pin render view, Delete (separators between groups).
+enum class TreeMenu : std::uint8_t { AddChild,
+                                     AddInstance,
+                                     MakeTemplate,
+                                     MakeVariant,
+                                     EditTemplate,
+                                     Duplicate,
+                                     Copy,
+                                     Cut,
+                                     Paste,
+                                     MoveUp,
+                                     MoveDown,
+                                     PinDetails,
+                                     PinRender,
+                                     Delete };
 [[nodiscard]] std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard);
 /// The command of a chosen item's path; nullopt for none.
 struct TreeCommand {

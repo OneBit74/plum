@@ -22,16 +22,17 @@ constexpr float kWheelPan = 48.0F;   // pixels panned per wheel step (a list's w
 }  // namespace
 
 ViewInteraction::ViewInteraction(InspectorState& state, const AppSelection& app, TemplatePreview& preview,
-                                 const flecs::world& inspectorWorld)
+                                 const flecs::world& inspectorWorld, flecs::entity pinned)
     : state_(state),
       app_(app),
       preview_(preview),
       world_(inspectorWorld),
+      pinned_(pinned),
       handles_(inspectorWorld, themeOf(inspectorWorld).smallTextSize),
       hover_(inspectorWorld, themeOf(inspectorWorld).smallTextSize) {}
 
-void ViewInteraction::open(flecs::entity page, float textSize) {
-  view_ = std::make_unique<RenderView>(page, textSize);
+void ViewInteraction::open(flecs::entity page, float textSize, const PinButton& pin) {
+  view_ = std::make_unique<RenderView>(page, textSize, pin);
   view_->panel().observe<PointerHeld>([this](PointerHeld& held) { onPointer(held); });
   view_->panel().observe<WheelTurned>([this](WheelTurned& wheel) { onWheel(wheel); });
   view_->panel().observe<KeyInput>([this](KeyInput& input) { onKey(input); });
@@ -53,7 +54,33 @@ void ViewInteraction::close() {
   view_.reset();
 }
 
+void ViewInteraction::discard() {
+  close();
+  for (const flecs::entity overlay : {handles_.root(), hover_.root()}) {
+    if (overlay.is_alive()) {
+      overlay.destruct();
+    }
+  }
+}
+
+// The pinned entity (what stands for it), and the selection where that is in it.
+void ViewInteraction::showPinned(UiSystem& ui) {
+  const bool there = pinned_.is_alive() && !isSetAside(pinned_);
+  const flecs::entity root = there ? preview_.standInFor(ui, pinned_) : flecs::entity{};
+  view_->showPinned(root);
+  const flecs::entity target = state_.selection();
+  shown_ = {};
+  if (root.is_valid() && target.is_valid() && templateHolding(target) == templateHolding(pinned_)) {
+    const flecs::entity standIn = preview_.standInFor(ui, target);
+    shown_ = detail::isWithin(standIn, root) ? standIn : flecs::entity{};
+  }
+}
+
 void ViewInteraction::showSelection(UiSystem& ui) {
+  if (pinned_.is_valid()) {
+    showPinned(ui);
+    return;
+  }
   const flecs::entity target = state_.selection();
   shown_ = preview_.standInFor(ui, target);
   if (!templateHolding(target).is_valid()) {

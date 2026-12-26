@@ -96,6 +96,10 @@ void TreeCommands::run(const TreeCommand& chosen) {
         editor_.step(target, command == TreeMenu::MoveUp ? -1 : 1);
       }
       break;
+    case TreeMenu::PinDetails:
+    case TreeMenu::PinRender:
+      pin_(target, command == TreeMenu::PinDetails ? PinKind::Details : PinKind::Render);
+      break;
     case TreeMenu::Delete: {
       if (target.is_valid() && target.has<Template>()) {
         removeTemplate_(target);

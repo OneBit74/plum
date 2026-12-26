@@ -73,33 +73,38 @@ PresentedValue valueOf(const TemplateChange& change) {
 
 // --- DetailPanel ---
 
-DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrail& trail, StructureEditor& editor, int& writes, float textSize,
-                         std::function<void(flecs::entity)> select)
-    : history_(history), trail_(trail), editor_(editor), writes_(writes), size_(textSize), select_(std::move(select)), fields_(history, writes, textSize), parts_(history, writes, textSize) {
+DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrail* trail, StructureEditor& editor, int& writes, float textSize,
+                         DetailActions actions)
+    : history_(history), trail_(trail), editor_(editor), writes_(writes), size_(textSize), actions_(std::move(actions)), fields_(history, writes, textSize), parts_(history, writes, textSize) {
   panel_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
                  LayoutItem{SizeRule::grow(), SizeRule::grow()});
   const flecs::entity top =
       spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
   const ButtonStyle small{.textSize = size_, .padding = {10.0F, 3.0F, 10.0F, 3.0F}};
-  back_ = compose(makeButton(top, "\u2190", small), Tooltip{}, Accessible{.name = "Back"});
-  forward_ = compose(makeButton(top, "\u2192", small), Tooltip{}, Accessible{.name = "Forward"});
-  back_.observe<Click>([this](Click&) {
-    if (const flecs::entity to = trail_.goBack(target_); to.is_valid()) {
-      select_(to);
-    }
-  });
-  forward_.observe<Click>([this](Click&) {
-    if (const flecs::entity to = trail_.goForward(target_); to.is_valid()) {
-      select_(to);
-    }
-  });
+  if (trail_ != nullptr) {
+    back_ = compose(makeButton(top, "\u2190", small), Tooltip{}, Accessible{.name = "Back"});
+    forward_ = compose(makeButton(top, "\u2192", small), Tooltip{}, Accessible{.name = "Forward"});
+    back_.observe<Click>([this](Click&) {
+      if (const flecs::entity to = trail_->goBack(target_); to.is_valid()) {
+        actions_.select(to);
+      }
+    });
+    forward_.observe<Click>([this](Click&) {
+      if (const flecs::entity to = trail_->goForward(target_); to.is_valid()) {
+        actions_.select(to);
+      }
+    });
+  }
   crumbs_ = spawn(top, LayoutContainer{.direction = LayoutDirection::Row, .gap = 2, .align = LayoutAlign::Center, .wrap = true},
                   LayoutItem{SizeRule::grow(), SizeRule::fit()});
   undo_ = compose(makeButton(top, "Undo", small), Tooltip{.text = "Nothing to undo"});
   redo_ = compose(makeButton(top, "Redo", small), Tooltip{.text = "Nothing to redo"});
   undo_.observe<Click>([this](Click&) { history_.undo(); });
   redo_.observe<Click>([this](Click&) { history_.redo(); });
-  title_ = makeLabel(panel_, "Nothing selected", size_, ThemeColor::Text);
+  const flecs::entity heading =
+      spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  title_ = compose(makeLabel(heading, "Nothing selected", size_, ThemeColor::Text), LayoutItem{SizeRule::grow(), SizeRule::fit()});
+  pin_ = makePinButton(heading, actions_.pin, size_);
   title_.ensure<TextVisual>().wrap = true;
   origin_ = spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center, .wrap = true},
                   Hidden{});
@@ -110,8 +115,8 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
                           Tooltip{.text = "Selects the template's entity: its changes reach every instance"});
   editTemplate_.observe<Click>([this](Click&) {
     if (const InstanceOf* of = target_.is_valid() && target_.is_alive() ? target_.try_get<InstanceOf>() : nullptr;
-        of != nullptr && select_) {
-      select_(target_.world().entity(of->node));
+        of != nullptr) {
+      actions_.select(target_.world().entity(of->node));
     }
   });
   revertAll_ = compose(makeButton(origin_, "Revert all", small),
@@ -128,7 +133,7 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6}, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, surface(ThemeColor::Surface, ThemeRadius::Control));
   changes_ = spawn(scroll_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch}, Hidden{});
-  uses_ = std::make_unique<TemplateUsesPanel>(scroll_, size_, select_);
+  uses_ = std::make_unique<TemplateUsesPanel>(scroll_, size_, actions_.select, [this] { actions_.pointOut(this); });
 }
 
 DetailPanel::~DetailPanel() {
@@ -158,8 +163,10 @@ void DetailPanel::refresh(double seconds) {
     build();
   }
   if (target_.is_valid()) {
-    setText(title_, entityLabel(target_));
+    lastTitle_ = entityLabel(target_);
+    setText(title_, lastTitle_);
   }
+  setShown(pin_, actions_.pin.pinned || target_.is_valid());
   buildCrumbs();
   showTrail();
   holdScroll();
@@ -185,6 +192,9 @@ void DetailPanel::refresh(double seconds) {
 }
 
 void DetailPanel::showTrail() {
+  if (trail_ == nullptr) {
+    return;
+  }
   const auto show = [this](flecs::entity button, flecs::entity to, const std::string& way, Key key) {
     const std::string tip = to.is_valid() ? way + " to " + entityLabel(to) + " (" +
                                                 shortcutText({.key = key}, shortcutStyleOf(panel_.world())) + ")"
@@ -198,8 +208,8 @@ void DetailPanel::showTrail() {
       label.modified<Themed>();
     }
   };
-  show(back_, trail_.previous(target_), "Back", Key::LeftBracket);
-  show(forward_, trail_.next(target_), "Forward", Key::RightBracket);
+  show(back_, trail_->previous(target_), "Back", Key::LeftBracket);
+  show(forward_, trail_->next(target_), "Forward", Key::RightBracket);
 }
 
 void DetailPanel::showOrigin() {
@@ -373,9 +383,7 @@ void DetailPanel::buildCrumbs() {
         compose(makeButton(crumbs_, entityShortLabel(e), {.role = ThemeColor::Surface, .textSize = size_, .padding = {4, 1, 4, 1}}),
                 Tooltip{.text = entityLabel(e)});
     button.observe<Click>([this, e](Click&) {
-      if (select_) {
-        select_(e);
-      }
+      actions_.select(e);
     });
     crumbButtons_.emplace_back(e.id(), button);
     makeLabel(crumbs_, "\xE2\x80\xBA", size_, ThemeColor::TextDim);  // U+203A
@@ -415,8 +423,8 @@ void DetailPanel::build() {
   content_ = spawn(scroll_, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch});
   if (!target_.is_valid()) {
     targetTable_ = nullptr;
-    setText(title_, "Nothing selected");
-    makeLabel(content_, "Select an entity in the tree to see its components.", size_, ThemeColor::TextDim)
+    setText(title_, actions_.pin.pinned ? "Deleted: " + lastTitle_ : "Nothing selected");
+    makeLabel(content_, actions_.pin.pinned ? "This entity is gone. When Undo brings it back, it shows here again." : "Select an entity in the tree to see its components.", size_, ThemeColor::TextDim)
         .ensure<TextVisual>()
         .wrap = true;
     return;
@@ -766,9 +774,9 @@ void DetailPanel::buildChanges(bool whole) {
       setSwatchColor(makeSwatch(line), *row.color);
     }
     line.observe<Click>([this, entity = row.change.entity](Click& click) {
-      if (!click.handled && select_ && entity.is_alive()) {
+      if (!click.handled && entity.is_alive()) {
         click.handled = true;
-        select_(entity);
+        actions_.select(entity);
       }
     });
     const Kind kind = row.change.kind;

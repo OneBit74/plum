@@ -3,6 +3,7 @@
 
 // Small things the Inspector's panels share.
 
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -29,6 +30,12 @@ struct Foldable {
 /// `folded` remembers under `key` whether it is folded, and outlives the section.
 [[nodiscard]] Foldable makeFoldable(flecs::entity parent, const std::string& title, float textSize, ThemeColor color,
                                     std::set<flecs::entity_t>& folded, flecs::entity_t key);
+/// The button that pins what a panel shows (PinnedPanels), or that ends that on a pinned one.
+struct PinButton {
+  bool pinned{false};
+  std::function<void()> press{};
+};
+flecs::entity makePinButton(flecs::entity parent, const PinButton& pin, float textSize);
 /// Whether `e` shows: alive, and neither it nor anything around it is Hidden (the page of a
 /// tab in the background of its stack is).
 [[nodiscard]] bool isShown(flecs::entity e);

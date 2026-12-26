@@ -26,8 +26,9 @@ namespace plum::dev {
 class TemplateUsesPanel {
  public:
   /// Builds the lists as a child of `parent` (in the Inspector's world), hidden at first.
-  /// `select` is called with an entity of the application.
-  TemplateUsesPanel(flecs::entity parent, float textSize, std::function<void(flecs::entity)> select);
+  /// `select` is called with an entity of the application, `pointOut` when an instance was chosen.
+  TemplateUsesPanel(flecs::entity parent, float textSize, std::function<void(flecs::entity)> select,
+                    std::function<void()> pointOut);
   TemplateUsesPanel(const TemplateUsesPanel&) = delete;
   TemplateUsesPanel& operator=(const TemplateUsesPanel&) = delete;
   TemplateUsesPanel(TemplateUsesPanel&&) = delete;
@@ -65,6 +66,7 @@ class TemplateUsesPanel {
 
   float size_;
   std::function<void(flecs::entity)> select_;
+  std::function<void()> pointOut_;
   flecs::entity root_;
   std::array<List, KindCount> lists_;
   std::set<flecs::entity_t> folded_{Instances};  // Kinds; there may be many instances

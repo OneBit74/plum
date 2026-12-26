@@ -6403,7 +6403,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
     is selected); **Add instance** (of a template), **Make template**, **Make variant** and
-    **Edit template** (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
+    **Edit template** (see *Editing templates*), **Pin details** and **Pin render view** (see *Pinned panels*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
     Alt+arrows (up and down among the siblings, left out of the parent, right into the sibling before it).
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
@@ -6472,6 +6472,17 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   when there is nothing. Going through a tree with the arrow keys counts as one step, and deleted
   entities are passed over. In a web page use the buttons: the browser may take those keys
   for its own pages.
+- **Pinned panels:** **Pin** in the details or above the render view (also *Pin details* and *Pin
+  render view* in the trees' menu) opens another tab that stays on that entity while the others
+  follow the selection: to compare entities, or to change one and watch another. Pin as many as
+  you like. Render views open beside each other; details too where the pane is wide enough, else
+  as a tab behind the usual ones. They are tabs like the others: drag them where you want
+  them, or into a window of their own. There is still one selection: a click in a pinned render
+  view, or on its details' breadcrumb, selects as anywhere else, and the pinned panel stays.
+  Edits in pinned details change their own entity. A pinned template is shown as a whole, so a
+  variant and its base can be looked at together. **Unpin**, or closing its window, ends it. The
+  panel of a deleted entity says so, and shows it again when Undo brings it back. Pins are kept
+  while the program runs, not across a restart.
 - **Handles:** the selection is outlined in the application's window that shows it, turned
   and scaled as it is drawn, with handles as large on screen however it is scaled; drawn on
   `kDevLayer` from the Inspector's world, so no pick, focus or screen reader of the

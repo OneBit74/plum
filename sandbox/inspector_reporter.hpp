@@ -6,6 +6,7 @@
 // (anchors, see sandbox.hpp). The Inspector's parts are found through the plum::dev functions
 // or by the text they show.
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
@@ -54,6 +55,7 @@ class InspectorReporter {
   std::optional<float> gap_;
   glm::vec2 size_{0.0F};  // the window's in the page, as reported
   std::string variant_;  // what was reported of the selected one
+  std::size_t pinned_{0};  // how many panels
   std::string undo_;
   bool selectMode_{false};
   flecs::entity selection_;

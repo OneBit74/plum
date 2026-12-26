@@ -28,16 +28,26 @@
 
 namespace plum::dev {
 
+class DetailPanel;
+
+/// What a detail panel asks the Inspector to do.
+struct DetailActions {
+  std::function<void(flecs::entity)> select{};
+  /// An instance was chosen in the panel's list of them (its pointedOut()).
+  std::function<void(const DetailPanel*)> pointOut{};
+  PinButton pin{};
+};
+
 class DetailPanel {
  public:
   /// Builds the panel as a child of `parent` (in the Inspector's world). Edits go onto
   /// `history`; `writes` counts every change the panel and its undo steps make to the
   /// application's world (the Inspector then lays the application out again). A click on
-  /// an ancestor in the breadcrumb calls `select` with it, one on "Edit template" with the
-  /// template's entity, the arrow buttons with what `trail` has there. `editor` reverts and applies what an
+  /// an ancestor in the breadcrumb selects it, one on "Edit template" with the
+  /// template's entity, the arrow buttons what `trail` has there (null: no buttons). `editor` reverts and applies what an
   /// instance does differently.
-  DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrail& trail, StructureEditor& editor, int& writes, float textSize,
-              std::function<void(flecs::entity)> select);
+  DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrail* trail, StructureEditor& editor, int& writes, float textSize,
+              DetailActions actions);
   DetailPanel(const DetailPanel&) = delete;
   DetailPanel& operator=(const DetailPanel&) = delete;
   DetailPanel(DetailPanel&&) = delete;
@@ -124,17 +134,18 @@ class DetailPanel {
   void removeComponent(flecs::entity component);
 
   UndoStack& history_;
-  SelectionTrail& trail_;
+  SelectionTrail* trail_;
   StructureEditor& editor_;
   int& writes_;
   float size_;
   flecs::entity panel_;
   flecs::entity title_;
+  flecs::entity pin_;
   flecs::entity crumbs_;  // the shown entity's ancestors (buttons) and itself
   std::vector<flecs::entity_t> crumbChain_;  // what crumbs_ shows, from the top
   std::vector<std::string> crumbNames_;
   std::vector<std::pair<flecs::entity_t, flecs::entity>> crumbButtons_;
-  std::function<void(flecs::entity)> select_;
+  DetailActions actions_;
   flecs::entity back_;     // to what was selected before
   flecs::entity forward_;
   flecs::entity undo_;
@@ -172,6 +183,7 @@ class DetailPanel {
   int heldFolds_{0};
   flecs::entity content_;  // rebuilt for each entity and each change of its components
   flecs::entity add_;
+  std::string lastTitle_;               // of what was shown last (a pinned panel names what was deleted)
   flecs::entity target_;                // in the application's world
   const void* targetTable_{nullptr};    // its archetype when the sections were built
   bool built_{false};

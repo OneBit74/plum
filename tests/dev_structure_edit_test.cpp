@@ -230,11 +230,11 @@ TEST_F(StructureEditTest, ARightClickSelectsTheRowAndTheMenuOffersWhatIsAllowed)
   const flecs::entity scroll = tree.parent();
   const ContextMenu& menu = scroll.get<ContextMenu>();
   EXPECT_TRUE(scroll.get<ContextMenuState>().open);
-  ASSERT_EQ(menu.items.size(), 16U);
+  ASSERT_EQ(menu.items.size(), 19U);
   EXPECT_TRUE(menu.items[0].enabled) << "Add child";
   EXPECT_FALSE(menu.items[1].enabled) << "Add instance: there is no template";
   EXPECT_FALSE(menu.items[12].enabled) << "Make variant: no instance";
-  EXPECT_FALSE(menu.items[15].enabled) << "the root cannot be deleted";
+  EXPECT_FALSE(menu.items[18].enabled) << "the root cannot be deleted";
   EXPECT_FALSE(menu.items[3].enabled) << "nor duplicated";
 }
 
