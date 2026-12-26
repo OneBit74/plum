@@ -50,14 +50,20 @@ both.
 - **Sharp text** at any size and angle, because it is drawn from its curves.
 - **Fast:** a table of 100,000 rows costs no more than one of 10,000: about 1.6 ms of CPU time per
   frame while it scrolls, on an Apple M4. A program where nothing happens can stop drawing.
-- **An Inspector** in development builds: press F12, pick an element and edit it while the program runs.
+- **An Inspector** in development builds: press F12, pick any element and change it while the program runs,
+  with undo. Give the change to its template, and every copy follows; save it, and it is in your source file.
+
+<img src="docs/images/inspector.webp" width="954" alt="The Inspector in a running program: an album card is picked, made wider and purple, and the steps are undone and redone. The change is applied to the card's template, so all three cards follow, and is saved: two lines of album_card.plum changed.">
 
 How it compares:
 
 - **Qt** is far more mature and has many more widgets. PLUM is smaller, its UI code needs
-  no moc step, and its MPL-2.0 licence allows static linking in closed programs.
+  no moc step, and its MPL-2.0 licence allows static linking in closed programs. Qt has visual designers for
+  UI files, and KDAB's GammaRay edits properties of a running program; PLUM's Inspector is built in, and
+  goes from the running program to the file.
 - **Dear ImGui** is quicker to drop in for debug tools. PLUM keeps its UI between frames, and adds
-  layout, theming, animation and accessibility for the interface your users see.
+  layout, theming, animation and accessibility for the interface your users see. Dear ImGui has debug tools
+  and a style editor; as PLUM's elements stay, the Inspector can change each one and save it.
 - **Electron** gives you the web's ecosystem, and a copy of Chromium in every program. PLUM
   programs are native C++ without a browser engine, and still run in a browser as WebAssembly.
 - **RmlUi** brings HTML and CSS to games. In PLUM the UI is typed C++, or template files that

@@ -6879,6 +6879,15 @@ they look, run
 every example, writes the pictures (cropped, compressed, at the screen's pixel density) and
 copies the code into the guide. `tests/guide_examples_test.cpp` fails when the guide's code
 and the examples differ, a picture is missing, or an example does not build and lay out.
+The Inspector's clip in `README.md` is made by a program too, `docs/examples/inspector_clip.cpp`: it
+runs a small application, moves the pointer through a script and stops with an error when a step does
+not do what its caption says. After changing how the Inspector looks or works, run
+
+    cmake --build --preset debug --target inspector_clip && tools/inspector-clip.sh
+
+(it needs a GPU, and gets ffmpeg from nixpkgs when there is none). It writes
+`docs/images/inspector.webp`, to be committed, and `build/inspector-clip/inspector.mp4`, for posts.
+
 New example: a function in `guide_examples.cpp` with the markers, an entry in `examples()`,
 and an empty block where it belongs in the guide
 (`<!-- guide-example: name -->` + `<!-- /guide-example -->`).

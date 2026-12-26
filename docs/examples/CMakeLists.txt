@@ -23,4 +23,17 @@ if(NOT EMSCRIPTEN AND PLUM_BUILD_SANDBOX AND ZLIB_FOUND)
     PLUM_GUIDE_PATH="${PROJECT_SOURCE_DIR}/docs/GUIDE.md"
     PLUM_GUIDE_EXAMPLES_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/guide_examples.cpp")
   plum_target_defaults(guide_images)
+
+  # The Inspector's clip in README.md; tools/inspector-clip.sh runs it and encodes the frames.
+  if(PLUM_DEV_TOOLS)
+    add_executable(inspector_clip inspector_clip.cpp)
+    target_link_libraries(inspector_clip PRIVATE plum_guide_examples plum_assets plum_dev plum_ecs plum_platform plum_render)
+    target_compile_definitions(inspector_clip PRIVATE
+      PLUM_GUIDE_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
+      PLUM_CLIP_TEMPLATE="${CMAKE_CURRENT_SOURCE_DIR}/templates/album_card.plum")
+    plum_target_defaults(inspector_clip)
+    if(NOT MSVC)
+      target_compile_options(inspector_clip PRIVATE -O2)  # it scales every frame, also in the debug preset
+    endif()
+  endif()
 endif()

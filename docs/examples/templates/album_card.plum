@@ -1,0 +1,17 @@
+// PLUM template 1
+// An album in the music library of the Inspector's clip (inspector_clip.cpp).
+node("AlbumCard",
+  LayoutItem{.width = SizeRule::fixed(140)},
+  LayoutContainer{
+    .direction = LayoutDirection::Column,
+    .padding = {10, 10, 10, 14},
+    .gap = 6,
+    .align = LayoutAlign::Stretch,
+  },
+  // The card itself: its color and corners.
+  BoxVisual{.color = {0.17, 0.18, 0.22, 1}, .cornerRadii = {8, 8, 8, 8}},
+  node("cover",
+    LayoutItem{.height = SizeRule::fixed(84)},
+    GradientVisual{.cornerRadii = CornerRadii{6, 6, 6, 6}}),
+  node("title", TextVisual{.text = "Album", .size = 15}, Themed{.text = ThemeColor::Text}),
+  node("artist", TextVisual{.text = "Artist", .size = 12}, Themed{.text = ThemeColor::TextDim}))
