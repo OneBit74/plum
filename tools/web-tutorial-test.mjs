@@ -127,6 +127,19 @@ if (results.every((r) => r.startsWith('PASS'))) {
   const touch = (type, x, y) => send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const tap = async (x, y) => { await touch('touchStart', x, y); await touch('touchEnd'); await frames(); };
   const top = () => evaluate(`document.querySelector('[role=heading]').getBoundingClientRect().y`);
+  // Where the heading comes to rest: a fast swipe glides on for up to two seconds.
+  const restingTop = async () => {
+    let last = await top();
+    for (let i = 0, still = 0; i < 100; ++i) {
+      await sleep(60);
+      await frames(2);
+      const next = await top();
+      still = next === last ? still + 1 : 0;
+      if (still === 3) return next;
+      last = next;
+    }
+    throw new Error('the lesson does not stop moving');
+  };
   const swipe = async (from, to) => {
     await touch('touchStart', from[0], from[1]);
     for (let i = 1; i <= 8; ++i) {
@@ -165,7 +178,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if ((await evaluate('location.hash')) !== lesson) throw new Error('the swipe opened another lesson');
   });
   await step('phone: a slow swipe moves the lesson with the finger, however little', async () => {
-    const before = await top();
+    const before = await restingTop();  // the swipe before may still glide
     await touch('touchStart', 200, 400);
     for (let y = 390; y >= 370; y -= 2) {
       await touch('touchMove', 200, y);
@@ -174,7 +187,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await sleep(150);  // held still before it leaves: the lesson does not go on by itself
     await touch('touchEnd');
     await pause(500);
-    const moved = before - (await top());
+    const moved = before - (await restingTop());
     // The first 8 pixels decide that it is no tap.
     if (Math.abs(moved - 22) > 2) throw new Error(`30 pixels of the finger moved the lesson by ${moved}`);
   });
