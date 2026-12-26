@@ -46,6 +46,9 @@ struct PinnedPanel {
 /// `pinned`: in the panel pinned on that entity instead (see pin()).
 [[nodiscard]] flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path,
                                          flecs::entity pinned = {});
+/// The note beside a field of the detail panel that something else counts instead of it
+/// ("Accent (Themed.box)"), a button in the Inspector's world; invalid where the field counts.
+[[nodiscard]] flecs::entity overrideNote(const UiSystem& ui, flecs::entity component, std::string_view field);
 /// Opens a detail panel or a render view that stays on `entity` whatever is selected (as the
 /// button Pin does), or brings the one there is to the front; a render view of an entity of a
 /// template shows the whole template. unpin() closes it. Both happen in the next update, and only
@@ -112,6 +115,9 @@ void unpin(UiSystem& ui, flecs::entity entity, PinKind kind);
 [[nodiscard]] inline flecs::entity templateTree(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity detailEditor(const UiSystem& /*ui*/, flecs::entity /*component*/,
                                                 std::string_view /*path*/, flecs::entity /*pinned*/ = {}) {
+  return {};
+}
+[[nodiscard]] inline flecs::entity overrideNote(const UiSystem& /*ui*/, flecs::entity /*component*/, std::string_view /*field*/) {
   return {};
 }
 inline void pin(UiSystem& /*ui*/, flecs::entity /*entity*/, PinKind /*kind*/) {}

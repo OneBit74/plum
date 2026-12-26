@@ -97,6 +97,9 @@ class DetailPanel {
   };
   [[nodiscard]] const std::vector<ChangeRow>& changeRows() const { return changeRows_; }
   [[nodiscard]] flecs::entity editTemplateButton() const { return editTemplate_; }
+  /// What says that something else counts instead of a field (overrideOf()); a click on it goes to
+  /// the section of the component that does. Invalid while the field itself counts.
+  [[nodiscard]] flecs::entity overrideNote(flecs::entity component, std::string_view field) const;
   [[nodiscard]] flecs::entity undoButton() const { return undo_; }
   [[nodiscard]] flecs::entity redoButton() const { return redo_; }
   /// The breadcrumb's button for `ancestor` of the shown entity (invalid: not shown).
@@ -117,6 +120,9 @@ class DetailPanel {
   void apply(const std::vector<TemplateChange>& changes);
   // An "Apply" button's look and tooltip: `problem` keeps the change from being applied.
   void showApplicable(flecs::entity button, const TemplateChange& change, const std::string& problem) const;
+  // Which fields have no effect, as something else counts instead.
+  void showOverrides();
+  void goToSection(flecs::entity component);
   void refreshChanges();
   void holdScroll();
   void buildChanges(bool whole);
@@ -166,6 +172,18 @@ class DetailPanel {
     flecs::entity apply;
   };
   std::vector<Mark> marks_;
+  // The row of a top-level field of an editable component, and its note once it needed one.
+  struct Overridable {
+    flecs::entity component;
+    std::string field;
+    flecs::entity row;
+    flecs::entity note;    // a button
+    flecs::entity swatch;
+    flecs::entity text;
+    flecs::entity by;      // the component that counts instead
+  };
+  std::vector<Overridable> overridable_;
+  flecs::entity computedHeader_;  // of the section around the computed components' ones
   flecs::entity scroll_;
   flecs::entity changes_;  // above the components
   std::vector<ChangeRow> changeRows_;

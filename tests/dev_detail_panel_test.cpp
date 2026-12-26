@@ -22,6 +22,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
+#include "panel_parts.hpp"
 
 namespace plum {
 namespace {
@@ -91,6 +92,98 @@ TEST_F(DetailPanelTest, TheDetailPanelShowsTheSelectedEntitysComponents) {
   const flecs::entity label = dev::detailEditor(ui, world.component<Button>(), "label");
   ASSERT_TRUE(label.is_valid());
   EXPECT_EQ(label.get<TextVisual>().text, dev::entityLabel(button.get<Button>().label));
+}
+
+// What a note beside a field says; "" for none.
+std::string noteText(const UiSystem& ui, flecs::entity component, std::string_view field) {
+  const flecs::entity note = dev::overrideNote(ui, component, field);
+  std::string text;
+  if (note.is_valid()) {
+    note.children([&](flecs::entity child) {
+      if (const TextVisual* said = child.try_get<TextVisual>(); said != nullptr) {
+        text += said->text;
+      }
+    });
+  }
+  return text;
+}
+
+TEST_F(DetailPanelTest, AFieldWithoutEffectSaysWhatCountsInstead) {
+  dev::setEnabled(ui, true);
+  const flecs::entity column = spawn(root, LayoutContainer{}, LayoutItem{SizeRule::fit(), SizeRule::fit()});
+  const flecs::entity box =
+      spawn(column, BoxVisual{}, BorderVisual{}, InteractiveColors::fromBase({0.2F, 0.4F, 0.6F, 1.0F}),
+            LayoutItem{SizeRule::fixed(164), SizeRule::fixed(48)});
+  dev::select(ui, box);
+  frame();
+  frame();
+  const auto note = [&](flecs::entity component, std::string_view field) { return noteText(ui, component, field); };
+  const flecs::entity visual = world.component<BoxVisual>();
+  EXPECT_EQ(note(visual, "size"), "\u2192 164 \u00d7 48 (layout)");
+  EXPECT_EQ(note(visual, "pivot"), "\u2192 unused (layout)");
+  EXPECT_EQ(note(visual, "color"), "\u2192 InteractiveColors");
+  EXPECT_EQ(note(visual, "cornerRadii"), "");
+  EXPECT_EQ(note(world.component<BorderVisual>(), "color"), "");
+  EXPECT_EQ(note(world.component<Transform2D>(), "position"), "\u2192 placed by its container");
+  EXPECT_EQ(note(world.component<LayoutItem>(), "width"), "");
+
+  // The theme goes before both, and is looked at again when only a value of Themed changes.
+  box.set<Themed>({.box = ThemeColor::Accent, .border = ThemeColor::Border, .radius = ThemeRadius::Control});
+  frame();
+  frame();
+  EXPECT_EQ(note(visual, "color"), "\u2192 Accent (Themed.box)");
+  EXPECT_EQ(note(world.component<InteractiveColors>(), "hovered"), "\u2192 Accent (Themed.box)");
+  EXPECT_EQ(note(visual, "cornerRadii"), "\u2192 Control (Themed.radius)");
+  EXPECT_EQ(note(world.component<BorderVisual>(), "color"), "\u2192 Border (Themed.border)");
+  box.set<Themed>({.box = ThemeColor::Danger});
+  frame();
+  EXPECT_EQ(note(visual, "color"), "\u2192 Danger (Themed.box)");
+  EXPECT_EQ(note(visual, "cornerRadii"), "");
+
+  // The field can be edited all the same: it counts once the other is gone.
+  const flecs::entity radius = dev::detailEditor(ui, visual, "size.x");
+  ASSERT_TRUE(radius.is_valid());
+  EXPECT_TRUE(radius.get<NumberFieldState>().field.get<TextField>().color.has_value()) << "dimmed";
+  box.remove<Themed>().remove<InteractiveColors>();
+  frame();
+  EXPECT_EQ(note(visual, "color"), "");
+}
+
+TEST_F(DetailPanelTest, TheThemesTextAndImageColorsAreNotedToo) {
+  dev::setEnabled(ui, true);
+  const flecs::entity e = spawn(root, TextVisual{.text = "Hi"}, ImageVisual{.size = {4, 4}},
+                                Themed{.text = ThemeColor::TextDim, .image = ThemeColor::Accent});
+  dev::select(ui, e);
+  frame();
+  frame();
+  EXPECT_EQ(noteText(ui, world.component<TextVisual>(), "color"), "\u2192 TextDim (Themed.text)");
+  EXPECT_EQ(noteText(ui, world.component<ImageVisual>(), "tint"), "\u2192 Accent (Themed.image)");
+  EXPECT_EQ(noteText(ui, world.component<ImageVisual>(), "pivot"), "") << "not laid out";
+  EXPECT_EQ(noteText(ui, world.component<Transform2D>(), "position"), "") << "free";
+}
+
+TEST_F(DetailPanelTest, ANoteGoesToTheSectionOfWhatCounts) {
+  dev::setEnabled(ui, true);
+  const flecs::entity box = spawn(root, BoxVisual{.size = {40, 20}}, Themed{.box = ThemeColor::Accent});
+  dev::select(ui, box);
+  frame();
+  frame();
+  const auto shows = [&] {
+    const flecs::entity editor = dev::detailEditor(ui, world.component<Themed>(), "interactive");
+    return editor.is_valid() && dev::isShown(editor);
+  };
+  ASSERT_TRUE(shows());
+  const flecs::entity title = findInInspector<TextVisual>(ui, [](const TextVisual& text) { return text.text == "Themed"; });
+  ASSERT_TRUE(title.is_valid());
+  inInspector(ui, [title] { title.parent().parent().emit<Click>({}); });  // folds it
+  frame();
+  ASSERT_FALSE(shows());
+  const flecs::entity note = dev::overrideNote(ui, world.component<BoxVisual>(), "color");
+  ASSERT_TRUE(note.is_valid());
+  inInspector(ui, [note] { note.emit<Click>({}); });
+  frame();
+  frame();
+  EXPECT_TRUE(shows());
 }
 
 TEST_F(DetailPanelTest, AMaterialsNameAndParametersAreEdited) {

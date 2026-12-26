@@ -943,6 +943,12 @@ flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::str
   return inspector != nullptr ? inspector->detailEditor(component, path, pinned) : flecs::entity{};
 }
 
+flecs::entity overrideNote(const UiSystem& ui, flecs::entity component, std::string_view field) {
+  const Inspector* inspector = inspectorOf(ui);
+  const DetailPanel* panel = inspector != nullptr ? inspector->detail() : nullptr;
+  return panel != nullptr ? panel->overrideNote(component, field) : flecs::entity{};
+}
+
 void pin(UiSystem& ui, flecs::entity entity, PinKind kind) {
   if (Inspector* inspector = inspectorOf(ui); inspector != nullptr) {
     inspector->pins().pin(entity, kind);

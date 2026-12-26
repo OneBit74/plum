@@ -6384,7 +6384,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 - **The entity tree** lists the application's root and its native windows with their
   descendants, one row per entity: its name if it has one, what it is (`Button "OK"`,
   `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). A row, a column or a
-  grid says the first text directly in it (`Column "Volume"`), and a named part of a template
+  grid without a name says the first text directly in it (`Column "Volume"`), and a named part of a template
   its part's name first (`cover: Box`). An icon before it
   says what shows on screen: a window, a button, another widget, a text, an image, a path
   or a box (also a container with a background); entities that draw nothing have none. The
@@ -6440,6 +6440,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   entities, 64-bit keys) its JSON in a text field, applied on Enter or when it loses
   focus (JSON that does not fit goes back). Editors follow the application's values every
   frame, except a text being typed. An edit is laid out before the frame is drawn.
+  A field without effect says what counts instead: `→ Accent (Themed.box)` beside a box's
+  color, `→ 164 × 48 (layout)` beside its size. Its value is dimmed but can be edited, as it
+  counts again once the other is gone; a click on the note goes to the component that decides.
   Computed values are shown the same way as text: numbers without JSON noise, vectors as
   their numbers (`350, 23`), enums by name, colors as a swatch and hex, structs as their
   members; a `WorldTransform2D`'s matrix as the position, rotation (degrees) and scale it

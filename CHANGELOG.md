@@ -29,7 +29,8 @@ patch version (0.2.1) does not.
   - outlines a template's instance in the application on a click in the template's list, and the template stays
     selected; a double click or Enter selects the instance;
   - shows the values in its list of changes as people read them (`164 px`, a color's swatch), no longer as JSON;
-  - tells entities apart: by the names of their parts, and rows and columns by the first text in them.
+  - tells entities apart: by the names of their parts, and rows and columns by the first text in them;
+  - says beside a field that has no effect what counts instead (the theme, the layout), and leads there.
 
 ## 0.2.0 (2026-12-26)
 

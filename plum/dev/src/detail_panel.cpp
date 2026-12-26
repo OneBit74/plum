@@ -22,12 +22,14 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "counted_step.hpp"
 #include "describe.hpp"
 #include "entity_tree.hpp"
+#include "field_overrides.hpp"
 #include "panel_parts.hpp"
 
 namespace plum::dev {
@@ -181,6 +183,7 @@ void DetailPanel::refresh(double seconds) {
     parts_.refresh();
   }
   fields_.refresh();
+  showOverrides();
   const std::string undo = history_.canUndo().get() ? "Undo " + history_.undoLabel().get() : "Nothing to undo";
   const std::string redo = history_.canRedo().get() ? "Redo " + history_.redoLabel().get() : "Nothing to redo";
   if (undo_.get<Tooltip>().text != undo) {
@@ -189,6 +192,93 @@ void DetailPanel::refresh(double seconds) {
   if (redo_.get<Tooltip>().text != redo) {
     redo_.ensure<Tooltip>().text = redo;
   }
+}
+
+namespace {
+
+// Dims the values in a field's row, all but `label` (its name) and `note`.
+void dimValues(flecs::entity e, bool dim, flecs::entity label, flecs::entity note) {
+  e.children([&](flecs::entity child) {
+    if (child == label || child == note || child.has<Button>()) {
+      return;
+    }
+    if (const TextField* field = child.try_get<TextField>(); field != nullptr) {
+      const std::optional<glm::vec4> color = dim ? std::optional{themeOf(child.world())[ThemeColor::TextDim]} : std::nullopt;
+      if (field->color != color) {
+        child.ensure<TextField>().color = color;
+        child.modified<TextField>();
+      }
+    } else if (child.has<TextVisual>() && child.has<Themed>()) {
+      if (const ThemeColor color = dim ? ThemeColor::TextDim : ThemeColor::Text; child.get<Themed>().text != color) {
+        child.ensure<Themed>().text = color;
+        child.modified<Themed>();
+      }
+    }
+    dimValues(child, dim, label, note);
+  });
+}
+
+}  // namespace
+
+void DetailPanel::showOverrides() {
+  for (Overridable& field : overridable_) {
+    const std::optional<FieldOverride> other = overrideOf(target_, field.component, field.field);
+    if (!other && !field.note.is_valid()) {
+      continue;
+    }
+    if (!field.note.is_valid()) {
+      field.row.ensure<LayoutContainer>().wrap = true;  // below the values where they leave no room
+      field.row.modified<LayoutContainer>();
+      field.note = compose(makeButton(field.row, "", {.role = ThemeColor::Surface, .textSize = size_, .padding = {4, 1, 4, 1}}),
+                           Tooltip{});
+      field.text = makeLabel(field.note, "", size_, ThemeColor::Text);
+      field.swatch = makeSwatch(field.note);
+      field.note.observe<Click>([this, component = field.component, name = field.field](Click& click) {
+        click.handled = true;
+        const auto at = std::ranges::find_if(overridable_, [&](const Overridable& o) { return o.component == component && o.field == name; });
+        if (at != overridable_.end()) {
+          goToSection(at->by);
+        }
+      });
+    }
+    setShown(field.note, other.has_value());
+    flecs::entity label;
+    field.row.children([&](flecs::entity child) { label = label.is_valid() ? label : child; });
+    dimValues(field.row, other.has_value(), label, field.note);
+    if (!other) {
+      continue;
+    }
+    field.by = other->component;
+    setText(field.text, "\u2192 " + other->text);
+    setShown(field.swatch, other->color.has_value());
+    if (other->color) {
+      setSwatchColor(field.swatch, *other->color);
+    }
+    const std::string tip = "The value here has no effect: " + nameOf(field.by) + " decides. Click to go there";
+    if (field.note.get<Tooltip>().text != tip) {
+      field.note.ensure<Tooltip>().text = tip;
+    }
+  }
+}
+
+flecs::entity DetailPanel::overrideNote(flecs::entity component, std::string_view field) const {
+  const auto at = std::ranges::find_if(overridable_, [&](const Overridable& o) { return o.component == component && o.field == field; });
+  return at != overridable_.end() && at->note.is_valid() && !at->note.has<Hidden>() ? at->note : flecs::entity{};
+}
+
+// Unfolds the section of `component` and scrolls to it.
+void DetailPanel::goToSection(flecs::entity component) {
+  const flecs::entity header = sectionHeader(component);
+  if (!header.is_valid()) {
+    return;
+  }
+  if (componentRole(component) == ComponentRole::Computed && folded_.contains(kComputedKey) && computedHeader_.is_alive()) {
+    computedHeader_.emit<Click>({});
+  }
+  if (folded_.contains(component.id())) {
+    header.emit<Click>({});
+  }
+  scrollIntoView(header.parent());  // the whole section
 }
 
 void DetailPanel::showTrail() {
@@ -417,6 +507,8 @@ void DetailPanel::build() {
   parts_.reset({}, {});
   sections_.clear();
   marks_.clear();
+  overridable_.clear();
+  computedHeader_ = {};
   add_ = {};
   addable_.clear();
   built_ = true;
@@ -464,7 +556,9 @@ void DetailPanel::build() {
     addTags(tags);
   }
   if (!computed.empty()) {
-    const flecs::entity body = addFoldable(content_, kComputedKey, "Computed").body;
+    const Foldable all = addFoldable(content_, kComputedKey, "Computed");
+    const flecs::entity body = all.body;
+    computedHeader_ = all.header;
     for (const flecs::entity component : computed) {
       addSection(body, component);
     }
@@ -594,6 +688,7 @@ void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
     const FieldAccess access{.component = component, .field = field.name, .optionalOf = 0, .member = {}, .presence = false};
     if (role == ComponentRole::Editable) {
       const flecs::entity row = fields_.add(body, access, field.name, field.type, component);
+      overridable_.push_back({.component = component, .field = field.name, .row = row, .note = {}, .swatch = {}, .text = {}, .by = {}});
       if (!templateOf(target_).is_valid()) {
         continue;
       }

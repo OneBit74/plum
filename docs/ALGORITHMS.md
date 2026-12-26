@@ -1272,6 +1272,11 @@ in the same commit (see `CLAUDE.md`).
   parses the optional's JSON value into a scratch value of its type (`ecs_value_new`,
   `ecs_ptr_from_json`) and serializes the member found by a meta cursor; writing replaces
   that member in the scratch value and writes the whole optional back.
+- **Fields without effect** (`plum/dev/src/field_overrides.cpp`): `overrideOf` repeats the rules by
+  which drawing (`boxColor`, `borderColor`, `submitSubtree` in `scene.cpp`, `cornerRadiiOf`) and layout
+  take something else than a field: `Themed`, `InteractiveColors`, `LayoutRect`, a container. Asked
+  for every shown field in every frame, as a value of `Themed` changes without the archetype. A
+  change of those rules changes it too.
 - **Read-only rows** (computed components) take the same choice, but turn the field's JSON
   into text (numbers trimmed to two decimals, a small struct's members joined, enum and
   string quotes dropped, colors as hex beside a swatch); a world matrix is split into
