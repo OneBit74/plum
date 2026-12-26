@@ -183,8 +183,12 @@ endif()
 
 # A program made with the package (template/, plum_package) passes the notices on, only its own.
 run("installing the consumer project" ${CMAKE_COMMAND} --install "${consumer}" --prefix "${WORK_DIR}/program" ${config_args})
-check_notices("${WORK_DIR}/program/share/doc/my-app/plum" OFF)
-if(EXISTS "${WORK_DIR}/program/share/doc/my-app/plum/licenses/bimg-encode.txt")
+set(notices "${WORK_DIR}/program/share/doc/my-app/plum")
+if(options MATCHES "PLUM_MACOS_SDK \"ON\"\\)")
+  set(notices "${WORK_DIR}/program/My app.app/Contents/Resources/doc/my-app/plum")
+endif()
+check_notices("${notices}" OFF)
+if(EXISTS "${notices}/licenses/bimg-encode.txt")
   message(FATAL_ERROR "the program has the notice of a library only PLUM's package carries")
 endif()
 # What the libraries it links bring: directly, and one through the other.

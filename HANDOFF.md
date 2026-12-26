@@ -32,7 +32,7 @@ Why (owner, 2026-12-25; lesson 12 of the tutorial tells it to readers): together
 
 ## Current state (2026-12-24)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1895 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1896 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev, testing), `template/` and `widget-template/` (what a new program or widget library starts from), `sandbox/`, `examples/`, `tutorial/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -96,6 +96,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - Direct3D 11 on Windows (after Vulkan, before OpenGL; `PLUM_BGFX_RENDERER=direct3d11`) has not run anywhere: Wine on the Mac cannot start it. The shaders compile and their stages fit together; the rest is read from bgfx's source.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - Screen readers on Windows (Narrator, NVDA, JAWS) and Linux (Orca): never heard; only test clients asked, in Wine and in a VM (roadmap 3.1).
+- The macOS SDK's app bundles (2026-12-26): the packaging is tested with a small program, and the template ran from a `.dmg` built with nix's clang; with Xcode's compiler only hosted CI builds one (`tools/macos-sdk-test.sh`, not run yet). Not tried: a downloaded one on another Mac, a certificate, notarizing.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and on software Vulkan and OpenGL; not yet in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
 - Materials (programs' shaders, 2026-12-23) ran on Metal, on software Vulkan and OpenGL, and in Chromium on the Mac's GPU; not on real Vulkan or OpenGL drivers.

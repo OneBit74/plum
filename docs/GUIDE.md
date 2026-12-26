@@ -401,10 +401,10 @@ plum_package(my_app
     beside it: a canvas as large as the browser's window. `WEB_PAGE` names an HTML file of your own
     instead (Emscripten's shell file: `{{{ SCRIPT }}}` stands where the program goes; `cmake/PlumWebPage.html`
     is the one to start from).
-  - **On Linux** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
+  - **On Linux and macOS** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
 - `plum_add_assets(<target> [<directory> [FILES <file>...]])` lets the program find its fonts
-  and images on every platform: next to itself on Windows and for portable Linux programs,
-  packed into the page's data on the web, in `<directory>` otherwise. The code uses
+  and images on every platform: next to itself on Windows, for portable Linux programs and with
+  the macOS SDK (copied when the program is linked), packed into the page's data on the web, in `<directory>` otherwise. The code uses
   `plum::programDirectory() / PLUM_APP_ASSETS_DIR` (see [Assets](#assets-images-and-fonts)).
   `FILES` takes only some files; an image brings its `name@2x.png` along. The assets of
   [widget libraries](#widgets-in-a-library) the program links come too, each library's in a directory
@@ -419,6 +419,7 @@ plum_package(my_app
   the desktop's menu: `TITLE` is the name shown there, `CATEGORIES` where
   ([main categories](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html);
   default `Utility`). Programs made with `CONSOLE`, or without `plum_program`, get none.
+  With the macOS SDK they become a [bundle](#a-program-for-macos).
 
 `cpack` makes, in `packages/` of the build directory:
 
@@ -426,6 +427,7 @@ plum_package(my_app
 |---|---|
 | the portable Linux package and toolchain | `my-app-0.1.0-linux-x86_64.tar.gz`, `my-app_0.1.0_amd64.deb` |
 | the Windows package and toolchain | `my-app-0.1.0-windows-x86_64.zip` |
+| the macOS SDK | `my-app-0.1.0-macos-arm64.dmg` (`CONSOLE`: `.tar.gz`) |
 | anything else | none: such a program needs the libraries of the machine that built it |
 
 For a `.deb` for Debian 12 and newer, with the `plum-sdk` archive unpacked in `<sdk>`:
@@ -443,6 +445,41 @@ It installs a command `my-app`. Built on Debian itself (without the toolchain fi
 asks for that Debian's C library or newer. The `.tar.gz` runs from anywhere; for the menu entry,
 unpack it (without its top directory) into `~/.local`, with `~/.local/bin` in `PATH`.
 
+#### A program for macOS
+
+Built with the [macOS SDK](../template/README.md#without-nix), `cmake --install` and `cpack` make an
+application of it, `My app.app`, called like `TITLE`. The `.dmg` shows it beside a link to the folder
+Applications, to drag it there. In the build directory the program stays an ordinary file.
+
+```sh
+cmake --preset release -DCMAKE_PREFIX_PATH="$HOME/plum" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+cmake --build --preset release
+cd build/release && cpack
+```
+
+- `CMAKE_OSX_DEPLOYMENT_TARGET` is the oldest macOS it is for. Without it that is the one it was
+  built on.
+- **Icon:** the PNG files of `plum_program` with 16, 32, 64, 128, 256, 512 and 1024 pixels; other
+  sizes are left out. Finder shows icons large, so add 512 and 1024.
+- **ID:** Apple tells programs apart by it, all over the world, so give `plum_program` one that starts
+  with a domain of yours: `ID com.example.my-app` (and `NAME my-app` to `plum_package`).
+- **Notices** are in the bundle, in `Contents/Resources/doc`.
+- **Signature.** Without more, the bundle is signed by nobody ("ad hoc"). It runs on the Mac that built
+  it. On others macOS refuses a downloaded one at first; the user has to allow it in System Settings,
+  Privacy & Security, "Open Anyway". To avoid that you need a membership in Apple's developer
+  program. Name its certificate, then have Apple check the file ("notarize" it) and attach the answer:
+
+```sh
+cmake --preset release -DPLUM_CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+cmake --build --preset release && cd build/release && cpack
+codesign --sign "Developer ID Application: Your Name (TEAMID)" --timestamp packages/my-app-0.1.0-macos-arm64.dmg
+xcrun notarytool submit packages/my-app-0.1.0-macos-arm64.dmg --keychain-profile <profile> --wait
+xcrun stapler staple packages/my-app-0.1.0-macos-arm64.dmg
+```
+
+  `xcrun notarytool store-credentials <profile>` asks for the account once. PLUM's own checks sign ad hoc
+  only.
+
 ### Licences: giving a program away
 
 PLUM is under the MPL-2.0: open and closed programs can use it, linked statically too, and
@@ -454,9 +491,9 @@ your own files stay under your licence. The code in this guide, `template/`, `wi
 - include the notices of the code linked into it: the libraries, what they bundle, and on some
   systems the compiler's runtime. `plum_package` does this: it installs a `THIRD_PARTY.md` with
   what is in a program for that system and with PLUM's options, the texts it names (`licenses/`)
-  and PLUM's `LICENSE` into the program's `share/doc/<name>/plum`. FreeType's licence asks for a
+  and PLUM's `LICENSE` into the program's `share/doc/<name>/plum` (macOS: into the bundle). FreeType's licence asks for a
   credit in the documentation; that file has it. If you pack your program another way (a web
-  page, a macOS bundle), run `cmake --install` and take that directory along, or put its
+  page, say), run `cmake --install` and take that directory along, or put its
   content where users find it, such as an "About" page;
 - include the licence of each font and picture you ship. An asset list names it beside the
   font: `plum_add_assets(my_app assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)`;

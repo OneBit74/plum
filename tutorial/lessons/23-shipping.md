@@ -37,7 +37,7 @@ plum_package(my_app
 - **The version** tells people whether they have the newest one. Raise it each time you give the program
   away.
 - **The icon** is in the folder `icon`: one picture in several sizes. Replace all of them.
-- **`TITLE`** is the name in the menu of the desktop, **`MAINTAINER`** whom to write to. Everybody who
+- **`TITLE`** is the name in the menu of the desktop and of the app on a Mac, **`MAINTAINER`** whom to write to. Everybody who
   gets the package can read that address.
 
 Change the title of the window in `main.cpp` as well, and the name of the folder for the settings if you
@@ -50,8 +50,8 @@ If you also want to replace `my_app` itself, "Renaming the project" in the
 
 A **package** is one file with everything the program needs. How you make it depends on the system.
 
-**Windows and Linux.** `cpack` comes with CMake and makes the package. For this, build with PLUM's SDK
-instead of Nix: "Without nix" in the [template's README](../../template/README.md) says how. The
+**Windows, Linux and macOS.** `cpack` comes with CMake and makes the package. For this, build with PLUM's
+SDK instead of Nix: "Without nix" in the [template's README](../../template/README.md) says how. The
 reason is that a program built with Nix uses libraries that only exist on computers with Nix. Then:
 
 ```sh
@@ -60,13 +60,16 @@ cpack
 ```
 
 The result is in the folder `packages` in there. On Windows it is a `.zip` to unpack and start, and on
-Linux a `.deb` to install and a `.tar.gz` that runs from anywhere.
+Linux a `.deb` to install and a `.tar.gz` that runs from anywhere. On macOS it is a `.dmg`: open it, and
+drag your app into the folder Applications.
 
 A Linux program needs a system at least as new as the one you built it on. "Packages of your own
 program" in the [guide](../../docs/GUIDE.md) shows how to build for older ones.
 
-**macOS.** PLUM cannot make a finished app for macOS yet, one that you would drag into the folder
-Applications. It is on our list. The next way works there.
+On another Mac your app does not start at once: macOS says that it cannot check it. Whoever trusts you
+opens System Settings, goes to Privacy & Security and chooses "Open Anyway". Only programs that
+are signed with a paid Apple account are spared that. "A program for macOS" in the guide says what to do
+if you have one.
 
 **Other people with Nix,** on Linux and macOS, need no package. Put your project on GitHub and they can
 start it with one command, with your names in it:
@@ -82,7 +85,7 @@ not find `todo.cpp` or a template, run `git add .`.
 
 Your code belongs to you, and you choose its licence, open or not. The libraries in your program ask for a
 little in return: their licences must come with it. `plum_package` puts them into the package, in
-`share/doc`. Two things are left for you:
+a folder `doc`. Two things are left for you:
 
 - Tell people where to get the source of PLUM. A link to its page on GitHub is enough.
 - If you add a font or a picture, check its licence and put it next to the file.
