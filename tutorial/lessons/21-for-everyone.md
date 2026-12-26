@@ -44,7 +44,7 @@ A screen reader does not see pixels. It gets a list of what is there: what each 
 state. Press the button to see that list for our app:
 
 <!-- demo: read-aloud -->
-<img src="images/read-aloud.png" width="351" alt="The to-do app, and a button that lists what a screen reader is told">
+<img src="images/read-aloud.png" width="375" alt="The to-do app, and a button that lists what a screen reader is told">
 <!-- /demo -->
 
 PLUM makes this list from the components: a `Checkbox` is a check box, and its label is its name.

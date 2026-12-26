@@ -27,6 +27,11 @@ file(GLOB lesson_texts CONFIGURE_DEPENDS lessons/*.md)
 set_source_files_properties(lessons.cpp PROPERTIES
   OBJECT_DEPENDS "${lesson_texts}"
   COMPILE_OPTIONS -Wno-c23-extensions)  # clang still calls C++26's #embed an extension
+# Lesson 19 switches between the first template files and those of the finished app.
+file(GLOB lesson_templates CONFIGURE_DEPENDS lessons/first_templates/*.plum ${PROJECT_SOURCE_DIR}/examples/tasks/templates/*.plum)
+set_source_files_properties(lessons/19_template_files.cpp PROPERTIES
+  OBJECT_DEPENDS "${lesson_templates}"
+  COMPILE_OPTIONS -Wno-c23-extensions)
 
 set(fonts fonts/Inter-Regular.ttf fonts/LICENSE.txt)
 set(tutorial_fonts ${fonts} fonts/Inter-SemiBold.ttf fonts/JetBrainsMonoNL-Regular.ttf fonts/LICENSE-JetBrainsMono.txt)

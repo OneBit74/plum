@@ -5,7 +5,7 @@
 Add a task here, remove one, and take that back:
 
 <!-- demo: animated-todo -->
-<img src="images/animated-todo.png" width="351" alt="The to-do app with three tasks">
+<img src="images/animated-todo.png" width="375" alt="The to-do app with three tasks">
 <!-- /demo -->
 
 ## What movement is good for

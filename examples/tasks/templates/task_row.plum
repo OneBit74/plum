@@ -1,9 +1,11 @@
 // PLUM template 1
-// A task: a checkbox with its title and a button to remove it. Its code is in todo.cpp.
+// A task: a card with a checkbox and a button to remove it. Its code is in todo.cpp.
 node("TaskRow",
-  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
+  LayoutContainer{.direction = LayoutDirection::Row, .padding = {14, 10, 8, 10}, .gap = 8,
                   .align = LayoutAlign::Center},
-  node("box", Checkbox{}),
+  BoxVisual{},
+  Themed{.box = ThemeColor::Raised, .radius = ThemeRadius::Window},
+  node("box", Checkbox{.textSize = 16}),
   node("remove",
     LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 3, 8, 3}},
     LayoutItem{.shrink = 0, .pushToEnd = true},

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT-0
-// The code of lesson 19 (see lessons.hpp). The files it shows are in examples/tasks/templates.
+// The code of lesson 19 (see lessons.hpp). The files it shows are in first_templates, and with the
+// new look in examples/tasks/templates.
+#include <cstdio>
 #include <string>
+#include <string_view>
 
 #include "plum/core/state.hpp"
 #include "plum/ecs/accessibility.hpp"
@@ -16,6 +19,7 @@
 
 #include "forget_templates.hpp"
 #include "lessons.hpp"
+#include "tasks_app.hpp"
 
 namespace tutorial {
 namespace {
@@ -62,10 +66,49 @@ void liveTemplate(flecs::entity page) {
   });
 }
 
+constexpr char kFirstRow[] = {
+#embed "first_templates/first_task_row.plum"
+};
+constexpr char kFirstBar[] = {
+#embed "first_templates/first_add_bar.plum"
+};
+constexpr char kNewRow[] = {
+#embed "../../examples/tasks/templates/task_row.plum"
+};
+constexpr char kNewBar[] = {
+#embed "../../examples/tasks/templates/add_bar.plum"
+};
+
+// The app, and a switch between its first template files and the new ones.
+void newLook(flecs::entity page) {
+  const flecs::entity look = plum::spawn(page, plum::ToggleSwitch{.on = true, .label = "The new files"});
+  runTasksApp(page, {"Learn PLUM", "Water the plants", "Call Ada"}, 1);
+  look.observe<plum::Toggled>([look](plum::Toggled& toggled) {
+    plum::afterEvents(look.world(), [look, on = toggled.on] {
+      if (!look.is_alive()) {
+        return;  // the reader went to another lesson
+      }
+      const flecs::world world = look.world();
+      const auto change = [&](const char* name, std::string_view text) {
+        if (const flecs::entity made = plum::findTemplate(world, name); made.is_valid()) {
+          if (const auto updated = plum::updateTemplate(made, text); !updated) {
+            std::fprintf(stderr, "%s, line %d: %s\n", name, updated.error().line, updated.error().message.c_str());
+          }
+        }
+      };
+      change("TaskRow", on ? std::string_view{kNewRow, sizeof(kNewRow)} : std::string_view{kFirstRow, sizeof(kFirstRow)});
+      change("AddBar", on ? std::string_view{kNewBar, sizeof(kNewBar)} : std::string_view{kFirstBar, sizeof(kFirstBar)});
+    });
+  });
+}
+
 }  // namespace
 
 std::vector<Example> templateFiles() {
-  return {{"live-template", "A template file in a text field, and below it two instances of it", liveTemplate}};
+  return {
+      {"live-template", "A template file in a text field, and below it two instances of it", liveTemplate},
+      {"new-look", "The to-do app with a card for every task, and a switch back to the first files", newLook},
+  };
 }
 
 }  // namespace tutorial
