@@ -106,8 +106,10 @@ if(PLUM_INSTALL)
   endif()
   if(PLUM_CROSS_BUILT)
     # pkg-config's files name the prefix they were built in; PLUM is found with CMake.
+    # bgfx.cmake's share/licences: the notices above have bgfx's licence.
     install(DIRECTORY ${PLUM_CROSS_DEPENDENCIES_PREFIX}/ DESTINATION .
       PATTERN plum-cross-dependencies.stamp EXCLUDE
-      PATTERN pkgconfig EXCLUDE)
+      PATTERN pkgconfig EXCLUDE
+      REGEX "/share/licences$" EXCLUDE)
   endif()
 endif()
