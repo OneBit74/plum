@@ -4,7 +4,6 @@
 // stroke is an entity with a PathVisual (a round-capped line through the pointer's
 // positions) below the canvas, which clips it. White paints over, so it is the eraser.
 #include <array>
-#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -18,7 +17,9 @@
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"  // AssetConfig
 #include "plum/assets/program_directory.hpp"
+#include "plum/core/state.hpp"
 #include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -57,14 +58,10 @@ constexpr float kMinBrush = 1;
 constexpr float kMaxBrush = 40;
 
 struct Paint {
-  glm::vec4 color{kPalette[0].color};
-  float size{6};  // the brush's diameter
+  State<glm::vec4> color{kPalette[0].color};
+  State<float> size{6};  // the brush's diameter
 
   flecs::entity canvas;
-  flecs::entity preview;    // a dot that looks like the brush
-  flecs::entity sizeLabel;
-  std::array<flecs::entity, kPalette.size()> rings;  // around the palette's colors
-
   // The strokes on the canvas, by id: entities made in an event handler must not be kept.
   std::vector<flecs::entity_t> strokes;
   bool painting{false};           // the last stroke goes on until the button is released
@@ -73,25 +70,19 @@ struct Paint {
 
 // ---- The canvas ----------------------------------------------------------------------
 
-// A smooth line through the pointer's positions: the points are the control points of
-// quadratic curves that meet halfway between them. A single point gives a dot (a line too
-// short to see, with round ends).
+// A smooth line along the pointer's positions. A single point gives a dot (a line too short to
+// see, with round ends).
 Path strokePath(const std::vector<glm::vec2>& points) {
   Path path;
-  path.moveTo(points.front());
   if (points.size() == 1) {
-    return path.lineTo(points.front() + glm::vec2{0.1F, 0});
+    return path.moveTo(points.front()).lineTo(points.front() + glm::vec2{0.1F, 0});
   }
-  for (std::size_t i = 1; i + 1 < points.size(); ++i) {
-    path.quadTo(points[i], (points[i] + points[i + 1]) * 0.5F);
-  }
-  return path.lineTo(points.back());
+  return path.bspline(points, 2);
 }
 
 // The canvas emits PointerHeld at the press, every frame while the button is down and at
 // the release.
 void paint(Paint& state, const PointerHeld& held) {
-  const flecs::world world = state.canvas.world();
   if (!state.painting) {  // the press: a new stroke, on top of the earlier ones
     state.strokes.push_back(spawn(state.canvas, Transform2D{}).id());
     state.points.clear();
@@ -100,10 +91,7 @@ void paint(Paint& state, const PointerHeld& held) {
   // Moves under a pixel would only make the line jittery.
   if (state.points.empty() || glm::distance(state.points.back(), held.local) >= 1) {
     state.points.push_back(held.local);
-    world.entity(state.strokes.back())
-        .set<PathVisual>({.path = strokePath(state.points),
-                          .stroke = Stroke{.width = state.size, .color = state.color, .cap = LineCap::Round,
-                                           .join = LineJoin::Round}});
+    state.canvas.world().entity(state.strokes.back()).set<PathVisual>({.path = strokePath(state.points), .stroke = Stroke{.width = state.size.get(), .color = state.color.get(), .cap = LineCap::Round, .join = LineJoin::Round}});
   }
   if (held.released) {
     state.painting = false;
@@ -122,16 +110,6 @@ void buildCanvas(flecs::entity parent, Paint& state) {
 
 // ---- The tools -----------------------------------------------------------------------
 
-// Shows the brush in the tool bar: its color, its size and the ring around its color.
-void showBrush(Paint& state) {
-  state.preview.set<BoxVisual>({.size = glm::vec2{state.size}, .color = state.color,
-                                .cornerRadii = CornerRadii{state.size / 2}});
-  state.sizeLabel.ensure<TextVisual>().text = std::to_string(static_cast<int>(state.size)) + " px";
-  for (std::size_t i = 0; i < kPalette.size(); ++i) {
-    state.rings[i].set<BorderVisual>({.width = kPalette[i].color == state.color ? 2.0F : 0.0F});
-  }
-}
-
 void buildTools(flecs::entity parent, Paint& state) {
   const flecs::entity bar = spawn(
       parent,
@@ -139,13 +117,15 @@ void buildTools(flecs::entity parent, Paint& state) {
 
   // The palette: each color in a ring, which shows the chosen one.
   const flecs::entity palette = spawn(bar, LayoutContainer{.direction = LayoutDirection::Row});
-  for (std::size_t i = 0; i < kPalette.size(); ++i) {
-    const auto& [name, color] = kPalette[i];
-    state.rings[i] = spawn(palette,
-                           LayoutContainer{.padding = glm::vec4{4}},
-                           BoxVisual{.color = glm::vec4{0}},
-                           Themed{.border = ThemeColor::Accent, .radius = ThemeRadius::Control});
-    const flecs::entity swatch = spawn(state.rings[i],
+  for (const auto& [name, color] : kPalette) {
+    const flecs::entity ring = spawn(palette,
+                                     LayoutContainer{.padding = glm::vec4{4}},
+                                     BoxVisual{.color = glm::vec4{0}},
+                                     Themed{.border = ThemeColor::Accent, .radius = ThemeRadius::Control});
+    bindWith<BorderVisual>(ring, [chosen = state.color, color](BorderVisual& border) {
+      border.width = chosen.get() == color ? 2.0F : 0.0F;
+    });
+    const flecs::entity swatch = spawn(ring,
                                        LayoutItem{.width = SizeRule::fixed(22), .height = SizeRule::fixed(22)},
                                        BoxVisual{},
                                        InteractiveColors::fromBase(color),
@@ -153,29 +133,27 @@ void buildTools(flecs::entity parent, Paint& state) {
                                        Interactive{}, Focusable{},
                                        Tooltip{.text = name},
                                        Accessible{.role = AccessRole::Button, .name = name});
-    swatch.observe<Click>([&state, color](Click&) {
-      state.color = color;
-      showBrush(state);
-    });
+    swatch.observe<Click>([chosen = state.color, color](Click&) { chosen.set(color); });
   }
 
   // The brush size, with a dot of that size on a patch of canvas.
   const flecs::entity slider = spawn(bar,
-                                     Slider{.value = state.size, .min = kMinBrush, .max = kMaxBrush, .step = 1},
+                                     Slider{.min = kMinBrush, .max = kMaxBrush, .step = 1},
                                      LayoutItem{.width = SizeRule::fixed(120), .height = SizeRule::fixed(6)},
                                      Accessible{.name = "Brush size"});
-  slider.observe<ValueChanged>([&state](ValueChanged& changed) {
-    state.size = static_cast<float>(changed.value);
-    showBrush(state);
-  });
-  state.sizeLabel = makeLabel(bar, "", 0, ThemeColor::TextDim);
-  state.sizeLabel.set<LayoutItem>({.width = SizeRule::fixed(42)});  // the same for every number
+  bind(slider, &Slider::value, state.size);
+  const flecs::entity sizeLabel = makeLabel(bar, "", 0, ThemeColor::TextDim);
+  sizeLabel.set<LayoutItem>({.width = SizeRule::fixed(42)});  // the same for every number
+  bindText(sizeLabel, [size = state.size] { return std::to_string(static_cast<int>(size.get())) + " px"; });
   constexpr float kPatch = kMaxBrush + 4;
   const flecs::entity patch = spawn(bar,
                                     LayoutItem{.width = SizeRule::fixed(kPatch), .height = SizeRule::fixed(kPatch)},
                                     BoxVisual{.color = kPalette[2].color},
                                     Themed{.radius = ThemeRadius::Control});
-  state.preview = spawn(patch, floatingAt(glm::vec2{kPatch / 2}));
+  const flecs::entity preview = spawn(patch, floatingAt(glm::vec2{kPatch / 2}));
+  bindWith<BoxVisual>(preview, [size = state.size, color = state.color](BoxVisual& dot) {
+    dot = {.size = glm::vec2{size.get()}, .color = color.get(), .cornerRadii = CornerRadii{size.get() / 2}};
+  });
 
   const flecs::entity clear = makeButton(bar, "Clear");
   clear.set<LayoutItem>({.pushToEnd = true});
@@ -186,7 +164,6 @@ void buildTools(flecs::entity parent, Paint& state) {
     state.strokes.clear();
     state.painting = false;  // cleared by keyboard while painting: go on with a new stroke
   });
-  showBrush(state);
 }
 
 // ---- The application -----------------------------------------------------------------
