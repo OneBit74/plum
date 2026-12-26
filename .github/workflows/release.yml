@@ -25,13 +25,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Compare the tag, version.hpp and the changelog
+      - name: Compare the tag, version.hpp, the changelog and the templates
         if: github.ref_type == 'tag'
         run: |
           version="$(sed -n 's/^#define PLUM_VERSION_[A-Z]* \([0-9]*\)$/\1/p' plum/core/include/plum/core/version.hpp | paste -sd. -)"
           [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "::error::the tag is $GITHUB_REF_NAME, version.hpp says $version"; exit 1; }
           heading="$(grep "^## $version" CHANGELOG.md)" || { echo "::error::CHANGELOG.md has no section $version"; exit 1; }
           [[ "$heading" != *"not released"* ]] || { echo "::error::CHANGELOG.md says $version is not released"; exit 1; }
+          for flake in template/flake.nix widget-template/flake.nix; do
+            grep -qF "\"github:OneBit74/plum/$GITHUB_REF_NAME\"" "$flake" || { echo "::error::$flake does not use PLUM $GITHUB_REF_NAME"; exit 1; }
+          done
 
   linux:
     name: Linux ${{ matrix.preset }}

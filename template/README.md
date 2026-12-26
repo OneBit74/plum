@@ -81,8 +81,13 @@ title, description, maintainer), `flake.nix` (`pname`, `my_app` in the program p
 
 ## Updating PLUM
 
-PLUM is the flake input `plum` (pinned in `flake.lock`): `nix flake update plum`. To work on
-PLUM and your project together, point the input at your checkout:
+PLUM is the flake input `plum`, a [release](https://github.com/OneBit74/plum/releases) named in
+`flake.nix`. For a newer one, read what changed in its notes, put its version there
+(`github:OneBit74/plum/v0.2.0`) and refresh the dev shell. Without a version
+(`github:OneBit74/plum`) you get the newest commit, which may change the API and may not be in the
+binary cache yet; `nix flake update plum` then fetches a newer one.
+
+To work on PLUM and your project together, point the input at your checkout:
 
     nix develop --override-input plum path:../plum
 

@@ -4,7 +4,7 @@
   inputs = {
     # While developing PLUM next to your project, point this at your checkout:
     #   nix develop --override-input plum path:../plum
-    plum.url = "github:OneBit74/plum";
+    plum.url = "github:OneBit74/plum/v0.2.0"; # a release
     # One nixpkgs for everything: the engine and your program must share the toolchain.
     nixpkgs.follows = "plum/nixpkgs";
     flake-utils.follows = "plum/flake-utils";

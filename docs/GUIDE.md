@@ -328,8 +328,8 @@ A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a 
 (PLUM as a flake input), CMake presets, a `main.cpp` (window, a counter's
 [behavior](#behaviors), F12 for the Inspector), a [template file](#template-files) for the
 counter's look and a font. For a library of widgets it is `widget-template/`.
-`nix flake init -t github:OneBit74/plum` copies it into a new project; its `README.md` explains
-the rest. The test `package_consumer` builds it against the installed package too, and
+`nix flake init -t github:OneBit74/plum` copies it into a new project, which uses
+PLUM's latest release; its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
 `tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
 
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
@@ -535,7 +535,9 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
   Windows one also on Windows) and drafts a GitHub release with them, their checksums and the
-  changelog's section. A person publishes the draft. Started by hand, it only builds.
+  changelog's section. The tag, `version.hpp`, the changelog and the PLUM that the two templates'
+  `flake.nix` name must agree: change the templates in the release's commit. A person publishes the
+  draft. Started by hand, it only builds.
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
   whole repository), and never while the repository is private, as anyone can read the cache.
