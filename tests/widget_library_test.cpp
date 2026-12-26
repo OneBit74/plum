@@ -13,12 +13,15 @@
 #include <vector>
 
 #include "my_widgets/rating.hpp"
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
 #include "plum/assets/library_assets.hpp"
 #include "plum/core/state.hpp"
 #include "plum/dev/asset_files.hpp"
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -102,6 +105,57 @@ TEST_F(LibraryAssetsTest, AreFoundBelowTheLibrarysNameUnlessTheProgramHasItsOwn)
   EXPECT_EQ(file("test-library/star.png"), root / "test-library/star.png");
   write(root / "test-library/deep/moon@2x.png");
   EXPECT_EQ(file("test-library/deep/moon.png"), root / "test-library/deep/moon.png");
+}
+
+// A path leads to what is live for it without another look at the disk, until something is
+// reloaded or nothing uses it any more. `other`: a file for the program's own of that path.
+template <typename Cache>
+void checkPathsAreRemembered(Cache& cache, const std::string& name, const fs::path& own, const fs::path& other) {
+  const std::string path = "test-library/" + name;
+  const std::string spelled = "test-library/deep/../" + name;
+  const std::size_t before = cache.loadedCount();
+  auto librarys = cache.load(path);
+  EXPECT_EQ(cache.load(spelled), librarys);
+
+  fs::create_directories(own.parent_path());
+  fs::copy_file(other, own);
+  EXPECT_EQ(cache.load(path), librarys);
+  EXPECT_EQ(cache.load(spelled), librarys);
+  EXPECT_FALSE(cache.reload(own));  // what a watcher does; nothing uses the new file yet
+  auto programs = cache.load(path);
+  EXPECT_NE(programs, librarys);
+  EXPECT_EQ(cache.load(spelled), programs);
+
+  librarys = {};  // the path leads to the other one by now, and still does
+  EXPECT_EQ(cache.loadedCount(), before + 1);
+  EXPECT_EQ(cache.load(path), programs);
+
+  fs::remove(own);
+  EXPECT_EQ(cache.load(path), programs);
+  programs = {};
+  EXPECT_EQ(cache.loadedCount(), before);
+  librarys = cache.load(path);  // looked up again, without a reload
+  fs::copy_file(other, own);
+  EXPECT_FALSE(cache.reload(own));
+  EXPECT_NE(cache.load(path), librarys);
+}
+
+TEST_F(LibraryAssetsTest, ImagePathsAreLookedUpOnceWhileTheImageIsUsed) {
+  const fs::path images = fs::path{PLUM_TEST_ASSETS_DIR} / "images";
+  fs::copy_file(images / "pixels-4x2.png", library / "star.png", fs::copy_options::overwrite_existing);
+  UiTest test{{.assets = root}};
+  plum::IImageCache* cache = plum::imageCache(test.world());
+  ASSERT_NE(cache, nullptr);
+  checkPathsAreRemembered(*cache, "star.png", root / "test-library/star.png", images / "icon-128.png");
+}
+
+TEST_F(LibraryAssetsTest, FontPathsAreLookedUpOnceWhileTheFontIsUsed) {
+  const fs::path fonts = fs::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  fs::copy_file(fonts / "Inter-Regular.ttf", library / "text.ttf");
+  UiTest test{{.assets = root}};
+  plum::IFontCache* cache = plum::fontCache(test.world());
+  ASSERT_NE(cache, nullptr);
+  checkPathsAreRemembered(*cache, "text.ttf", root / "test-library/text.ttf", fonts / "NotoSansHebrew-Regular.ttf");
 }
 
 #if PLUM_DEV_TOOLS
