@@ -601,7 +601,7 @@ TEST_F(RenderViewTest, TheMiddleButtonPansTheViewInAWindowOfItsOwnToo) {
 TEST_F(RenderViewTest, InANarrowPaneTheViewStaysInIt) {
   const auto font = std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
                                                U"Render view: Box #0123456789% Unpin");
-  ON_CALL(renderer, font(_)).WillByDefault([font](FontId) { return font; });  // the header needs room
+  ON_CALL(renderer, font(_)).WillByDefault(::testing::Return(font));  // the header needs room
   const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
   const flecs::entity other = spawn(root, Transform2D{.position = {200, 100}}, BoxVisual{.size = {30, 30}});
   selectAndShow(box);

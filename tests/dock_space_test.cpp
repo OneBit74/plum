@@ -37,7 +37,7 @@ class DockSpaceTest : public plum::testing_support::UiFixture {
     frame();
     frame();
   }
-  flecs::entity stack(flecs::entity parent, std::vector<std::string> labels) {
+  flecs::entity stack(flecs::entity parent, const std::vector<std::string>& labels) {
     const flecs::entity s = spawn(parent, Tabs{.labels = labels, .detachable = true, .group = "d"});
     for (const std::string& label : labels) {
       pages[label] = spawn(s, LayoutItem{SizeRule::grow(), SizeRule::grow()}, BoxVisual{});
