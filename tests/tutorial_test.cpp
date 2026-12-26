@@ -145,7 +145,7 @@ TEST(TutorialLessons, EveryFileIsALessonInOrder) {
 
 TEST(TutorialLessons, TheTextsShowTheCodeThatIsCompiled) {
   std::map<std::string, std::string> code;
-  for (const std::filesystem::path& folder : {kLessons, kLessons / "../../examples/todo", kLessons / "../../examples/tasks", kLessons / "../../examples/tasks/templates"}) {
+  for (const std::filesystem::path& folder : {kLessons, kLessons / "first_templates", kLessons / "../../examples/todo", kLessons / "../../examples/tasks", kLessons / "../../examples/tasks/templates"}) {
     for (const auto& file : std::filesystem::directory_iterator(folder)) {
       if (file.path().extension() == ".cpp" || file.path().extension() == ".hpp") {
         code.merge(plum::guide::extractSnippets(readFile(file.path())));
@@ -916,8 +916,8 @@ TEST_F(TutorialExampleTest, ATemplateFileIsEditedLive) {
 }
 
 // Lessons 17 and 18 make the app's templates in code, lesson 19 turns them into files that
-// "say the same".
-TEST_F(TutorialExampleTest, TheTemplateFilesSayWhatTheCodeSaid) {
+// "say the same", before it gives them a new look.
+TEST_F(TutorialExampleTest, TheFirstTemplateFilesSayWhatTheCodeSaid) {
   struct NoParts {};
   plum::behavior<NoParts>(world, "add-bar", [](flecs::entity, const NoParts&) {});
   tutorial::app::makeTemplates(world);
@@ -928,12 +928,12 @@ TEST_F(TutorialExampleTest, TheTemplateFilesSayWhatTheCodeSaid) {
   plum::findTemplate(world, "TaskRow").destruct();
   plum::findTemplate(world, "AddBar").destruct();
   const auto fromFile = [&](const char* name) {
-    const auto made = plum::readTemplate(world, readFile(kLessons / "../../examples/tasks/templates" / name));
+    const auto made = plum::readTemplate(world, readFile(kLessons / "first_templates" / name));
     EXPECT_TRUE(made) << made.error().message;
     return plum::instantiate(both, *made);
   };
-  const flecs::entity fileRow = fromFile("task_row.plum");
-  const flecs::entity fileBar = fromFile("add_bar.plum");
+  const flecs::entity fileRow = fromFile("first_task_row.plum");
+  const flecs::entity fileBar = fromFile("first_add_bar.plum");
   frame();
   frame();
   const auto same = [](this const auto& self, flecs::entity a, flecs::entity b) -> void {
@@ -966,6 +966,51 @@ TEST_F(TutorialExampleTest, TheTemplateFilesSayWhatTheCodeSaid) {
   same(codeBar, fileBar);
   // And the text in the button is what the program reads its name from.
   EXPECT_EQ(plum::part(fileRow, "remove").get<plum::Button>().label.get<plum::TextVisual>().text, "Remove");
+}
+
+// Lesson 19: other files, another look, and the app goes on.
+TEST_F(TutorialExampleTest, TheNewLookComesFromTheFilesAlone) {
+  build("new-look");
+  wait(30);
+  const auto row = [&] { return text("Water the plants").parent().parent(); };
+  const flecs::entity before = row();
+  const float card = before.get<plum::LayoutRect>().size.y;
+  EXPECT_TRUE(before.has<plum::BoxVisual>());
+  clickText("The new files");
+  wait(2);
+  EXPECT_EQ(row(), before);  // the same row
+  EXPECT_FALSE(before.has<plum::BoxVisual>());
+  EXPECT_LT(before.get<plum::LayoutRect>().size.y, card);
+  EXPECT_NE(text("2 tasks left").id(), 0U);
+
+  clickText("The new files");
+  wait(2);
+  EXPECT_TRUE(before.has<plum::BoxVisual>());
+  EXPECT_FLOAT_EQ(before.get<plum::LayoutRect>().size.y, card);
+  click(center(field()));
+  type(U"Pay the rent");
+  press(plum::Key::Enter);
+  wait(30);
+  EXPECT_NE(text("3 tasks left").id(), 0U);  // once: the behavior does not listen twice
+  EXPECT_FLOAT_EQ(text("Pay the rent").parent().parent().get<plum::LayoutRect>().size.y, card);
+
+  // Another lesson shows the app as it is, also after this one was left with the first files.
+  clickText("The new files");
+  wait(2);
+  page.destruct();
+  build("animated-todo");
+  wait(30);
+  EXPECT_FLOAT_EQ(text("Pay the rent").parent().parent().get<plum::LayoutRect>().size.y, card);
+}
+
+// The start of part two shows its end.
+TEST_F(TutorialExampleTest, PartTwoStartsWithTheFinishedApp) {
+  build("finished-tasks");
+  wait(30);
+  EXPECT_NE(text("2 tasks left").id(), 0U);
+  clickText("Undo tick");
+  wait(2);
+  EXPECT_NE(text("3 tasks left").id(), 0U);
 }
 
 TEST_F(TutorialExampleTest, RowsCloseBeforeTheyGo) {

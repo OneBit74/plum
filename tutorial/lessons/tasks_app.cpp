@@ -12,17 +12,19 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/undo.hpp"
 
+#include "forget_templates.hpp"
 #include "tasks_app_templates.hpp"
 #include "todo.hpp"  // of examples/tasks
 
 namespace tutorial {
 
-flecs::entity runTasksApp(flecs::entity parent, const std::vector<std::string>& titles) {
+flecs::entity runTasksApp(flecs::entity parent, const std::vector<std::string>& titles, std::size_t ticked) {
   const flecs::world world = parent.world();
   if (!plum::findTemplate(world, "TaskRow").is_valid()) {  // once: the lessons share a world
     todo::registerBehaviors(world);
-    plum::defineTemplates(world, tasks_app_templates());
   }
+  forgetTemplates(world, {"TaskRow", "AddBar"});  // lesson 19 changes them
+  plum::defineTemplates(world, tasks_app_templates());
   const flecs::entity page = plum::spawn(
       parent, plum::LayoutContainer{.gap = 12, .align = plum::LayoutAlign::Stretch},
       plum::LayoutItem{.width = plum::SizeRule::grow(), .height = plum::SizeRule::fixed(270), .maxSize = {460, 1e9F}});
@@ -31,6 +33,15 @@ flecs::entity runTasksApp(flecs::entity parent, const std::vector<std::string>& 
   const todo::Tasks tasks;
   for (const std::string& title : titles) {
     todo::addTask(tasks, title);
+  }
+  if (ticked > 0) {
+    plum::recordChange(*history, "tick", tasks, [&] {
+      tasks.mutate([ticked](std::vector<todo::Task>& all) {
+        for (std::size_t i = 0; i < ticked && i < all.size(); ++i) {
+          all[i].done = true;
+        }
+      });
+    });
   }
   todo::buildTodo(page, tasks, *history);
   plum::useUndoStack(page, *history);

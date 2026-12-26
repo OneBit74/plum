@@ -3,10 +3,18 @@
 **After this lesson** your tasks are still there when the program starts again.
 
 This is the start of part two. It takes the to-do app from lesson 11 and gives it what people expect
-of a program they use every day.
+of a program they use every day. At the end of part two, it looks like this:
 
-Change some tasks below. Then close the app and start it again with the button. The last line shows
-what is saved. The tutorial keeps that in memory only; your program will write it to a file.
+<!-- demo: finished-tasks -->
+<img src="images/finished-tasks.png" width="411" alt="The to-do app after part two: every task is a card, and the last change can be undone">
+<!-- /demo -->
+
+Try it: tick a task, remove one, and take it back. The new look comes in lesson 19. Until then, the app
+looks as it did, and learns what you cannot see in a picture.
+
+Saving comes first. This is your app from lesson 11 again. Change some tasks. Then close the app and
+start it again with the button. The last line shows what is saved. The tutorial keeps that in memory
+only; your program will write it to a file.
 
 <!-- demo: saved-tasks -->
 <img src="images/saved-tasks.png" width="351" alt="The to-do app, a button that closes and starts it, and the text in its settings file">

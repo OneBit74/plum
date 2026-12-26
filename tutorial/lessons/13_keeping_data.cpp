@@ -19,12 +19,16 @@
 
 #include "lessons.hpp"
 #include "saving.hpp"
+#include "tasks_app.hpp"
 #include "todo.hpp"
 
 namespace tutorial {
 namespace {
 
 constexpr const char* kFirst = "Learn PLUM";
+
+// Where part two leads.
+void finishedTasks(flecs::entity page) { runTasksApp(page, {"Learn PLUM", "Water the plants", "Call Ada"}, 1); }
 
 // Starts the app in `place` with what `saved` has, as a program does. `file` follows what is saved.
 void startApp(flecs::entity place, const plum::SettingsValues& saved, const plum::State<plum::SettingsValues>& file) {
@@ -95,6 +99,7 @@ void savedSwitch(flecs::entity page) {
 
 std::vector<Example> keepingData() {
   return {
+      {"finished-tasks", "The to-do app after part two: every task is a card, and the last change can be undone", finishedTasks},
       {"saved-tasks", "The to-do app, a button that closes and starts it, and the text in its settings file", savedTasks},
       {"saved-switch", "A switch for the light theme", savedSwitch},
   };

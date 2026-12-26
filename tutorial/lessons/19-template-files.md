@@ -1,6 +1,7 @@
 # Template files and the Inspector
 
-**After this lesson** you change how the app looks while it runs, without building it again.
+**After this lesson** you change how the app looks while it runs, without building it again, and
+it gets a new look.
 
 Until now, every change of a color or a gap meant: edit, build, start, look. You need many such small
 steps until something looks right. This lesson makes them short.
@@ -18,7 +19,7 @@ If you make a mistake, a message names the line, and the last good version stays
 A template can be written in a file that ends in `.plum`. Make a file `task_row.plum` in the folder
 `templates` of your project:
 
-<!-- code: task_row -->
+<!-- code: first_task_row -->
 ```cpp
 // PLUM template 1
 // A task: a checkbox with its title and a button to remove it. Its code is in todo.cpp.
@@ -50,7 +51,7 @@ It says the same as `makeTemplates` did:
 
 The second file is `add_bar.plum`:
 
-<!-- code: add_bar -->
+<!-- code: first_add_bar -->
 ```cpp
 // PLUM template 1
 // Where a new task is typed. What it does is the behavior "add-bar" in todo.cpp.
@@ -110,6 +111,80 @@ Build the program and start it. Leave it running. Change `.gap = 8` in `task_row
 the rows change at once.
 
 If nothing happens, look into the terminal. A mistake in the file is printed there with its line.
+
+## A new look
+
+The app looks much as it did in lesson 11. Now that its look is in two files, you can change it without
+touching the code. Leave the app running, and replace all of `task_row.plum` by this:
+
+<!-- code: task_row -->
+```cpp
+// PLUM template 1
+// A task: a card with a checkbox and a button to remove it. Its code is in todo.cpp.
+node("TaskRow",
+  LayoutContainer{.direction = LayoutDirection::Row, .padding = {14, 10, 8, 10}, .gap = 8,
+                  .align = LayoutAlign::Center},
+  BoxVisual{},
+  Themed{.box = ThemeColor::Raised, .radius = ThemeRadius::Window},
+  node("box", Checkbox{.textSize = 16}),
+  node("remove",
+    LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 3, 8, 3}},
+    LayoutItem{.shrink = 0, .pushToEnd = true},
+    BoxVisual{},
+    Themed{.box = ThemeColor::Raised, .interactive = true,
+           .radius = ThemeRadius::Control},
+    Interactive{}, Focusable{}, Button{}, link<&Button::label>("removeText"),
+    node("removeText", TextVisual{.text = "Remove", .size = 13},
+      Themed{.text = ThemeColor::Text}, WidgetPart{})))
+```
+<!-- /code -->
+
+Save it, and look at the app. Every task is a card now:
+
+- The row has a `BoxVisual` and a `Themed`, so it has a background with round corners. `.padding` keeps
+  the content away from its edge.
+- The title is a little larger, because it is what people read.
+- The button **Remove** is as it was. But it has the same color as the card behind it, so you only
+  see its shape when the mouse is over it. Before, every row had a button that was easier to see than
+  the task.
+
+Then replace `add_bar.plum`:
+
+<!-- code: add_bar -->
+```cpp
+// PLUM template 1
+// Where a new task is typed. What it does is the behavior "add-bar" in todo.cpp.
+node("AddBar",
+  LayoutContainer{.direction = LayoutDirection::Row, .padding = {10, 6, 6, 6}, .gap = 8,
+                  .align = LayoutAlign::Center},
+  BoxVisual{},
+  Themed{.box = ThemeColor::Field, .radius = ThemeRadius::Round},
+  Behaviors{.names = {"add-bar"}},
+  node("field",
+    TextField{.placeholder = "What needs to be done?"},
+    LayoutItem{.width = SizeRule::grow()}),
+  node("add",
+    LayoutContainer{.direction = LayoutDirection::Row, .padding = {18, 7, 18, 7}},
+    BoxVisual{},
+    Themed{.box = ThemeColor::Accent, .interactive = true,
+           .radius = ThemeRadius::Round},
+    Interactive{}, Focusable{}, Button{}, link<&Button::label>("addText"),
+    node("addText", TextVisual{.text = "Add", .size = 15},
+      Themed{.text = ThemeColor::TextOnAccent}, WidgetPart{})))
+```
+<!-- /code -->
+
+The bar has the color `Field`, like the text field in it. So the two look like one large field, with the
+button inside. `ThemeRadius::Round` makes the ends as round as they can be.
+
+Here is the result. The switch changes between the first files and the new ones:
+
+<!-- demo: new-look -->
+<img src="images/new-look.png" width="411" alt="The to-do app with a card for every task, and a switch back to the first files">
+<!-- /demo -->
+
+Nobody told `makeRow` or the behavior about it. They look for `box`, `remove`, `field` and `add`, and
+those parts are still there. That is what separating the look from the code was for.
 
 ## The Inspector
 

@@ -62,7 +62,7 @@ std::string filledIn(std::string_view lesson, const std::map<std::string, std::s
 int main() try {
   const std::filesystem::path directory = PLUM_LESSONS_DIR;
   std::map<std::string, std::string> code;
-  for (const std::filesystem::path& folder : {directory, std::filesystem::path{PLUM_TODO_DIR}, std::filesystem::path{PLUM_TASKS_DIR}, std::filesystem::path{PLUM_TASKS_DIR} / "templates"}) {
+  for (const std::filesystem::path& folder : {directory, directory / "first_templates", std::filesystem::path{PLUM_TODO_DIR}, std::filesystem::path{PLUM_TASKS_DIR}, std::filesystem::path{PLUM_TASKS_DIR} / "templates"}) {
     for (const auto& file : std::filesystem::directory_iterator(folder)) {
       if (file.path().extension() == ".cpp" || file.path().extension() == ".hpp") {
         code.merge(guide::extractSnippets(guide::readFile(file.path())));
