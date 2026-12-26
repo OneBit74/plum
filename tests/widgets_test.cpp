@@ -14,6 +14,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -524,6 +525,20 @@ TEST_F(WidgetsTest, MakeLabelUsesTheThemeSizeAndRole) {
   const flecs::entity dim = plum::makeLabel(root, "small", 11.0F, plum::ThemeColor::TextDim);
   EXPECT_EQ(dim.get<plum::TextVisual>().size, 11.0F);
   EXPECT_EQ(dim.get<plum::Themed>().text, plum::ThemeColor::TextDim);
+}
+
+TEST_F(WidgetsTest, MakeButtonCentersItsLabelInAWideButton) {
+  const flecs::entity column = plum::spawn(root, LayoutContainer{.align = plum::LayoutAlign::Stretch},
+                                           LayoutItem{SizeRule::fixed(300), SizeRule::fit()});
+  const flecs::entity button = plum::makeButton(column, "OK", {.padding = {30, 5, 10, 5}});
+  const flecs::entity row =
+      plum::makeButton(column, "file.txt", {.padding = {30, 5, 10, 5}, .justify = plum::LayoutJustify::Start});
+  frame();
+  const flecs::entity label = button.get<plum::Button>().label;
+  EXPECT_EQ(button.get<plum::LayoutRect>().size.x, 300.0F);
+  EXPECT_NEAR(label.get<Transform2D>().position.x + (label.get<plum::LayoutRect>().size.x * 0.5F), 160.0F, 1.0F)
+      << "the middle between the paddings";
+  EXPECT_EQ(row.get<plum::Button>().label.get<Transform2D>().position.x, 30.0F);
 }
 
 TEST_F(WidgetsTest, MakeButtonClicksAndStylesItsLabel) {

@@ -192,7 +192,8 @@ flecs::entity contextMenu(flecs::entity root) {
   const flecs::world world = root.world();
   // guide:begin context-menu
   const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Files"});
-  const flecs::entity row = plum::makeButton(window, "report.pdf", {.role = plum::ThemeColor::Surface});
+  const flecs::entity row = plum::makeButton(window, "report.pdf",
+                                             {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
   row.set<plum::ContextMenu>(
          {.items = {{.label = "Open"},
                     {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
@@ -287,8 +288,10 @@ flecs::entity scrollList(flecs::entity root) {
                   plum::ReorderableChildren{});  // rows reorder by drag and drop
   for (int i = 1; i <= 20; ++i) {
     plum::makeButton(list, "file-" + std::to_string(i) + ".txt",
-                       {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
-                        .textSize = 14, .padding = {8, 4, 8, 4}});
+                     {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
+                      .textSize = 14,
+                      .padding = {8, 4, 8, 4},
+                      .justify = plum::LayoutJustify::Start});
   }
   // guide:end
   return window;
@@ -418,7 +421,8 @@ flecs::entity recipeDragAndDrop(flecs::entity root) {
   const flecs::entity list =
       plum::makeWindow(root, {.width = plum::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
   for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
-    const flecs::entity row = plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+    const flecs::entity row = plum::makeButton(
+        list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
     // Every row is both draggable and a drop target for rows. Rows are laid out: while one
     // is dragged it keeps its slot; dropped on another row it moves before or after it.
     plum::compose(row, plum::Draggable{.dropKind = "row"}, plum::DropTarget{.accepts = "row"});
@@ -456,7 +460,7 @@ flecs::entity recipeWidgets(flecs::entity root) {
                                          plum::LayoutContainer{.gap = 2, .align = plum::LayoutAlign::Stretch},
                                          plum::ReorderableChildren{.kind = "row"});
   for (const char* item : {"First", "Second", "Third"}) {
-    plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+    plum::makeButton(list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
   }
   list.observe<plum::Reordered>([status](plum::Reordered&) {
     status.ensure<plum::TextVisual>().text = "Reordered";

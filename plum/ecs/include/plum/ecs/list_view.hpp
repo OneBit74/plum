@@ -214,7 +214,7 @@ class StateListItems final : public ListItems {
 ///
 ///     bindList(list, tasks, [](const Task& t) { return t.id; },
 ///              [](flecs::entity list, State<Task> task) {
-///                flecs::entity row = makeButton(list, "");
+///                flecs::entity row = makeButton(list, "", {.justify = LayoutJustify::Start});
 ///                bindText(row, [=] { return task.get().title; });
 ///                return row;
 ///              });

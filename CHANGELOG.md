@@ -5,6 +5,7 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **Buttons** center their label when they are wider than it; `ButtonStyle::justify` puts it elsewhere.
 - **The web:** `plum_program` makes a program a page, with PLUM's own HTML or yours (`WEB_PAGE`). Remove your
   own `SUFFIX`, WebGL and `--shell-file` settings.
 

@@ -168,7 +168,7 @@ Screen buildScreen(flecs::entity root, int rows, Rows kind) {
   makeLabel(sidebar, "Workspace", 18.0F);
   for (const char* name : {"Inbox", "Today", "Upcoming", "Projects", "Reports", "Archive", "Team", "Calendar",
                            "Files", "Integrations", "Billing", "Settings"}) {
-    makeButton(sidebar, name, {.role = ThemeColor::Surface, .padding = {10, 6, 10, 6}});
+    makeButton(sidebar, name, {.role = ThemeColor::Surface, .padding = {10, 6, 10, 6}, .justify = LayoutJustify::Start});
   }
 
   // Main column: toolbar and content.

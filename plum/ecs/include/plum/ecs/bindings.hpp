@@ -296,7 +296,7 @@ void bind(flecs::entity entity, T C::* field, State<T> state) {
 ///     State<std::vector<Task>> tasks;
 ///     bindEach(list, tasks, [](const Task& t) { return t.id; },
 ///              [](flecs::entity list, State<Task> task) {
-///                flecs::entity row = makeButton(list, "");
+///                flecs::entity row = makeButton(list, "", {.justify = LayoutJustify::Start});
 ///                bindText(row, [=] { return task.get().title; });  // follows its item
 ///                return row;
 ///              });

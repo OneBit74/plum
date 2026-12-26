@@ -167,7 +167,7 @@ void dragAndDropPage(flecs::entity tabs) {
   const flecs::entity todo = list("To do");
   list("Done");
   for (const char* task : {"Write docs", "Fix bug", "Review"}) {
-    makeButton(todo, task, {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
+    makeButton(todo, task, {.textSize = 13.0F, .padding = {8, 3, 8, 3}, .justify = LayoutJustify::Start})
         .set<Draggable>({.dropKind = "task", .returnUnlessDropped = true});
   }
   const flecs::entity trash = spawn(

@@ -188,9 +188,10 @@ void buildKeypad(flecs::entity parent) {
   for (const char key : std::string{"789/456*123-C0=+"}) {
     const bool isDigit = key >= '0' && key <= '9';
     const flecs::entity button = makeButton(pad, std::string(1, key),
-        {.role = isDigit ? ThemeColor::Raised : key == 'C' ? ThemeColor::Danger : ThemeColor::Accent,
-         .textSize = 22, .padding = {0, 12, 0, 12}});
-    button.ensure<LayoutContainer>().justify = LayoutJustify::Center;  // center the label
+                                            {.role = isDigit ? ThemeColor::Raised : key == 'C' ? ThemeColor::Danger
+                                                                                               : ThemeColor::Accent,
+                                             .textSize = 22,
+                                             .padding = {0, 12, 0, 12}});
     button.observe<Click>([key](Click&) { press(key); });
   }
 }

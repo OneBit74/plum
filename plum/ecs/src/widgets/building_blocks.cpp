@@ -35,7 +35,7 @@ flecs::entity makeButton(flecs::entity parent, std::string text, const ButtonSty
   const flecs::world world = parent.world();
   const flecs::entity button = world.entity()
                                    .child_of(parent)
-                                   .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = style.padding})
+                                   .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = style.padding, .justify = style.justify})
                                    .set<BoxVisual>({})
                                    .set<Themed>({.box = style.role, .interactive = true, .radius = style.radius})
                                    .add<Interactive>()

@@ -2586,8 +2586,10 @@ const flecs::entity list =
                 plum::ReorderableChildren{});  // rows reorder by drag and drop
 for (int i = 1; i <= 20; ++i) {
   plum::makeButton(list, "file-" + std::to_string(i) + ".txt",
-                     {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
-                      .textSize = 14, .padding = {8, 4, 8, 4}});
+                   {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
+                    .textSize = 14,
+                    .padding = {8, 4, 8, 4},
+                    .justify = plum::LayoutJustify::Start});
 }
 ```
 
@@ -3727,6 +3729,7 @@ Functions that create configured entities and return them, to set more on:
 | `textSize` | `float` | `0` | Label size; 0: the theme's `textSize`. |
 | `padding` | `vec4` | `{14, 6, 14, 6}` | Around the label: left, top, right, bottom. |
 | `radius` | `ThemeRadius` | `Control` | Corner role. |
+| `justify` | `LayoutJustify` | `Center` | Where the label is in a button wider than it (stretched, or in a grid): `Start` for buttons that are the rows of a list. |
 
 | `WindowStyle` field | Type | Default | Meaning |
 |---|---|---|---|
@@ -3917,7 +3920,8 @@ indices from the top menu down to it. A `separator` item is a thin line.
 <!-- guide-example: context-menu -->
 ```cpp
 const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Files"});
-const flecs::entity row = plum::makeButton(window, "report.pdf", {.role = plum::ThemeColor::Surface});
+const flecs::entity row = plum::makeButton(window, "report.pdf",
+                                           {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
 row.set<plum::ContextMenu>(
        {.items = {{.label = "Open"},
                   {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
@@ -5048,7 +5052,8 @@ The widget does it all (see Widgets): `list.set<plum::ReorderableChildren>({.kin
 const flecs::entity list =
     plum::makeWindow(root, {.width = plum::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
 for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
-  const flecs::entity row = plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+  const flecs::entity row = plum::makeButton(
+      list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
   // Every row is both draggable and a drop target for rows. Rows are laid out: while one
   // is dragged it keeps its slot; dropped on another row it moves before or after it.
   plum::compose(row, plum::Draggable{.dropKind = "row"}, plum::DropTarget{.accepts = "row"});
@@ -5098,7 +5103,7 @@ const flecs::entity list = plum::spawn(panel,
                                        plum::LayoutContainer{.gap = 2, .align = plum::LayoutAlign::Stretch},
                                        plum::ReorderableChildren{.kind = "row"});
 for (const char* item : {"First", "Second", "Third"}) {
-  plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
+  plum::makeButton(list, item, {.role = plum::ThemeColor::Surface, .justify = plum::LayoutJustify::Start});
 }
 list.observe<plum::Reordered>([status](plum::Reordered&) {
   status.ensure<plum::TextVisual>().text = "Reordered";
