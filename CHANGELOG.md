@@ -3,6 +3,11 @@
 What changed for programs that use PLUM. Until 1.0, a new minor version (0.3) may change the API, and a new
 patch version (0.2.1) does not.
 
+## Unreleased
+
+- **The web:** `plum_program` makes a program a page, with PLUM's own HTML or yours (`WEB_PAGE`). Remove your
+  own `SUFFIX`, WebGL and `--shell-file` settings.
+
 ## 0.2.0 (2026-12-26)
 
 The first public version.

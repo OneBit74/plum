@@ -290,7 +290,8 @@ with `add_subdirectory` or `FetchContent` links the same targets. A program that
   `CMAKE_FIND_ROOT_PATH` (the toolchain searches only below it):
   `cmake -DCMAKE_TOOLCHAIN_FILE=<Emscripten.cmake> -DCMAKE_FIND_ROOT_PATH=<prefix> ...`.
   `Plum::plum` brings the link flags PLUM needs (`-fexceptions`, the GLFW port, the stack
-  size) and `plum_add_assets` the `--preload-file`; the shell page stays yours.
+  size) and `plum_add_assets` the `--preload-file`, and `plum_program`
+  makes the program a page, `my_app.html` (see [Packages of your own program](#packages-of-your-own-program)).
 - The Windows package (`cmake --install build/windows --prefix ...`) contains its
   dependencies too, and the toolchain file your project uses, which finds the package it is in. On
   Windows itself or elsewhere, with the same llvm-mingw release (inside `nix develop .#windows` it is
@@ -377,7 +378,7 @@ plum_package(my_app
   MAINTAINER "Your Name <you@example.com>")
 ```
 
-- `plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])` makes it a program
+- `plum_program(<target> [ICON <file or directory>...] [ID <id>] [WEB_PAGE <file>] [CONSOLE])` makes it a program
   with a window, as the desktop sees it. Call it before `plum_package`.
   - `ICON`: square PNG files in several sizes (16, 32, 48 and 256 are a good set) and an SVG file
     if you have one; a directory stands for all of them in it. The icon in `template/icon` is a
@@ -393,6 +394,10 @@ plum_package(my_app
     program for the terminal instead, with a console and waited for. A manifest makes UTF-8 the
     code page, so `std::fopen` and paths made from `char` strings take UTF-8 names (Windows 10
     1903 and later), and asks for sharp windows on every monitor.
+  - **On the web** the program becomes a page, `<target>.html`, with its `.js`, `.wasm` and `.data`
+    beside it: a canvas as large as the browser's window. `WEB_PAGE` names an HTML file of your own
+    instead (Emscripten's shell file: `{{{ SCRIPT }}}` stands where the program goes; `cmake/PlumWebPage.html`
+    is the one to start from).
   - **On Linux** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
 - `plum_add_assets(<target> [<directory> [FILES <file>...]])` lets the program find its fonts
   and images on every platform: next to itself on Windows and for portable Linux programs,

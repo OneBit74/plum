@@ -4,7 +4,7 @@
 include("${CMAKE_CURRENT_LIST_DIR}/PlumNotices.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/PlumLibrary.cmake")
 
-# plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])
+# plum_program(<target> [ICON <file or directory>...] [ID <id>] [WEB_PAGE <file>] [CONSOLE])
 #
 # Makes <target> a program with a window, as the desktop sees it. Call it before plum_package.
 #
@@ -18,9 +18,13 @@ include("${CMAKE_CURRENT_LIST_DIR}/PlumLibrary.cmake")
 # started it), contains the icon, and asks for UTF-8 as its code page, sharp windows on every
 # monitor and the current look of the system's own controls. CONSOLE: a program for the
 # terminal, which waits for it; no .desktop file is made for it either.
-# On Linux plum_package installs the icon and a .desktop file. Elsewhere only PLUM_APP_ID is set.
+# On Linux plum_package installs the icon and a .desktop file.
+# On the web (Emscripten) the program becomes a page, <target>.html, with WebGL 2 and memory that
+# grows. WEB_PAGE: the HTML around it instead of PLUM's own, which is a canvas as large as the
+# browser's window: Emscripten's "shell file", with @PLUM_APP_ID@ replaced. CONSOLE: no page.
+# Elsewhere only PLUM_APP_ID is set.
 function(plum_program target)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "CONSOLE" "ID" "ICON")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "CONSOLE" "ID;WEB_PAGE" "ICON")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "plum_program: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
   endif()
@@ -51,6 +55,19 @@ function(plum_program target)
   set_target_properties(${target} PROPERTIES PLUM_APP_ID "${id}" PLUM_ICONS "${images}" PLUM_CONSOLE "${arg_CONSOLE}")
   target_compile_definitions(${target} PRIVATE PLUM_APP_ID="${id}")
   _plum_take_libraries_later(${target})
+  if(EMSCRIPTEN AND NOT arg_CONSOLE)
+    set(page "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PlumWebPage.html")
+    if(arg_WEB_PAGE)
+      get_filename_component(page "${arg_WEB_PAGE}" ABSOLUTE)
+    endif()
+    set(PLUM_APP_ID "${id}")
+    set(shell "${CMAKE_CURRENT_BINARY_DIR}/plum_program/${target}/page.html")
+    configure_file("${page}" "${shell}" @ONLY)
+    set_target_properties(${target} PROPERTIES SUFFIX ".html")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${shell}")
+    target_link_options(${target} PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
+      "--shell-file=${shell}")
+  endif()
   if(NOT WIN32)
     return()
   endif()
