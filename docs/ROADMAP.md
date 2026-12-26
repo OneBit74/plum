@@ -4,7 +4,7 @@ Open points only (owner, 2026-12-17): when an item is finished, delete it here a
 
 Priorities (owner, 2026-12-23: PLUM is to be portable, for desktop and games; desktop comes first). Every point has one tag; `grep P1 docs/ROADMAP.md` gives the work list:
 
-- `P1`: next. Bugs, protecting the architecture, what desktop programs need.
+- `P1`: next. Bugs, protecting the architecture, what desktop programs need, and the Inspector's main path: pick, change, undo, save to the template (owner, 2026-12-26: a main reason to choose PLUM).
 - `P2`: after that. Other platforms, games, larger gaps. "Needs hardware": waits for a machine, not for code.
 - `P3`: when someone needs it.
 
@@ -144,7 +144,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Deleting a template leaves its instances as plain entities, and leaves its file.
       - `P3` A template change in code needs `templateChanged` (no automatic detection, for its cost on every `set`).
       - `P3` The preview lives in the application's world, where the application's own queries see it.
-      - `P3` The other instances follow a handle dragged in the preview only at its release.
+      - `P2` The other instances follow a handle dragged in the preview only at its release.
       - `P3` Entities a scene instance lacks or has more than its template are not marked in the entity tree (the detail panel lists them).
       - `P3` Deleting an entity of a template and undoing it makes new copies in the instances (their handlers and own values there are gone).
       - `P3` Two entities added to an instance that refer to each other cannot be applied to the template (neither can go first).
@@ -152,9 +152,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` No hook for a behavior to undo what it did outside its entity when it is detached (handlers elsewhere, posted tasks).
       - `P3` A contract cannot ask for a component on a part (only that the part exists).
    3. *Template files:*
-      - `P3` An entity moved to another parent loses the comments inside it when the template is saved (`saveTemplate` refuses unless forced); moved among its siblings it keeps them.
+      - `P2` An entity moved to another parent loses the comments inside it when the template is saved (`saveTemplate` refuses unless forced); moved among its siblings it keeps them.
       - `P3` A template cannot be renamed by its file while the application runs.
-      - `P3` Inherited children moved within an instance or a variant have no words in a file, nor have changes to entities without a part name (both listed as lost).
+      - `P1` Inherited children moved within an instance or a variant have no words in a file, nor have changes to entities without a part name (both listed as lost).
       - `P3` Fields without a description (callbacks, `PathVisual::path`) compile but do not load, and the writer cannot see them.
    4. *Theme and Assets panels:*
       - `P3` A file that could not be loaded when it was asked for does not show once it is there or repaired (hot reload follows only what was loaded).
@@ -172,7 +172,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Deleted entities stay in the world (disabled) until it ends, also when their undo step is dropped.
       - `P3` A subtree holding a native window can be moved or deleted (only the window itself is refused).
       - `P3` Copy and paste stay in the Inspector (not the system clipboard, not between runs).
-      - `P3` "Add child" offers six kinds (no widgets such as Slider or Tabs, no templates yet).
+      - `P1` "Add child" offers six kinds (no widgets such as Slider or Tabs, no templates yet).
       - `P3` No browser-test step for structure editing.
       - `P3` A text field's typed text as a field (it lives in `TextEditor`).
       - `P3` Arrays as rows instead of JSON.
@@ -195,13 +195,13 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Texts that are not laid out are picked by their lines, with start alignment for right-to-left text approximated.
       - `P3` A skewed world transform (non-uniform scale under a turn) is outlined without its skew, and a skewed parent makes a turn follow the pointer only approximately.
       - `P3` Chrome keeps Ctrl+Shift+C for its own developer tools.
-      - `P3` The pointer shape does not change over handles (the arrow; their hits are the Inspector's own, not `PointerCursor`).
+      - `P2` The pointer shape does not change over handles (the arrow; their hits are the Inspector's own, not `PointerCursor`).
       - `P3` A laid-out entity turns about its origin only (layout owns its position, so its pivot cannot move), and Alt-scaling it scales about its origin (layout places it, so the opposite corner cannot stay).
       - `P3` Turning an in-page window makes its keep-in-view move it (its upright bounds grow).
       - `P3` An entity sized by its visual (`BoxVisual::size`, no `LayoutRect`; images excepted) can only be scaled, not resized.
       - `P3` Fit and grow axes cannot be resized by handles, except an image's fit axes (a rule's kind is never changed automatically, owner 2026-12-21; a hollow handle shows it, the detail panel changes the rule).
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
-      - `P3` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
+      - `P1` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). 4, then 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, and 5, the README, the files for contributors and their CI, are done).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):

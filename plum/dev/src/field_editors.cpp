@@ -192,7 +192,72 @@ std::string presentValue(const flecs::world& app, flecs::entity type, Editor kin
   return std::string{json};
 }
 
+std::string presentSize(const SizeRule& rule) {
+  switch (rule.kind) {
+    case SizeRule::Kind::Fit:
+      return "fit";
+    case SizeRule::Kind::Fixed:
+      return compactNumber(rule.value) + " px";
+    case SizeRule::Kind::Grow:
+      return rule.value == 1.0F ? "grow" : "grow " + compactNumber(rule.value);
+    case SizeRule::Kind::Percent:
+      return compactNumber(rule.value) + " %";
+  }
+  return {};
+}
+
+// A value of `type`, the member `name` of `owner`, on one line.
+PresentedValue presentLine(const flecs::world& app, flecs::entity type, std::string_view name, flecs::entity owner,
+                           std::string_view json) {
+  if (const OptionalType* optional = type.try_get<OptionalType>()) {
+    const std::string inner = optionalValue(json);
+    return inner.empty() ? PresentedValue{.text = "unset"} : presentLine(app, app.entity(optional->value), name, owner, inner);
+  }
+  if (type == app.component<SizeRule>()) {
+    if (const std::optional<SizeRule> rule = parseJson<SizeRule>(app, json)) {
+      return {.text = presentSize(*rule)};
+    }
+  }
+  const Editor kind = editorFor(type, name, owner);
+  if (kind == Editor::Struct) {
+    std::string line;
+    for (const FieldInfo& member : fieldsOf(type)) {
+      const std::optional<std::string> part = memberJson(app, type, json, member.name);
+      line += (line.empty() ? "" : ", ") + std::string{member.name} + ": " +
+              (part ? presentLine(app, member.type, member.name, type, *part).text : std::string{"?"});
+    }
+    return {.text = line};
+  }
+  PresentedValue shown{.text = presentValue(app, type, kind, json)};
+  if (kind == Editor::Text) {
+    shown.text = "\"" + shown.text + "\"";  // an empty one, and spaces at its ends, can be seen
+  } else if (kind == Editor::Color) {
+    shown.color = parseJson<glm::vec4>(app, json);
+  }
+  return shown;
+}
+
 }  // namespace
+
+PresentedValue presentField(flecs::entity component, std::string_view field, std::string_view json) {
+  const flecs::world app = component.world();
+  flecs::entity owner = component;
+  flecs::entity type = component;
+  std::string_view name;
+  for (std::string_view rest = field; !rest.empty();) {
+    const std::size_t dot = rest.find('.');
+    name = rest.substr(0, dot);
+    rest = dot == std::string_view::npos ? std::string_view{} : rest.substr(dot + 1);
+    const std::vector<FieldInfo> members = fieldsOf(type);
+    const auto member = std::ranges::find_if(members, [name](const FieldInfo& m) { return m.name == name; });
+    if (member == members.end()) {
+      return {.text = std::string{json}};
+    }
+    owner = type;
+    type = member->type;
+  }
+  return presentLine(app, type, name, owner, json);
+}
 
 FieldEditors::FieldEditors(UndoStack& history, int& writes, float textSize)
     : history_(history), writes_(writes), size_(textSize) {}

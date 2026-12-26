@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <flecs.h>
+#include <glm/glm.hpp>
 
 #include "plum/platform/file_dialog.hpp"
 #include "plum/render/material.hpp"
@@ -39,6 +40,13 @@ extern IFileDialogs* dialogs;
 /// The example called `name` (throws std::out_of_range for an unknown name).
 [[nodiscard]] const Example& example(const std::string& name);
 
+struct MusicLibrary {
+  glm::vec2 size{890, 410};
+  bool details{true};                                     // the panel with the cover on the right
+  std::function<void(flecs::entity main)> aboveSongs{};  // adds something above the table
+};
+/// The screen of showcase(), and of the Inspector's clip (inspector_clip.cpp).
+flecs::entity musicLibrary(flecs::entity root, const MusicLibrary& options = {});
 /// The picture at the top of README.md (showcase.cpp).
 [[nodiscard]] Example showcase();
 

@@ -75,6 +75,7 @@ class DetailPanel {
   struct ChangeRow {
     TemplateChange change;
     std::string text;
+    std::optional<glm::vec4> color;  // the field's value, when it is a color
     std::string problem;
     flecs::entity button;
     flecs::entity apply;
@@ -102,7 +103,7 @@ class DetailPanel {
   void refreshChanges();
   void holdScroll();
   void buildChanges(bool whole);
-  [[nodiscard]] std::string changeText(const TemplateChange& change) const;
+  [[nodiscard]] std::string changeText(const TemplateChange& change, const std::string& shown) const;  // `shown`: a field's value
   // A header row that folds the body below it; `key` remembers that in folded_.
   Foldable addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title);
   void addSection(flecs::entity parent, flecs::entity component);

@@ -2,6 +2,7 @@
 // The picture at the top of README.md: a screen as a program might have it, a music library.
 // guide_images renders it to docs/images/showcase.png.
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -55,7 +56,7 @@ void addSidebar(flecs::entity parent) {
                        .selected = 2});
 }
 
-void addSongs(flecs::entity parent) {
+void addSongs(flecs::entity parent, const std::function<void(flecs::entity main)>& above) {
   const State<std::vector<Song>> songs{{{1, "Clair de lune", "Claude Debussy", 302},
                                         {2, "Gymnop\u00e9die No. 1", "Erik Satie", 185},
                                         {3, "Nocturne in E-flat", "Fr\u00e9d\u00e9ric Chopin", 271},
@@ -68,6 +69,9 @@ void addSongs(flecs::entity parent) {
   makeLabel(top, "Evening", 24.0F);
   spawn(top, TextField{.placeholder = "Search"}, LayoutItem{.width = SizeRule::fixed(150), .pushToEnd = true});
   makeButton(top, "Play all", {.role = ThemeColor::Accent});
+  if (above) {
+    above(main);
+  }
 
   const flecs::entity table = spawn(main,
                                     TableView{.columns = {{.title = "Title", .width = SizeRule::grow(), .sortable = true},
@@ -100,23 +104,27 @@ void addDetails(flecs::entity parent) {
 
 }  // namespace
 
+flecs::entity musicLibrary(flecs::entity root, const MusicLibrary& options) {
+  const flecs::entity window =
+      spawn(root, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{SizeRule::fixed(options.size.x), SizeRule::fixed(options.size.y)},
+            surface(ThemeColor::Window, ThemeRadius::Window), ClipsChildren{}, ShadowVisual{.offset = {0, 6}, .blur = 20, .color = glm::vec4{0, 0, 0, 0.5F}});
+  spawn(window, MenuBar{.menus = {{.label = "File", .submenu = {{.label = "Open"}}},
+                                  {.label = "Edit", .submenu = {{.label = "Undo"}}},
+                                  {.label = "Playback", .submenu = {{.label = "Pause"}}},
+                                  {.label = "Help", .submenu = {{.label = "About"}}}}});
+  const flecs::entity body = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch},
+                                   LayoutItem{SizeRule::grow(), SizeRule::grow()});
+  addSidebar(body);
+  addSongs(body, options.aboveSongs);
+  if (options.details) {
+    addDetails(body);
+  }
+  return window;
+}
+
 Example showcase() {
   return {"showcase", "A music library made with PLUM: playlists in a tree, songs in a table, and a panel with a cover, a slider, a dropdown and switches",
-          [](flecs::entity root) {
-            const flecs::entity window =
-                spawn(root, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{SizeRule::fixed(890), SizeRule::fixed(410)},
-                      surface(ThemeColor::Window, ThemeRadius::Window), ClipsChildren{}, ShadowVisual{.offset = {0, 6}, .blur = 20, .color = glm::vec4{0, 0, 0, 0.5F}});
-            spawn(window, MenuBar{.menus = {{.label = "File", .submenu = {{.label = "Open"}}},
-                                            {.label = "Edit", .submenu = {{.label = "Undo"}}},
-                                            {.label = "Playback", .submenu = {{.label = "Pause"}}},
-                                            {.label = "Help", .submenu = {{.label = "About"}}}}});
-            const flecs::entity body = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch},
-                                             LayoutItem{SizeRule::grow(), SizeRule::grow()});
-            addSidebar(body);
-            addSongs(body);
-            addDetails(body);
-            return window;
-          }};
+          [](flecs::entity root) { return musicLibrary(root); }};
 }
 
 }  // namespace plum::guide

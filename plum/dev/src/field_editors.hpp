@@ -7,11 +7,13 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <flecs.h>
+#include <glm/glm.hpp>
 
 #include "plum/core/undo.hpp"
 #include "field_access.hpp"
@@ -25,6 +27,16 @@ struct FieldEditor {
   flecs::entity_t component{0};
   std::string path;
 };
+
+/// A field's value as people read it, on one line.
+struct PresentedValue {
+  std::string text;                  // "164 px", "350, 23", "#7A3C96", "\"Title\""
+  std::optional<glm::vec4> color{};  // when it is one: for a swatch
+};
+/// The value `json` (readField()) of `field`, a dotted path in `component`: numbers without
+/// JSON's noise, enums by name, sizes with their unit, strings in quotes, structs as their
+/// members. Lists stay JSON.
+[[nodiscard]] PresentedValue presentField(flecs::entity component, std::string_view field, std::string_view json);
 
 class FieldEditors {
  public:
