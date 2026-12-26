@@ -229,6 +229,7 @@ class Inspector final : public DevHooks {
       view_->updateMiddlePan(os != nullptr ? os->pointer() : devInput_.pointer);
       view_->showSelection(ui);  // what that update selected
     }
+    recordSelection();
     if (assets_) {
       assets_->fit();
     }
@@ -378,6 +379,44 @@ class Inspector final : public DevHooks {
     }
   }
   [[nodiscard]] flecs::entity selected() const { return state_.selection(); }
+
+  // Notes the selection in the trail once per frame, wherever it was made.
+  void recordSelection() {
+    const flecs::entity now = selected();
+    if (now == recorded_) {
+      return;
+    }
+    recorded_ = now;
+    state_.trail.record(now, walkingInTree());
+    requestFrame(*world_);  // the detail panel shows where the trail leads now
+  }
+  // Whether this frame's keys go through the rows of a tree.
+  [[nodiscard]] bool walkingInTree() const {
+    const auto walks = [this](flecs::entity tree) {
+      const IWindow* os = ui_->nativeWindow(state_.windowOf(tree));
+      return std::ranges::any_of(os != nullptr ? os->inputEvents() : devInput_.events, [](const InputEvent& event) {
+        const auto* key = std::get_if<KeyEvent>(&event);
+        return key != nullptr && key->action != KeyAction::Release && key->modifiers == KeyModifiers{} &&
+               (key->key == Key::Up || key->key == Key::Down || key->key == Key::Left || key->key == Key::Right ||
+                key->key == Key::Home || key->key == Key::End);
+      });
+    };
+    return walks(tree()) || walks(templateTree());
+  }
+  // Ctrl+[ and Ctrl+] (Cmd on a Mac): back to what was selected before, and forward again. Alt
+  // with the arrows, as in browsers, moves an entity in the tree.
+  void onTrailKey(KeyInput& input) {
+    const ShortcutStyle style = shortcutStyleOf(*world_);
+    const bool back = matchesShortcut({.key = Key::LeftBracket}, input.event, style);
+    if (input.handled || input.event.action == KeyAction::Release ||
+        (!back && !matchesShortcut({.key = Key::RightBracket}, input.event, style))) {
+      return;
+    }
+    input.handled = true;
+    if (const flecs::entity to = back ? state_.trail.goBack(selected()) : state_.trail.goForward(selected()); to.is_valid()) {
+      select(to);
+    }
+  }
   [[nodiscard]] flecs::entity tree() const { return entities_.tree(); }
   [[nodiscard]] UndoStack& history() { return state_.history; }
   [[nodiscard]] flecs::entity detailEditor(flecs::entity component, std::string_view path) const {
@@ -571,6 +610,7 @@ class Inspector final : public DevHooks {
                         .set<Persist>({"plum-dev/inspector"});
     state_.window.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
     useUndoStack(state_.window, state_.history);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
+    state_.window.observe<KeyInput>([this](KeyInput& input) { onTrailKey(input); });
     const float small = themeOf(*world_).smallTextSize;
     selectSwitch_ = spawn(state_.window, ToggleSwitch{.on = app_.selectMode(), .label = "Select in the application", .textSize = small},
                           Tooltip{.text = "Clicks in the application select what is drawn there; a second click on the "
@@ -610,7 +650,7 @@ class Inspector final : public DevHooks {
     const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
     const flecs::entity right = page(stack(rightSplit, {"Details"}, {"details"}));
     const flecs::entity below = page(stack(rightSplit, {"Render"}, {"render"}));
-    detail_ = std::make_unique<DetailPanel>(right, state_.history, commands_.editor(), state_.writes, small,
+    detail_ = std::make_unique<DetailPanel>(right, state_.history, state_.trail, commands_.editor(), state_.writes, small,
                                             [this](flecs::entity e) { select(e); });
     view_->open(below, small);
     assetDrag_ = std::make_unique<AssetDrag>(state_, *assets_, *detail_, *view_, preview_, commands_.editor());
@@ -641,6 +681,7 @@ class Inspector final : public DevHooks {
 
   DevToolsConfig config_;
   InspectorState state_;
+  flecs::entity recorded_;  // the selection when the trail last looked
   AppSelection app_{state_};
   UiInput devInput_{};  // the Inspector's share of this frame's input (beforeUpdate)
   Holder holder_{Holder::None};

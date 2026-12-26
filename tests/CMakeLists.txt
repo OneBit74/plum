@@ -83,6 +83,7 @@ add_executable(plum_tests
   dev_detail_panel_test.cpp
   dev_handles_test.cpp
   dev_render_view_test.cpp
+  dev_selection_trail_test.cpp
   dev_structure_edit_test.cpp
   theme_panel_test.cpp
   asset_browser_test.cpp

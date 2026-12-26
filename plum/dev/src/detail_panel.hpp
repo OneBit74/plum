@@ -22,6 +22,7 @@
 #include "behavior_parts.hpp"
 #include "field_editors.hpp"
 #include "panel_parts.hpp"
+#include "selection_trail.hpp"
 #include "template_uses_panel.hpp"
 #include "tree_edit.hpp"
 
@@ -33,9 +34,9 @@ class DetailPanel {
   /// `history`; `writes` counts every change the panel and its undo steps make to the
   /// application's world (the Inspector then lays the application out again). A click on
   /// an ancestor in the breadcrumb calls `select` with it, one on "Edit template" with the
-  /// template's entity. `editor` reverts and applies what an
+  /// template's entity, the arrow buttons with what `trail` has there. `editor` reverts and applies what an
   /// instance does differently.
-  DetailPanel(flecs::entity parent, UndoStack& history, StructureEditor& editor, int& writes, float textSize,
+  DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrail& trail, StructureEditor& editor, int& writes, float textSize,
               std::function<void(flecs::entity)> select);
   DetailPanel(const DetailPanel&) = delete;
   DetailPanel& operator=(const DetailPanel&) = delete;
@@ -92,6 +93,8 @@ class DetailPanel {
  private:
   void build();
   void buildCrumbs();
+  // Where the arrow buttons lead: their tooltips and look.
+  void showTrail();
   // Which template the entity belongs to, and which of its fields are its own.
   void showOrigin();
   void revertAll();
@@ -117,6 +120,7 @@ class DetailPanel {
   void removeComponent(flecs::entity component);
 
   UndoStack& history_;
+  SelectionTrail& trail_;
   StructureEditor& editor_;
   int& writes_;
   float size_;
@@ -127,6 +131,8 @@ class DetailPanel {
   std::vector<std::string> crumbNames_;
   std::vector<std::pair<flecs::entity_t, flecs::entity>> crumbButtons_;
   std::function<void(flecs::entity)> select_;
+  flecs::entity back_;     // to what was selected before
+  flecs::entity forward_;
   flecs::entity undo_;
   flecs::entity redo_;
   flecs::entity origin_;      // the line about the template

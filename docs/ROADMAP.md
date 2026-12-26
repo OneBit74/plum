@@ -192,6 +192,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    8. *Select mode and handles* (chunks 8 and 9):
       - `P3` No keyboard way to resize or turn the selection and no screen-reader way to edit it at all (arrow keys move it); screen readers get no select mode.
       - `P3` Alt+wheel to step up and down the ancestors.
+      - `P3` A mouse's back and forward buttons for the Inspector's back and forward (`PointerState` does not have them).
       - `P3` Texts that are not laid out are picked by their lines, with start alignment for right-to-left text approximated.
       - `P3` A skewed world transform (non-uniform scale under a turn) is outlined without its skew, and a skewed parent makes a turn follow the pointer only approximately.
       - `P3` Chrome keeps Ctrl+Shift+C for its own developer tools.

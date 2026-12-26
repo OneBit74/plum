@@ -1234,6 +1234,11 @@ in the same commit (see `CLAUDE.md`).
   its parent chain that the tree lists (walk from the root down, skipping hidden parts,
   stopping at an internal); selecting from code adds its whole parent chain to the
   expanded set.
+- **Back and forward** (`plum/dev/src/selection_trail.cpp`): a vector of the entities selected one
+  after the other (at most 100) with a position. The selection is compared with the last one once
+  per frame, whoever changed it; a new one cuts off what is ahead and is appended. Steps in a
+  row made by arrow keys in a tree replace each other. Dead and set-aside entities are skipped
+  when looking for a target, not removed, as undo may bring them back.
 - **Where a template is used** (`plum/dev/src/template_uses.cpp`): looked up after an edit, else
   twice a second. Variants: depth first over `variantsOf`, then one pass over all `InstanceOf`
   with a hash map from template to count, instead of a pass for each. Templates that use it: a

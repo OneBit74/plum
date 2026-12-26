@@ -6465,6 +6465,13 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   use the switch there.
 - **Breadcrumb:** above the detail panel the selected entity's ancestors, from the
   window's root; a click selects one.
+- **Back and forward:** the arrow buttons before the breadcrumb go back to the entity that was
+  selected before, however the selection got away from it (the breadcrumb, a tree, **Edit
+  template**, a list, a click in the application), and forward again; so do Ctrl+[ and Ctrl+]
+  (Cmd on a Mac) in the Inspector's window. Their tooltips name where they lead; they are dimmed
+  when there is nothing. Going through a tree with the arrow keys counts as one step, and deleted
+  entities are passed over. In a web page use the buttons: the browser may take those keys
+  for its own pages.
 - **Handles:** the selection is outlined in the application's window that shows it, turned
   and scaled as it is drawn, with handles as large on screen however it is scaled; drawn on
   `kDevLayer` from the Inspector's world, so no pick, focus or screen reader of the

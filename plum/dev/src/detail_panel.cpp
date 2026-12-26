@@ -11,9 +11,11 @@
 #include <span>
 #include <utility>
 
+#include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
@@ -71,16 +73,28 @@ PresentedValue valueOf(const TemplateChange& change) {
 
 // --- DetailPanel ---
 
-DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, StructureEditor& editor, int& writes, float textSize,
+DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrail& trail, StructureEditor& editor, int& writes, float textSize,
                          std::function<void(flecs::entity)> select)
-    : history_(history), editor_(editor), writes_(writes), size_(textSize), select_(std::move(select)), fields_(history, writes, textSize), parts_(history, writes, textSize) {
+    : history_(history), trail_(trail), editor_(editor), writes_(writes), size_(textSize), select_(std::move(select)), fields_(history, writes, textSize), parts_(history, writes, textSize) {
   panel_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
                  LayoutItem{SizeRule::grow(), SizeRule::grow()});
   const flecs::entity top =
       spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  const ButtonStyle small{.textSize = size_, .padding = {10.0F, 3.0F, 10.0F, 3.0F}};
+  back_ = compose(makeButton(top, "\u2190", small), Tooltip{}, Accessible{.name = "Back"});
+  forward_ = compose(makeButton(top, "\u2192", small), Tooltip{}, Accessible{.name = "Forward"});
+  back_.observe<Click>([this](Click&) {
+    if (const flecs::entity to = trail_.goBack(target_); to.is_valid()) {
+      select_(to);
+    }
+  });
+  forward_.observe<Click>([this](Click&) {
+    if (const flecs::entity to = trail_.goForward(target_); to.is_valid()) {
+      select_(to);
+    }
+  });
   crumbs_ = spawn(top, LayoutContainer{.direction = LayoutDirection::Row, .gap = 2, .align = LayoutAlign::Center, .wrap = true},
                   LayoutItem{SizeRule::grow(), SizeRule::fit()});
-  const ButtonStyle small{.textSize = size_, .padding = {10.0F, 3.0F, 10.0F, 3.0F}};
   undo_ = compose(makeButton(top, "Undo", small), Tooltip{.text = "Nothing to undo"});
   redo_ = compose(makeButton(top, "Redo", small), Tooltip{.text = "Nothing to redo"});
   undo_.observe<Click>([this](Click&) { history_.undo(); });
@@ -147,6 +161,7 @@ void DetailPanel::refresh(double seconds) {
     setText(title_, entityLabel(target_));
   }
   buildCrumbs();
+  showTrail();
   holdScroll();
   // Comparing an instance with its template reads every field: after an edit, else now and then.
   if (target_ != lookedFor_ || writes_ != lookedAfter_ || seconds < lookedAt_ || seconds - lookedAt_ >= kLookEvery) {
@@ -167,6 +182,24 @@ void DetailPanel::refresh(double seconds) {
   if (redo_.get<Tooltip>().text != redo) {
     redo_.ensure<Tooltip>().text = redo;
   }
+}
+
+void DetailPanel::showTrail() {
+  const auto show = [this](flecs::entity button, flecs::entity to, const std::string& way, Key key) {
+    const std::string tip = to.is_valid() ? way + " to " + entityLabel(to) + " (" +
+                                                shortcutText({.key = key}, shortcutStyleOf(panel_.world())) + ")"
+                                          : "Nothing to go " + (way == "Back" ? std::string{"back"} : "forward") + " to";
+    if (button.get<Tooltip>().text != tip) {
+      button.ensure<Tooltip>().text = tip;
+    }
+    const flecs::entity label = button.get<Button>().label;
+    if (const ThemeColor color = to.is_valid() ? ThemeColor::Text : ThemeColor::TextDim; label.get<Themed>().text != color) {
+      label.ensure<Themed>().text = color;
+      label.modified<Themed>();
+    }
+  };
+  show(back_, trail_.previous(target_), "Back", Key::LeftBracket);
+  show(forward_, trail_.next(target_), "Forward", Key::RightBracket);
 }
 
 void DetailPanel::showOrigin() {

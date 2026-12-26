@@ -15,6 +15,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/render/renderer.hpp"
+#include "selection_trail.hpp"
 
 namespace plum::dev {
 
@@ -26,6 +27,7 @@ struct InspectorState {
   std::function<void(flecs::entity)> select{};
   /// Selects an entity and leaves the panels in front as they are.
   std::function<void(flecs::entity)> selectQuietly{};
+  SelectionTrail trail{};  // what was selected before (kept while the window is closed)
   /// Every edit the Inspector makes (kept while its window is closed: the shortcuts work
   /// again when it reopens).
   UndoStack history{};

@@ -87,6 +87,7 @@ void InspectorReporter::update() {
     anchorThemePanel(inspector);
     anchorAssetsPanel(inspector);
     anchorFound("InspectorUndo", [&] { return buttonNamed(inspector.world(), "Undo"); });
+    anchorFound("InspectorBack", [&] { return buttonNamed(inspector.world(), "\u2190"); });
   }
 }
 
