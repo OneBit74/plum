@@ -43,12 +43,16 @@ struct NativeWindow {
 
 /// On a NativeWindow shown inside the main window instead (a browser page, or no window
 /// system): it became a window there (makeWindow's look, a title row with a close button,
-/// dragged by its background). `title`: the title row's label; `close`: its close button;
-/// `position`: the NativeWindow::position last applied or written back (screen coordinates).
+/// dragged by its background, resized by a grip in its corner when NativeWindow::resizable).
+/// `title`: the title row's label; `close`: its close button; `grip`: the ResizeHandle
+/// (invalid: not resizable); `position` (screen coordinates), `size`: the NativeWindow's
+/// last applied or written back.
 struct InCanvasWindow {
   flecs::entity title{};
   flecs::entity close{};
+  flecs::entity grip{};
   std::optional<glm::vec2> position{};
+  glm::vec2 size{0.0F};
 };
 
 struct NativeWindowStyle {

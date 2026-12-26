@@ -1044,6 +1044,60 @@ TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
   ui.draw(root, renderer);
 }
 
+TEST(NativeWindowWithoutSystemTest, IsResizedByItsGripAndTheComponentFollows) {
+  flecs::world world;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+  // Turned, too: the grip follows the pointer in the window's own coordinates.
+  for (const float turn : {0.0F, 0.5F}) {
+    const flecs::entity root = world.entity().set<plum::Transform2D>({.rotation = turn});
+    const flecs::entity tool =
+        plum::makeNativeWindow(world, {.title = "Tool", .size = {220, 120}, .position = glm::vec2{200, 50}});
+    plum::spawn(tool, plum::LayoutItem{plum::SizeRule::fixed(100), plum::SizeRule::fixed(40)});
+    const auto frame = [&](plum::UiInput input = {}) { ui.update(root, input, renderer); };
+    frame();
+    frame();
+    ASSERT_TRUE(tool.get<plum::InCanvasWindow>().grip.is_valid());
+    const auto inWindow = [&](glm::vec2 at) {
+      return glm::vec2{tool.get<plum::WorldTransform2D>().matrix * glm::vec3{at, 1.0F}};
+    };
+    const auto drag = [&](glm::vec2 by) {
+      const glm::vec2 corner = tool.get<plum::LayoutRect>().size - 6.0F;
+      const glm::vec2 from = inWindow(corner);
+      const glm::vec2 to = inWindow(corner + by);
+      frame({.pointer = {.position = from, .inside = true}});
+      frame({.pointer = {.position = from, .primaryDown = true, .inside = true}});
+      frame({.pointer = {.position = to, .primaryDown = true, .inside = true}});
+      frame({.pointer = {.position = to, .inside = true}});
+      frame();
+    };
+    const auto near = [](glm::vec2 a, glm::vec2 b) { return glm::all(glm::lessThan(glm::abs(a - b), glm::vec2{0.6F})); };
+    drag({60, 30});
+    EXPECT_TRUE(near(tool.get<plum::LayoutRect>().size, {280, 150})) << turn;
+    EXPECT_TRUE(near(tool.get<plum::NativeWindow>().size, {280, 150})) << turn << ": written back";
+    drag({-1000, -1000});
+    EXPECT_GE(tool.get<plum::LayoutRect>().size.x, 100.0F) << "not below its content";
+    EXPECT_GE(tool.get<plum::LayoutRect>().size.y, 40.0F);
+    tool.ensure<plum::NativeWindow>().size = {260, 140};  // code still can
+    frame();
+    EXPECT_EQ(tool.get<plum::LayoutRect>().size, glm::vec2(260, 140)) << turn;
+    root.destruct();
+  }
+}
+
+TEST(NativeWindowWithoutSystemTest, HasNoGripWhenItIsNotResizable) {
+  flecs::world world;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+  const flecs::entity root = world.entity().set<plum::Transform2D>({});
+  const flecs::entity asks = plum::makeNativeWindow(world, {.title = "Sure?", .size = {220, 120}, .resizable = false});
+  ui.update(root, {}, renderer);
+  EXPECT_FALSE(asks.get<plum::InCanvasWindow>().grip.is_valid());
+  asks.children([](flecs::entity c) { EXPECT_FALSE(c.has<plum::ResizeHandle>()); });
+}
+
 TEST(NativeWindowWithoutSystemTest, OpensInFrontOfTheAppsWindowsOnHigherLayers) {
   // An OS window opens in front of the main window; its stand-in in the page must too, also
   // in front of app windows on a layer above 0 (the sandbox's Inspector opened behind its

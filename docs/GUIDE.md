@@ -3505,11 +3505,12 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
   `ui.mainWindow()`, `ui.accessibility()` and `ui.settings()` return what a `UiSystem` was
   given, for setting up the second one alike. Dev mode works this way.
 - **In the browser** (and without a window system) there are no OS windows: a
-  `NativeWindow` becomes a window inside the main one instead (`InCanvasWindow{title, close}`: its title label and close button):
+  `NativeWindow` becomes a window inside the main one instead (`InCanvasWindow{title, close, grip}`: its title label, close button and resize grip):
   it moves under the main root (at `position` converted from screen coordinates, else
   staggered from the top-left), gets the look of `makeWindow` with a border, a title row
   whose × button sends the same `CloseRequested{WindowButton}`, is dragged by its
-  background and stacks like other windows. It opens in front, as an OS window does: on
+  background, resized by a grip in its bottom-right corner (unless `resizable` is off; never below its
+  content's minimum) and stacks like other windows. It opens in front, as an OS window does: on
 the highest `DrawOrder` layer in use, in front of the windows there. Title changes follow; `Modal` makes it an
   ordinary in-page modal. So the same code runs on the desktop and on the web; torn-off
   tabs open in such windows there.

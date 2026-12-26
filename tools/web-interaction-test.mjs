@@ -321,6 +321,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const rootRow = await anchorOf('InspectorRoot');
     await pause(300);
     await shoot('dev-mode');
+    // Its grip (it is at the page's bottom, so to the right only), and back again.
+    const corner = await anchorOf('InspectorGrip');
+    await drag([corner.x, corner.y], [corner.x + 90, corner.y]);
+    await expectLine(/sandbox: inspector size 850 680/, 'the window dragged wider');
+    await pause(300);
+    await shoot('window-grip');
+    await drag([corner.x + 90, corner.y], [corner.x, corner.y]);
+    await expectLine(/sandbox: inspector size 760 680/, 'and back');
     // Its entity tree lists the sandbox's world: a click on the first row selects the root.
     await click(rootRow.x, rootRow.y);
     await expectLine(/sandbox: inspector selected scene #\d+/, 'the root row in the entity tree');
