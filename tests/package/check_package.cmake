@@ -86,6 +86,11 @@ function(check_notices directory for_package)
   endif()
 endfunction()
 check_notices("${prefix}/share/doc/plum" ON)
+# In that place only: the dependencies' own install rules must not add folders beside it.
+file(GLOB strays "${prefix}/share/licen[cs]es")
+if(strays)
+  message(FATAL_ERROR "licences outside share/doc/plum: ${strays}")
+endif()
 
 # Every library the package carries (cross builds: the dependencies too) has a line there.
 file(READ "${prefix}/share/doc/plum/THIRD_PARTY.md" third_party)
