@@ -6,6 +6,8 @@ patch version (0.2.1) does not.
 ## Unreleased
 
 - **Buttons** center their label when they are wider than it; `ButtonStyle::justify` puts it elsewhere.
+- **`recordChange(stack, label, state, change)`** (`plum/core/undo.hpp`): what a function did to a `State` as
+  one undoable step.
 - **`rowLayout(gap)`** (`plum/ecs/spawn.hpp`): the container of things beside each other on one line.
 - **`toLocal(entity, point)`** (`plum/ecs/scene.hpp`): a point of the window in an entity's own coordinates.
 - **The web:** `plum_program` makes a program a page, with PLUM's own HTML or yours (`WEB_PAGE`). Remove your

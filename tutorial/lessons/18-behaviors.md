@@ -139,7 +139,7 @@ In `buildTodo`, everything that made `top`, `field` and `add`, with `addTyped` a
 const flecs::entity bar =
     plum::instantiate(parent, plum::findTemplate(parent.world(), "AddBar"));
 bar.observe<TitleEntered>([tasks, &history](TitleEntered& entered) {
-  record(history, "add", tasks, [&] { addTask(tasks, entered.title); });
+  plum::recordChange(history, "add", tasks, [&] { addTask(tasks, entered.title); });
 });
 ```
 <!-- /code -->
@@ -205,7 +205,7 @@ The second counter is a variant of the first that adds the button:
 <summary>Only spaces</summary>
 
 The bar emits the event anyway, since it does not know what a good title is. `addTask` refuses it and
-returns `false`, the tasks stay the same, and so `record` adds no step. The field is emptied, which it
+returns `false`, the tasks stay the same, and so `recordChange` adds no step. The field is emptied, which it
 was not before.
 
 </details>

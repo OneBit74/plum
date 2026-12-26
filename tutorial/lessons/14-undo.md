@@ -56,50 +56,36 @@ would have to know every one of them.
 ## Recording a change of the tasks
 
 The functions from lesson 11, `addTask`, `removeTask` and `removeDone`, change the tasks with
-`mutate`. They can stay as they are. We only have to notice what they did. Add this to `todo.cpp`,
-into the `namespace` without a name:
+`mutate`. They can stay as they are. We only have to notice what they did. For that, PLUM
+has `recordChange`. You give it the stack, a name for the step, the state, and a function that makes
+the change.
 
-<!-- code: undo-record -->
-```cpp
-// Calls `change`, and records what it did to the tasks as one step.
-void record(plum::UndoStack& history, std::string label, const Tasks& tasks,
-            const std::function<void()>& change) {
-  std::vector<Task> before = tasks.peek();
-  change();
-  const std::vector<Task>& after = tasks.peek();
-  if (after != before) {
-    history.push(std::move(label), std::make_unique<plum::StateChange<std::vector<Task>>>(
-                                       tasks, std::move(before), after));
-  }
-}
-```
-<!-- /code -->
-
-`record` copies the tasks, lets the change happen, and compares. If something is different, it
-puts a step on the stack. `StateChange` is the step that `setState` made for you above. `push` is for
-changes that were already made.
+It copies the tasks, calls your function, and compares. If something is different, it
+puts a step on the stack, as `setState` did above. So `addTask` can refuse an empty title, and there is no
+step that does nothing.
 
 Is it not wasteful to copy the whole list for each step? For a few hundred tasks nobody will notice,
 and it is very hard to get wrong. For large data, you can write steps of your own that remember only
 what is different: see `UndoCommand` in the [guide](../../docs/GUIDE.md).
 
-> `std::function<void()>` holds any function that you can call without arguments, a lambda too. The
-> lambdas for `record` capture with `[&]`, by reference. That is fine because `record` calls them
+> The lambdas for `recordChange` capture with `[&]`, by reference. That is fine because it calls them
 > right away. A handler runs much later, so it must not do that with local variables.
 
 ## In the rows
 
-Both handlers in `makeRow` now go through `record`:
+Both handlers in `makeRow` now go through `recordChange`:
 
 <!-- code: undo-row -->
 ```cpp
 box.observe<plum::Toggled>([tasks, task, &history](plum::Toggled& toggled) {
-  record(history, "tick", tasks, [&] {
+  plum::recordChange(history, "tick", tasks, [&] {
     setDone(tasks, task.get().id, toggled.on);
   });
 });
 remove.observe<plum::Click>([tasks, task, &history](plum::Click&) {
-  record(history, "remove", tasks, [&] { removeTask(tasks, task.get().id); });
+  plum::recordChange(history, "remove", tasks, [&] {
+    removeTask(tasks, task.get().id);
+  });
 });
 ```
 <!-- /code -->
@@ -109,7 +95,7 @@ with `&history`, by reference, because it cannot be copied. That is only allowed
 longer than the UI. We will take care of that in `main()`.
 
 The checkbox used to change its own `task`. That worked, but such a change reaches the list only with
-the next frame, and `record` compares right away. It would find no difference. So ticking gets a
+the next frame, and `recordChange` compares right away. It would find no difference. So ticking gets a
 function that changes the list itself, like the others:
 
 <!-- code: undo-set-done -->
@@ -144,7 +130,7 @@ Adding a task is one more change to record:
 <!-- code: undo-add -->
 ```cpp
 const auto addTyped = [tasks, field, &history] {
-  record(history, "add", tasks, [&] {
+  plum::recordChange(history, "add", tasks, [&] {
     if (addTask(tasks, field.get<plum::TextField>().text)) {
       field.ensure<plum::TextField>().text.clear();
       field.modified<plum::TextField>();
@@ -171,7 +157,7 @@ plum::bindShown(undo, [&history] { return history.canUndo().get(); });
 
 const flecs::entity clear = plum::makeButton(bottom, "Remove done");
 clear.observe<plum::Click>([tasks, &history](plum::Click&) {
-  record(history, "remove done", tasks, [&] { removeDone(tasks); });
+  plum::recordChange(history, "remove done", tasks, [&] { removeDone(tasks); });
 });
 plum::bindShown(clear, [tasks] {
   return std::ranges::any_of(tasks.get(), &Task::done);
@@ -214,7 +200,7 @@ In `main()`, write `plum::UndoStack history;` **above** `flecs::world world;`, a
 order, so the world with all its handlers goes first and the stack after it.
 
 Build it and remove a task. If the button does nothing or does not appear, a handler still changes the
-tasks without `record`. If the program crashes when you close it, the stack is below the world.
+tasks without `recordChange`. If the program crashes when you close it, the stack is below the world.
 
 ## What the keys do in a text field
 

@@ -90,6 +90,35 @@ TEST(UndoStackTest, SettingAStateToItsValueRecordsNothing) {
   EXPECT_EQ(stack.undoCount(), 0U);
 }
 
+TEST(UndoStackTest, WhatAFunctionDidToAStateIsAStep) {
+  UndoStack stack;
+  const State<std::vector<int>> values{{1, 2, 3}};
+  const auto remove = [&](int which) { values.mutate([&](std::vector<int>& all) { std::erase(all, which); }); };
+  EXPECT_TRUE(recordChange(stack, "Remove", values, [&] { remove(2); }));
+  EXPECT_EQ(values.peek(), (std::vector<int>{1, 3}));
+  EXPECT_FALSE(recordChange(stack, "Remove", values, [&] { remove(7); })) << "nothing was removed";
+  EXPECT_FALSE(recordChange(stack, "Nothing", values, [] {}));
+  EXPECT_EQ(stack.undoCount(), 1U);
+  EXPECT_EQ(stack.undoLabel().peek(), "Remove");
+  stack.undo();
+  EXPECT_EQ(values.peek(), (std::vector<int>{1, 2, 3}));
+  stack.redo();
+  EXPECT_EQ(values.peek(), (std::vector<int>{1, 3}));
+}
+
+TEST(UndoStackTest, WhatAFunctionDidCanMergeAndIsNotRecordedWhenItThrows) {
+  UndoStack stack;
+  const State<int> value{0};
+  for (int i = 1; i <= 3; ++i) {
+    recordChange(stack, "Drag", value, [&] { value.set(i); }, true);
+  }
+  EXPECT_EQ(stack.undoCount(), 1U);
+  EXPECT_THROW(recordChange(stack, "Throws", value, [] { throw std::runtime_error{"no"}; }), std::runtime_error);
+  EXPECT_EQ(stack.undoCount(), 1U);
+  stack.undo();
+  EXPECT_EQ(value.peek(), 0);
+}
+
 TEST(UndoStackTest, AGroupIsOneStepUndoneInReverseOrder) {
   UndoStack stack;
   std::vector<std::string> log;

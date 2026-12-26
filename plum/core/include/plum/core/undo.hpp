@@ -8,6 +8,7 @@
 //     plum::UndoStack history;
 //     history.perform("Rename", std::make_unique<RenameCommand>(item, "New"));  // does it, records it
 //     plum::setState(history, "Volume", volume, 0.8F);  // a State change as a step
+//     plum::recordChange(history, "Remove", tasks, [&] { removeTask(tasks, id); });  // what a function did
 //     history.undo();
 //
 // The stack does not know the ECS: plum/ecs/undo.hpp adds component field changes and the
@@ -15,7 +16,9 @@
 // document or window); text fields keep their own undo while they have focus.
 
 #include <cassert>
+#include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <string>
@@ -182,6 +185,31 @@ bool setState(UndoStack& stack, std::string label, const State<T>& state, std::t
     }
   }
   stack.perform(std::move(label), std::make_unique<StateChange<T>>(state, state.peek(), std::move(value)), mergeable);
+  return true;
+}
+
+/// Calls `change`, and records what it did to `state` as one undoable step, whether it set the State
+/// or mutated its value (nothing when the value is as before). For changes made by functions that know
+/// nothing of undo:
+///
+///     plum::recordChange(history, "Remove", tasks, [&] { removeTask(tasks, id); });
+///
+/// Keeps a copy of the whole value from before and after; for large data write an UndoCommand
+/// that knows what is different. When `change` throws, nothing is recorded. Returns whether it changed.
+template <typename T, std::invocable Change>
+bool recordChange(UndoStack& stack, std::string label, const State<T>& state, Change&& change, bool mergeable = false) {
+  const std::uint64_t version = state.version();
+  T before = state.peek();
+  std::forward<Change>(change)();
+  if (state.version() == version) {
+    return false;
+  }
+  if constexpr (std::equality_comparable<T>) {
+    if (state.peek() == before) {
+      return false;
+    }
+  }
+  stack.push(std::move(label), std::make_unique<StateChange<T>>(state, std::move(before), state.peek()), mergeable);
   return true;
 }
 

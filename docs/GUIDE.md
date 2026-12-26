@@ -2840,6 +2840,7 @@ State back, the slider follows through its binding, and nothing records that aga
 | `canUndo()`, `canRedo()`, `undoLabel()`, `redoLabel()` | `State`s for menus and buttons (`bindText`, `bindShown`, `bindWith`), kept current. |
 | `UndoCommand` | Your own changes: `undo()`, `redo()`, and optionally `absorb(next)` to merge a later change of the same thing. |
 | `setState(stack, label, state, value, mergeable)`, `StateChange<T>` | A `State` change as a step (nothing when the value is the same). |
+| `recordChange(stack, label, state, change, mergeable)` | Calls `change()` and records what it did to `state` as a step, whether it set or mutated it (nothing when the value is as before): for functions that know nothing of undo. Copies the whole value; for large data write an `UndoCommand`. |
 | `writeField(stack, label, entity, component, path, json, mergeable)`, `FieldChange` | A component field written by name (see [Reflection](#reflection-fields-by-name)) as a step; undo writes the old value back with the same rules. Nothing happens once the entity is gone. |
 | `useUndoStack(scope, stack)` | The undo shortcuts inside `scope` (keys bubble up from the focused entity; with nothing focused they go to the root) undo and redo `stack`, in the world's shortcut style; every `UserAction` inside `scope` ends merging. |
 | `undoShortcut(key, style)` | Whether a key is undo or redo: Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y; on a Mac Cmd+Z and Cmd+Shift+Z. |
