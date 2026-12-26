@@ -101,7 +101,8 @@ void buildCrates(flecs::entity root) {
     // Not in the handler: flecs cannot add handlers (the crate's button has one) during an event.
     afterEvents(root.world(), [root, now = number.peek()] {
       // From above, or from the floor when things fall up.
-      const Physics& physics = root.world().get<Physics>();
+      const flecs::world world = root.world();
+      const Physics& physics = world.get<Physics>();
       dropCrate(root, now, {20 + now * 211 % 500, physics.gravity.y < 0 ? physics.room.y - 100 : -160});
     });
     number.set(number.peek() + 1);
