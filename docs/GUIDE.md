@@ -522,6 +522,7 @@ your own files stay under your licence. The code in this guide, `template/`, `wi
 ```sh
 tools/check.sh                 # HEAD: every lane it still needs
 tools/check.sh mac linux       # only these
+tools/check.sh --keep-going    # the long lanes too when tidy or mac fails
 tools/check.sh --status        # what has passed
 tools/check.sh --install-hook  # once per clone: the pre-push and pre-commit hooks
 ```
@@ -548,8 +549,10 @@ it even if it passed before, `--commit <commit>` checks another one). To try unf
 `tools/check-lane.sh web` runs the lane right here in `build/`, without a record; `linux` always
 takes the last commit.
 
-`tools/check.sh` checks the commit, not your working copy: unfinished edits do not count. When a
-lane fails the others still run, so one check shows all problems. `portable` and `template` run
+`tools/check.sh` checks the commit, not your working copy: unfinished edits do not count. `tidy`
+and `mac` are quick and run first. If one of them fails, the long lanes do not start: the fix would
+mostly make them run again. `--keep-going` runs them all the same. When a long lane fails, or one of
+several you named, the others still run, so one check shows all problems. `portable` and `template` run
 side by side, the rest one after another. Logs are in `build/check/logs`. What a lane does is in
 `tools/check-lane.sh`, which hosted CI uses too.
 
