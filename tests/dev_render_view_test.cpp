@@ -8,12 +8,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "plum/assets/font_cache.hpp"
 #include "plum/core/ids.hpp"
 #include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -593,6 +596,52 @@ TEST_F(RenderViewTest, TheMiddleButtonPansTheViewInAWindowOfItsOwnToo) {
   const glm::vec2 panned = glm::vec2{(*dev::renderViewTransform(ui))[2]} - glm::vec2{before[2]};
   EXPECT_NEAR(glm::distance(panned, glm::vec2{30, -12}), 0.0F, 1.0e-3F);
   middle(on + glm::vec2{30, -12}, false);
+}
+
+TEST_F(RenderViewTest, InANarrowPaneTheViewStaysInIt) {
+  const auto font = std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+                                               U"Render view: Box #0123456789% Unpin");
+  ON_CALL(renderer, font(_)).WillByDefault([font](FontId) { return font; });  // the header needs room
+  const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
+  const flecs::entity other = spawn(root, Transform2D{.position = {200, 100}}, BoxVisual{.size = {30, 30}});
+  selectAndShow(box);
+  dev::pin(ui, box, dev::PinKind::Render);
+  dev::pin(ui, other, dev::PinKind::Render);
+  frame();
+  frame();
+  const auto stackOf = [&](std::size_t pin) { return dev::pinned(ui).at(pin).page.parent(); };
+  const flecs::entity window = detachTab(stackOf(0), 0, {900, 100});
+  frame();
+  ASSERT_TRUE(dockTab(stackOf(1), 0, stackOf(0), DockSide::Right));
+  frame();
+  frame();
+  ASSERT_EQ(system.made.size(), 2U);
+  std::vector<Box> drawn;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const Box& b) {
+    if (b.z >= 1.0e4F && current == lastSurface) {  // the views' in the small window
+      drawn.push_back(b);
+    }
+  });
+  system.made[1]->setSize({120, 300});
+  frame();
+  frame();
+  drawn.clear();
+  frame();
+  ASSERT_EQ(windowRootOf(stackOf(1)), window);
+  const auto edges = [](flecs::entity e) {
+    const float left = e.get<WorldTransform2D>().matrix[2].x;
+    return glm::vec2{left, left + e.get<LayoutRect>().size.x};
+  };
+  const glm::vec2 first = edges(stackOf(0));
+  const glm::vec2 second = edges(stackOf(1));
+  ASSERT_GT(stackOf(0).get<LayoutRect>().contentMin.x, first.y - first.x) << "too narrow for its header";
+  for (const Box& b : drawn) {
+    ASSERT_TRUE(b.clip.has_value());
+    const bool inFirst = b.clip->min.x >= first.x - 0.5F && b.clip->max.x <= first.y + 0.5F;
+    const bool inSecond = b.clip->min.x >= second.x - 0.5F && b.clip->max.x <= second.y + 0.5F;
+    EXPECT_TRUE(inFirst || inSecond) << b.clip->min.x << " to " << b.clip->max.x;
+  }
+  EXPECT_FALSE(drawn.empty());
 }
 
 TEST_F(RenderViewTest, ThePanelsAreTabsOfADockAndTheRenderViewFollowsItsTab) {

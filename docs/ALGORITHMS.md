@@ -511,7 +511,12 @@ in the same commit (see `CLAUDE.md`).
   `has<Tabs>()` on the new entity would be false) and returns entities bound to the real
   world, not the handler's stage. `moveTab` places the page among the target's pages at
   once, or after the events when the reparenting was deferred (the page's parent has not
-  changed yet). An emptied `DetachedTabsWindow` is deleted after the events; `UiSystem`
+  changed yet). Torn off a stack of a `DockSpace`, the
+  `Tabs` stands in a `DockSpace` of its own in the window, whose `TabsOrigin` leads to the first one
+  (`tabsHome` goes up through both). Bars and docks take a drop only in the window in front at
+  that point (`windowAt`): the highest `WindowViewport::raised`, a count of openings and focus
+  changes, as systems do not tell the order; windows inside the page by their draw order. A
+  `DetachedTabsWindow` without tabs is deleted after the events; `UiSystem`
   skips window roots deleted during the frame. The close button of a `DetachedTabsWindow`
   (OS window or in-page ×) sends `TabCloseRequested` for each `Tabs` under it from the last
   index to the first, so closing one leaves the indices still to come valid.
@@ -816,6 +821,11 @@ in the same commit (see `CLAUDE.md`).
   `SplitShares{original, current}` on the split serves the double click: `current` is what the
   widget itself wrote last (a move, saved ratios), so ratios that differ from it were set by
   code and become `original`.
+- **Panes too small for their content.** A pane's minimum is `minPane`, not its content's, so its
+  content may be larger. `childClipSize`, which drawing, picking, focus and scrolling ask, then
+  clips it like a `ClipsChildren`: a pane has the tag `detail::ClipsOverflow`, which counts only
+  while `LayoutRect::contentMin` is larger than the size, so focus rings and shadows at a pane's
+  edge are not cut when there is room.
 - **Dock space** (`widgets/dock_space.cpp`). The tree is entities: DockSpace > SplitPane* >
   Tabs (stacks). Drop zone: the point in the stack's own coordinates (inverse world
   transform), skipped over the stack's bar; u = point / size; the smallest of u.x, 1 - u.x,
@@ -1155,7 +1165,8 @@ in the same commit (see `CLAUDE.md`).
   template's own. Cost: O(entities x depth).
 - **Template preview** (`plum/dev/src/template_preview.cpp`, `standInFor`). An entity of a template
   has no layout, so the Inspector's render view shows an instance under an entity outside
-  the scene, laid out with it (`UiSystem::setDevRoots`). The selection is mapped to it by
+  the scene, laid out with it (`UiSystem::setDevRoots`). Each template that a render view shows has
+  one, shared by all views; those no view shows go at the end of the frame (`keepOnly`). The selection is mapped to it by
   `InstanceOf` and clicks back the same way. A handle drag writes to the preview while it
   goes on; at its end the changed fields get their old values back there and the new ones
   are written to the template (`HandleDrag::finish`), whose sync brings them to every
@@ -1234,6 +1245,11 @@ in the same commit (see `CLAUDE.md`).
   its parent chain that the tree lists (walk from the root down, skipping hidden parts,
   stopping at an internal); selecting from code adds its whole parent chain to the
   expanded set.
+- **Back and forward** (`plum/dev/src/selection_trail.cpp`): a vector of the entities selected one
+  after the other (at most 100) with a position. The selection is compared with the last one once
+  per frame, whoever changed it; a new one cuts off what is ahead and is appended. Steps in a
+  row made by arrow keys in a tree replace each other. Dead and set-aside entities are skipped
+  when looking for a target, not removed, as undo may bring them back.
 - **Where a template is used** (`plum/dev/src/template_uses.cpp`): looked up after an edit, else
   twice a second. Variants: depth first over `variantsOf`, then one pass over all `InstanceOf`
   with a hash map from template to count, instead of a pass for each. Templates that use it: a

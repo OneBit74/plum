@@ -120,6 +120,10 @@ namespace detail {
 struct PreferredWidth {
   float pixels{0.0F};
 };
+/// On the panes of a SplitPane, which may get less room than their content needs: then what is in
+/// them is clipped to them, as by ClipsChildren. With enough room focus rings and shadows may
+/// reach over the edge as elsewhere.
+struct ClipsOverflow {};
 }  // namespace detail
 
 /// Whether `child` is laid out by its parent's LayoutContainer: it has a Transform2D or a

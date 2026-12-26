@@ -126,7 +126,7 @@ void AppSelection::updateHover(UiSystem& ui, const IRenderer& renderer) {
 
 // The window is the one that shows the selection (none for an entity outside every window).
 void AppSelection::showHandles(UiSystem& ui, const IRenderer& renderer) {
-  const flecs::entity target = state_.selection();
+  const flecs::entity target = state_.inApplication();
   selectionWindow_ = {};
   for (flecs::entity e = target; e.id() != 0; e = e.parent()) {
     if (e == state_.appRoot || (e.has<NativeWindow>() && ui.nativeWindow(e) != nullptr)) {

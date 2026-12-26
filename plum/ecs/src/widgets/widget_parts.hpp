@@ -451,5 +451,10 @@ void updateTableView(flecs::entity table);
 // in-canvas stand-in): asks to close each of its tabs, last first (TabCloseRequested, sent
 // where the tabs' requests go). The app's answer decides; the emptied window then closes.
 void requestClosingDetachedTabs(flecs::entity window);
+/// The window in front at a screen point: a NativeWindow's entity, also where it is shown inside
+/// the page, or the main window's root; invalid: none is there.
+[[nodiscard]] flecs::entity windowAt(const flecs::world& world, glm::vec2 screen);
+/// The window `entity` is in, as windowAt() names them.
+[[nodiscard]] flecs::entity windowAround(flecs::entity entity);
 
 }  // namespace plum::detail

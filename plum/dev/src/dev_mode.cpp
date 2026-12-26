@@ -15,10 +15,13 @@
 //   - DetailPanel (detail_panel.hpp): the selected entity's components
 //   - ViewInteraction (view_interaction.hpp): the selected entity drawn on its own
 //     (render_view.hpp), with TemplatePreview (template_preview.hpp) for a template's
+//   - PinnedPanels (pinned_panels.hpp): more of those two, which stay on an entity
 //   - AssetBrowser (asset_browser.hpp), AssetDrag (asset_drag.hpp): the application's files
 //   - ThemePanel (theme_panel.hpp): its themes
 #include "plum/dev/dev_mode.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +32,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -54,6 +58,7 @@
 #include "handles.hpp"
 #include "inspector_state.hpp"
 #include "panel_parts.hpp"
+#include "pinned_panels.hpp"
 #include "render_view.hpp"
 #include "template_panel.hpp"
 #include "template_preview.hpp"
@@ -160,7 +165,7 @@ class Inspector final : public DevHooks {
     }
     const bool over = pointer.inside && onInspector(pointer.position);
     toInspector = holder_ == Holder::Inspector || (holder_ == Holder::None && over) || secondary ||
-                  (view_ && view_->middlePanning());
+                  anyView([](const ViewInteraction& v) { return v.middlePanning(); });
     wasDown_ = pointer.primaryDown;
     if (!pointer.primaryDown) {
       holder_ = Holder::None;  // released (this frame's release went to the holder)
@@ -200,6 +205,9 @@ class Inspector final : public DevHooks {
       cancelDrags(root);
     }
     state_.appRoot = root;
+    if (updatePins()) {
+      requestFrame(*world_);
+    }
     showCount(root.world());
     entities_.refresh();
     if (templates_) {
@@ -209,10 +217,11 @@ class Inspector final : public DevHooks {
       detail_->show(selected());
       detail_->refresh(input.seconds);
     }
-    if (RenderView* render = renderPanel()) {
-      view_->showSelection(ui);
-      render->refresh(view_->shown(), &renderer);
-    }
+    pins_.refresh(input.seconds);
+    forEachView([&](ViewInteraction& view) {
+      view.showSelection(ui);
+      view.view()->refresh(view.shown(), &renderer);
+    });
     if (assets_) {
       assets_->refresh(input.seconds);
     }
@@ -224,11 +233,19 @@ class Inspector final : public DevHooks {
     if (assetDrag_) {
       assetDrag_->update();
     }
-    if (RenderView* render = renderPanel()) {
-      const IWindow* os = ui_->nativeWindow(state_.windowOf(render->panel()));
-      view_->updateMiddlePan(os != nullptr ? os->pointer() : devInput_.pointer);
-      view_->showSelection(ui);  // what that update selected
+    std::vector<flecs::entity> templates;  // that a view shows
+    forEachView([&](ViewInteraction& view) {
+      const IWindow* os = ui_->nativeWindow(state_.windowOf(view.view()->panel()));
+      view.updateMiddlePan(os != nullptr ? os->pointer() : devInput_.pointer);
+      view.showSelection(ui);  // what that update selected
+      templates.push_back(templateHolding(preview_.edited(view.view()->root())));
+      templates.push_back(templateHolding(preview_.edited(view.shown())));
+    });
+    if (renderPanel() != nullptr) {
+      preview_.keepOnly(ui, templates);
     }
+    recordSelection();
+    state_.pointedOut = pointing_ != nullptr ? pointing_->pointedOut() : flecs::entity{};
     if (assets_) {
       assets_->fit();
     }
@@ -239,13 +256,15 @@ class Inspector final : public DevHooks {
       laidOutWrites_ = state_.writes;
       ui.applyDevChanges(root, renderer);  // drawn with its new layout in this frame
     }
-    if (RenderView* render = renderPanel()) {
-      const IWindow* os = ui_->nativeWindow(state_.windowOf(render->panel()));
-      render->fit(&renderer, os != nullptr ? os->contentScale() : renderer.contentScale());
-    }
+    forEachView([&](ViewInteraction& view) {
+      const IWindow* os = ui_->nativeWindow(state_.windowOf(view.view()->panel()));
+      view.view()->fit(&renderer, os != nullptr ? os->contentScale() : renderer.contentScale());
+    });
     if (state_.window.is_valid()) {
       updateSelection(ui, renderer);
-      view_->updateHover(assetDrag_ ? assetDrag_->target() : flecs::entity{}, renderer);
+      forEachView([&](ViewInteraction& view) {
+        view.updateHover(assetDrag_ ? assetDrag_->target(view) : flecs::entity{}, renderer);
+      });
     }
     if (closeRequested_) {  // the Inspector window's close button, seen by that update
       closeRequested_ = false;
@@ -267,9 +286,9 @@ class Inspector final : public DevHooks {
       return;
     }
     ui_->draw(root_, renderer);
-    if (renderPanel() != nullptr) {
-      drawIntoInspector(renderWindow(), renderer, [this](IRenderer& r) { view_->draw(r); });
-    }
+    forEachView([&](const ViewInteraction& view) {
+      drawIntoInspector(state_.windowOf(view.view()->panel()), renderer, [&view](IRenderer& r) { view.draw(r); });
+    });
     if (assets_) {
       drawIntoInspector(state_.windowOf(assets_->preview()), renderer, [this](IRenderer& r) { assets_->draw(r); });
     }
@@ -284,15 +303,40 @@ class Inspector final : public DevHooks {
       draw(renderer);
     }
   }
+  // The open render views: the one that shows the selection, then the pinned ones.
+  template <typename F>
+  void forEachView(F f) const {
+    if (view_ && view_->view() != nullptr) {
+      f(*view_);
+    }
+    for (const PinnedPanels::Pin& pin : pins_.pins()) {
+      if (pin.view && pin.view->view() != nullptr) {
+        f(*pin.view);
+      }
+    }
+  }
+  template <typename F>
+  [[nodiscard]] bool anyView(F f) const {
+    bool any = false;
+    forEachView([&](const ViewInteraction& view) { any = any || f(view); });
+    return any;
+  }
+  // Opens and closes pinned panels, and puts others back, as asked for in the last update.
+  bool updatePins() {
+    if (!detail_ || renderPanel() == nullptr) {
+      return false;
+    }
+    const bool back = dockAllBack();
+    return pins_.update(detailPage_, renderPage_) || back;
+  }
   // The render view's panel; null while the window is closed.
   [[nodiscard]] RenderView* renderPanel() const { return view_ ? view_->view() : nullptr; }
-  [[nodiscard]] flecs::entity renderWindow() const {
-    return state_.windowOf(renderPanel() != nullptr ? renderPanel()->panel() : flecs::entity{});
-  }
 
   // --- Canceling a drag of a handle ---
 
-  [[nodiscard]] bool dragging() const { return app_.dragging() || (view_ && view_->dragging()); }
+  [[nodiscard]] bool dragging() const {
+    return app_.dragging() || anyView([](const ViewInteraction& v) { return v.dragging(); });
+  }
 
   [[nodiscard]] static bool escapePressed(std::span<const InputEvent> events) {
     return std::ranges::any_of(events, [](const InputEvent& event) {
@@ -301,10 +345,11 @@ class Inspector final : public DevHooks {
     });
   }
 
-  // Escape pressed in the Inspector's OS window, or in the one the render view is in.
+  // Escape pressed in the Inspector's OS window, or in one a render view is in.
   [[nodiscard]] bool escapeInInspector() const {
     const auto in = [](const IWindow* os) { return os != nullptr && escapePressed(os->inputEvents()); };
-    return in(ui_->nativeWindow(state_.window)) || in(ui_->nativeWindow(renderWindow()));
+    return in(ui_->nativeWindow(state_.window)) ||
+           anyView([&](const ViewInteraction& v) { return in(ui_->nativeWindow(state_.windowOf(v.view()->panel()))); });
   }
 
   // An Escape among `events` of a window of the application cancels a drag; the rest is
@@ -322,7 +367,7 @@ class Inspector final : public DevHooks {
   // returned.
   std::span<const InputEvent> withoutNudges(flecs::entity root, std::span<const InputEvent> events,
                                             std::vector<InputEvent>& kept) {
-    const flecs::entity entity = selected();
+    const flecs::entity entity = state_.inApplication();
     if (!state_.window.is_valid() || !app_.selectMode() || dragging() || !entity.is_valid() || !handleRules(entity, root).move) {
       return events;
     }
@@ -331,9 +376,7 @@ class Inspector final : public DevHooks {
 
   void cancelDrags(flecs::entity appRoot) {
     app_.cancelDrag();
-    if (view_) {
-      view_->cancelDrag();
-    }
+    forEachView([](ViewInteraction& view) { view.cancelDrag(); });
     ++state_.writes;
     requestFrame(appRoot.world());
   }
@@ -363,6 +406,7 @@ class Inspector final : public DevHooks {
   // `showTree`: brings the tree that lists it to the front.
   void select(flecs::entity entity, bool showTree = true) {
     state_.selected = entity;
+    state_.pointedOut = {};
     const bool ofTemplate = templateHolding(entity).is_valid();
     entities_.revealSelection(entity.is_valid() && !ofTemplate);
     if (templates_ && ofTemplate) {
@@ -378,10 +422,63 @@ class Inspector final : public DevHooks {
     }
   }
   [[nodiscard]] flecs::entity selected() const { return state_.selection(); }
+
+  // Notes the selection in the trail once per frame, wherever it was made.
+  void recordSelection() {
+    const flecs::entity now = selected();
+    if (now == recorded_) {
+      return;
+    }
+    recorded_ = now;
+    pointing_ = nullptr;
+    state_.trail.record(now, walkingInTree());
+    requestFrame(*world_);  // the detail panel shows where the trail leads now
+  }
+  // Whether this frame's keys go through the rows of a tree.
+  [[nodiscard]] bool walkingInTree() const {
+    const auto walks = [this](flecs::entity tree) {
+      const IWindow* os = ui_->nativeWindow(state_.windowOf(tree));
+      return std::ranges::any_of(os != nullptr ? os->inputEvents() : devInput_.events, [](const InputEvent& event) {
+        const auto* key = std::get_if<KeyEvent>(&event);
+        return key != nullptr && key->action != KeyAction::Release && key->modifiers == KeyModifiers{} &&
+               (key->key == Key::Up || key->key == Key::Down || key->key == Key::Left || key->key == Key::Right ||
+                key->key == Key::Home || key->key == Key::End);
+      });
+    };
+    return walks(tree()) || walks(templateTree());
+  }
+  // Ctrl+[ and Ctrl+] (Cmd on a Mac): back to what was selected before, and forward again. Alt
+  // with the arrows, as in browsers, moves an entity in the tree.
+  void onTrailKey(KeyInput& input) {
+    const ShortcutStyle style = shortcutStyleOf(*world_);
+    const bool back = matchesShortcut({.key = Key::LeftBracket}, input.event, style);
+    if (input.handled || input.event.action == KeyAction::Release ||
+        (!back && !matchesShortcut({.key = Key::RightBracket}, input.event, style))) {
+      return;
+    }
+    input.handled = true;
+    if (const flecs::entity to = back ? state_.trail.goBack(selected()) : state_.trail.goForward(selected()); to.is_valid()) {
+      select(to);
+    }
+  }
   [[nodiscard]] flecs::entity tree() const { return entities_.tree(); }
   [[nodiscard]] UndoStack& history() { return state_.history; }
-  [[nodiscard]] flecs::entity detailEditor(flecs::entity component, std::string_view path) const {
-    return detail_ ? detail_->editor(component, path) : flecs::entity{};
+  // `pinned`: in the panel pinned on that entity; invalid: in the one that follows the selection.
+  [[nodiscard]] flecs::entity detailEditor(flecs::entity component, std::string_view path, flecs::entity pinned) const {
+    const DetailPanel* panel = pinned.is_valid() ? pinOf(pinned, PinKind::Details).details.get() : detail_.get();
+    return panel != nullptr ? panel->editor(component, path) : flecs::entity{};
+  }
+  [[nodiscard]] const PinnedPanels::Pin& pinOf(flecs::entity entity, PinKind kind) const {
+    static const PinnedPanels::Pin kNone;
+    const auto at = std::ranges::find_if(pins_.pins(), [&](const auto& p) { return p.entity == entity && p.kind == kind; });
+    return at != pins_.pins().end() ? *at : kNone;
+  }
+  [[nodiscard]] PinnedPanels& pins() { return pins_; }
+  [[nodiscard]] const PinnedPanels& pins() const { return pins_; }
+  // The open view pinned on `pinned`, or the one that follows the selection; null: none.
+  [[nodiscard]] const ViewInteraction* openView(flecs::entity pinned) const {
+    const ViewInteraction* view = pinned.is_valid() ? pinOf(pinned, PinKind::Render).view.get() : view_.get();
+    return view != nullptr && view->view() != nullptr && state_.window.is_valid() ? view : nullptr;
   }
   [[nodiscard]] DetailPanel* detail() const { return detail_.get(); }
   [[nodiscard]] const RenderView* renderView() const { return state_.window.is_valid() ? renderPanel() : nullptr; }
@@ -405,7 +502,11 @@ class Inspector final : public DevHooks {
     return app_.hover() != nullptr && state_.window.is_valid() ? app_.hover()->target() : flecs::entity{};
   }
   [[nodiscard]] flecs::entity viewHovered() const {
-    return view_ && state_.window.is_valid() ? preview_.edited(view_->hover().target()) : flecs::entity{};
+    flecs::entity found;
+    forEachView([&](const ViewInteraction& view) {
+      found = view.hover().target().is_valid() ? preview_.edited(view.hover().target()) : found;
+    });
+    return found;
   }
   [[nodiscard]] std::optional<glm::vec2> handlePosition(Handle handle) const {
     return app_.handles() != nullptr && state_.window.is_valid() ? app_.handles()->position(handle) : std::nullopt;
@@ -414,64 +515,117 @@ class Inspector final : public DevHooks {
     if (!state_.window.is_valid() || app_.handles() == nullptr) {
       return {};
     }
-    const std::string text = app_.handles()->readout();
-    return text.empty() ? view_->handles().readout() : text;
+    std::string text = app_.handles()->readout();
+    forEachView([&](const ViewInteraction& view) { text = text.empty() ? view.handles().readout() : text; });
+    return text;
   }
-  [[nodiscard]] std::optional<glm::vec2> viewHandlePosition(Handle handle) const {
-    return view_ && state_.window.is_valid() ? view_->handles().position(handle) : std::nullopt;
+  [[nodiscard]] std::optional<glm::vec2> viewHandlePosition(Handle handle, flecs::entity pinned) const {
+    const ViewInteraction* view = openView(pinned);
+    return view != nullptr ? view->handles().position(handle) : std::nullopt;
   }
 
   [[nodiscard]] flecs::entity templateTree() const { return templates_ ? templates_->tree() : flecs::entity{}; }
 
  private:
   // The selection outlined with its handles where the application shows it, and in the
-  // render view when that shows it (its root or inside it).
+  // render views that show it (their root or inside it).
   void updateSelection(UiSystem& ui, const IRenderer& renderer) {
     app_.showHandles(ui, renderer);
-    if (view_->showHandles(renderer)) {
-      // One pivot for both: the one being dragged gives it to the other.
-      const SelectionOverlay& inApplication = *app_.handles();
-      const SelectionOverlay& inView = view_->handles();
-      const flecs::entity target = selected();
-      if (view_->draggingPivot()) {
-        app_.setPivot(inView.pivot(), renderer);
-      } else if (target.is_valid() && inApplication.target() == target && inView.target() == target &&
-                 inView.pivot() != inApplication.pivot()) {
-        view_->setPivot(inApplication.pivot(), renderer);
+    std::vector<ViewInteraction*> showing;
+    forEachView([&](ViewInteraction& view) {
+      if (view.showHandles(renderer)) {
+        showing.push_back(&view);
+      }
+    });
+    // One pivot for all: the one being dragged gives it to the others, else the application's.
+    const auto dragged = std::ranges::find_if(showing, &ViewInteraction::draggingPivot);
+    const SelectionOverlay* from = dragged != showing.end()              ? &(*dragged)->handles()
+                                   : app_.handles()->target().is_valid() ? app_.handles()
+                                   : !showing.empty()                    ? &showing.front()->handles()
+                                                                         : nullptr;
+    if (from != nullptr && from->target().is_valid()) {
+      const flecs::entity target = from->target();
+      const glm::vec2 pivot = from->pivot();
+      if (from != app_.handles() && app_.handles()->target() == target) {
+        app_.setPivot(pivot, renderer);
+      }
+      for (ViewInteraction* view : showing) {
+        if (view->handles().target() == target && view->handles().pivot() != pivot) {
+          view->setPivot(pivot, renderer);
+        }
       }
     }
     app_.showReadout(renderer);
-    view_->showReadout(renderer);
+    for (ViewInteraction* view : showing) {
+      view->showReadout(renderer);
+    }
   }
 
-  // Tab `index` of `tabs` (a panel in a window of its own, whose close button was pressed)
-  // goes back into the dock: into the first stack there.
-  void dockBack(flecs::entity tabs, int index) {
-    flecs::entity stack;
-    const std::function<void(flecs::entity)> find = [&](flecs::entity e) {
-      e.children([&](flecs::entity child) {
-        if (stack.is_valid()) {
-          return;
+  // The stack that has the tab `key`, and its index there; in the dock, or in any window.
+  [[nodiscard]] std::pair<flecs::entity, int> stackWith(std::string_view key, bool inDock) const {
+    std::pair<flecs::entity, int> found{flecs::entity{}, -1};
+    world_->each([&](flecs::entity stack, const Tabs& tabs) {
+      if (tabs.group != kDockGroup || (inDock && state_.windowOf(stack) != state_.window)) {
+        return;
+      }
+      for (std::size_t i = 0; i < tabs.labels.size(); ++i) {
+        if (tabKey(tabs, i) == key) {
+          found = {stack, static_cast<int>(i)};
         }
-        if (child.has<Tabs>()) {
-          stack = child;
-        } else if (child.has<SplitPane>()) {
-          find(child);
-        }
-      });
+      }
+    });
+    return found;
+  }
+
+  // The panel `key`, whose window was closed, goes back into the Inspector's: the trees and lists
+  // together, details and render over each other, right of those.
+  void dockBack(std::string_view key) {
+    const auto [from, index] = stackWith(key, false);
+    if (index < 0 || state_.windowOf(from) == state_.window) {
+      return;
+    }
+    const auto dockAt = [&, tabs = from, at = index](std::string_view beside, DockSide side) {
+      const flecs::entity stack = stackWith(beside, true).first;
+      return stack.is_valid() && dockTab(tabs, at, stack, side);
     };
-    if (dock_.is_alive()) {
-      find(dock_);
+    constexpr std::array<std::string_view, 4> kLists{"entities", "templates", "assets", "theme"};
+    const bool isList = std::ranges::contains(kLists, key);
+    const auto besideLists = [&](DockSide side) {
+      return std::ranges::any_of(kLists, [&](std::string_view list) { return dockAt(list, side); });
+    };
+    if (isList ? besideLists(DockSide::Center) || dockAt("details", DockSide::Left) || dockAt("render", DockSide::Left)
+               : dockAt(key == "details" ? "render" : "details", key == "details" ? DockSide::Top : DockSide::Bottom) ||
+                     besideLists(DockSide::Right)) {
+      return;
     }
-    if (stack.is_valid() && stack != tabs) {
-      dockTab(tabs, index, stack, DockSide::Center);
+    // Only pinned panels there, or nothing.
+    flecs::entity any;
+    world_->each([&](flecs::entity stack, const Tabs& tabs) {
+      if (tabs.group == kDockGroup && state_.windowOf(stack) == state_.window) {
+        any = stack;
+      }
+    });
+    if (any.is_valid()) {
+      dockTab(from, index, any, any.get<Tabs>().labels.empty() ? DockSide::Center : DockSide::Left);
     }
+  }
+
+  // The panels whose windows were closed in the last update; outside its events, so each one
+  // finds those before it in their places.
+  bool dockAllBack() {
+    const std::vector<std::string> keys = std::exchange(closedPanels_, {});
+    for (const std::string& key : keys) {
+      dockBack(key);
+    }
+    return !keys.empty();
   }
 
   void close(UiSystem& ui) {
-    preview_.drop(ui);
+    preview_.keepOnly(ui, {});
     app_.close();
     view_->endDrags();
+    pins_.endDrags();
+    pointing_ = nullptr;
     if (templates_) {
       keptTemplates_ = templates_->tree().get<TreeView>().expanded;
     }
@@ -493,11 +647,15 @@ class Inspector final : public DevHooks {
     assetDrag_.reset();
     detail_.reset();     // after its entities and their handlers are gone
     view_->close();
+    pins_.close();
+    detailPage_ = {};
+    renderPage_ = {};
     assets_.reset();
     theme_.reset();
     state_.window = {};
     count_ = {};
     closing_ = true;
+    closedPanels_.clear();
     holder_ = Holder::None;
     keysToInspector_ = false;
   }
@@ -571,6 +729,7 @@ class Inspector final : public DevHooks {
                         .set<Persist>({"plum-dev/inspector"});
     state_.window.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
     useUndoStack(state_.window, state_.history);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
+    state_.window.observe<KeyInput>([this](KeyInput& input) { onTrailKey(input); });
     const float small = themeOf(*world_).smallTextSize;
     selectSwitch_ = spawn(state_.window, ToggleSwitch{.on = app_.selectMode(), .label = "Select in the application", .textSize = small},
                           Tooltip{.text = "Clicks in the application select what is drawn there; a second click on the "
@@ -587,8 +746,16 @@ class Inspector final : public DevHooks {
     dock.observe<TabDockRequested>([](TabDockRequested& r) { dockTab(r.tabs, r.index, r.stack, r.side); });
     dock.observe<TabMoveRequested>([](TabMoveRequested& r) { moveTab(r.tabs, r.index, r.to, r.at); });
     dock.observe<TabDetachRequested>([](TabDetachRequested& r) { detachTab(r.tabs, r.index, r.screenPosition); });
-    // A panel's own window closed: the panel goes back into the dock (they are never closed).
-    dock.observe<TabCloseRequested>([this](TabCloseRequested& r) { dockBack(r.tabs, r.index); });
+    // A panel's own window closed: the panel goes back into the dock (they are never closed), a pinned one ends.
+    dock.observe<TabCloseRequested>([this](TabCloseRequested& r) {
+      const std::string key = tabKey(r.tabs.get<Tabs>(), static_cast<std::size_t>(r.index));
+      if (pins_.isPin(key)) {
+        pins_.unpin(key);
+      } else {
+        closedPanels_.push_back(key);
+      }
+      requestFrame(*world_);
+    });
     const flecs::entity columns = spawn(dock, SplitPane{.ratios = {320.0F, 430.0F}, .minPane = 120.0F});
     const auto page = [](flecs::entity tabs) {
       return spawn(tabs, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
@@ -608,18 +775,33 @@ class Inspector final : public DevHooks {
     theme_ = std::make_unique<ThemePanel>(page(leftTabs), app, state_.history, state_.writes, config_.clipboard, small);
     commands_.connect(templates_->tree(), templates_->scroll(), small);
     const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
-    const flecs::entity right = page(stack(rightSplit, {"Details"}, {"details"}));
-    const flecs::entity below = page(stack(rightSplit, {"Render"}, {"render"}));
-    detail_ = std::make_unique<DetailPanel>(right, state_.history, commands_.editor(), state_.writes, small,
-                                            [this](flecs::entity e) { select(e); });
-    view_->open(below, small);
-    assetDrag_ = std::make_unique<AssetDrag>(state_, *assets_, *detail_, *view_, preview_, commands_.editor());
+    const flecs::entity detailTabs = stack(rightSplit, {"Details"}, {"details"});
+    const flecs::entity renderTabs = stack(rightSplit, {"Render"}, {"render"});
+    detailPage_ = page(detailTabs);
+    renderPage_ = page(renderTabs);
+    const auto pointOut = [this](const DetailPanel* panel) { pointing_ = panel; };
+    detail_ = std::make_unique<DetailPanel>(detailPage_, state_.history, &state_.trail, commands_.editor(), state_.writes, small,
+                                            DetailActions{.select = state_.select, .pointOut = pointOut, .pin = {.press = [this] { pins_.pin(detail_->shown(), PinKind::Details); }}});
+    view_->open(renderPage_, small, {.press = [this] { pins_.pin(preview_.edited(view_->view()->root()), PinKind::Render); }});
+    pins_.open(*world_, detailTabs, renderTabs, small, pointOut);
+    assetDrag_ = std::make_unique<AssetDrag>(state_, *assets_, [this] { return dropPanels(); }, preview_, commands_.editor());
     detail_->show(selected());
     count_ = makeLabel(state_.window, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
     makeLabel(state_.window, "F12 or closing this window turns dev mode off.", small, ThemeColor::TextDim)
         .ensure<TextVisual>()
         .wrap = true;
+  }
+
+  [[nodiscard]] DropPanels dropPanels() const {
+    DropPanels panels{.details = {detail_.get()}, .views = {}};
+    for (const PinnedPanels::Pin& pin : pins_.pins()) {
+      if (pin.details) {
+        panels.details.push_back(pin.details.get());
+      }
+    }
+    forEachView([&](ViewInteraction& view) { panels.views.push_back(&view); });
+    return panels;
   }
 
   // How many scene entities the application has: the Inspector looks into its world.
@@ -641,6 +823,7 @@ class Inspector final : public DevHooks {
 
   DevToolsConfig config_;
   InspectorState state_;
+  flecs::entity recorded_;  // the selection when the trail last looked
   AppSelection app_{state_};
   UiInput devInput_{};  // the Inspector's share of this frame's input (beforeUpdate)
   Holder holder_{Holder::None};
@@ -649,7 +832,8 @@ class Inspector final : public DevHooks {
   EntitiesPanel entities_{state_};
   TreeCommands commands_{state_, [this](flecs::entity templ) { templates_->remove(templ); },
                          [this](flecs::entity picked) { detail_->show(picked); },
-                         [this](const std::string& why) { templates_->say(why); }};
+                         [this](const std::string& why) { templates_->say(why); },
+                         [this](flecs::entity entity, PinKind kind) { pins_.pin(entity, kind); }};
   flecs::entity selectSwitch_;
   bool keysToInspector_{false};
   bool enabled_{false};
@@ -660,6 +844,7 @@ class Inspector final : public DevHooks {
   std::unique_ptr<flecs::world> world_;
   std::unique_ptr<UiSystem> ui_;
   std::unique_ptr<ViewInteraction> view_;  // made with the world
+  PinnedPanels pins_{state_, app_, preview_, commands_.editor()};  // after the world: its panels go before it
   flecs::entity root_;
   flecs::entity dock_;  // the panels' dock space in the window
   static constexpr std::string_view kDockGroup = "plum-dev";
@@ -667,6 +852,10 @@ class Inspector final : public DevHooks {
   std::size_t shownCount_{0};
   int laidOutWrites_{0};  // the edits the application was laid out again after (InspectorState::writes)
   std::unique_ptr<DetailPanel> detail_;
+  flecs::entity detailPage_;  // the tabs' pages of the two that follow the selection
+  flecs::entity renderPage_;
+  std::vector<std::string> closedPanels_;  // keys of panels whose windows were closed: they go back
+  const DetailPanel* pointing_{nullptr};  // whose list of instances was used since the last selection
   std::unique_ptr<TemplatePanel> templates_;
   std::vector<std::uint64_t> keptTemplates_;  // expanded when the window last closed
   // The Assets panel; its folders and selection outlive the window.
@@ -749,9 +938,31 @@ UndoStack* undoStack(const UiSystem& ui) {
   return inspector != nullptr ? &inspector->history() : nullptr;
 }
 
-flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path) {
+flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path, flecs::entity pinned) {
   const Inspector* inspector = inspectorOf(ui);
-  return inspector != nullptr ? inspector->detailEditor(component, path) : flecs::entity{};
+  return inspector != nullptr ? inspector->detailEditor(component, path, pinned) : flecs::entity{};
+}
+
+void pin(UiSystem& ui, flecs::entity entity, PinKind kind) {
+  if (Inspector* inspector = inspectorOf(ui); inspector != nullptr) {
+    inspector->pins().pin(entity, kind);
+  }
+}
+
+void unpin(UiSystem& ui, flecs::entity entity, PinKind kind) {
+  if (Inspector* inspector = inspectorOf(ui); inspector != nullptr) {
+    inspector->pins().unpin(entity, kind);
+  }
+}
+
+std::vector<PinnedPanel> pinned(const UiSystem& ui) {
+  std::vector<PinnedPanel> found;
+  if (const Inspector* inspector = inspectorOf(ui); inspector != nullptr) {
+    for (const PinnedPanels::Pin& pin : inspector->pins().pins()) {
+      found.push_back({.entity = pin.entity, .kind = pin.kind, .page = pin.page});
+    }
+  }
+  return found;
 }
 
 flecs::entity renderView(const UiSystem& ui) {
@@ -765,15 +976,15 @@ std::string handleReadout(const UiSystem& ui) {
   return inspector != nullptr ? inspector->handleReadout() : std::string{};
 }
 
-std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle) {
+std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle, flecs::entity pinned) {
   const Inspector* inspector = inspectorOf(ui);
-  return inspector != nullptr ? inspector->viewHandlePosition(handle) : std::nullopt;
+  return inspector != nullptr ? inspector->viewHandlePosition(handle, pinned) : std::nullopt;
 }
 
-std::optional<glm::mat3> renderViewTransform(const UiSystem& ui) {
+std::optional<glm::mat3> renderViewTransform(const UiSystem& ui, flecs::entity pinned) {
   const Inspector* inspector = inspectorOf(ui);
-  const RenderView* view = inspector != nullptr ? inspector->renderView() : nullptr;
-  return view != nullptr ? view->transform() : std::nullopt;
+  const ViewInteraction* view = inspector != nullptr ? inspector->openView(pinned) : nullptr;
+  return view != nullptr ? view->view()->transform() : std::nullopt;
 }
 
 flecs::entity renderViewHovered(const UiSystem& ui) {

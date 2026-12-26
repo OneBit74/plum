@@ -16,6 +16,10 @@ flecs::entity InspectorState::selection() const {
   return selected.is_alive() && !isSetAside(selected) ? selected : flecs::entity{};
 }
 
+flecs::entity InspectorState::inApplication() const {
+  return pointedOut.is_alive() && !isSetAside(pointedOut) ? pointedOut : selection();
+}
+
 flecs::entity InspectorState::windowOf(flecs::entity panel) const {
   const flecs::entity shownIn = panel.is_valid() ? windowRootOf(panel) : flecs::entity{};
   return shownIn.is_valid() && shownIn.has<NativeWindow>() ? shownIn : window;

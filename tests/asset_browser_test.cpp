@@ -354,6 +354,30 @@ class AssetDragTest : public AssetBrowserTest {
   }
 };
 
+TEST_F(AssetDragTest, APinnedPanelTakesAFileForItsOwnEntity) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {50, 50}}, BoxVisual{.size = {60, 60}});
+  const flecs::entity other = spawn(root, Transform2D{.position = {250, 50}}, BoxVisual{.size = {60, 60}});
+  openWith(other);
+  system.made.front()->setSize({1500, 800});  // room for the pinned panels beside the others
+  frame();
+  frame();
+  dev::pin(*ui, box, dev::PinKind::Details);
+  dev::pin(*ui, box, dev::PinKind::Render);
+  frame();
+  frame();
+  frame();
+  const flecs::entity x = dev::detailEditor(*ui, world->component<Transform2D>(), "position.x", box);
+  ASSERT_TRUE(x.is_valid());
+  drop("icon.png", centerOf(x));
+  EXPECT_TRUE(box.has<ImageVisual>());
+  EXPECT_FALSE(other.has<ImageVisual>());
+  const std::optional<glm::mat3> view = dev::renderViewTransform(*ui, box);
+  ASSERT_TRUE(view.has_value());
+  drop("icon.png", transformPoint(*view, {50, 50}));
+  EXPECT_THAT(imagesIn(box), ::testing::SizeIs(1));
+  EXPECT_TRUE(imagesIn(other).empty());
+}
+
 TEST_F(AssetDragTest, AnImageDroppedOnTheDetailsIsTheSelectedEntitys) {
   const flecs::entity box = spawn(root, Transform2D{.position = {50, 50}}, BoxVisual{.size = {60, 60}});
   openWith(box);

@@ -24,6 +24,45 @@ namespace plum {
 
 using namespace detail;
 
+flecs::entity detail::windowAt(const flecs::world& world, glm::vec2 screen) {
+  flecs::entity found;
+  std::uint32_t raised = 0;
+  world.each([&](flecs::entity window, const WindowViewport& viewport) {
+    const glm::vec2 at = fromScreen(window, screen);
+    const bool inside = glm::all(glm::greaterThanEqual(at, glm::vec2{0.0F})) && glm::all(glm::lessThan(at, viewport.size));
+    if (inside && (!found.is_valid() || viewport.raised > raised)) {
+      found = window;
+      raised = viewport.raised;
+    }
+  });
+  if (!found.is_valid()) {
+    return found;
+  }
+  // Windows shown inside the page, by their draw order.
+  const flecs::entity root = found;
+  const glm::vec2 at = fromScreen(root, screen);
+  std::tuple<int, int> front{-1, -1};
+  world.each([&](flecs::entity window, const InCanvasWindow&) {
+    if (windowRootOf(window) != root || hiddenInTree(window) || !localInRect(window, at)) {
+      return;
+    }
+    const EffectiveDrawOrder order = effectiveDrawOrder(window);
+    if (const std::tuple<int, int> own{order.layer, order.stack}; own > front) {
+      front = own;
+      found = window;
+    }
+  });
+  return found;
+}
+
+flecs::entity detail::windowAround(flecs::entity entity) {
+  flecs::entity e = entity;
+  while (!e.has<InCanvasWindow>() && e.parent().id() != 0) {
+    e = e.parent();
+  }
+  return e;
+}
+
 namespace {
 
 flecs::entity barOf(flecs::entity tabs) {
@@ -146,8 +185,10 @@ bool tornOff(flecs::entity bar, glm::vec2 point) {
 std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
   const Tabs& source = from.get<Tabs>();
   std::pair<flecs::entity, int> found{flecs::entity{}, 0};
+  const flecs::entity front = windowAt(from.world(), screen);  // what is covered takes no drop
   from.world().each([&](flecs::entity other, const Tabs& t) {
-    if (other == from || !t.detachable || t.group != source.group || found.first.is_valid() || hiddenInTree(other)) {
+    if (other == from || !t.detachable || t.group != source.group || found.first.is_valid() || hiddenInTree(other) ||
+        (front.is_valid() && windowAround(other) != front)) {
       return;
     }
     const flecs::entity bar = barOf(other);
@@ -176,6 +217,22 @@ std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
     }
     found = {other, at};
   });
+  return found;
+}
+
+// The Tabs in `window` that are not in a page of another.
+std::vector<flecs::entity> topTabs(flecs::entity window) {
+  std::vector<flecs::entity> found;
+  const auto collect = [&found](this const auto& self, flecs::entity e) -> void {
+    e.children([&](flecs::entity c) {
+      if (c.has<Tabs>()) {
+        found.push_back(c);
+      } else {
+        self(c);
+      }
+    });
+  };
+  collect(window);
   return found;
 }
 
@@ -212,7 +269,8 @@ void removeEntry(flecs::entity tabs, int index, bool destroyPage) {
     const flecs::entity window{tabs.world().get_world().c_ptr(), around};
     if (around != 0) {
       afterEvents(tabs.world(), [window] {
-        if (window.is_alive()) {
+        // Not while another stack in it has tabs.
+        if (window.is_alive() && std::ranges::all_of(topTabs(window), [](flecs::entity t) { return t.get<Tabs>().labels.empty(); })) {
           window.destruct();
         }
       });
@@ -465,14 +523,17 @@ namespace detail {
 flecs::entity tabsHome(flecs::entity tabs) {
   flecs::entity target = tabs;
   for (int depth = 0; depth < 16; ++depth) {  // a torn-off tab of a torn-off tab...
+    // A stack's dock space, which may itself be in a window torn off another.
+    if (const flecs::entity dock = target.has<Tabs>() ? dockSpaceOf(target) : flecs::entity{}; dock.is_valid()) {
+      target = dock;
+    }
     const TabsOrigin* origin = target.try_get<TabsOrigin>();
     if (origin == nullptr || !alive(origin->origin)) {
       break;
     }
     target = origin->origin;
   }
-  const flecs::entity dock = target.has<Tabs>() ? dockSpaceOf(target) : flecs::entity{};
-  return dock.is_valid() ? dock : target;
+  return target;
 }
 
 void removeTab(flecs::entity tabs, int index) { removeEntry(tabs, index, true); }
@@ -771,18 +832,7 @@ void detail::requestClosingDetachedTabs(flecs::entity window) {
   if (!window.has<DetachedTabsWindow>()) {
     return;
   }
-  std::vector<flecs::entity> found;
-  const auto collect = [&found](this const auto& self, flecs::entity e) -> void {
-    e.children([&](flecs::entity c) {
-      if (c.has<Tabs>()) {
-        found.push_back(c);
-      } else {
-        self(c);
-      }
-    });
-  };
-  collect(window);
-  for (const flecs::entity tabs : found) {
+  for (const flecs::entity tabs : topTabs(window)) {
     // Last first: closing one leaves the indices of those before it as they are.
     for (int i = static_cast<int>(tabs.get<Tabs>().labels.size()) - 1; i >= 0; --i) {
       request(tabs, TabCloseRequested{.index = i});
@@ -812,13 +862,21 @@ flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition)
   // Built whole here (not through moveTab): inside an event handler new entities get
   // their components only when the handler returns.
   const flecs::entity page = pages[static_cast<std::size_t>(index)];
-  const flecs::entity copy = tabs.world().entity().child_of(window).set<Tabs>(
-      {.labels = {source.labels[static_cast<std::size_t>(index)]}, .selected = 0, .textSize = source.textSize, .vertical = source.vertical, .closable = source.closable, .reorderable = true, .detachable = true, .group = source.group, .keys = {tabKey(source, static_cast<std::size_t>(index))}});
-  copy.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
   // Its requests go where this one's go: to a dock space for one of its stacks (the stack
   // itself may be gone by then), else to these tabs.
-  const flecs::entity dock = dockSpaceOf(tabs);
-  copy.set<TabsOrigin>({flecs::entity{tabs.world().get_world().c_ptr(), dock.is_valid() ? dock.id() : tabs.id()}});
+  const flecs::entity home = tabsHome(tabs);
+  const TabsOrigin origin{flecs::entity{tabs.world().get_world().c_ptr(), home.has<DockSpace>() ? home.id() : tabs.id()}};
+  // Torn off a dock space, the window is one too: other tabs can be docked beside this one.
+  flecs::entity around = window;
+  if (home.has<DockSpace>()) {
+    around = tabs.world().entity().child_of(window).set<DockSpace>({.group = source.group});
+    around.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
+    around.set<TabsOrigin>(origin);
+  }
+  const flecs::entity copy = tabs.world().entity().child_of(around).set<Tabs>(
+      {.labels = {source.labels[static_cast<std::size_t>(index)]}, .selected = 0, .textSize = source.textSize, .vertical = source.vertical, .closable = source.closable, .reorderable = true, .detachable = true, .group = source.group, .keys = {tabKey(source, static_cast<std::size_t>(index))}});
+  copy.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
+  copy.set<TabsOrigin>(origin);
   page.child_of(copy);
   setShown(page, true);
   removeEntry(tabs, index, false);

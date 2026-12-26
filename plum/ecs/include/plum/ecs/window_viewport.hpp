@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <cstdint>
+
 #include <flecs.h>
 #include <glm/glm.hpp>
 
@@ -19,6 +21,9 @@ struct WindowViewport {
   /// other windows: a point of one window lies in no other.
   glm::vec2 screenOrigin{0.0F};
   glm::vec2 screenScale{1.0F};
+  /// Which window is in front of which, as far as can be told: the higher number was opened or got
+  /// the focus later. The main window keeps 0: the others belong to it and stay in front.
+  std::uint32_t raised{0};
 };
 
 /// The root of the window `entity` is shown in (its top ancestor).

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -14,6 +16,14 @@
 // it changes with the Inspector. Without PLUM_DEV_TOOLS everything here is empty.
 
 namespace plum::dev {
+
+enum class PinKind : std::uint8_t { Details,
+                                    Render };
+struct PinnedPanel {
+  flecs::entity entity{};  // of the application's world
+  PinKind kind{PinKind::Details};
+  flecs::entity page{};
+};
 
 #if PLUM_DEV_TOOLS
 
@@ -33,11 +43,23 @@ namespace plum::dev {
 /// an optional's presence checkbox with "?" ("color?"). The editor is a NumberField,
 /// Checkbox, Dropdown, TextField (strings; JSON for other types), ColorPicker, or a TextVisual
 /// for computed components.
-[[nodiscard]] flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path);
+/// `pinned`: in the panel pinned on that entity instead (see pin()).
+[[nodiscard]] flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path,
+                                         flecs::entity pinned = {});
+/// Opens a detail panel or a render view that stays on `entity` whatever is selected (as the
+/// button Pin does), or brings the one there is to the front; a render view of an entity of a
+/// template shows the whole template. unpin() closes it. Both happen in the next update, and only
+/// while dev mode is on.
+void pin(UiSystem& ui, flecs::entity entity, PinKind kind);
+void unpin(UiSystem& ui, flecs::entity entity, PinKind kind);
+/// The pinned panels in the order they were made; `page`: the tab's, in the Inspector's world
+/// (invalid while dev mode is off).
+[[nodiscard]] std::vector<PinnedPanel> pinned(const UiSystem& ui);
 /// The entity under the pointer in select mode (outlined in the application's window);
 /// invalid when none is or select mode is off.
 [[nodiscard]] flecs::entity hovered(const UiSystem& ui);
-/// Where a handle of the selection is drawn (its center, in the coordinates of the
+/// Where a handle of the selection (of a template: of the instance chosen in the detail
+/// panel's list) is drawn (its center, in the coordinates of the
 /// application's window that shows the selection; Move: the selection's center); nullopt
 /// while dev mode is off, nothing is selected, or the selection has no such handle (a
 /// window root has none, an entity a layout places cannot be moved). Tests and tools.
@@ -63,13 +85,14 @@ namespace plum::dev {
 [[nodiscard]] flecs::entity renderView(const UiSystem& ui);
 /// The transform from the application's window pixels to the Inspector window's pixels
 /// that the render view last drew with; nullopt when it drew nothing (nothing selected,
-/// hidden, nothing measurable drawn, dev mode off).
-[[nodiscard]] std::optional<glm::mat3> renderViewTransform(const UiSystem& ui);
+/// hidden, nothing measurable drawn, dev mode off). `pinned`: of the view pinned on that entity.
+[[nodiscard]] std::optional<glm::mat3> renderViewTransform(const UiSystem& ui, flecs::entity pinned = {});
 /// Where a handle of the selection is drawn in the render view (Inspector window pixels;
 /// see handlePosition()); nullopt when the view does not show the selection or it has no
 /// such handle.
-[[nodiscard]] std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle);
-/// The entity under the pointer in the render view (outlined there); invalid when none is.
+[[nodiscard]] std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle,
+                                                                flecs::entity pinned = {});
+/// The entity under the pointer in a render view (outlined there); invalid when none is.
 [[nodiscard]] flecs::entity renderViewHovered(const UiSystem& ui);
 /// The panel's TreeView and its preview pane: entities in the Inspector's world (tests,
 /// tools), invalid while dev mode is off.
@@ -88,9 +111,12 @@ namespace plum::dev {
 [[nodiscard]] inline flecs::entity entityTree(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity templateTree(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity detailEditor(const UiSystem& /*ui*/, flecs::entity /*component*/,
-                                                std::string_view /*path*/) {
+                                                std::string_view /*path*/, flecs::entity /*pinned*/ = {}) {
   return {};
 }
+inline void pin(UiSystem& /*ui*/, flecs::entity /*entity*/, PinKind /*kind*/) {}
+inline void unpin(UiSystem& /*ui*/, flecs::entity /*entity*/, PinKind /*kind*/) {}
+[[nodiscard]] inline std::vector<PinnedPanel> pinned(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::vec2> handlePosition(const UiSystem& /*ui*/, Handle /*handle*/) {
   return std::nullopt;
 }
@@ -99,10 +125,11 @@ namespace plum::dev {
 [[nodiscard]] inline flecs::entity themeList(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity themeEditor(const UiSystem& /*ui*/, std::string_view /*name*/) { return {}; }
 [[nodiscard]] inline flecs::entity renderView(const UiSystem& /*ui*/) { return {}; }
-[[nodiscard]] inline std::optional<glm::mat3> renderViewTransform(const UiSystem& /*ui*/) { return std::nullopt; }
+[[nodiscard]] inline std::optional<glm::mat3> renderViewTransform(const UiSystem& /*ui*/, flecs::entity /*pinned*/ = {}) { return std::nullopt; }
 [[nodiscard]] inline flecs::entity renderViewHovered(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::string handleReadout(const UiSystem& /*ui*/) { return {}; }
-[[nodiscard]] inline std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& /*ui*/, Handle /*handle*/) {
+[[nodiscard]] inline std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& /*ui*/, Handle /*handle*/,
+                                                                       flecs::entity /*pinned*/ = {}) {
   return std::nullopt;
 }
 [[nodiscard]] inline flecs::entity hovered(const UiSystem& /*ui*/) { return {}; }

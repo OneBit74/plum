@@ -3899,7 +3899,7 @@ plum::spawn(split, plum::surface(plum::ThemeColor::Field));    // three quarters
 |---|---|---|---|
 | `vertical` | `bool` | `false` | Panes stacked (a column) instead of side by side. |
 | `ratios` | `vector<float>` | empty | Each pane's share, in scene order; missing or non-positive entries count 1. Written by the widget when a divider moves. |
-| `minPane` | `float` | `48` | A divider is never moved so that a pane gets smaller than this along the axis. |
+| `minPane` | `float` | `48` | A divider is never moved so that a pane gets smaller than this along the axis. A pane may get smaller than its content needs: what does not fit is cut off at the pane's edge (drawing and clicks). Choose a larger `minPane` when that must not happen. |
 | `divider` | `float` | `6` | The dividers' thickness: the area that can be grabbed. A 1 px line in the theme's `Border` color shows in its middle, lighter while hovered or dragged. |
 
 The widget writes the split's `LayoutContainer` and each pane's `LayoutItem` along the
@@ -3925,7 +3925,10 @@ dock space: a stack, or a split of stacks and further splits. The user rearrange
   which takes half of the stack's room, elsewhere into the stack. While the tab is dragged,
   the area it would take is shown in the accent color over the stack.
 - Released on a bar it moves into that bar (`TabMoveRequested`); away from every stack
-  it gets a window of its own (`TabDetachRequested`), which can be dragged back.
+  it gets a window of its own (`TabDetachRequested`), which can be dragged back. That window
+  holds a `DockSpace` of the same group: other tabs can be docked beside the first one there
+  too, and the window closes when the last tab has left it.
+- Where windows overlap, the one in front takes the drop.
 - Stacks emptied by moves are removed; a split left with one pane gives its place to it.
   The last stack stays.
 
@@ -6403,7 +6406,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
     is selected); **Add instance** (of a template), **Make template**, **Make variant** and
-    **Edit template** (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
+    **Edit template** (see *Editing templates*), **Pin details** and **Pin render view** (see *Pinned panels*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
     Alt+arrows (up and down among the siblings, left out of the parent, right into the sibling before it).
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
@@ -6465,6 +6468,25 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   use the switch there.
 - **Breadcrumb:** above the detail panel the selected entity's ancestors, from the
   window's root; a click selects one.
+- **Back and forward:** the arrow buttons before the breadcrumb go back to the entity that was
+  selected before, however the selection got away from it (the breadcrumb, a tree, **Edit
+  template**, a list, a click in the application), and forward again; so do Ctrl+[ and Ctrl+]
+  (Cmd on a Mac) in the Inspector's window. Their tooltips name where they lead; they are dimmed
+  when there is nothing. Going through a tree with the arrow keys counts as one step, and deleted
+  entities are passed over. In a web page use the buttons: the browser may take those keys
+  for its own pages.
+- **Pinned panels:** **Pin** in the details or above the render view (also *Pin details* and *Pin
+  render view* in the trees' menu) opens another tab that stays on that entity while the others
+  follow the selection: to compare entities, or to change one and watch another. Pin as many as
+  you like. Each opens beside the panel that follows the selection and the pins already there, all
+  as wide; where the pane gets too narrow for that (soonest for details), as a tab behind that panel. They are tabs like the others: drag them where you want
+  them, or into a window of their own. There is still one selection: a click in a pinned render
+  view, or on its details' breadcrumb, selects as anywhere else, and the pinned panel stays.
+  Edits in pinned details change their own entity. A pinned template is shown as a whole, so a
+  variant and its base can be looked at together. **Unpin**, or closing its window, ends it; the other panels go back to their
+  places when their window is closed. The
+  panel of a deleted entity says so, and shows it again when Undo brings it back. Pins are kept
+  while the program runs, not across a restart.
 - **Handles:** the selection is outlined in the application's window that shows it, turned
   and scaled as it is drawn, with handles as large on screen however it is scaled; drawn on
   `kDevLayer` from the Inspector's world, so no pick, focus or screen reader of the
@@ -6569,8 +6591,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     instance of it themselves; what a variant has from its base, or a template from another
     one inside it, is not listed again. **Instances**: those in the application, folded at
     first, with the entity each is in; an instance that came with another template's is not
-    among them (see *Used in templates*). A click on a row, or Enter, selects what it stands
-    for; the arrow keys only go through the list. A long list scrolls by itself.
+    among them (see *Used in templates*). A click on a variant or a template, or Enter, selects
+    it; the arrow keys only go through the list. A click on an **instance**, or going to it with
+    the arrow keys, leaves the template selected: the instance is outlined in the application,
+    with the handles to change it there. A double click, or Enter, selects it in the Inspector.
+    A long list scrolls by itself.
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an
     override) are highlighted, with **Revert** and **Apply** beside them and **Revert all** and

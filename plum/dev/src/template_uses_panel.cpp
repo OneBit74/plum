@@ -30,8 +30,9 @@ std::string counted(int count, const std::string& what) {
 
 }  // namespace
 
-TemplateUsesPanel::TemplateUsesPanel(flecs::entity parent, float textSize, std::function<void(flecs::entity)> select)
-    : size_(textSize), select_(std::move(select)) {
+TemplateUsesPanel::TemplateUsesPanel(flecs::entity parent, float textSize, std::function<void(flecs::entity)> select,
+                                     std::function<void()> pointOut)
+    : size_(textSize), select_(std::move(select)), pointOut_(std::move(pointOut)) {
   root_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .padding = {0, 0, 0, 6}, .gap = 6, .align = LayoutAlign::Stretch},
                 Hidden{});
   for (const Kind kind : {Variants, Nested, Instances}) {
@@ -53,6 +54,11 @@ void TemplateUsesPanel::build(Kind kind) {
   });
   // The arrow keys only go through the list: the template stays selected.
   list.rows.observe<ListActivated>([this](ListActivated& row) { go(row.key); });
+  if (kind == Instances) {
+    list.rows.observe<ListSelectionChanged>([this](ListSelectionChanged&) { pointOut_(); });
+    list.rows.set<Tooltip>({.text = "Click an instance to see it outlined in the application, with handles to change it "
+                                    "there. Double click it, or press Enter, to show its details here."});
+  }
 }
 
 flecs::entity TemplateUsesPanel::makeRow(flecs::entity parent, Kind kind, const TemplateUse& use) const {
@@ -64,7 +70,11 @@ flecs::entity TemplateUsesPanel::makeRow(flecs::entity parent, Kind kind, const 
                               .align = LayoutAlign::Center});
   makeLabel(row, text, size_, ThemeColor::Text);
   makeLabel(row, detail, size_, ThemeColor::TextDim);
-  row.observe<Click>([this](flecs::entity self, Click&) { go(self.get<ListRow>().key); });
+  if (kind == Instances) {
+    row.observe<Click>([this](Click&) { pointOut_(); });  // also the one that is chosen already
+  } else {
+    row.observe<Click>([this](flecs::entity self, Click&) { go(self.get<ListRow>().key); });
+  }
   return row;
 }
 
@@ -91,6 +101,16 @@ void TemplateUsesPanel::go(flecs::entity_t entity) const {
   if (select_ && shown_.is_valid() && shown_.world().is_alive(entity)) {
     select_(shown_.world().entity(entity));
   }
+}
+
+flecs::entity TemplateUsesPanel::pointedOut() const {
+  const List& list = lists_.at(Instances);
+  if (!shown_.is_valid() || !shown_.is_alive() || !isShown(list.rows)) {
+    return {};
+  }
+  const std::vector<std::uint64_t>& chosen = list.rows.get<ListView>().selection.keys;
+  const flecs::entity instance = chosen.empty() ? flecs::entity{} : shown_.world().get_alive(chosen.front());
+  return isSetAside(instance) ? flecs::entity{} : instance;
 }
 
 void TemplateUsesPanel::refresh(flecs::entity entity) {

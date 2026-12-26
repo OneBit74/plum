@@ -1116,6 +1116,14 @@ TEST_F(SandboxTest, TheInspectorSelectsUndoesAndCloses) {
   click(inspectorAt("Undo"));
   frames(3);
   EXPECT_NEAR(at("panelHeader").x, before.x, 1.0F);
+  click(inspectorAt("Back"));
+  expectReport("inspector selected .*#\\d+");
+  EXPECT_EQ(reports[next - 1], first) << "back to what was selected before the parent";
+  click(inspectorAt("Pin"));
+  expectReport("inspector pinned render view");
+  frames(3);
+  click(inspectorAt("Unpin"));
+  expectReport("inspector unpinned");
   press(Key::F12);
   expectReport("dev mode off");
 }

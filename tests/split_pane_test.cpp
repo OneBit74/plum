@@ -152,6 +152,26 @@ TEST_F(SplitPaneTest, HiddenPanesTakeNoRoomAndKeepTheirShares) {
   EXPECT_NEAR(size(panes[1]).x, 200.0F, 1.0e-3F);
 }
 
+// Drawing and picking go by the same clip; turned, it is cut along the pane's own edge.
+TEST_F(SplitPaneTest, APaneTooSmallForItsContentCutsItOffAlsoWhenTurned) {
+  make({.divider = 6}, {406, 200}, 2, {.rotation = 0.4F});
+  panes[0].set<LayoutContainer>({});
+  const flecs::entity wide = spawn(panes[0], BoxVisual{}, Interactive{}, LayoutItem{SizeRule::fixed(150), SizeRule::fixed(50), {150, 50}});
+  frame();
+  frame();
+  const auto at = [&](glm::vec2 local) { return transformPoint(panes[0].get<WorldTransform2D>().matrix, local); };
+  EXPECT_FALSE(visibleClip(wide)) << "with enough room nothing is clipped";
+  EXPECT_EQ(pickTopmost(root, at({140, 25})), wide);
+  split.set<LayoutItem>({SizeRule::fixed(206), SizeRule::fixed(200)});  // panes of 100
+  frame();
+  frame();
+  ASSERT_FLOAT_EQ(size(panes[0]).x, 100.0F);
+  ASSERT_FLOAT_EQ(size(wide).x, 150.0F);
+  EXPECT_TRUE(visibleClip(wide));
+  EXPECT_EQ(pickTopmost(root, at({90, 25})), wide);
+  EXPECT_NE(pickTopmost(root, at({140, 25})), wide) << "that is the other pane";
+}
+
 TEST_F(SplitPaneTest, ArrowKeysMoveAFocusedDivider) {
   make({.ratios = {1, 1}, .divider = 6}, {406, 100}, 2);
   const flecs::entity divider = dividers()[0];

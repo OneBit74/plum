@@ -26,15 +26,18 @@ namespace plum::dev {
 
 class ViewInteraction {
  public:
+  /// `pinned`: the entity it always shows, else the selection.
   ViewInteraction(InspectorState& state, const AppSelection& app, TemplatePreview& preview,
-                  const flecs::world& inspectorWorld);
+                  const flecs::world& inspectorWorld, flecs::entity pinned = {});
 
   /// Builds the view in `page` (the Inspector's window opens).
-  void open(flecs::entity page, float textSize);
+  void open(flecs::entity page, float textSize, const PinButton& pin);
   /// The Inspector closes: first the drags end (what was dragged stays, as an undo step),
   /// then, after the window's entities are gone, the view goes.
   void endDrags();
   void close();
+  /// Deletes its outlines and handles too: it is not opened again.
+  void discard();
   /// The view while it is open, else null.
   [[nodiscard]] RenderView* view() const { return view_.get(); }
 
@@ -76,6 +79,7 @@ class ViewInteraction {
   void onKey(KeyInput& input);
   void pan(glm::vec2& last, glm::vec2 now);
   void endDrag();
+  void showPinned(UiSystem& ui);
   void selectAt(glm::vec2 at, const glm::mat3& view);
   /// From the application's window pixels to the Inspector window's.
   [[nodiscard]] std::optional<glm::mat3> transform() const { return view_ ? view_->transform() : std::nullopt; }
@@ -84,6 +88,7 @@ class ViewInteraction {
   const AppSelection& app_;
   TemplatePreview& preview_;
   const flecs::world& world_;  // the Inspector's
+  flecs::entity pinned_;
   flecs::entity shown_;  // in the application's world
   SelectionOverlay handles_;  // the selection's, through the view's fit
   HoverOverlay hover_;

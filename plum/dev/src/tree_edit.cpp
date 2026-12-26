@@ -617,7 +617,7 @@ bool isSetAside(flecs::entity entity) { return entity.is_valid() && entity.is_al
 
 namespace {
 // The menu's rows: index in the menu -> command (separators are -1).
-constexpr std::array<int, 16> kMenuRows{static_cast<int>(TreeMenu::AddChild),
+constexpr std::array<int, 19> kMenuRows{static_cast<int>(TreeMenu::AddChild),
                                         static_cast<int>(TreeMenu::AddInstance), -1,
                                         static_cast<int>(TreeMenu::Duplicate), static_cast<int>(TreeMenu::Copy),
                                         static_cast<int>(TreeMenu::Cut), static_cast<int>(TreeMenu::Paste), -1,
@@ -625,6 +625,7 @@ constexpr std::array<int, 16> kMenuRows{static_cast<int>(TreeMenu::AddChild),
                                         static_cast<int>(TreeMenu::MakeTemplate),
                                         static_cast<int>(TreeMenu::MakeVariant),
                                         static_cast<int>(TreeMenu::EditTemplate), -1,
+                                        static_cast<int>(TreeMenu::PinDetails), static_cast<int>(TreeMenu::PinRender), -1,
                                         static_cast<int>(TreeMenu::Delete)};
 constexpr std::array<const char*, 6> kNewNames{"Empty", "Box", "Text", "Row", "Column", "Button"};
 }  // namespace
@@ -664,6 +665,9 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
           row("Make template", movable),
           row(isTemplate ? "New variant" : "Make variant", StructureEditor::canVary(selected)),
           row("Edit template", templateOf(selected).is_valid()),
+          MenuItem{.separator = true},
+          row("Pin details", selected.is_valid()),
+          row("Pin render view", selected.is_valid()),
           MenuItem{.separator = true},
           row("Delete", movable || isTemplate)};
 }

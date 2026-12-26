@@ -331,6 +331,8 @@ class UiSystem {
   AccessTreeSender accessTree_;
   SettingsStore* settings_{nullptr};
   std::string mainWindowKey_;
+  std::uint32_t raises_{0};            // WindowViewport::raised of the window last raised
+  flecs::entity_t focusedNative_{0};  // the native window that had the focus last
   bool accessMain_{true};
 
 #if PLUM_DEV_TOOLS

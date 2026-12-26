@@ -12,6 +12,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -34,8 +35,8 @@ constexpr float kViewZ = 1.0e4F;
 
 }  // namespace
 
-RenderView::RenderView(flecs::entity parent, float textSize) {
-  header_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+RenderView::RenderView(flecs::entity parent, float textSize, const PinButton& pin) {
+  header_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center, .wrap = true},
                   LayoutItem{.width = SizeRule::grow(), .height = SizeRule::fit(), .shrink = 0.0F});  // the panel gives up room
   caption_ = compose(makeLabel(header_, "Render view", textSize, ThemeColor::TextDim),
                      LayoutItem{SizeRule::grow(), SizeRule::fit()},
@@ -45,6 +46,7 @@ RenderView::RenderView(flecs::entity parent, float textSize) {
                                  "wheel pans the view, and so does a drag with the middle button or with Space held after "
                                  "a click in it; Ctrl+wheel (Cmd+wheel on a Mac) or a pinch zooms it. Arrow keys move "
                                  "the selected entity by a pixel, with Shift by ten."});
+  caption_.ensure<TextVisual>().wrap = true;
   zoomLabel_ = makeLabel(header_, "", textSize, ThemeColor::TextDim).add<Hidden>();
   zoomLabel_.ensure<TextVisual>().features = "tnum";  // the digits keep their places
   fitButton_ = compose(makeButton(header_, "Fit", {.textSize = textSize, .padding = {10.0F, 3.0F, 10.0F, 3.0F}}),
@@ -53,6 +55,7 @@ RenderView::RenderView(flecs::entity parent, float textSize) {
   show_ = compose(makeButton(header_, "Show the selection", {.textSize = textSize, .padding = {10.0F, 3.0F, 10.0F, 3.0F}}),
                   Tooltip{.text = "Show only the selected entity in the render view"});
   show_.observe<Click>([this](Click&) { showOnly(selection_); });
+  pin_ = makePinButton(header_, pin, textSize);
   panel_ = spawn(parent,
                  LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Center,
                                  .justify = LayoutJustify::Center},
@@ -77,7 +80,7 @@ void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
   const flecs::entity before = selection_;
   selection_ = selection.is_alive() ? selection : flecs::entity{};
   const bool keep = selection_ == before || (selection_ == picked_ && detail::isWithin(selection_, root_));
-  if (!root_.is_alive() || !selection_.is_valid() || !keep) {
+  if (!pinned_ && (!root_.is_alive() || !selection_.is_valid() || !keep)) {
     if (root_ != selection_) {
       hand_.reset();  // a new root is fitted
     }
@@ -85,10 +88,11 @@ void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
   }
   picked_ = {};
   setText(caption_, root_.is_valid() ? "Render view: " + entityShortLabel(root_) : "Render view");
-  setShown(show_, selection_.is_valid() && selection_ != root_);
+  setShown(show_, !pinned_ && selection_.is_valid() && selection_ != root_);
+  setShown(pin_, pinned_ || root_.is_valid());
   std::string note;
   if (!root_.is_valid()) {
-    note = "Nothing selected";
+    note = pinned_ ? "Deleted" : "Nothing selected";
   } else if (root_.has<Hidden>()) {
     note = "Hidden";
   } else if (!drawnBounds(root_, renderer)) {
@@ -108,6 +112,9 @@ void RenderView::fit(const IRenderer* renderer, float contentScale) {
     return;
   }
   area_ = transformedBounds(placed->matrix, glm::vec2{0.0F}, rect->size);
+  if (const std::optional<ClipRect> visible = visibleClip(panel_)) {  // a pane narrower than the header
+    area_ = intersect(area_, *visible);
+  }
   order_ = effectiveDrawOrder(panel_);
   order_.z += kViewZ;
   const flecs::entity root = this->root();
