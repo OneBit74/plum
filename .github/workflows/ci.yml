@@ -6,7 +6,7 @@
 # without it, on the Mac; both take what a lane does from tools/check-lane.sh. See docs/GUIDE.md.
 #
 # When all of it passed for a push to main, the pages the web job tested become the web site
-# (GitHub Pages): the tutorial, the sandbox and the examples.
+# (GitHub Pages): the sandbox and the examples, with the tutorials of the releases.
 #
 # Pull requests from forks get no secrets and a token that can only read: nothing here needs
 # more, and they use the caches without saving or purging the Nix store.
@@ -98,7 +98,7 @@ jobs:
     name: web build + browser smoke test
     needs: native  # restores the Nix store the native job saved (bgfx's shaderc, GCC)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       PLUM_SCREENSHOTS: ${{ github.workspace }}/web-screenshots
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -142,6 +142,12 @@ jobs:
           name: web-screenshots
           path: web-screenshots
           if-no-files-found: ignore
+
+      # New projects use the last release, so its tutorial comes first, before this commit's, which
+      # the lane above tested: built from its tag, with its own browser test.
+      - name: The releases' tutorials (tools/web-tutorial-versions.sh)
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private }}
+        run: tools/web-tutorial-versions.sh
 
       # What the browser tests ran on, for the job `site`.
       - name: Keep the web site

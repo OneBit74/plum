@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Compare the tag, version.hpp, the changelog and the templates
+      - name: Compare the tag, version.hpp, the changelog, the templates and the README
         if: github.ref_type == 'tag'
         run: |
           version="$(sed -n 's/^#define PLUM_VERSION_[A-Z]* \([0-9]*\)$/\1/p' plum/core/include/plum/core/version.hpp | paste -sd. -)"
@@ -35,6 +35,10 @@ jobs:
           for flake in template/flake.nix widget-template/flake.nix; do
             grep -qF "\"github:OneBit74/plum/$GITHUB_REF_NAME\"" "$flake" || { echo "::error::$flake does not use PLUM $GITHUB_REF_NAME"; exit 1; }
           done
+          # Its links to the lessons, the guide and the examples (the web site's tutorial follows the templates).
+          if grep -oE 'OneBit74/plum/(blob|tree)/v[0-9.]+' README.md | grep -vE "/$GITHUB_REF_NAME\$"; then
+            echo "::error::README.md links to files of another version"; exit 1
+          fi
 
   linux:
     name: Linux ${{ matrix.preset }}

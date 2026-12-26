@@ -162,7 +162,10 @@ with their stack (`sandbox/web/pre.js`).
 
 `tools/web-site.sh` puts the last web build together as PLUM's web site, in `build/web-site/plum`:
 the tutorial as the first page, `sandbox/`, and `examples/` with a list of them. Pushes to `main`
-publish it at <https://onebit74.github.io/plum/>.
+publish it at <https://onebit74.github.io/plum/>, with the tutorials of the releases too
+(`tools/web-tutorial-versions.sh` builds them from their tags). A menu above the tutorial chooses; first
+comes the release that `template/flake.nix` names, as new projects use it, and the lessons on `main` may
+need the next one.
 
 `tools/web-smoke-test.sh [directory for the screenshots]` loads every page of that site in headless
 Chromium (software WebGL2) and fails unless bgfx starts in each without uncaught errors.
@@ -542,8 +545,8 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
   Windows one also on Windows) and drafts a GitHub release with them, their checksums and the
-  changelog's section. The tag, `version.hpp`, the changelog and the PLUM that the two templates'
-  `flake.nix` name must agree: change the templates in the release's commit. A person publishes the
+  changelog's section. The tag, `version.hpp`, the changelog, the PLUM that the two templates'
+  `flake.nix` name and the version in the README's links must agree: change them in the release's commit. A person publishes the
   draft. Started by hand, it only builds.
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the

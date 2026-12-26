@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Puts PLUM's web site together from the last web build: the tutorial as its first page, the
+# Puts PLUM's web site together from the last web build: the tutorial in tutorial/main/ with
+# its menu of versions as the first page (tools/web-tutorial-versions.sh adds the releases'), the
 # sandbox in sandbox/, the examples in examples/. GitHub Pages serves it at /plum/; the browser
 # tests take it from the same place below their server's root.
 #
@@ -29,8 +30,11 @@ page() {
     if [[ -f "$file" ]]; then cp "$file" "$site/$3/"; fi  # a program without assets has no .data
   done
 }
-page tutorial tutorial .
-cp build/web/tutorial/plum.svg build/web/tutorial/plum-small.svg "$site/"
+page tutorial tutorial tutorial/main
+cp build/web/tutorial/plum.svg build/web/tutorial/plum-small.svg "$site/tutorial/main/"
+cp build/web/tutorial/plum-small.svg "$site/"
+cp tutorial/web/versions.html "$site/index.html"
+echo '["main"]' >"$site/tutorial/versions.json"
 page sandbox sandbox sandbox
 for example in "${examples[@]}"; do
   program="$example"

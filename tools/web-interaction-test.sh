@@ -6,7 +6,7 @@
 # drop, panel drag) or tools/web-tutorial-test.mjs (reading, copying, Back, a phone's touch).
 # Needs node (the web dev shell has it). Used by CI; works locally after a web build.
 #
-#   nix develop .#web --command tools/web-interaction-test.sh [screenshot.png] [sandbox|tutorial]
+#   nix develop .#web --command tools/web-interaction-test.sh [screenshot.png] [sandbox|tutorial|versions]
 #
 # PLUM_WEB_GPU=1 draws on this machine's GPU instead, and fails when the browser draws in
 # software all the same. PLUM_SLOW_FRAMES=<ms> delays every frame, to find steps that count on fast ones.
@@ -17,7 +17,8 @@ cd "$(dirname "$0")/.."
 screenshot="$(realpath -m "${1:-build/web/interaction-test.png}")"
 case "${2:-sandbox}" in
   sandbox) page=plum/sandbox/ test=tools/web-interaction-test.mjs ;;
-  tutorial) page=plum/ test=tools/web-tutorial-test.mjs ;;
+  tutorial) page=plum/tutorial/main/ test=tools/web-tutorial-test.mjs ;;
+  versions) page=plum/ test=tools/web-versions-test.mjs ;;  # after tools/web-tutorial-versions.sh
   *) echo "web-interaction-test: no test for $2" >&2; exit 2 ;;
 esac
 site=build/web-site

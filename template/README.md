@@ -150,9 +150,8 @@ guide, "Packages of your own program". Set `MAINTAINER` in `CMakeLists.txt` firs
   calls compile to nothing. `main.cpp` makes them in debug builds only, so a release build has none.
 - **Assets**: `plum_add_assets` compiles in `PLUM_APP_ASSETS_DIR`. In the build tree it points at `assets/`;
   the nix package points it at the installed copy (`share/my_app/assets`).
-- **The web (Emscripten) build** is not set up here; it needs PLUM's web package and
-  Emscripten's toolchain (see the guide, "Using PLUM from another project"). The `CMakeLists.txt` can stay as
-  it is: `plum_program` makes a page, and `plum_add_assets` packs the assets with it.
+- **The web (Emscripten) build** is not set up here; it needs PLUM's web package and your own
+  `--preload-file` and shell page (see the guide, "Using PLUM from another project").
 
 ## License
 

@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT-0 -->
+<!-- The first page of PLUM's web site: the tutorial in a frame, below a menu of its versions
+     (tutorial/versions.json, the usual one first; tools/web-site.sh, tools/web-tutorial-versions.sh).
+     A frame, so that a release's tutorial runs as it was built. ?version=<name> asks for one; the
+     fragment is the lesson, as in the frame's own address. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn PLUM</title>
+<meta name="description" content="Learn to build user interfaces in C++ with PLUM, from the first window to a finished app.">
+<link rel="icon" type="image/svg+xml" href="plum-small.svg">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1e1e2e; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 4px 12px; background: #15151f; }
+  select { font: inherit; color: inherit; background: #2b2b3a; border: 1px solid #55556a; border-radius: 4px; padding: 2px 4px; }
+  #note { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #aab; }
+  iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
+  a { color: #b9a2ff; }
+</style>
+</head>
+<body>
+<header>
+  <label for="version">Version</label>
+  <select id="version"></select>
+  <span id="note"></span>
+</header>
+<noscript><p>The tutorial is a program and needs JavaScript.
+  <a href="https://github.com/OneBit74/plum/tree/main/tutorial/lessons">Read it as plain text instead</a></p></noscript>
+<script type="module">
+  const versions = await (await fetch('tutorial/versions.json', { cache: 'no-cache' })).json();
+  const asked = new URLSearchParams(location.search).get('version');
+  const version = versions.includes(asked) ? asked : versions[0];
+  const select = document.getElementById('version');
+  select.append(...versions.map((name) => new Option(name === 'main' ? 'main (next release)' : name.replace(/^v/, ''), name)));
+  select.value = version;
+  if (version !== versions[0]) {
+    document.getElementById('note').textContent =
+      version === 'main' ? 'Lessons may need what is not released yet.' : `The latest release is ${versions[0].replace(/^v/, '')}.`;
+  }
+  // A page of its own, so that Back returns to the version before; the lesson stays.
+  select.addEventListener('change', () => {
+    location.href = `${location.pathname}?version=${encodeURIComponent(select.value)}${location.hash}`;
+  });
+  addEventListener('pageshow', () => { select.value = version; });
+
+  const frame = document.createElement('iframe');
+  frame.title = 'Learn PLUM';
+  frame.allow = 'clipboard-read; clipboard-write';
+  frame.src = `tutorial/${version}/${location.hash}`;
+  frame.addEventListener('load', () => frame.contentWindow.focus());
+  document.body.append(frame);
+  // The lesson in the frame's address is in the page's too. The frame changes it without an event.
+  let lesson = location.hash;
+  setInterval(() => {
+    const now = frame.contentWindow.location.hash;
+    if (now !== lesson && frame.contentWindow.location.href !== 'about:blank') {
+      lesson = now;
+      history.replaceState(null, '', now || location.pathname + location.search);
+    }
+  }, 200);
+  addEventListener('hashchange', () => {
+    lesson = location.hash;
+    frame.contentWindow.location.hash = lesson;
+  });
+</script>
+</body>
+</html>
