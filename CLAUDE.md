@@ -96,7 +96,7 @@ Mac does not cover (other systems and browsers, input methods, screen readers) a
 
 Hit tests and pointer measurements (what is under the pointer, where along a widget, how
 far outside it) work in the entity's own coordinates: map the pointer through the inverse
-of its world transform (`glm::inverse(WorldTransform2D::matrix)`, as picking and drags do)
+of its world transform (`plum::toLocal(entity, point)`, `plum/ecs/scene.hpp`, as picking and drags do)
 and compare with its `LayoutRect`, rounded corners included where they matter. Do not use
 an upright bounding box (`transformedBounds`) for input: it is wrong for turned and scaled
 entities. Upright bounds are fine for placing or clipping things (keep-in-view, popup and
