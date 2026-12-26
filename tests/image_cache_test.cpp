@@ -107,7 +107,9 @@ TEST_F(ImageCacheTest, MissingFilesGetOneSharedPlaceholder) {
 
 TEST_F(ImageCacheTest, AnEmptyFileGetsThePlaceholder) {
   const std::filesystem::path file = std::filesystem::temp_directory_path() / ("plum-empty-image-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".png");
-  std::ofstream{file};
+  {
+    const std::ofstream empty{file};
+  }
   EXPECT_TRUE(cache->load(file).isMissing());
   std::filesystem::remove(file);
 }

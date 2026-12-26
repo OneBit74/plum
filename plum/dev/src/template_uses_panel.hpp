@@ -6,6 +6,7 @@
 // selects what it stands for.
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <set>
 #include <string>
@@ -39,10 +40,10 @@ class TemplateUsesPanel {
   [[nodiscard]] int folds() const { return folds_; }
 
  private:
-  enum Kind : std::size_t { Variants,
-                            Nested,
-                            Instances,
-                            KindCount };
+  enum Kind : std::uint8_t { Variants,
+                             Nested,
+                             Instances,
+                             KindCount };
   struct List {
     Foldable parts;
     flecs::entity area;  // scrolls
