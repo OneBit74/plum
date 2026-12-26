@@ -270,7 +270,7 @@ void removeEntry(flecs::entity tabs, int index, bool destroyPage) {
     if (around != 0) {
       afterEvents(tabs.world(), [window] {
         // Not while another stack in it has tabs.
-        if (window.is_alive() && std::ranges::all_of(topTabs(window), [](flecs::entity t) { return t.get<Tabs>().labels.empty(); })) {
+        if (window.is_alive() && std::ranges::all_of(topTabs(window), [](flecs::entity stack) { return stack.get<Tabs>().labels.empty(); })) {
           window.destruct();
         }
       });
