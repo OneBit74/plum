@@ -330,6 +330,9 @@ void updateSplitPane(flecs::entity split) {
   // Sizes: the panes' shares as percents of the room, the dividers fixed.
   for (const int i : shown) {
     const flecs::entity pane = panes[static_cast<std::size_t>(i)];
+    if (!pane.has<ClipsOverflow>()) {
+      pane.add<ClipsOverflow>();
+    }
     LayoutItem item = pane.has<LayoutItem>() ? pane.get<LayoutItem>() : LayoutItem{};
     const LayoutItem before = item;
     const SizeRule share = SizeRule::percent(100.0F * ratioOf(s, static_cast<std::size_t>(i)) / total);

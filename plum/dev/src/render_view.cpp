@@ -12,6 +12,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -45,6 +46,7 @@ RenderView::RenderView(flecs::entity parent, float textSize, const PinButton& pi
                                  "wheel pans the view, and so does a drag with the middle button or with Space held after "
                                  "a click in it; Ctrl+wheel (Cmd+wheel on a Mac) or a pinch zooms it. Arrow keys move "
                                  "the selected entity by a pixel, with Shift by ten."});
+  caption_.ensure<TextVisual>().wrap = true;
   zoomLabel_ = makeLabel(header_, "", textSize, ThemeColor::TextDim).add<Hidden>();
   zoomLabel_.ensure<TextVisual>().features = "tnum";  // the digits keep their places
   fitButton_ = compose(makeButton(header_, "Fit", {.textSize = textSize, .padding = {10.0F, 3.0F, 10.0F, 3.0F}}),
@@ -110,6 +112,9 @@ void RenderView::fit(const IRenderer* renderer, float contentScale) {
     return;
   }
   area_ = transformedBounds(placed->matrix, glm::vec2{0.0F}, rect->size);
+  if (const std::optional<ClipRect> visible = visibleClip(panel_)) {  // a pane narrower than the header
+    area_ = intersect(area_, *visible);
+  }
   order_ = effectiveDrawOrder(panel_);
   order_.z += kViewZ;
   const flecs::entity root = this->root();

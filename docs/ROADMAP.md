@@ -178,7 +178,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Removing a widget component leaves the parts it made on the screen, without effect; adding it back uses them again (widgets could delete their parts on removal).
       - `P2` Changing several entities at once: selecting many in the entity tree (Ctrl, Shift), their shared fields edited together with mixed values shown, as one undo step, and handles for a group.
       - `P3` Pinned panels are not kept across a restart (entity ids do not last).
-      - `P3` Details narrower than about 300 px run into the next pane (docked beside each other in a small window).
    6. *Render view* (chunk 10):
       - `P3` It redraws the subtree (no render to texture, so no pixel peeking or pixel grid when zoomed in; see 3.2).
       - `P3` Panning by Space needs the focus in the view (a click there first).

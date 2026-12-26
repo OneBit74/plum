@@ -871,6 +871,7 @@ void registerLayoutComponents(const flecs::world& world) {
   world.component<LayoutContainer>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutRect>();
   world.component<detail::PreferredWidth>();
+  world.component<detail::ClipsOverflow>();
   detail::registerLayoutCache(world);
 }
 

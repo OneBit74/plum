@@ -68,8 +68,8 @@ struct SceneClip {
 }
 
 // The size of the rectangle (from the entity's origin) its subtree is clipped to: a scroll
-// container's or a ClipsChildren entity's LayoutRect, else ClipsChildren::size; nullopt for
-// entities that do not clip.
+// container's or a ClipsChildren entity's LayoutRect, else ClipsChildren::size; the LayoutRect of
+// a pane whose content needs more (ClipsOverflow); nullopt for entities that do not clip.
 [[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity) {
   const LayoutRect* rect = entity.try_get<LayoutRect>();
   if (entity.has<ScrollContainer>()) {
@@ -77,6 +77,10 @@ struct SceneClip {
   }
   if (const ClipsChildren* clips = entity.try_get<ClipsChildren>()) {
     return rect != nullptr ? rect->size : clips->size;
+  }
+  constexpr float kRounding = 0.5F;
+  if (rect != nullptr && glm::any(glm::greaterThan(rect->contentMin, rect->size + kRounding)) && entity.has<ClipsOverflow>()) {
+    return rect->size;
   }
   return std::nullopt;
 }

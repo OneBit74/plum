@@ -92,7 +92,7 @@ class RenderView {
   /// From the application's window pixels to the Inspector window's; nullopt when the view
   /// draws nothing.
   [[nodiscard]] std::optional<glm::mat3> transform() const { return transform_; }
-  /// The panel's area (Inspector window pixels) and where in the draw order the view draws
+  /// The panel's area, as far as it shows (Inspector window pixels) and where in the draw order the view draws
   /// (its overlays go above that).
   [[nodiscard]] const ClipRect& area() const { return area_; }
   [[nodiscard]] const EffectiveDrawOrder& order() const { return order_; }

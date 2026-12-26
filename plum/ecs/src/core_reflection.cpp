@@ -261,7 +261,7 @@ void describeInteraction(const flecs::world& world) {
       .member(&Modal::dim, "dim");
   events<Click, MiddleClick, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop,
          FilesDropped, SnapEnter, SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction, LinkOpened>(world);
-  internal<PointerPosition, AfterEventsQueue, detail::TextLinks, detail::TextLinkPart, detail::UrlOpenerRef>(world);
+  internal<PointerPosition, AfterEventsQueue, detail::TextLinks, detail::TextLinkPart, detail::UrlOpenerRef, detail::ClipsOverflow>(world);
   inGroup<Interactive, TracksPointer, TakesWheel, PointerCursor, Link, StateFrom, Draggable, DropTarget, FileDropTarget, SnapPoint, SnapAnchor>(
       world, ComponentGroup::Input);
   inGroup<Modal>(world, ComponentGroup::PopupsAndWindows);

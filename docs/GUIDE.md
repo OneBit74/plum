@@ -3899,7 +3899,7 @@ plum::spawn(split, plum::surface(plum::ThemeColor::Field));    // three quarters
 |---|---|---|---|
 | `vertical` | `bool` | `false` | Panes stacked (a column) instead of side by side. |
 | `ratios` | `vector<float>` | empty | Each pane's share, in scene order; missing or non-positive entries count 1. Written by the widget when a divider moves. |
-| `minPane` | `float` | `48` | A divider is never moved so that a pane gets smaller than this along the axis. |
+| `minPane` | `float` | `48` | A divider is never moved so that a pane gets smaller than this along the axis. A pane may get smaller than its content needs: what does not fit is cut off at the pane's edge (drawing and clicks). Choose a larger `minPane` when that must not happen. |
 | `divider` | `float` | `6` | The dividers' thickness: the area that can be grabbed. A 1 px line in the theme's `Border` color shows in its middle, lighter while hovered or dragged. |
 
 The widget writes the split's `LayoutContainer` and each pane's `LayoutItem` along the

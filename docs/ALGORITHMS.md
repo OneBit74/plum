@@ -821,6 +821,11 @@ in the same commit (see `CLAUDE.md`).
   `SplitShares{original, current}` on the split serves the double click: `current` is what the
   widget itself wrote last (a move, saved ratios), so ratios that differ from it were set by
   code and become `original`.
+- **Panes too small for their content.** A pane's minimum is `minPane`, not its content's, so its
+  content may be larger. `childClipSize`, which drawing, picking, focus and scrolling ask, then
+  clips it like a `ClipsChildren`: a pane has the tag `detail::ClipsOverflow`, which counts only
+  while `LayoutRect::contentMin` is larger than the size, so focus rings and shadows at a pane's
+  edge are not cut when there is room.
 - **Dock space** (`widgets/dock_space.cpp`). The tree is entities: DockSpace > SplitPane* >
   Tabs (stacks). Drop zone: the point in the stack's own coordinates (inverse world
   transform), skipped over the stack's bar; u = point / size; the smallest of u.x, 1 - u.x,
