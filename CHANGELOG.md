@@ -14,8 +14,21 @@ patch version (0.2.1) does not.
   `resizable` is off; `size` follows, and `Persist` keeps it.
 - **The web:** `plum_program` makes a program a page, with PLUM's own HTML or yours (`WEB_PAGE`). Remove your
   own `SUFFIX`, WebGL and `--shell-file` settings.
-- **The Inspector** shows the values in its list of changes as people read them (`164 px`, a color's swatch),
-  no longer as JSON.
+- **`FocusMovesToNextRow`** (`plum/ecs/focus.hpp`): a tag for the container of `bindEach`, a list or a table:
+  the focus of a removed row goes to the next one.
+- **Split panes** cut off what does not fit into a pane; it lay over the next one before.
+- **Docking:** a window torn off a `DockSpace` takes other tabs beside its own, and where windows overlap, the
+  one in front gets the dropped tab.
+- **Programs for macOS:** with the macOS SDK, `plum_package` makes an application in a `.dmg`, and the program has
+  its assets beside it. `plum_sign_mac_app` signs it if you want that; PLUM signs nothing by itself.
+- **The SDK** has all licences in one place, `share/doc/plum`.
+- **The Inspector:**
+  - goes back to what was selected before, and forward again: arrow buttons, Ctrl+[ and Ctrl+] (Cmd on a Mac);
+  - pins details and render views to an entity, to compare several or change one and watch another
+    (`plum::dev::pin`, `unpin` and `pinned` do it from code);
+  - outlines a template's instance in the application on a click in the template's list, and the template stays
+    selected; a double click or Enter selects the instance;
+  - shows the values in its list of changes as people read them (`164 px`, a color's swatch), no longer as JSON.
 
 ## 0.2.0 (2026-12-26)
 
