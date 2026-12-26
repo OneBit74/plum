@@ -6887,7 +6887,9 @@ not do what its caption says. After changing how the Inspector looks or works, r
     cmake --build --preset debug --target inspector_clip && tools/inspector-clip.sh
 
 (it needs a GPU, and gets ffmpeg from nixpkgs when there is none). It writes
-`docs/images/inspector.webp`, to be committed, and `build/inspector-clip/inspector.mp4`, for posts.
+`inspector.webp`, for the README, and `inspector.mp4`, for posts, to `build/inspector-clip`. Look at
+them, then `tools/inspector-clip.sh --publish` puts the first on the branch `media`, where the README
+shows it from. That branch has a single commit, which is replaced: do not commit the clip elsewhere.
 
 New example: a function in `guide_examples.cpp` with the markers, an entry in `examples()`,
 and an empty block where it belongs in the guide

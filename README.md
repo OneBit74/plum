@@ -53,7 +53,7 @@ both.
 - **An Inspector** in development builds: press F12, pick any element and change it while the program runs,
   with undo. Give the change to its template, and every copy follows; save it, and it is in your source file.
 
-<img src="docs/images/inspector.webp" width="954" alt="The Inspector in a running program: an album card is picked, made wider and purple, and the steps are undone and redone. The change is applied to the card's template, so all three cards follow, and is saved: two lines of album_card.plum changed.">
+<img src="https://raw.githubusercontent.com/OneBit74/plum/media/inspector.webp" width="954" alt="The Inspector in a running program: an album card is picked, made wider and purple, and the steps are undone and redone. The change is applied to the card's template, so all three cards follow, and is saved: two lines of album_card.plum changed.">
 
 How it compares:
 
