@@ -540,7 +540,10 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   draft. Started by hand, it only builds.
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
-  whole repository), and never while the repository is private, as anyone can read the cache.
+  whole repository), and for release tags, and never while the repository is private, as anyone can
+  read the cache. A release's packages are pinned there (`v<version>-<system>-plum`, `-plum-dev` and
+  `-shell`), so they stay when Cachix makes room; <https://app.cachix.org/api/v1/cache/plum/pin>
+  lists the pins.
   `tools/cache-paths.sh <directory>` builds the same without uploading. The repository's secret
   `CACHIX_AUTH_TOKEN` may write to the cache.
 
