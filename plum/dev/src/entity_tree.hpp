@@ -49,9 +49,15 @@ enum class EntityIcon : std::uint8_t { Window, Button, Control, Text, Image, Pat
 /// (`Button`, `Column`...).
 [[nodiscard]] std::string entityShortLabel(flecs::entity entity);
 
+/// A template's name, a version's with its groups before it: `Medieval / Button`.
+[[nodiscard]] std::string templateLabel(flecs::entity templ);
+/// `<Card> ` for an entity made from the template Card (an instance's root), else empty.
+[[nodiscard]] std::string instanceMark(flecs::entity entity);
+
 /// The items for `roots` and their shown descendants, depth first: children of the
 /// entities in `expanded` are listed, collapsed entities with shown children get
-/// `hasChildren`. Keys are the entities' ids, icons those of entityIcon(). With a filter text, every match and its
+/// `hasChildren`. Keys are the entities' ids, labels instanceMark() and entityLabel(), icons
+/// those of entityIcon(). With a filter text, every match and its
 /// ancestors are listed instead (expand those with children to see them).
 [[nodiscard]] std::vector<TreeItem> entityTreeItems(std::span<const flecs::entity> roots,
                                                     std::span<const std::uint64_t> expanded,

@@ -14,6 +14,8 @@
 #include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/behaviors.hpp"
@@ -28,6 +30,7 @@
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
 #include "handles.hpp"
+#include "panel_parts.hpp"
 #include "tree_edit.hpp"
 #include "watched_directory.hpp"
 
@@ -434,7 +437,7 @@ TEST_F(TemplateEditTest, AnEditOfATemplateReachesItsInstancesAndUndoTakesItBack)
   EXPECT_EQ(tabs.get<Tabs>().selected, 1) << "the Templates tab is shown";
 
   chooseInTree(part(card, "title"));
-  EXPECT_FALSE(says("templates")) << "the breadcrumb starts at the template";
+  EXPECT_THAT(inspectorTexts(), ::testing::Not(::testing::Contains("templates"))) << "the breadcrumb starts at the template";
   EXPECT_THAT(templateRows(), ElementsAre("Card", "title: Text \"Title\"", "bar: Box"));
   const flecs::entity editor = dev::detailEditor(ui, world.component<TextVisual>(), "text");
   ASSERT_TRUE(editor.is_valid());
@@ -746,6 +749,198 @@ TEST_F(TemplateEditTest, AVariantIsArrangedAroundWhatItsBaseHas) {
   EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("without(\"title\")"));
   undo();
   EXPECT_EQ(part(variant, "title"), title);
+}
+
+// The detail panel's lists of where a template is used.
+class TemplateUsesTest : public TemplateEditTest {
+ protected:
+  // The section whose title starts with `title`, if it shows.
+  [[nodiscard]] flecs::entity section(const std::string& title) const {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& text) {
+      if (text.text.starts_with(title + " (") && dev::isShown(e)) {
+        found = e.parent().parent();
+      }
+    });
+    return found;
+  }
+  [[nodiscard]] flecs::entity list(const std::string& title) const {
+    const flecs::entity in = section(title);
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const ListView&) {
+      for (flecs::entity p = e; p.is_valid() && p.id() != 0; p = p.parent()) {
+        found = p == in ? e : found;
+      }
+    });
+    return found;
+  }
+  // "text | detail" of each row there is, two spaces before it per level.
+  [[nodiscard]] std::vector<std::string> rows(const std::string& title) const {
+    std::vector<std::string> found;
+    if (const flecs::entity in = list(title); in.is_valid()) {
+      in.children([&](flecs::entity row) {
+        if (!row.has<ListRow>()) {
+          return;
+        }
+        std::vector<std::string> texts;
+        row.children([&](flecs::entity c) {
+          if (const TextVisual* text = c.try_get<TextVisual>()) {
+            texts.push_back(text->text.substr(0, text->text.find("  #")));
+          }
+        });
+        const int level = static_cast<int>((row.get<LayoutContainer>().padding.x - 6.0F) / 14.0F);
+        found.push_back(std::string(static_cast<std::size_t>(level) * 2, ' ') + texts.at(0) + " | " + texts.at(1));
+      });
+    }
+    return found;
+  }
+  void unfold(const std::string& title) {
+    const flecs::entity header = headerOf(title);
+    ASSERT_TRUE(header.is_valid());
+    inInspector(ui, [header] { header.emit<Click>({}); });
+    settle();
+  }
+  [[nodiscard]] flecs::entity headerOf(const std::string& title) const {
+    flecs::entity found;
+    section(title).children([&](flecs::entity c) { found = c.has<Interactive>() ? c : found; });
+    return found;
+  }
+  void keyInList(const std::string& title, Key key) {
+    const flecs::entity in = list(title);
+    inInspector(ui, [in, key] {
+      KeyInput input{.event = {.key = key, .action = KeyAction::Press}};
+      in.emit<KeyInput>(input);
+    });
+    settle();
+  }
+  void settle() {
+    for (int i = 0; i < 4; ++i) {
+      frame();
+    }
+  }
+};
+
+TEST_F(TemplateUsesTest, VariantsAreListedWithTheirOwnAndTheirInstances) {
+  const flecs::entity red = makeVariant(world, "Red", card);
+  const flecs::entity dark = makeVariant(world, "Dark", red);
+  makeVariant(world, "Blue", card);
+  instantiate(root, dark);
+  instantiate(root, red);
+  instantiate(root, red);
+  chooseInTree(card);
+  settle();
+  EXPECT_THAT(rows("Variants"), ElementsAre("Red | 2 instances", "  Dark | 1 instance", "Blue | 0 instances"));
+  EXPECT_TRUE(says("2 instances, 3 variants")) << "the line above counts the same";
+  // A row selects its variant, whose lists show then.
+  const flecs::entity row = listRow(list("Variants"), red.id());
+  inInspector(ui, [row] { row.emit<Click>({}); });
+  settle();
+  EXPECT_EQ(dev::selected(ui), red);
+  EXPECT_THAT(rows("Variants"), ElementsAre("Dark | 1 instance"));
+}
+
+TEST_F(TemplateUsesTest, TemplatesWithInstancesInsideAreListedUnlessTheyHaveThemFromTheirBase) {
+  const flecs::entity bar = makeTemplate(world, "Toolbar", LayoutContainer{});
+  const flecs::entity inner = instantiate(bar, card);
+  instantiate(bar, card);
+  makeVariant(world, "Wide", bar);
+  const flecs::entity screen = makeTemplate(world, "Screen", LayoutContainer{});
+  instantiate(screen, bar);
+  chooseInTree(card);
+  settle();
+  EXPECT_THAT(rows("Used in templates"), ElementsAre("Toolbar | 2 times"));
+  const flecs::entity row = listRow(list("Used in templates"), inner.id());
+  ASSERT_TRUE(row.is_valid());
+  inInspector(ui, [row] { row.emit<Click>({}); });
+  settle();
+  EXPECT_EQ(dev::selected(ui), inner);
+}
+
+TEST_F(TemplateUsesTest, InstancesAreFoldedAtFirstAndFollowTheApplication) {
+  chooseInTree(card);
+  settle();
+  EXPECT_TRUE(section("Instances").is_valid());
+  EXPECT_TRUE(says("Instances (2)")) << "without the preview";
+  EXPECT_FALSE(section("Variants").is_valid());
+  EXPECT_FALSE(section("Used in templates").is_valid());
+  EXPECT_FALSE(dev::isShown(list("Instances")));
+  unfold("Instances");
+  EXPECT_TRUE(dev::isShown(list("Instances")));
+  EXPECT_THAT(rows("Instances"), ElementsAre("Column | in Root", "Column | in Root"));
+  two.set_name("Second");
+  instantiate(panel, card);
+  dev::select(ui, one);  // looks again when it comes back
+  settle();
+  EXPECT_FALSE(section("Instances").is_valid()) << "for templates only";
+  chooseInTree(part(card, "title"));
+  settle();
+  EXPECT_FALSE(section("Instances").is_valid()) << "... as a whole";
+  chooseInTree(card);
+  settle();
+  EXPECT_THAT(rows("Instances"), ElementsAre("Column | in Root", "Second Column | in Root", "Column | in Column"));
+}
+
+TEST_F(TemplateUsesTest, ArrowsGoThroughTheListAndEnterSelects) {
+  chooseInTree(card);
+  settle();
+  unfold("Instances");
+  keyInList("Instances", Key::Down);
+  keyInList("Instances", Key::Down);
+  EXPECT_EQ(dev::selected(ui), card);
+  keyInList("Instances", Key::Enter);
+  EXPECT_EQ(dev::selected(ui), two);
+}
+
+TEST_F(TemplateUsesTest, ManyInstancesHaveRowsInViewOnly) {
+  for (int i = 0; i < 1000; ++i) {
+    instantiate(panel, card);
+  }
+  chooseInTree(card);
+  settle();
+  unfold("Instances");
+  EXPECT_TRUE(says("Instances (1002)"));
+  EXPECT_GE(rows("Instances").size(), 10U);
+  EXPECT_LT(rows("Instances").size(), 60U);
+  const flecs::entity area = list("Instances").parent();
+  ASSERT_TRUE(area.has<ScrollContainer>());
+  EXPECT_LT(area.get<LayoutRect>().size.y, 300.0F);
+  keyInList("Instances", Key::End);
+  EXPECT_GT(area.get<ScrollState>().target.y, 1000.0F);
+  EXPECT_FALSE(rows("Instances").empty());
+}
+
+// The components are below the lists: what is in view of them stays there.
+TEST_F(TemplateUsesTest, AFieldInViewStaysThereWhenAListGrows) {
+  compose(card, Transform2D{}, ShadowVisual{}, Themed{}, LayoutItem{}, DrawOrder{}, Draggable{}, TextVisual{});
+  templateChanged(card);  // more than fits the panel
+  frame();
+  chooseInTree(card);
+  settle();
+  const auto offset = [&] { return section("Instances").parent().parent().get<ScrollState>().offset.y; };
+  const flecs::entity area = section("Instances").parent().parent();
+  ASSERT_TRUE(area.has<ScrollContainer>());
+  inInspector(ui, [area] {
+    ScrollState& view = area.ensure<ScrollState>();
+    view.offset.y = view.target.y = 40;
+    area.modified<ScrollContainer>();
+  });
+  settle();
+  ASSERT_EQ(offset(), 40.0F);
+  unfold("Instances");
+  EXPECT_EQ(offset(), 40.0F) << "the header that was clicked stays";
+  const flecs::entity editor = dev::detailEditor(ui, world.component<LayoutContainer>(), "gap");
+  ASSERT_TRUE(editor.is_valid());
+  const float before = editor.get<WorldTransform2D>().matrix[2].y;
+  instantiate(root, card);
+  instantiate(root, card);
+  inInspector(ui, [editor] {
+    editor.ensure<NumberField>().value = 9;
+    editor.emit<ValueChanged>({9});
+  });
+  settle();
+  EXPECT_THAT(rows("Instances"), ::testing::SizeIs(4));
+  EXPECT_GT(offset(), 40.0F);
+  EXPECT_NEAR(editor.get<WorldTransform2D>().matrix[2].y, before, 1.0F);
 }
 
 // The rows of the detail panel's list of changes, and pressing their buttons.

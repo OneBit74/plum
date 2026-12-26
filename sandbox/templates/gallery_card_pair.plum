@@ -1,0 +1,14 @@
+// PLUM template 1
+// Two of the Gallery's cards (gallery_card.plum) side by side: a template that uses another
+// one. With GalleryCard selected, the Inspector lists it under "Used in templates".
+node("GalleryCardPair",
+  LayoutContainer{
+    .direction = LayoutDirection::Row,
+    .padding = {4, 4, 4, 4},
+    .gap = 4,
+    .align = LayoutAlign::Center,
+  },
+  BoxVisual{},
+  Themed{.box = ThemeColor::Field, .radius = ThemeRadius::Control},
+  use("GalleryCard", "first"),
+  use("GalleryCard", "second"))

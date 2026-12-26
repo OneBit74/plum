@@ -21,6 +21,8 @@
 #include "plum/ecs/templates.hpp"
 #include "behavior_parts.hpp"
 #include "field_editors.hpp"
+#include "panel_parts.hpp"
+#include "template_uses_panel.hpp"
 #include "tree_edit.hpp"
 
 namespace plum::dev {
@@ -102,10 +104,6 @@ class DetailPanel {
   void buildChanges(bool whole);
   [[nodiscard]] std::string changeText(const TemplateChange& change) const;
   // A header row that folds the body below it; `key` remembers that in folded_.
-  struct Foldable {
-    flecs::entity header;
-    flecs::entity body;
-  };
   Foldable addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title);
   void addSection(flecs::entity parent, flecs::entity component);
   // The section of the entity's tags, a chip each.
@@ -155,8 +153,12 @@ class DetailPanel {
   flecs::entity lookedFor_;
   int lookedAfter_{-1};
   double lookedAt_{0.0};
-  float changesHeight_{0.0F};  // of the list when the scroll position was last held
+  std::unique_ptr<TemplateUsesPanel> uses_;  // below changes_
+  // Of both lists when the scroll position was last held, for which entity, and how often
+  // the user had folded or unfolded one.
+  float listsHeight_{0.0F};
   flecs::entity heldFor_;
+  int heldFolds_{0};
   flecs::entity content_;  // rebuilt for each entity and each change of its components
   flecs::entity add_;
   flecs::entity target_;                // in the application's world

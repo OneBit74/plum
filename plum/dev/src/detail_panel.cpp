@@ -45,9 +45,6 @@ constexpr flecs::entity_t kChangesKey = kComputedKey - 1;
 
 constexpr float kLookEvery = 0.5F;  // seconds between looks at the template and what is done differently
 
-constexpr std::string_view kFolded = "\xE2\x80\xBA";    // U+203A, as the tree view's arrows
-constexpr std::string_view kUnfolded = "\xE2\x8C\x84";  // U+2304
-
 bool hasData(flecs::entity component) {
   const flecs::Component* info = component.try_get<flecs::Component>();
   return info != nullptr && info->size > 0;
@@ -106,6 +103,7 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, StructureEdit
                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6}, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, surface(ThemeColor::Surface, ThemeRadius::Control));
   changes_ = spawn(scroll_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch}, Hidden{});
+  uses_ = std::make_unique<TemplateUsesPanel>(scroll_, size_, select_);
 }
 
 DetailPanel::~DetailPanel() {
@@ -146,6 +144,7 @@ void DetailPanel::refresh(double seconds) {
     lookedAt_ = seconds;
     showOrigin();
     refreshChanges();
+    uses_->refresh(target_);
     parts_.refresh();
   }
   fields_.refresh();
@@ -172,7 +171,7 @@ void DetailPanel::showOrigin() {
   if (templ.is_valid()) {
     const std::size_t count = applicationInstances(templ).size();
     const flecs::entity base = baseOf(templ);
-    const std::size_t variants = variantsOf(templ).size();
+    const std::size_t variants = variantUses(templ).size();  // as many as the list below has
     text = "In template " + std::string{templ.name().c_str()} + ", " +
            (base.is_valid() ? "a variant of " + std::string{base.name().c_str()} + ", " : "") + std::to_string(count) +
            (count == 1 ? " instance" : " instances") +
@@ -467,40 +466,10 @@ void DetailPanel::build() {
   });
 }
 
-DetailPanel::Foldable DetailPanel::addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title) {
+Foldable DetailPanel::addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title) {
   // The sections that are no component's stand out from the components' by a tint.
   const ThemeColor color = key == kTagsKey || key == kComputedKey ? ThemeColor::Selection : ThemeColor::Raised;
-  const flecs::entity section =
-      spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 3, .align = LayoutAlign::Stretch});
-  const flecs::entity header = spawn(
-      section,
-      LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 3, 4, 3}, .gap = 6, .align = LayoutAlign::Center},
-      BoxVisual{}, Themed{.box = color, .interactive = true, .radius = ThemeRadius::Control}, Interactive{});
-  const bool folded = folded_.contains(key);
-  const flecs::entity arrow = makeLabel(header, std::string{folded ? kFolded : kUnfolded}, size_, ThemeColor::TextDim);
-  arrow.set<LayoutItem>({SizeRule::fixed(std::round(size_)), SizeRule::fit()});
-  makeLabel(header, title, size_, ThemeColor::Text).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
-  const flecs::entity body = spawn(
-      section, LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 0, 0, 4}, .gap = 3, .align = LayoutAlign::Stretch});
-  if (folded) {
-    body.add<Hidden>();
-  }
-  header.observe<Click>([this, key, body, arrow](Click& click) {
-    if (click.handled) {
-      return;
-    }
-    click.handled = true;
-    const bool fold = !folded_.contains(key);
-    if (fold) {
-      folded_.insert(key);
-      body.add<Hidden>();
-    } else {
-      folded_.erase(key);
-      body.remove<Hidden>();
-    }
-    setText(arrow, std::string{fold ? kFolded : kUnfolded});
-  });
-  return {.header = header, .body = body};
+  return makeFoldable(parent, title, size_, color, folded_, key);
 }
 
 bool DetailPanel::isAddedHere(flecs::entity component) const {
@@ -549,7 +518,9 @@ void DetailPanel::addTag(flecs::entity parent, flecs::entity tag) {
 
 void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
   const std::optional<ComponentRole> role = componentRole(component);
-  const auto [header, body] = addFoldable(parent, component.id(), nameOf(component));
+  const Foldable section = addFoldable(parent, component.id(), nameOf(component));
+  const flecs::entity header = section.header;
+  const flecs::entity body = section.body;
   if (isAddedHere(component)) {
     makeLabel(header, "added here", size_, ThemeColor::Focus);  // the template has none
   } else if (!role) {
@@ -609,14 +580,24 @@ void DetailPanel::removeComponent(flecs::entity component) { (void)editor_.remov
 
 // --- What an instance or a variant does differently ---
 
-// What is in view below the list stays where it is when the list grows or shrinks above it.
+// What is in view below the lists stays where it is when they grow or shrink above it. Not when
+// the user folds one: its header stays then.
 void DetailPanel::holdScroll() {
-  const LayoutRect* rect = changes_.has<Hidden>() ? nullptr : changes_.try_get<LayoutRect>();
-  const float height = rect != nullptr ? rect->size.y : 0.0F;
-  const float grown = height - changesHeight_;
-  changesHeight_ = height;
-  if (grown == 0.0F || heldFor_ != target_) {
-    heldFor_ = target_;
+  const auto heightOf = [](flecs::entity e) {
+    const LayoutRect* rect = e.has<Hidden>() ? nullptr : e.try_get<LayoutRect>();
+    return rect != nullptr ? rect->size.y : 0.0F;
+  };
+  const float height = heightOf(changes_) + heightOf(uses_->root());
+  const float grown = height - listsHeight_;
+  listsHeight_ = height;
+  if (grown == 0.0F) {
+    return;
+  }
+  const bool other = heldFor_ != target_;
+  const bool byUser = heldFolds_ != uses_->folds();
+  heldFor_ = target_;
+  heldFolds_ = uses_->folds();
+  if (other || byUser) {
     return;
   }
   if (const ScrollState& view = scroll_.get<ScrollState>(); view.offset.y > 0.0F) {
