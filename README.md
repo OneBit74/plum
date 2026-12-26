@@ -5,8 +5,8 @@
   <img src="logo/name-light.svg" height="128" alt="PLUM">
 </picture>
 
-A C++ library for user interfaces, in desktop programs and in games. The same code runs on macOS,
-Linux and Windows, and in the browser.
+PLUM (Portable Layout & UI Machine) is a C++ library for user interfaces, in desktop programs and in
+games. The same code runs on macOS, Linux and Windows, and in the browser.
 
 <img src="docs/images/showcase.png" width="954" alt="A music library made with PLUM: playlists in a tree, songs in a table, and a panel with a cover, a slider, a dropdown and switches">
 
