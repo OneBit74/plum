@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/library_assets.hpp"
+#include "asked_paths.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -15,7 +16,8 @@ namespace detail {
 
 struct FontCacheCore {
   IRenderer* renderer{};  // reset when the cache is destroyed
-  std::unordered_map<std::string, std::weak_ptr<const FontEntry>> loaded;
+  std::unordered_map<std::string, std::weak_ptr<const FontEntry>> loaded;  // by file
+  AskedPaths<FontEntry> asked;
 };
 
 FontEntry::~FontEntry() {
@@ -25,6 +27,7 @@ FontEntry::~FontEntry() {
   if (core->renderer != nullptr) {
     core->renderer->removeFont(id);
   }
+  core->asked.release(*this);
   const auto it = core->loaded.find(key);
   if (it != core->loaded.end() && it->second.expired()) {
     core->loaded.erase(it);
@@ -67,10 +70,15 @@ class FontCache final : public IFontCache {
   FontHandle load(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("FontCache::load");
     PLUM_ZONE_TEXT(pathText(path).c_str(), pathText(path).size());
+    const std::string asked = pathText(path);
+    if (auto live = core_->asked.find(asked)) {
+      return FontHandle{std::move(live)};
+    }
     const std::filesystem::path file = fileOf(path);
     const std::string key = pathText(file);
     if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {
       if (auto live = it->second.lock()) {
+        core_->asked.remember(asked, live);
         return FontHandle{std::move(live)};
       }
     }
@@ -90,11 +98,13 @@ class FontCache final : public IFontCache {
     entry->key = key;
     std::shared_ptr<const detail::FontEntry> shared = std::move(entry);
     core_->loaded[key] = shared;
+    core_->asked.remember(asked, shared);
     return FontHandle{std::move(shared)};
   }
 
   bool reload(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("FontCache::reload");
+    core_->asked.clear();
     const std::filesystem::path file = fileOf(path);
     const auto it = core_->loaded.find(pathText(file));
     const std::shared_ptr<const detail::FontEntry> entry = it != core_->loaded.end() ? it->second.lock() : nullptr;

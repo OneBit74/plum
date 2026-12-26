@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/image_cache.hpp"
 #include "plum/assets/library_assets.hpp"
+#include "asked_paths.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -55,7 +56,8 @@ namespace detail {
 // Shared between the cache and its entries, so entries can unregister themselves.
 struct ImageCacheCore {
   IRenderer* renderer{};  // reset when the cache is destroyed
-  std::unordered_map<std::string, std::weak_ptr<const ImageEntry>> loaded;
+  std::unordered_map<std::string, std::weak_ptr<const ImageEntry>> loaded;  // by file
+  AskedPaths<ImageEntry> asked;
   std::weak_ptr<const ImageEntry> placeholder;
 };
 
@@ -70,6 +72,7 @@ ImageEntry::~ImageEntry() {
       }
     }
   }
+  core->asked.release(*this);
   if (!key.empty()) {
     const auto it = core->loaded.find(key);
     if (it != core->loaded.end() && it->second.expired()) {
@@ -131,10 +134,15 @@ class ImageCache final : public IImageCache {
   ImageHandle load(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("ImageCache::load");
     PLUM_ZONE_TEXT(pathText(path).c_str(), pathText(path).size());
+    const std::string asked = pathText(path);
+    if (auto live = core_->asked.find(asked)) {
+      return ImageHandle{std::move(live)};
+    }
     const std::filesystem::path file = fileOf(path);
     const std::string key = pathText(file);
     if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {
       if (auto live = it->second.lock()) {
+        core_->asked.remember(asked, live);
         return ImageHandle{std::move(live)};
       }
     }
@@ -149,6 +157,7 @@ class ImageCache final : public IImageCache {
       return placeholder();  // the reason was logged
     }
     core_->loaded[key] = entry;
+    core_->asked.remember(asked, entry);
     return ImageHandle{std::move(entry)};
   }
 
@@ -163,6 +172,7 @@ class ImageCache final : public IImageCache {
 
   bool reload(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("ImageCache::reload");
+    core_->asked.clear();
     const std::filesystem::path file = fileOf(path);
     const std::string name = pathText(file);
     std::vector<std::pair<std::shared_ptr<const detail::ImageEntry>, std::size_t>> users;  // and which variant it is

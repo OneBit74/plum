@@ -6204,6 +6204,7 @@ A library can link other widget libraries; the program gets the assets and notic
 before the program that links it (`add_subdirectory`, `FetchContent`); CMake stops if it comes after. In development
 builds on macOS and Linux the files are read where the library has them (`libraryAssets()`,
 `plum/assets/library_assets.hpp`), and [followed](#changing-images-and-fonts-while-the-application-runs) when they change.
+Where a path leads is looked up once while its image or font is in use; a reload looks again.
 
 ### Conventions
 

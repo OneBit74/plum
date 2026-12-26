@@ -25,6 +25,7 @@ struct FontEntry {
   mutable FontId id{kNoFont};  // another one after IFontCache::reload()
   std::shared_ptr<SlugFont> font;
   std::string key;
+  mutable std::vector<std::string> askedAs;  // the paths load() found it by
   mutable std::vector<std::shared_ptr<const FontEntry>> fallbacks;  // kept alive with it
 
   FontEntry() = default;
@@ -68,8 +69,9 @@ class IFontCache {
   virtual ~IFontCache() = default;
 
   /// Loads `path` (relative to AssetConfig::root, or absolute) or returns the handle that
-  /// is already live for it. If the file cannot be loaded, logs an error and returns an
-  /// empty handle (text with it is skipped). Failures are not cached.
+  /// is already live for it, as IImageCache::load() does. If the file
+  /// cannot be loaded, logs an error and returns an empty handle (text with it is skipped).
+  /// Failures are not cached.
   virtual FontHandle load(const std::filesystem::path& path) = 0;
 
   /// Reads `file` (as for load()) again, for development (dev::watchAssets()): the font
