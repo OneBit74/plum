@@ -3977,7 +3977,8 @@ root grow; the preview is a `DockPreview` widget part.
 A menu that opens where the user asks for one on the entity or anything inside it: a
 right click (on a Mac also Ctrl+click), or Shift+F10 / the Menu key while it has focus (the `ContextRequested` event,
 which bubbles). While open it has the keyboard: Up/Down move the highlight past disabled
-items and separators, Home/End jump, Enter or Space choose, Escape closes. The pointer
+items and separators, Home/End jump, Enter or Space choose, Escape closes. That begins at once: keys
+of the same frame, after the one that opened it, are the menu's already. The pointer
 highlights the row it is over. A click on an item chooses it, a click anywhere else closes
 the menu. Choosing emits `MenuChosen{index, path, id, role, handled}` on the entity; after a choice or
 Escape, focus returns to where it was. `openContextMenu(entity, at)` opens it from code.

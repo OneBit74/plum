@@ -812,6 +812,9 @@ in the same commit (see `CLAUDE.md`).
   Titles that fit: with widths w_i (each measured once), gap g and room R (the bar less its padding
   and what else is in it), all if their sum with gaps is at most R, else the longest prefix that
   leaves room for the last title "»". O(titles) when an update runs, no layout.
+- **Input previews** (`InputPreviews`, `plum/ecs/internal/key_fallbacks.hpp`). Functions called for each key
+  and character before it is delivered, in the order they were added, until one takes it; a menu
+  that was opened but has no popup yet gets its keys so.
 - **The Mac's menu bar** (`plum/platform/src/system_menu_cocoa.cpp`). `UiSystem` sends the menus
   when they differ from the last ones sent. The platform keeps a tree of its `NSMenuItem`s beside them
   and reconciles by position: an item of the same kind (command, menu, line) is updated, another is

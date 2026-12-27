@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <gtest/gtest.h>
 
+#include "key_fallbacks.hpp"
+
 #include <GLFW/glfw3.h>
 
 #include <string>
@@ -321,6 +323,28 @@ TEST_F(FocusTest, AnEntityThatIsNoLongerFocusableLosesTheFocus) {
   EXPECT_FALSE(focus.focused().is_valid());
   EXPECT_EQ(lost, 1);
   EXPECT_EQ(keys, 0);
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), b);
+}
+
+struct TakesTab {};
+
+// What an editor in a table does with Tab: its own work, before the focus would move.
+TEST_F(FocusTest, APreviewMayTakeKeysAndTabBeforeTheyAreDelivered) {
+  world.component<TakesTab>();
+  plum::detail::addInputPreview(world, [](plum::detail::ComingInput& input) {
+    return input.focused.is_valid() && input.focused.has<TakesTab>() && input.key != nullptr && input.key->key == Key::Tab;
+  });
+  const flecs::entity a = field({50, 50});
+  const flecs::entity b = field({150, 50});
+  int keys = 0;
+  a.observe<plum::KeyInput>([&](plum::KeyInput&) { ++keys; });
+  a.add<TakesTab>();
+  focus.focus(a);
+  frame({press(Key::Tab), press(Key::A)});
+  EXPECT_EQ(focus.focused(), a);
+  EXPECT_EQ(keys, 1) << "other keys come as ever";
+  a.remove<TakesTab>();
   frame({press(Key::Tab)});
   EXPECT_EQ(focus.focused(), b);
 }

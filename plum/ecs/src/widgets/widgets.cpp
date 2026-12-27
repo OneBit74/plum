@@ -72,13 +72,7 @@ void registerWidgetComponents(const flecs::world& world) {
   world.component<TabClose>();
   registerWidget<NumberField, NumberFieldReady, NumberFieldState>(world);
   registerWidget<ProgressBar, ProgressBarReady, ProgressBarState>(world);
-  registerWidget<ContextMenu, ContextMenuReady, ContextMenuState>(world, WidgetUse::Attached);
-  world.component<MenuChosen>();
-  world.component<ContextMenuPopup>();
-  world.component<ContextMenuItem>();
-  world.component<ContextMenuRows>();
-  world.component<MenuSeparator>();
-  world.component<OpenSubmenu>();
+  registerContextMenus(world);
   registerMenuBar(world);
   registerWidget<SplitPane, SplitPaneReady>(world);
   world.component<SplitDivider>();

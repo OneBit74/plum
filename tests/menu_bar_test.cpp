@@ -280,6 +280,17 @@ TEST_F(MenuBarTest, KeysOfOneFrameFollowTheOpenMenu) {
   EXPECT_EQ(chosen, std::vector<std::string>{"grid"});
 }
 
+TEST_F(MenuBarTest, KeysOfTheFrameThatOpensAMenuFromItsTitleAreTheMenus) {
+  const flecs::entity before = field("text");
+  press(Key::F10);
+  frame();
+  const auto key = [](Key k) { return InputEvent{KeyEvent{.key = k, .action = KeyAction::Press}}; };
+  frame({}, {key(Key::Enter), key(Key::Down), key(Key::Right), key(Key::Enter)});  // Recent > a.txt
+  EXPECT_EQ(chosen, std::vector<std::string>{"a"});
+  frame();
+  EXPECT_TRUE(before.has<Focused>()) << "not the title";
+}
+
 TEST_F(MenuBarTest, ATapOfAltGoesThereUnlessSomethingCameBetween) {
   const auto alt = [](KeyAction action) {
     return InputEvent{KeyEvent{.key = Key::LeftAlt, .action = action, .modifiers = {.alt = action == KeyAction::Press}}};

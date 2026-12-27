@@ -23,7 +23,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
       - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights; typing to jump to an item.
-      - `P3` Keys pressed in the frame a context menu opens go to the old focus (the popup takes focus a frame later).
       - `P3` The switch track color fades with the knob.
       - `P3` Browser-test steps for the Gallery, submenus and tab dragging.
       - `P3` Menu bar: a template saved from a bar that the Mac's menu bar shows is `Hidden` (the bar hides it meanwhile).

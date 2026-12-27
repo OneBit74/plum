@@ -209,6 +209,41 @@ TEST_F(ContextMenuTest, ItIsAskedForFromInsideAndNotFromBehindAModal) {
   EXPECT_FALSE(popup().is_valid());
 }
 
+// What is typed in the frame that opens the menu: its popup, and with it the focus, comes later.
+TEST_F(ContextMenuTest, KeysOfTheFrameThatOpensItAreItsOwn) {
+  using plum::TextEvent;
+  std::vector<Key> heard;
+  std::vector<char32_t> typed;
+  other.observe<plum::KeyInput>([&](plum::KeyInput& input) { heard.push_back(input.event.key); });
+  other.observe<plum::TextInput>([&](plum::TextInput& input) { typed.push_back(input.codepoint); });
+  std::vector<Key> atRoot;
+  root.observe<plum::KeyInput>([&](plum::KeyInput& input) { atRoot.push_back(input.event.key); });
+  const auto pressed = [](Key key) { return InputEvent{KeyEvent{.key = key, .action = KeyAction::Press}}; };
+  ui.focus().focus(other);
+  row.remove<plum::Focusable>();
+  row.add<plum::KeepsFocus>();
+  frame({.position = {210, 205}, .secondaryPresses = {{210, 205}}},
+        {pressed(Key::Down), TextEvent{U'x'}, pressed(Key::Tab), pressed(Key::Down), pressed(Key::S),
+         KeyEvent{.key = Key::A, .action = KeyAction::Release}});
+  EXPECT_EQ(ui.focus().focused(), other) << "Tab moved nothing";
+  EXPECT_EQ(heard, std::vector{Key::A}) << "only what it had heard pressed";
+  EXPECT_TRUE(typed.empty());
+  EXPECT_EQ(atRoot, (std::vector{Key::S, Key::A})) << "what a menu has no use for goes on as from its popup";
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);  // past the disabled one
+  frame();
+  EXPECT_EQ(ui.focus().focused(), popup());
+  press(Key::Escape);
+  frame();
+  EXPECT_EQ(ui.focus().focused(), other);
+  // Chosen before there was a popup.
+  frame({.position = {210, 205}, .secondaryPresses = {{210, 205}}}, {pressed(Key::Down), pressed(Key::Enter), pressed(Key::Z)});
+  EXPECT_EQ(chosen_, std::vector{0});
+  EXPECT_EQ(heard, (std::vector{Key::A, Key::Z})) << "and the keyboard is back";
+  frame();
+  EXPECT_FALSE(popup().is_valid());
+  EXPECT_EQ(ui.focus().focused(), other);
+}
+
 TEST_F(ContextMenuTest, HidingItsOwnerOrWhatIsAroundItClosesIt) {
   const flecs::entity panel = world.entity().child_of(root).set<Transform2D>({});
   row.child_of(panel);

@@ -20,6 +20,8 @@ patch version (0.2.1) does not.
   Alt+Right (`TableColumnMoved`); `order` has the result, and `Persist` keeps it.
   `frozenColumns` keeps the first ones in view while the others scroll sideways.
 - **Menu bars** narrower than their titles collect the menus that do not fit in a last one, "»".
+- **Menus:** keys and text that arrive in the frame a menu opens in are the menu's; they went to what had
+  the focus before. Popups that would leave the window at the right are moved left.
 - **Split panes** cut off what does not fit into a pane; it lay over the next one before.
 - **Tooltips** of something larger than the scroll container around it appear below the part that shows; they
   were at the end of the content before.
