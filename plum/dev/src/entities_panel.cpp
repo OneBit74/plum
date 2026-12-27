@@ -49,8 +49,7 @@ void EntitiesPanel::open(flecs::entity page, float textSize) {
                   Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
   tree_ = spawn(scroll_, TreeView{.expanded = keptExpanded_, .textSize = textSize, .draggable = true, .icons = entityIcons()},
                 Tooltip{.text = "Drag an entity onto another to move it there (between two rows: beside it). Right "
-                                "click for more: add, duplicate, copy and paste, delete. Keys: Delete, Ctrl+D, "
-                                "Ctrl+C, Ctrl+X, Ctrl+V, Alt+Up and Alt+Down (Cmd on a Mac)."});
+                                "click for more, with the keys."});
   reveal_ = state_.selected.is_valid() && !templateHolding(state_.selected).is_valid();
   expandRoots_ = keptExpanded_.empty();  // first opened: one level shown
 }

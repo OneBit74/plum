@@ -201,7 +201,7 @@ namespace {
 // Dims a field's values, not the buttons beside them.
 void dimValues(flecs::entity e, bool dim) {
   e.children([&](flecs::entity child) {
-    if (child.has<Button>()) {
+    if (child.has<Button>() || child.has<MemberLetter>()) {
       return;
     }
     if (const TextField* field = child.try_get<TextField>(); field != nullptr) {
@@ -682,7 +682,7 @@ void DetailPanel::addTag(flecs::entity parent, flecs::entity tag) {
   const flecs::entity chip = spawn(
       parent,
       LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 2, 6, 2}, .gap = 4, .align = LayoutAlign::Center},
-      surface(ThemeColor::Raised, ThemeRadius::Control));
+      surface(computed ? ThemeColor::Field : ThemeColor::Raised, ThemeRadius::Control));  // dimmed text is hard to read on the lighter one
   makeLabel(chip, nameOf(tag), size_, computed ? ThemeColor::TextDim : ThemeColor::Text);
   if (isAddedHere(tag)) {
     makeLabel(chip, "added here", size_, ThemeColor::Focus);  // the template has none
@@ -702,7 +702,7 @@ void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
   if (isAddedHere(component)) {
     makeLabel(header, "added here", size_, ThemeColor::Focus);  // the template has none
   } else if (!role) {
-    makeLabel(header, "not described", size_, ThemeColor::TextDim);
+    makeLabel(header, "not described", size_, ThemeColor::Text);
   }
   flecs::entity remove;
   if (role == ComponentRole::Editable) {

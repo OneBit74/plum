@@ -113,7 +113,7 @@ Foldable makeFoldable(flecs::entity parent, const std::string& title, float text
       spawn(parts.header, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
             LayoutItem{SizeRule::grow(), SizeRule::fit()});
   const flecs::entity arrow =
-      makeLabel(heading, std::string{isFolded ? kFolded : kUnfolded}, textSize, ThemeColor::TextDim);
+      makeLabel(heading, std::string{isFolded ? kFolded : kUnfolded}, textSize, ThemeColor::Text);
   arrow.set<LayoutItem>({SizeRule::fixed(std::round(textSize)), SizeRule::fit()});
   parts.title = makeLabel(heading, title, textSize, ThemeColor::Text);
   parts.title.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});

@@ -237,6 +237,10 @@ TEST_F(StructureEditTest, ARightClickSelectsTheRowAndTheMenuOffersWhatIsAllowed)
   EXPECT_FALSE(menu.items[12].enabled) << "Make variant: no instance";
   EXPECT_FALSE(menu.items[18].enabled) << "the root cannot be deleted";
   EXPECT_FALSE(menu.items[3].enabled) << "nor duplicated";
+  // The keys beside them are those the tree takes.
+  EXPECT_EQ(shortcutText(menu.items[3].shortcut, ShortcutStyle::Standard), "Ctrl+D");
+  EXPECT_EQ(shortcutText(menu.items[8].shortcut, ShortcutStyle::Standard), "Alt+Up");
+  EXPECT_EQ(shortcutText(menu.items[18].shortcut, ShortcutStyle::Standard), "Del");
 }
 
 // Templates in the Inspector (design note, part M): the Templates panel, what an instance

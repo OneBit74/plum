@@ -650,17 +650,21 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
   for (const char* name : kNewNames) {
     kinds.push_back({.label = name, .enabled = holds});
   }
-  const auto row = [](const char* label, bool enabled) { return MenuItem{.label = label, .enabled = enabled}; };
+  const auto row = [](const char* label, bool enabled, const Shortcut& keys = {}) {
+    return MenuItem{.label = label, .enabled = enabled, .shortcut = keys};
+  };
+  // Shown only: the trees take their keys themselves (TreeCommands::onKey, TreeView).
+  const auto alt = [](Key key) { return Shortcut{.key = key, .primary = false, .alt = true}; };
   return {MenuItem{.label = "Add child", .enabled = holds, .submenu = std::move(kinds)},
           MenuItem{.label = "Add instance", .enabled = holds && !templates.empty(), .submenu = std::move(templates)},
           MenuItem{.separator = true},
-          row("Duplicate", movable || isTemplate),
-          row("Copy", movable || isTemplate),
-          row("Cut", placeable),
-          row("Paste", holds && StructureEditor::canCopy(clipboard)),
+          row("Duplicate", movable || isTemplate, {.key = Key::D}),
+          row("Copy", movable || isTemplate, {.key = Key::C}),
+          row("Cut", placeable, {.key = Key::X}),
+          row("Paste", holds && StructureEditor::canCopy(clipboard), {.key = Key::V}),
           MenuItem{.separator = true},
-          row("Move up", placeable),
-          row("Move down", placeable),
+          row("Move up", placeable, alt(Key::Up)),
+          row("Move down", placeable, alt(Key::Down)),
           MenuItem{.separator = true},
           row("Make template", movable),
           row(isTemplate ? "New variant" : "Make variant", StructureEditor::canVary(selected)),
@@ -669,7 +673,7 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
           row("Pin details", selected.is_valid()),
           row("Pin render view", selected.is_valid()),
           MenuItem{.separator = true},
-          row("Delete", movable || isTemplate)};
+          row("Delete", movable || isTemplate, {.key = Key::Delete, .primary = false})};
 }
 
 std::optional<TreeCommand> treeMenuCommand(const std::vector<int>& path) {

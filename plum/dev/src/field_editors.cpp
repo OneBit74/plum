@@ -2,11 +2,15 @@
 #include "field_editors.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -259,6 +263,36 @@ PresentedValue presentField(flecs::entity component, std::string_view field, std
   return presentLine(app, type, name, owner, json);
 }
 
+namespace {
+
+// What stands before the numbers of a small vector: x and y, but the sides and corners where
+// that is what they are (LayoutContainer::padding is left, top, right, bottom).
+std::vector<std::string> memberLetters(flecs::entity type, std::string_view name) {
+  if (type.id() == type.world().component<glm::vec4>().id()) {
+    if (name == "padding" || name == "slices" || name == "uv") {
+      return {"L", "T", "R", "B"};
+    }
+    if (name == "cornerRadii") {
+      return {"TL", "TR", "BR", "BL"};
+    }
+  }
+  std::vector<std::string> letters;
+  for (const FieldInfo& member : fieldsOf(type)) {
+    letters.push_back(member.name);
+  }
+  return letters;
+}
+
+// The same for the tooltip: "L" is not said there.
+std::string memberTip(const std::string& letter, const std::string& member) {
+  static constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kNames{
+      {{"L", "left"}, {"T", "top"}, {"R", "right"}, {"B", "bottom"}, {"TL", "top left"}, {"TR", "top right"}, {"BR", "bottom right"}, {"BL", "bottom left"}}};
+  const auto* found = std::ranges::find(kNames, letter, &std::pair<std::string_view, std::string_view>::first);
+  return found != kNames.end() ? std::string{found->second} : member;
+}
+
+}  // namespace
+
 FieldEditors::FieldEditors(UndoStack& history, int& writes, float textSize)
     : history_(history), writes_(writes), size_(textSize) {}
 
@@ -348,17 +382,24 @@ void FieldEditors::addEditor(flecs::entity row, flecs::entity below, const Field
     case Editor::Enum: dropdown(row, access, type); break;
     case Editor::Text: text(row, access); break;
     case Editor::Color: color(row, below, access); break;
-    case Editor::Inline:
+    case Editor::Inline: {
+      const std::vector<std::string> letters = memberLetters(type, name);
+      std::size_t at = 0;
       for (const FieldInfo& member : fieldsOf(type)) {
+        const std::string& letter = letters[at++];
         FieldAccess part = access;
         if (access.optionalOf != 0) {
           part.member = joined(access.member, member.name);
         } else {
           part.field = joined(access.field, member.name);
         }
-        number(row, part, member.type, 52.0F).editor.set<Tooltip>({.text = member.name});
+        // Together, so that no line ends between them; four fit in a row of the default window.
+        const flecs::entity both = spawn(row, rowLayout(3));
+        makeLabel(both, letter, std::round(size_ * 0.85F), ThemeColor::TextDim).add<MemberLetter>();
+        number(both, part, member.type, letter.size() > 1 ? 46.0F : 52.0F).editor.set<Tooltip>({.text = memberTip(letter, member.name)});
       }
       break;
+    }
     case Editor::Struct:
     case Editor::Entity:
     case Editor::Json: json(row, access); break;

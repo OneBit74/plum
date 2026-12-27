@@ -6409,7 +6409,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
     is selected); **Add instance** (of a template), **Make template**, **Make variant** and
-    **Edit template** (see *Editing templates*), **Pin details** and **Pin render view** (see *Pinned panels*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
+    **Edit template** (see *Editing templates*), **Pin details** and **Pin render view** (see *Pinned panels*). The menu shows the keys, which work in the tree without it: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
     Alt+arrows (up and down among the siblings, left out of the parent, right into the sibling before it).
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
@@ -6433,7 +6433,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   only counted. Each described field gets an editor by its type: numbers a `NumberField` (drag sideways on it to change the value)
   without buttons (2 decimals for floats; Up/Down step by 1), `bool` a `Checkbox`, enums a
   `Dropdown` of their names, strings a text field (written as typed), small vectors
-  (`vec2`, `vec4`, padding) a number field per member, colors (members marked with
+  (`vec2`, `vec4`, padding) a number field per member with a letter before it (`x` and `y`; `L T R B`
+  for the sides, `TL TR BR BL` for corners), colors (members marked with
   `markColors`, which every engine color is, such as `InteractiveColors::hovered`; else
   `vec4`s named like a color) a swatch (grey squares show behind a translucent color) that opens a `ColorPicker`, structs such
   as `SizeRule` their members indented below their name, `std::optional` a checkbox

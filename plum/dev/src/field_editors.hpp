@@ -28,6 +28,9 @@ struct FieldEditor {
   std::string path;
 };
 
+/// On the letter before a number of a small vector ("x", "L"): which one it is.
+struct MemberLetter {};
+
 /// A field's value as people read it, on one line.
 struct PresentedValue {
   std::string text;                  // "164 px", "350, 23", "#7A3C96", "\"Title\""

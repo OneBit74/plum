@@ -22,6 +22,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
+#include "field_editors.hpp"
 #include "panel_parts.hpp"
 
 namespace plum {
@@ -184,6 +185,31 @@ TEST_F(DetailPanelTest, ANoteGoesToTheSectionOfWhatCounts) {
   frame();
   frame();
   EXPECT_TRUE(shows());
+}
+
+TEST_F(DetailPanelTest, LettersSayWhichNumberOfAVectorIsWhich) {
+  dev::setEnabled(ui, true);
+  const flecs::entity box = spawn(root, BoxVisual{.size = {40, 20}}, LayoutContainer{});
+  dev::select(ui, box);
+  frame();
+  const auto letter = [&](flecs::entity component, std::string_view path) {
+    const flecs::entity editor = dev::detailEditor(ui, component, path);
+    std::string text;
+    editor.parent().children([&](flecs::entity e) { text = e.has<dev::MemberLetter>() ? e.get<TextVisual>().text : text; });
+    return text + " " + editor.get<Tooltip>().text;
+  };
+  const flecs::entity visual = world.component<BoxVisual>();
+  const flecs::entity container = world.component<LayoutContainer>();
+  EXPECT_EQ(letter(visual, "size.x"), "x x");
+  EXPECT_EQ(letter(visual, "size.y"), "y y");
+  EXPECT_EQ(letter(container, "padding.x"), "L left");
+  EXPECT_EQ(letter(container, "padding.y"), "T top");
+  EXPECT_EQ(letter(container, "padding.z"), "R right");
+  EXPECT_EQ(letter(container, "padding.w"), "B bottom");
+  EXPECT_EQ(letter(visual, "cornerRadii.x"), "TL top left");
+  EXPECT_EQ(letter(visual, "cornerRadii.z"), "BR bottom right");
+  const auto top = [&](std::string_view path) { return dev::detailEditor(ui, visual, path).get<WorldTransform2D>().matrix[2].y; };
+  EXPECT_FLOAT_EQ(top("cornerRadii.x"), top("cornerRadii.w")) << "in one row";
 }
 
 TEST_F(DetailPanelTest, AMaterialsNameAndParametersAreEdited) {
