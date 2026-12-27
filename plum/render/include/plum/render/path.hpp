@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <span>
 #include <utility>
 #include <vector>
@@ -21,6 +22,11 @@ struct PathSegment {
 
   [[nodiscard]] glm::vec2 start() const { return p[0]; }
   [[nodiscard]] glm::vec2 end() const { return p[kind == Kind::Line ? 1 : kind == Kind::Quadratic ? 2 : 3]; }
+  /// The points in use, from start() to end().
+  [[nodiscard]] std::span<const glm::vec2> points() const {
+    return std::span{p}.first(kind == Kind::Line ? 2U : kind == Kind::Quadratic ? 3U
+                                                                                : 4U);
+  }
   friend bool operator==(const PathSegment&, const PathSegment&) = default;
 };
 
@@ -64,13 +70,21 @@ class Path {
   [[nodiscard]] const std::vector<Subpath>& subpaths() const { return subpaths_; }
   [[nodiscard]] bool empty() const { return subpaths_.empty(); }
   /// Bounds of all control points (the curves lie inside); empty paths give (0, 0)-(0, 0).
-  [[nodiscard]] std::pair<glm::vec2, glm::vec2> controlBounds() const;
+  /// Kept up while the path is made: asking costs nothing.
+  [[nodiscard]] std::pair<glm::vec2, glm::vec2> controlBounds() const {
+    return empty() ? std::pair{glm::vec2{0.0F}, glm::vec2{0.0F}} : std::pair{lo_, hi_};
+  }
 
-  friend bool operator==(const Path&, const Path&) = default;
+  friend bool operator==(const Path& a, const Path& b) {
+    return a.subpaths_ == b.subpaths_ && a.cursor_ == b.cursor_ && a.open_ == b.open_;
+  }
 
  private:
   Subpath& current();
+  Path& add(const PathSegment& segment);
   std::vector<Subpath> subpaths_;
+  glm::vec2 lo_{std::numeric_limits<float>::max()};
+  glm::vec2 hi_{std::numeric_limits<float>::lowest()};
   glm::vec2 cursor_{0.0F};
   bool open_{false};  // whether segments continue subpaths_.back()
 };

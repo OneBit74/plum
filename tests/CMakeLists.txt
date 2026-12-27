@@ -74,6 +74,7 @@ add_executable(plum_tests
   undo_test.cpp
   path_fill_test.cpp
   path_chain_test.cpp
+  path_hit_test.cpp
   path_through_test.cpp
   persistence_test.cpp
   stroke_test.cpp

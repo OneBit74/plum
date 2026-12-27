@@ -87,9 +87,10 @@ struct TextMetrics {
 [[nodiscard]] FontMetrics lineMetrics(const SlugFont& font, std::span<const FontRange> fonts);
 
 /// Measures UTF-8 text exactly as layoutText() places it (shaped, line by line). `fonts`: parts
-/// in other fonts (see SlugFont::shape), in bytes of `utf8`.
+/// in other fonts (see SlugFont::shape), in bytes of `utf8`. `direction`: of its paragraphs.
 [[nodiscard]] TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm,
-                                      std::string_view features = {}, std::span<const FontRange> fonts = {});
+                                      std::string_view features = {}, std::span<const FontRange> fonts = {},
+                                      TextDirection direction = TextDirection::Auto);
 
 /// Lays out UTF-8 text starting at `origin` (pen position on the first baseline, pixels,
 /// y down). Each line ('\n' starts the next, one line height lower) is shaped by
@@ -99,11 +100,14 @@ struct TextMetrics {
 /// minScale() in affine2d.hpp); the dilation grows to stay at least kGlyphDilationPixels
 /// on screen. `features`: OpenType features (see SlugFont::shape). `fit`: see VerticalFit;
 /// fallback glyphs take the laid-out font's, so a line keeps its proportions.
+/// `order`: the direction of its paragraphs, or of a single line how it is ordered in the
+/// paragraph it was wrapped from (TextLine::order()).
 [[nodiscard]] std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8,
                                                 glm::vec2 origin, float pixelsPerEm,
                                                 float minScale = 1.0F,
                                                 std::string_view features = {},
                                                 const VerticalFit& fit = {},
-                                                std::span<const FontRange> fonts = {});
+                                                std::span<const FontRange> fonts = {},
+                                                LineOrder order = {});
 
 }  // namespace plum

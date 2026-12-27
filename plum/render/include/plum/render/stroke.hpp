@@ -58,6 +58,19 @@ struct Stroke {
 /// The width of `stops` at `offset`; `fallback` when there are no stops.
 [[nodiscard]] float widthAt(const std::vector<WidthStop>& stops, float offset, float fallback);
 
+/// The largest width the stroke has anywhere: its stops', or `width` without stops.
+[[nodiscard]] float widestWidth(const Stroke& stroke);
+
+/// Whether `point` (path units) is on what drawPath draws of `path`: inside it when `fill`
+/// (nonzero winding; open subpaths are closed with a line), or on `stroke` (when not null) with
+/// its widths, joins and caps. The gaps between dashes count as the stroke. A stroke is hit at
+/// least within `grabWidth` window pixels across, so that a pointer can take thin ones;
+/// `transform` (path units to window pixels) is what those pixels are measured with.
+/// Paths whose bounds the point is not near cost nothing to speak of; nothing is allocated
+/// unless the point is near one of the segments.
+[[nodiscard]] bool hitsPath(const Path& path, bool fill, const Stroke* stroke, glm::vec2 point,
+                            float grabWidth = 0.0F, const glm::mat3& transform = glm::mat3{1.0F});
+
 /// A Path drawn with IRenderer::drawPath: its inside filled (nonzero winding; open
 /// subpaths are closed with a line) and/or its outline stroked. The stroke draws over the
 /// fill. `path` is read during the call only.

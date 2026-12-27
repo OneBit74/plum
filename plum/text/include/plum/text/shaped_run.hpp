@@ -23,6 +23,24 @@ struct FontRange {
 /// The parts of `fonts` in the bytes [start, end) of the text, counted from `start`.
 [[nodiscard]] std::vector<FontRange> fontsWithin(std::span<const FontRange> fonts, std::size_t start, std::size_t end);
 
+/// The direction of a paragraph (a text up to its next '\n'): the side its lines start on, and
+/// the order of its left-to-right and right-to-left parts. Auto: that of its first letter with
+/// one, left to right without any.
+enum class TextDirection : std::uint8_t {
+  Auto,
+  LeftToRight,
+  RightToLeft,
+};
+
+/// How the characters of one line are ordered for display.
+struct LineOrder {
+  TextDirection direction{TextDirection::Auto};
+  /// For a line of a wrapped paragraph: the bidi levels of its characters in the paragraph
+  /// (TextLine::levels), as many or more. `direction` is the paragraph's then, not Auto. Empty: the
+  /// line is ordered as a paragraph of its own.
+  std::span<const std::uint8_t> levels{};
+};
+
 /// One positioned glyph of shaped text. Units are em; y is up.
 struct ShapedGlyph {
   std::uint32_t glyph{};    // glyph index in the font (not a code point)
@@ -62,6 +80,8 @@ struct ShapedRun {
   float widestPiece{};          // em, the narrowest width that splits no piece
   float width{};                // em, sum of the advances
   bool rtl{false};              // paragraph direction: right to left
+  std::vector<std::uint8_t> levels;  // per character: its bidi level (odd: right to left);
+                                     // empty when all are 0, as in left-to-right text
 
   /// Caret x (em) before the character at `byteOffset` (offsets inside a character count
   /// as its start; past the end gives the end caret).

@@ -74,7 +74,7 @@ FontMetrics lineMetrics(const SlugFont& font, std::span<const FontRange> fonts) 
 }
 
 TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm,
-                        std::string_view features, std::span<const FontRange> fonts) {
+                        std::string_view features, std::span<const FontRange> fonts, TextDirection direction) {
   const FontMetrics m = lineMetrics(font, fonts);
   TextMetrics metrics;
   metrics.lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
@@ -82,7 +82,7 @@ TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm
   std::size_t lines = 0;
   forEachLine(utf8, [&](std::string_view line, std::size_t) {
     const auto start = static_cast<std::size_t>(line.data() - utf8.data());
-    metrics.width = std::max(metrics.width, font.shape(line, features, fontsWithin(fonts, start, start + line.size()))->width * pixelsPerEm);
+    metrics.width = std::max(metrics.width, font.shape(line, features, fontsWithin(fonts, start, start + line.size()), {direction})->width * pixelsPerEm);
     ++lines;
   });
   metrics.height = static_cast<float>(lines) * metrics.lineHeight;
@@ -91,7 +91,7 @@ TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm
 
 std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::vec2 origin,
                                   float pixelsPerEm, float minScale, std::string_view features,
-                                  const VerticalFit& fit, std::span<const FontRange> fonts) {
+                                  const VerticalFit& fit, std::span<const FontRange> fonts, LineOrder order) {
   std::vector<GlyphQuad> quads;
   if (pixelsPerEm <= 0.0F || minScale <= 0.0F) {
     return quads;  // nothing visible (or a degenerate transform)
@@ -104,7 +104,7 @@ std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::ve
   forEachLine(utf8, [&](std::string_view line, std::size_t index) {
     const auto lineStart = static_cast<std::uint32_t>(line.data() - utf8.data());
     const std::vector<FontRange> ranges = fontsWithin(fonts, lineStart, lineStart + line.size());
-    const auto run = font.shape(line, features, ranges);
+    const auto run = font.shape(line, features, ranges, order);
     glm::vec2 pen{origin.x, fitBaseline(origin.y + (static_cast<float>(index) * lineHeight), fit)};
     for (const ShapedGlyph& shaped : run->glyphs) {
       SlugFont* source = font.glyphFont(shaped.font, ranges);

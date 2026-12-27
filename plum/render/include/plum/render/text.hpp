@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include "plum/render/clip_rect.hpp"
+#include "plum/text/shaped_run.hpp"
 
 namespace plum {
 
@@ -58,6 +59,11 @@ struct Text {
   /// Parts in other fonts, the last one over a character counting; characters such a font lacks
   /// come from `font`. Only read during IRenderer::drawText.
   std::span<const TextFontRange> fonts{};
+  /// The direction of the text's paragraphs. `levels`: for one line of a wrapped paragraph, the
+  /// order its characters have in it (TextLine::levels with TextLine::direction, see
+  /// wrapLines()). Only read during IRenderer::drawText.
+  TextDirection direction{TextDirection::Auto};
+  std::span<const std::uint8_t> levels{};
 };
 
 }  // namespace plum

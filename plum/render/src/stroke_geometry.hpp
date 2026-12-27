@@ -11,6 +11,9 @@
 
 namespace plum {
 
+/// Corners that turn less are not beveled: 10 degrees, where a bevel cannot be seen.
+inline constexpr float kBevelMinAngle = 0.1745F;
+
 /// Appends the quads (4 vertices each, clip 0) that stroke `path` with `stroke` under
 /// `transform`: one per quadratic piece, with the cuts that split joints between pieces,
 /// the caps, joins, dashes, widths and colors (see CurveVertex), packed for `blending`.

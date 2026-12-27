@@ -293,8 +293,8 @@ constexpr float kRoomSlack = 0.01F;  // pixels
 // The visual lines of one paragraph (no '\n' in it). Widths are in em until a line is done.
 class ParagraphWrapper {
  public:
-  ParagraphWrapper(const ShapedRun& run, std::size_t start, float pixelsPerEm, float maxWidth, std::vector<TextLine>& lines)
-      : run_(run), start_(start), size_(pixelsPerEm), room_((maxWidth + kRoomSlack) / pixelsPerEm), lines_(lines), lineStart_(start) {}
+  ParagraphWrapper(const ShapedRun& run, std::size_t start, float pixelsPerEm, float maxWidth, TextDirection direction, std::vector<TextLine>& lines)
+      : run_(run), start_(start), size_(pixelsPerEm), room_((maxWidth + kRoomSlack) / pixelsPerEm), direction_(directionOfLines(run, direction)), lines_(lines), lineStart_(start) {}
 
   void wrap() {
     // Greedy: a line ends behind the last piece that fits, and the next one starts there.
@@ -324,16 +324,32 @@ class ParagraphWrapper {
 
  private:
   void endLine(std::size_t end, float width) {
-    lines_.push_back({lineStart_, end, width * size_});
+    TextLine line{.start = lineStart_, .end = end, .width = width * size_, .rtl = run_.rtl, .direction = direction_};
+    if (!run_.levels.empty()) {
+      const auto level = [this](std::size_t offset) { return run_.levels.begin() + static_cast<std::ptrdiff_t>(boundary(offset - start_)); };
+      line.levels.assign(level(lineStart_), level(end));
+    }
+    lines_.push_back(std::move(line));
     lineStart_ = end;
     width_ = 0.0F;
   }
 
+  // The paragraph's, which the characters of a line may not tell. Where all of it runs left
+  // to right they do, and the lines keep what was asked for.
+  static TextDirection directionOfLines(const ShapedRun& run, TextDirection asked) {
+    if (run.rtl) {
+      return TextDirection::RightToLeft;
+    }
+    return run.levels.empty() ? asked : TextDirection::LeftToRight;
+  }
+
+  // Which character starts at a byte of the paragraph.
+  [[nodiscard]] std::size_t boundary(std::size_t offset) const {
+    return static_cast<std::size_t>(std::ranges::lower_bound(run_.boundaries, offset) - run_.boundaries.begin());
+  }
+
   // Adds a piece character by character, starting a line wherever the next does not fit.
   void split(std::size_t index) {
-    const auto boundary = [this](std::size_t offset) {
-      return static_cast<std::size_t>(std::ranges::lower_bound(run_.boundaries, offset) - run_.boundaries.begin());
-    };
     const ShapedPiece& piece = run_.pieces[index];
     const std::size_t end = boundary(piece.end);
     float left = piece.body;  // spaces at the end always fit
@@ -355,6 +371,7 @@ class ParagraphWrapper {
   std::size_t start_;
   float size_;
   float room_;
+  TextDirection direction_;  // of the lines
   std::vector<TextLine>& lines_;
   std::size_t lineStart_;
   float width_{0.0F};  // of the line so far
@@ -363,17 +380,17 @@ class ParagraphWrapper {
 }  // namespace
 
 std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pixelsPerEm,
-                                float maxWidth, std::string_view features, std::span<const FontRange> fonts) {
+                                float maxWidth, std::string_view features, std::span<const FontRange> fonts, TextDirection direction) {
   PLUM_ZONE_SCOPED;
   std::vector<TextLine> lines;
   for (std::size_t start = 0;;) {
     const std::size_t end = std::min(text.find('\n', start), text.size());
-    const std::shared_ptr<const ShapedRun> run = font.shape(text.substr(start, end - start), features, fontsWithin(fonts, start, end));
+    const std::shared_ptr<const ShapedRun> run = font.shape(text.substr(start, end - start), features, fontsWithin(fonts, start, end), {direction});
     const float width = run->width * pixelsPerEm;
     if (maxWidth <= 0.0F || width <= maxWidth + kRoomSlack) {
-      lines.push_back({start, end, width});
+      lines.push_back({.start = start, .end = end, .width = width, .rtl = run->rtl, .direction = direction});
     } else {
-      ParagraphWrapper{*run, start, pixelsPerEm, maxWidth, lines}.wrap();
+      ParagraphWrapper{*run, start, pixelsPerEm, maxWidth, direction, lines}.wrap();
     }
     if (end == text.size()) {
       return lines;
@@ -383,11 +400,11 @@ std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pix
 }
 
 float narrowestWrap(SlugFont& font, std::string_view text, float pixelsPerEm, std::string_view features,
-                    std::span<const FontRange> fonts) {
+                    std::span<const FontRange> fonts, TextDirection direction) {
   float widest = 0.0F;
   for (std::size_t start = 0; start <= text.size();) {
     const std::size_t end = std::min(text.find('\n', start), text.size());
-    widest = std::max(widest, font.shape(text.substr(start, end - start), features, fontsWithin(fonts, start, end))->widestPiece);
+    widest = std::max(widest, font.shape(text.substr(start, end - start), features, fontsWithin(fonts, start, end), {direction})->widestPiece);
     start = end + 1;
   }
   return widest * pixelsPerEm;
@@ -404,16 +421,16 @@ std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset) {
 }
 
 float caretX(SlugFont& font, std::string_view text, float pixelsPerEm, std::size_t offset,
-             std::string_view features) {
-  return font.shape(text, features)->caretAt(std::min(offset, text.size())) * pixelsPerEm;
+             std::string_view features, LineOrder order) {
+  return font.shape(text, features, {}, order)->caretAt(std::min(offset, text.size())) * pixelsPerEm;
 }
 
 std::size_t offsetAtX(SlugFont& font, std::string_view text, float pixelsPerEm, float x,
-                      std::string_view features) {
+                      std::string_view features, LineOrder order) {
   if (pixelsPerEm <= 0.0F) {
     return 0;
   }
-  return font.shape(text, features)->offsetAt(x / pixelsPerEm);
+  return font.shape(text, features, {}, order)->offsetAt(x / pixelsPerEm);
 }
 
 namespace textFilters {

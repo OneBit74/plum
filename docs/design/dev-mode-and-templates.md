@@ -168,7 +168,7 @@ inputs, `set` for `StackingContext::order`, reloading for `fontPath`/`path` fiel
   traversal as `pick()`: draw order, stacking contexts, clip shapes and entity coordinates
   (CLAUDE.md "Pointer input"), but it hits every entity with a visual (`BoxVisual`,
   `ImageVisual`, `TextVisual` by its text bounds, `LayoutRect`) whether `Interactive` or
-  not. `PathVisual` hits by its bounds first; exact stroke hits come with roadmap 2.5.
+  not. `PathVisual` hits where it is drawn (since 2026-12-27; by its bounds before).
   Tests include a turned and a scaled case.
 - **Who gets the click (D5):** while dev mode is on, does a click in the application select
   (and the application never sees it), or does the application keep working and selection

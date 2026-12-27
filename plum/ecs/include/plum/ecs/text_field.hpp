@@ -61,6 +61,9 @@ struct TextField {
   /// Line alignment inside the field (Start: right for right-to-left lines). Lines wider
   /// than the field start at the left and scroll.
   TextAlign align{TextAlign::Start};
+  /// Of every paragraph, the placeholder's too, as in TextVisual. An empty right-to-left field
+  /// has its caret at the right edge.
+  TextDirection direction{TextDirection::Auto};
   std::size_t maxLength{0};  // at most this many characters (code points); 0: no limit
   /// Which characters can be typed or pasted (others are dropped); empty: all. E.g.
   /// `plum::textFilters::digits`, or any `bool(char32_t)` callable.

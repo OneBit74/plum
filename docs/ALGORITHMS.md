@@ -43,7 +43,9 @@ in the same commit (see `CLAUDE.md`).
 - **Picking** (`pick`, `pickTopmost`, `pickDropTarget`, `pickFileDropTarget`) repeats the same traversal; each hit
   is a candidate compared by (layer, stack, z, sequence number), the last drawn wins. Points
   are tested in the entity's local space (inverse world transform), so rotated and scaled
-  boxes hit where drawn; rounded corners use the box's signed distance. A stacking
+  boxes hit where drawn; rounded corners use the box's signed distance; an entity without a
+  rectangle is tested by the block of its text's lines (first by its height, which takes no shaping)
+  and by its path ("Hits on paths"). A stacking
   context's own area blocks what lies behind it. An active modal sets a floor
   (layer, stack) below which nothing is hit. A file drop that hits a covering context or
   nothing goes to the nearest `FileDropTarget` among the ancestors of that context (or the
@@ -91,7 +93,7 @@ in the same commit (see `CLAUDE.md`).
   pushed item; justify only spends space when nothing is pushed.
 - **Layout reuse** (`updateLayoutIfChanged`): per root a `LayoutCache{dirty, available,
   contentScale}`. Each laid-out entity keeps `LayoutInputs`, a copy of the values layout read
-  (sizing rules, text, size, font, features, wrap, image size, scroll settings and offset,
+  (sizing rules, text, size, font, features, wrap, image and path size, scroll settings and offset,
   a scroll container's draw order, text field parameters). `detectLayoutChanges` compares copies and components through one cached
   query each frame (time proportional to the number of nodes, no text measuring), updates
   a differing copy and marks its root. Observers on OnAdd/OnRemove of `(ChildOf, *)`,
@@ -165,8 +167,13 @@ in the same commit (see `CLAUDE.md`).
   The cache key gets the ranges with each font's *identity*, a number never used twice and new
   after `reload()`; runs do not own the fonts, which could otherwise keep each other alive.
 - **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
-  and script, rules P2/P3, W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing runs per line).
-  Not implemented: explicit embeddings and isolates, W4–W6, L3/L4.
+  and script, rules P2/P3 (or a given direction), W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing
+  runs per line). Not implemented: explicit embeddings and isolates, W4–W6, L3/L4. Levels belong to
+  the paragraph: its `ShapedRun` keeps them, if any is not 0, and each line it wraps to takes its
+  part of them (`TextLine::levels`), since lines are shaped as strings of their own for drawing. There
+  only L1 and L2 run again (`SlugFont::shape` with a `LineOrder`). In the cache key an order stands
+  before the features, behind a byte they cannot start with; texts without one (`Auto`, and all lines
+  of paragraphs that run left to right only) have the keys they would have without the feature.
 - **Line breaking** (`line_break.cpp`). When a line is shaped, libunibreak applies the
   Unicode line breaking algorithm (UAX #14, Unicode 15 data, strict: small kana do not start a
   line) to its code points. The result is stored in the `ShapedRun` as *pieces* no break falls
@@ -291,6 +298,16 @@ in the same commit (see `CLAUDE.md`).
   of a frame, when the outlines the last frame did not draw hold most of the curves and
   the data spans more than four texture rows, the set is rebuilt from the drawn ones and
   uploaded again whole.
+- **Hits on paths** (`path_hit.cpp`, `hitsPath`). Fill: the winding number from the signed
+  crossings of a ray to the right. A segment whose control points all lie on one side of the
+  point crosses like the line between its ends; only one whose bounds hold the point is halved
+  (de Casteljau) until its halves do not. Crossings are counted by which ends are below the
+  ray, so they add up over halves and segments without gaps. Before anything
+  else the path's bounds are tested, which `Path` keeps up while it is made. Stroke: one bounds
+  test per segment, grown by the stroke's reach; only then is the path flattened and the nearest
+  point of each piece (`quadraticDistance`) compared with the half width there, joins and caps
+  by the same shapes as the shader's. For the least width in window pixels the piece itself is
+  taken through the transform (a quadratic stays one), which is exact under uneven scales.
 - **Chains** (`path_chain.cpp`). `placeAlongPath` walks each flattened subpath by arc
   length (`samplePath`: binary search over the pieces' start lengths, then length →
   parameter in the piece); closed subpaths round length / spacing to a whole count. Chord

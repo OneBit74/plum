@@ -10,15 +10,7 @@
 namespace plum {
 namespace {
 
-constexpr float kBevelMinAngle = 0.1745F;  // 10 degrees: smaller corners bevel invisibly
-
-float cross(glm::vec2 a, glm::vec2 b) { return (a.x * b.y) - (a.y * b.x); }
 glm::vec2 perp(glm::vec2 v) { return {-v.y, v.x}; }
-
-glm::vec2 tangentAt(const QuadCurve& q, int at) {
-  const glm::vec2 chord = normalizeOr(q.p2 - q.p0, {1.0F, 0.0F});
-  return at == 0 ? normalizeOr(q.p1 - q.p0, chord) : normalizeOr(q.p2 - q.p1, chord);
-}
 
 // The shape of one end of a piece, in path coordinates (made local when written).
 struct EndShape {
@@ -172,6 +164,14 @@ float widthAt(const std::vector<WidthStop>& stops, float offset, float fallback)
   return stops.back().width;
 }
 
+float widestWidth(const Stroke& stroke) {
+  float widest = stroke.widths.empty() ? stroke.width : 0.0F;
+  for (const WidthStop& stop : stroke.widths) {
+    widest = std::max(widest, stop.width);
+  }
+  return std::max(widest, 0.0F);
+}
+
 void appendStrokeQuads(const Path& path, const Stroke& stroke, const glm::mat3& transform,
                        std::vector<CurveVertex>& out, ColorBlending blending) {
   const float stretch = maxScale(transform);
@@ -203,20 +203,20 @@ void appendStrokeQuads(const Path& path, const Stroke& stroke, const glm::mat3& 
       if (std::max(w0, w1) <= 0.0F) {
         continue;
       }
-      const glm::vec2 t0 = tangentAt(q, 0);
-      const glm::vec2 t1 = tangentAt(q, 1);
+      const glm::vec2 t0 = endTangent(q, 0);
+      const glm::vec2 t1 = endTangent(q, 1);
 
       EndShape start;
       if (i > 0 || subpath.closed) {
         const PathPiece& previous = pieces[(i + count - 1) % count];
-        start = jointEnd(tangentAt(previous.curve, 1), t0, q.p0, w0, piece.corner, stroke, false);
+        start = jointEnd(endTangent(previous.curve, 1), t0, q.p0, w0, piece.corner, stroke, false);
       } else {
         start = capEnd(-t0, q.p0, w0, stroke.cap);
       }
       EndShape end;
       if (i + 1 < count || subpath.closed) {
         const PathPiece& next = pieces[(i + 1) % count];
-        end = jointEnd(t1, tangentAt(next.curve, 0), q.p2, w1, next.corner, stroke, true);
+        end = jointEnd(t1, endTangent(next.curve, 0), q.p2, w1, next.corner, stroke, true);
       } else {
         end = capEnd(t1, q.p2, w1, stroke.cap);
       }

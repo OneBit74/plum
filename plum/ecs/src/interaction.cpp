@@ -50,8 +50,12 @@ struct Candidate {
   }
 };
 
+// A stroke takes the pointer at least this many window pixels across, however thin it is.
+constexpr float kStrokeGrabWidth = 6.0F;
+
 // Local-space rectangle an Interactive entity can be hit in: its box, else its image.
-// Rounded ones leave their cut-off corners out.
+// Rounded ones leave their cut-off corners out. Without one its text and path count
+// (onText, onPath).
 using HitArea = VisualArea;
 
 std::optional<HitArea> hitArea(flecs::entity entity) {
@@ -84,30 +88,112 @@ bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
   return roundedBoxDistance(offset, half, fitCornerRadii(area.size, area.radii)) <= 0.0F;
 }
 
-// A text that is not laid out: its lines from the baseline of the first (as the scene
-// draws it), aligned around the origin.
-std::optional<VisualArea> textArea(const TextVisual& text, const IRenderer& renderer) {
-  const std::shared_ptr<SlugFont> font = renderer.font(text.font.id());
-  if (font == nullptr || text.text.empty()) {
+// The rectangle the entity draws in: its layout's, else its box, image, gradient or border.
+std::optional<VisualArea> rectangleOf(flecs::entity entity) {
+  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
+    return VisualArea{rect->size * 0.5F, rect->size, cornerRadiiOf(entity)};
+  }
+  if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr && box->size != glm::vec2{0.0F}) {
+    return VisualArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
+  }
+  if (const ImageVisual* image = entity.try_get<ImageVisual>(); image != nullptr && image->size != glm::vec2{0.0F}) {
+    return VisualArea{localCenter(*image), image->size, image->cornerRadii};
+  }
+  // Gradients and borders without a layout: `size` from the origin.
+  if (const GradientVisual* gradient = entity.try_get<GradientVisual>(); gradient != nullptr && gradient->size != glm::vec2{0.0F}) {
+    return VisualArea{gradient->size * 0.5F, gradient->size, cornerRadiiOf(entity)};
+  }
+  if (const BorderVisual* border = entity.try_get<BorderVisual>(); border != nullptr && border->size != glm::vec2{0.0F}) {
+    return VisualArea{border->size * 0.5F, border->size, cornerRadiiOf(entity)};
+  }
+  return std::nullopt;
+}
+
+// The bounds of the entity's path: its control points, widened by half its stroke.
+std::optional<VisualArea> pathArea(flecs::entity entity) {
+  const PathVisual* path = entity.try_get<PathVisual>();
+  if (path == nullptr || path->path.empty()) {
     return std::nullopt;
   }
-  const std::vector<FontRange> fonts = detail::spanFonts(text, renderer);
+  auto [lo, hi] = path->path.controlBounds();
+  const float pad = path->stroke ? widestWidth(*path->stroke) * 0.5F : 0.0F;
+  lo -= pad;
+  hi += pad;
+  return VisualArea{(lo + hi) * 0.5F, hi - lo, {}};
+}
+
+// Whether the point is on what the entity draws of its path: fill, stroke, the image bent
+// along it, the band its chain's images lie in.
+bool onPath(flecs::entity entity, const glm::mat3& world, glm::vec2 point) {
+  const PathVisual* path = entity.try_get<PathVisual>();
+  if (path == nullptr || path->path.empty()) {
+    return false;
+  }
+  const std::optional<glm::vec2> local = detail::toLocal(world, point);
+  if (!local) {
+    return false;
+  }
+  if (hitsPath(path->path, path->fill.has_value(), path->stroke ? &*path->stroke : nullptr, *local, kStrokeGrabWidth, world)) {
+    return true;
+  }
+  const PathImageVisual* image = entity.try_get<PathImageVisual>();
+  const ChainVisual* chain = entity.try_get<ChainVisual>();
+  if (image == nullptr && chain == nullptr) {
+    return false;
+  }
+  const Stroke band{.width = std::max(image != nullptr ? image->width : 0.0F, chain != nullptr ? chain->size.y : 0.0F)};
+  return hitsPath(path->path, false, &band, *local, kStrokeGrabWidth, world);
+}
+
+// The font of a text or one of its parts: the renderer's where tools pass one, else the handle's.
+struct FontOf {
+  const IRenderer* renderer;
+  std::shared_ptr<SlugFont> operator()(const FontHandle& handle) const {
+    return renderer != nullptr ? renderer->font(handle.id()) : handle.font();
+  }
+};
+
+// A text that is not laid out: the block of its lines, from the baseline of the first (as the
+// scene draws it), aligned around the origin. `level`: only if the block is level with this y.
+std::optional<VisualArea> textArea(flecs::entity entity, const FontOf& fontOf, std::optional<float> level = {}) {
+  const TextVisual* text = entity.try_get<TextVisual>();
+  if (text == nullptr || text->text.empty()) {
+    return std::nullopt;
+  }
+  const std::shared_ptr<SlugFont> font = fontOf(text->font);
+  if (font == nullptr) {
+    return std::nullopt;
+  }
+  const std::vector<FontRange> fonts = detail::spanFonts(*text, fontOf);
   const FontMetrics m = lineMetrics(*font, fonts);
-  const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
-  const std::vector<TextLine> lines = wrapLines(*font, text.text, text.size, 0.0F, text.features, fonts);
-  float width = 0.0F;
-  for (const TextLine& line : lines) {
-    width = std::max(width, line.width);
+  const float lineHeight = (m.ascender - m.descender + m.lineGap) * text->size;
+  const float top = -m.ascender * text->size;
+  const float bottom = (static_cast<float>(std::ranges::count(text->text, '\n')) * lineHeight) - (m.descender * text->size);
+  if (level && (*level < top || *level > bottom)) {
+    return std::nullopt;  // told without looking at the lines
   }
-  const float top = -m.ascender * text.size;
-  const float bottom = (static_cast<float>(std::max<std::size_t>(lines.size(), 1) - 1) * lineHeight) - (m.descender * text.size);
-  float left = 0.0F;
-  if (text.align == TextAlign::Center) {
-    left = -width * 0.5F;
-  } else if (text.align == TextAlign::Right || text.align == TextAlign::End) {
-    left = -width;
+  float left = std::numeric_limits<float>::max();
+  float right = std::numeric_limits<float>::lowest();
+  for (const TextLine& line : wrapLines(*font, text->text, text->size, 0.0F, text->features, fonts, text->direction)) {
+    const float start = alignedLineStart(text->align, line.rtl, 0.0F, line.width);
+    left = std::min(left, start);
+    right = std::max(right, start + line.width);
   }
-  return VisualArea{.center = {left + (width * 0.5F), (top + bottom) * 0.5F}, .size = {width, bottom - top}, .radii = {}};
+  return VisualArea{.center = {(left + right) * 0.5F, (top + bottom) * 0.5F}, .size = {right - left, bottom - top}, .radii = {}};
+}
+
+std::optional<VisualArea> textOrPathArea(flecs::entity entity, const IRenderer* renderer) {
+  const std::optional<VisualArea> text = textArea(entity, {renderer});
+  return text ? text : pathArea(entity);
+}
+
+bool onText(flecs::entity entity, const glm::mat3& world, glm::vec2 point, const IRenderer* renderer) {
+  if (!entity.has<TextVisual>()) {
+    return false;
+  }
+  const std::optional<glm::vec2> local = detail::toLocal(world, point);
+  const std::optional<VisualArea> area = local ? textArea(entity, {renderer}, local->y) : std::nullopt;
+  return area && contains(*area, world, point);
 }
 
 bool takesFile(const FileDropTarget& target, const std::filesystem::path& file) {
@@ -125,7 +211,7 @@ bool takesFile(const FileDropTarget& target, const std::filesystem::path& file) 
 // FileDropTargets taking `files`, or (for tools) anything drawn.
 struct PickFilter {
   bool visuals{false};
-  const IRenderer* renderer{nullptr};  // visuals: measures text that is not laid out
+  const IRenderer* renderer{nullptr};  // visuals: has the fonts of text that is not laid out
   bool dropTargets{false};
   std::string_view kind{};
   std::span<const std::filesystem::path> files{};  // not empty: FileDropTargets that take any of them
@@ -156,6 +242,15 @@ struct ClippedAway {
   bool sliding{false};
 };
 
+// Whether the point is on the entity: its rectangle, or without one the block of its
+// text or its path as drawn.
+bool isAt(flecs::entity entity, const glm::mat3& world, glm::vec2 point, const PickFilter& filter) {
+  if (const std::optional<VisualArea> area = filter.visuals ? rectangleOf(entity) : hitArea(entity)) {
+    return contains(*area, world, point);
+  }
+  return onText(entity, world, point, filter.renderer) || onPath(entity, world, point);
+}
+
 // Mirrors submitDrawables(): same traversal, so sequence numbers match draw order.
 void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
                  ClippedAway clipped, std::uint32_t& sequence, Candidate& best,
@@ -171,11 +266,8 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   const std::uint32_t mySequence = sequence++;
 
   // A stacking context's own area blocks the pointer for what lies behind it.
-  const std::optional<HitArea> area = filter.visuals                              ? visualArea(entity, filter.renderer)
-                                      : filter.accepts(entity) || contextRoot ? hitArea(entity)
-                                                                              : std::nullopt;
-  const bool accepted = filter.accepts(entity) && area.has_value();
-  if (area && !clipped.all && contains(*area, world, point)) {
+  const bool accepted = filter.accepts(entity);
+  if ((accepted || contextRoot) && !clipped.all && isAt(entity, world, point, filter)) {
     const EffectiveDrawOrder order = detail::orderIn(entity, scope);
     const Candidate candidate{entity, order.layer, order.stack, order.z, mySequence, accepted};
     const bool belowModal = filter.floor && std::pair{order.layer, order.stack} < *filter.floor;
@@ -224,7 +316,10 @@ Draggable confinedLimits(flecs::entity target, Draggable draggable) {
   } else if (const ClipsChildren* clips = parent.try_get<ClipsChildren>()) {
     area = clips->size;
   }
-  const std::optional<HitArea> shape = hitArea(target);
+  std::optional<HitArea> shape = hitArea(target);
+  if (!shape) {
+    shape = textOrPathArea(target, nullptr);
+  }
   if (!area || !shape) {
     return draggable;
   }
@@ -347,33 +442,10 @@ PointerShape pointerShapeOf(flecs::entity entity) {
 }
 
 std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* renderer) {
-  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
-    return VisualArea{rect->size * 0.5F, rect->size, cornerRadiiOf(entity)};
+  if (const std::optional<VisualArea> area = rectangleOf(entity)) {
+    return area;
   }
-  if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr && box->size != glm::vec2{0.0F}) {
-    return VisualArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
-  }
-  if (const ImageVisual* image = entity.try_get<ImageVisual>(); image != nullptr && image->size != glm::vec2{0.0F}) {
-    return VisualArea{localCenter(*image), image->size, image->cornerRadii};
-  }
-  // Gradients and borders without a layout: `size` from the origin.
-  if (const GradientVisual* gradient = entity.try_get<GradientVisual>(); gradient != nullptr && gradient->size != glm::vec2{0.0F}) {
-    return VisualArea{gradient->size * 0.5F, gradient->size, cornerRadiiOf(entity)};
-  }
-  if (const BorderVisual* border = entity.try_get<BorderVisual>(); border != nullptr && border->size != glm::vec2{0.0F}) {
-    return VisualArea{border->size * 0.5F, border->size, cornerRadiiOf(entity)};
-  }
-  if (const TextVisual* text = entity.try_get<TextVisual>(); text != nullptr && renderer != nullptr) {
-    return textArea(*text, *renderer);
-  }
-  if (const PathVisual* path = entity.try_get<PathVisual>(); path != nullptr && !path->path.empty()) {
-    auto [lo, hi] = path->path.controlBounds();
-    const float pad = path->stroke ? path->stroke->width * 0.5F : 0.0F;
-    lo -= pad;
-    hi += pad;
-    return VisualArea{(lo + hi) * 0.5F, hi - lo, {}};
-  }
-  return std::nullopt;
+  return textOrPathArea(entity, renderer);
 }
 
 namespace {

@@ -97,13 +97,15 @@ class SlugFont {
   /// uses (which may be glyphs no code point maps to, such as ligatures). `features`:
   /// OpenType features, comma separated ("tnum", "-liga"); empty = the font's defaults.
   /// A soft hyphen (U+00AD) shows only as the last character: where a line was broken at it.
-  /// Results are cached per string and features; the shared pointer stays valid however
+  /// Results are cached per string, features and order; the shared pointer stays valid however
   /// the cache changes.
   /// `fonts`: parts in other fonts (the last one over a character counts), which still belong
   /// to one line: direction and line breaks come from all of it. A character such a font lacks
   /// comes from this font and its fallbacks.
+  /// `order`: the paragraph's direction and, for a line of a wrapped one, the order its
+  /// characters have in it (TextLine::order()).
   [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8, std::string_view features = {},
-                                                       std::span<const FontRange> fonts = {});
+                                                       std::span<const FontRange> fonts = {}, LineOrder order = {});
   /// Hits and misses of shape()'s cache since the font was made or the last reset.
   [[nodiscard]] ShapeCacheStats shapeCacheStats() const;
   void resetShapeCacheStats();

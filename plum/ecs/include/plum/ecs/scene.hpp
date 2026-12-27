@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -106,5 +109,18 @@ void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& v
 /// As last laid out and placed (its LayoutRect and WorldTransform2D): use it in a Click
 /// handler with Click::position.
 [[nodiscard]] std::optional<std::size_t> textOffsetAt(flecs::entity entity, glm::vec2 point);
+
+/// A part of a text in its entity's own coordinates: `min` its top-left corner.
+struct TextArea {
+  glm::vec2 min{0.0F};
+  glm::vec2 size{0.0F};
+  friend bool operator==(const TextArea&, const TextArea&) = default;
+};
+/// Where the bytes [begin, end) of `entity`'s TextVisual are drawn: one area per line they are
+/// on, more where the direction changes within the line; from the font's highest letters down to
+/// its lowest. For marking words, placing something beside them, or hit tests (with
+/// toLocal()). As last laid out, like textOffsetAt(); empty without a font.
+[[nodiscard]] std::vector<TextArea> textAreas(flecs::entity entity, std::size_t begin = 0,
+                                              std::size_t end = std::string_view::npos);
 
 }  // namespace plum
