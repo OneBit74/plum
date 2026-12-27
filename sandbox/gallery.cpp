@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <span>
 #include <memory>
+#include <numbers>
 #include <numeric>
 #include <string>
 #include <string_view>
@@ -913,6 +914,28 @@ void pathsPage(flecs::entity tabs) {
                                    Dropdown{.options = {"Miter", "Round", "Bevel"}, .selected = 0, .textSize = 13.0F},
                                    Anchor{"PathsJoin"});
   const flecs::entity move = spawn(controls, Checkbox{.label = "Move", .textSize = 13.0F}, Anchor{"PathsMove"});
+  // A drawing among widgets takes the room of its path: a click makes it larger, and the row
+  // makes room.
+  const auto star = [](float size) {
+    Path path;
+    for (int i = 0; i < 10; ++i) {
+      const float angle = static_cast<float>(i) * std::numbers::pi_v<float> / 5.0F;
+      const float radius = size * (i % 2 == 0 ? 0.5F : 0.22F);
+      const glm::vec2 point = glm::vec2{size * 0.5F} + (glm::vec2{std::sin(angle), -std::cos(angle)} * radius);
+      i == 0 ? path.moveTo(point) : path.lineTo(point);
+    }
+    return path.close();
+  };
+  const flecs::entity starIcon = spawn(controls,
+                                       PathVisual{.path = star(14.0F), .fill = themeOf(p.world())[ThemeColor::Accent]},
+                                       Interactive{},
+                                       PointerCursor{PointerShape::Hand},
+                                       Anchor{"PathsStar"});
+  starIcon.observe<Click>([star](flecs::entity self, Click&) {
+    const bool large = self.get<PathVisual>().path.controlBounds().second.x < 18.0F;
+    self.ensure<PathVisual>().path = star(large ? 22.0F : 14.0F);
+    report("paths star %s", large ? "large" : "small");
+  });
   const flecs::entity canvas = spawn(p,
                                      LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
                                      surface(ThemeColor::Field, ThemeRadius::Control),

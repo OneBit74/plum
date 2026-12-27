@@ -92,7 +92,7 @@ in the same commit (see `CLAUDE.md`).
   pushed item; justify only spends space when nothing is pushed.
 - **Layout reuse** (`updateLayoutIfChanged`): per root a `LayoutCache{dirty, available,
   contentScale}`. Each laid-out entity keeps `LayoutInputs`, a copy of the values layout read
-  (sizing rules, text, size, font, features, wrap, image size, scroll settings and offset,
+  (sizing rules, text, size, font, features, wrap, image and path size, scroll settings and offset,
   a scroll container's draw order, text field parameters). `detectLayoutChanges` compares copies and components through one cached
   query each frame (time proportional to the number of nodes, no text measuring), updates
   a differing copy and marks its root. Observers on OnAdd/OnRemove of `(ChildOf, *)`,

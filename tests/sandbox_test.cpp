@@ -584,6 +584,19 @@ TEST_F(SandboxTest, PathsAreClickedWhereTheyAreDrawn) {
   EXPECT_EQ(std::ranges::count_if(reports, [](const std::string& line) { return line.contains("paths clicked"); }), 2);
 }
 
+TEST_F(SandboxTest, ADrawingInARowTakesTheRoomOfItsPath) {
+  galleryPage(9, "Paths");
+  frame();
+  const auto width = [this] { return at("PathsStar", {1.0F, 0.0F}).x - at("PathsStar", {-1.0F, 0.0F}).x; };
+  const float small = width();
+  EXPECT_LE(at("PathsStar", {1.0F, 0.0F}).x, at("PathsCanvas", {1.0F, 0.0F}).x);
+  click("PathsStar");
+  expectReport("paths star large$");
+  frame();
+  EXPECT_NEAR(width() / small, 22.0F / 14.0F, 0.05F);
+  EXPECT_LE(at("PathsStar", {1.0F, 0.0F}).x, at("PathsCanvas", {1.0F, 0.0F}).x);
+}
+
 TEST_F(SandboxTest, TheAddressHasTheGallerysPage) {
   galleryPage(3, "Text");
   EXPECT_EQ(address.fragment(), "Text");

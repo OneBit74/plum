@@ -193,6 +193,31 @@ TEST_F(LayoutTest, TextItemsAreSizedByTheirMeasuredText) {
   EXPECT_FLOAT_EQ(size(row).x, m.width + 12);
 }
 
+TEST_F(LayoutTest, PathsAreSizedFromTheOriginToTheirFarEnd) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 5});
+  row.set<LayoutItem>({});
+  plum::Path path;
+  path.moveTo({10, 5}).lineTo({30, 20});
+  const flecs::entity drawn = item(row, {}).set<plum::PathVisual>({.path = path, .stroke = plum::Stroke{.width = 4}});
+  const flecs::entity after = fixed(row, 10, 10);
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(32, 22));
+  EXPECT_EQ(position(after).x, 37.0F);
+  // A given size counts instead; without a stroke, and with none of it past the origin.
+  drawn.set<LayoutItem>({SizeRule::fixed(12), SizeRule::fixed(8)});
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(12, 8));  // however far it draws
+  EXPECT_EQ(drawn.get<plum::LayoutRect>().contentMin, glm::vec2(0, 0));
+  drawn.set<LayoutItem>({}).set<plum::PathVisual>({.path = path, .fill = glm::vec4{1}});
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(30, 20));
+  plum::Path before;
+  before.moveTo({-30, -20}).lineTo({-10, 6});
+  drawn.set<plum::PathVisual>({.path = before, .stroke = plum::Stroke{.widths = {{0, 2}, {1, 6}}}});
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(0, 9));
+}
+
 TEST_F(LayoutTest, TextIsMeasuredWithItsFeatures) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({});
@@ -1150,6 +1175,11 @@ TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
       }
       return result;
     };
+    const auto line = [&] {
+      plum::Path path;
+      path.moveTo({0, 0}).lineTo({static_cast<float>(pick(80)), static_cast<float>(pick(60))});
+      return plum::PathVisual{.path = path, .stroke = plum::Stroke{.width = static_cast<float>(pick(5))}};
+    };
     const flecs::entity root = container({}, {.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch});
     std::vector<flecs::entity> all{root};
     const auto grow = [&] {
@@ -1167,6 +1197,8 @@ TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
         }
       } else if (chance(70)) {
         e.set<plum::TextVisual>({.text = words[pick(words.size())], .wrap = chance(50)});
+      } else if (chance(50)) {
+        e.set<plum::PathVisual>(line());
       }
       all.push_back(e);
     };
@@ -1178,7 +1210,12 @@ TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
     for (int step = 0; step < 250; ++step) {
       for (std::size_t changes = 1 + pick(3); changes > 0; --changes) {
         const flecs::entity e = all[pick(all.size())];
-        switch (pick(12)) {
+        switch (pick(13)) {
+          case 11:
+            if (e.has<plum::PathVisual>()) {
+              chance(80) ? e.set<plum::PathVisual>(line()) : e.remove<plum::PathVisual>();
+            }
+            break;
           case 0:
             grow();
             break;

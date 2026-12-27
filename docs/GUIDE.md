@@ -1620,8 +1620,10 @@ and `Text::fonts` do the same for one `drawText`.
 
 A `Path` (lines, Beziers, B-splines, circles; see [Drawing without the
 ECS](#drawing-without-the-ecs)) drawn in the entity's own coordinates, from its origin (a
-laid-out entity's top-left corner). Layout does not measure it: give the entity a size
-(`LayoutItem`) when it needs one. Replace the component (`set`) to change the path.
+laid-out entity's top-left corner). Laid out, it takes the room from there to the far end of
+its control points plus half its stroke (what lies left of or above the origin has none); images
+along it do not count. A fixed size is kept even when the path reaches further, unlike with
+text and images. Replace the component (`set`) to change the path.
 
 On an `Interactive` entity without a `LayoutRect`, box or image, the path takes the pointer
 where it is drawn, turned and scaled as it is: a wire can be clicked, and what lies within its
@@ -1936,7 +1938,8 @@ dropdown popups. An entity that becomes `Floating` loses the `LayoutRect` layout
 
 #### Sizing rules
 
-Content sizes for `fit`: text = measured text; image = `ImageVisual::size`; container =
+Content sizes for `fit`: text = measured text; image = `ImageVisual::size`; path = from
+the entity's origin to the far end of its control points, plus half its stroke; container =
 children + gaps + padding; text field = placeholder width (multi-line: at most 12 em) and
 `rows` lines (never its content). Sizes are then clamped to `minSize`..`maxSize`.
 

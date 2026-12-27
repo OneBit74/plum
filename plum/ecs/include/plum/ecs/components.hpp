@@ -221,8 +221,8 @@ struct TextVisual {
 /// and/or its outline stroked (see PathDraw; the stroke draws over the fill). Drawn after
 /// the entity's box and image, before its text. On an Interactive entity without a
 /// LayoutRect, box or image it takes the pointer where it is drawn (see Interactive). Layout
-/// does not measure it: give the entity a size (LayoutItem) when it needs one. Replace the
-/// component (set) to change the path.
+/// gives it the room from the origin to the far end of its control points, plus half the
+/// stroke. Replace the component (set) to change the path.
 struct PathVisual {
   Path path{};
   std::optional<glm::vec4> fill{};   // straight RGBA

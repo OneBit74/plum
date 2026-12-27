@@ -682,7 +682,7 @@ class Layouter {
   };
 
   // What the entity's own content needs: its layout children (for containers), or its
-  // text or image. Boxes have no content size of their own.
+  // text, image or path. Boxes have no content size of their own.
   // Records the automatic minimum (see LayoutItem::minSize) in `sizes`.
   glm::vec2 contentSize(flecs::entity entity, LayoutNode& node, MeasuredSizes& sizes) {
     Needs needs;
@@ -694,6 +694,10 @@ class Layouter {
     }
     if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
       needs.include({.size = image->size, .minimum = image->size});
+    }
+    if (const PathVisual* path = entity.try_get<PathVisual>()) {
+      const glm::vec2 size = detail::pathSize(*path, entity.try_get<LayoutItem>());
+      needs.include({.size = size, .minimum = size});
     }
     if (const TextField* field = entity.try_get<TextField>()) {
       needs.include(fieldNeeds(*field, detail::fieldTextSize(entity.world(), *field), node));
