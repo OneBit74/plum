@@ -1689,8 +1689,8 @@ TEST_F(TemplateEditTest, ADragInThePreviewIsOneStepAndLeavesNothingWhenItIsCance
   chooseInTree(dot);
   const flecs::entity shown = part(preview(), "dot");
   ASSERT_TRUE(shown.is_valid());
-  const auto same = [](const Transform2D& a, const Transform2D& b) {
-    return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale;
+  const auto same = [](const Transform2D& now, const Transform2D& before) {
+    return now.position == before.position && now.rotation == before.rotation && now.scale == before.scale;
   };
   const flecs::entity view = dev::renderView(ui);
   const auto hold = [&](glm::vec2 at, bool released = false) {
