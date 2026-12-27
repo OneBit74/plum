@@ -77,6 +77,25 @@ void setRoles(flecs::entity e, ThemeColor box, std::optional<ThemeColor> border)
   }
 }
 
+// A switch's track: at rest the role of its state, so that it follows the theme; while the knob
+// slides (`share` of the way to on) a color between the two.
+void colorTrack(flecs::entity track, bool on, bool sliding, float share) {
+  if (!sliding) {
+    setRoles(track, on ? ThemeColor::Accent : ThemeColor::Border, std::nullopt);
+    if (track.has<InteractiveColors>()) {
+      track.remove<InteractiveColors>();
+    }
+    return;
+  }
+  if (Themed themed = track.get<Themed>(); themed.box) {
+    themed.box.reset();  // else it wins over the colors
+    track.set<Themed>(themed);
+  }
+  const Theme& theme = themeOf(track.world());
+  const glm::vec4 between = glm::mix(theme[ThemeColor::Border], theme[ThemeColor::Accent], share);
+  track.set<InteractiveColors>(InteractiveColors::fromBase(between, theme[ThemeColor::Accent]));
+}
+
 // A click (or Enter/Space) flips the checkbox's or switch's state and emits Toggled.
 template <typename Choice>
 void observeToggle(flecs::entity e, bool Choice::*state) {
@@ -162,7 +181,6 @@ void updateToggle(flecs::entity e) {
   }
   const ToggleSwitch& t = e.get<ToggleSwitch>();
   const ChoiceParts& parts = e.get<ChoiceParts>();
-  setRoles(parts.indicator, t.on ? ThemeColor::Accent : ThemeColor::Border, std::nullopt);
   // The knob slides to its side (eased) on the animation clock; without one (or hidden, or
   // the first time) it jumps.
   KnobSlide& slide = e.ensure<KnobSlide>();
@@ -191,6 +209,7 @@ void updateToggle(flecs::entity e) {
   const float travel = track.width.value - knob - 4.0F;
   parts.mark.ensure<Transform2D>().position = {2.0F + (eased * travel), 2.0F};
   setLabel(parts.label, t.label);
+  colorTrack(parts.indicator, t.on, slide.moving, eased);  // last: it may move the components read here
 }
 }  // namespace detail
 
