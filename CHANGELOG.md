@@ -16,6 +16,9 @@ patch version (0.2.1) does not.
 - **Direction controls** in right-to-left text (LRI, RLI, FSI, PDI, LRE, RLE, LRO, RLO, PDF) work, and brackets
   and numbers with signs stand where Unicode's algorithm (UAX #9) puts them. They are invisible; the
   arrow keys and Backspace pass them by.
+- **Thai, Lao, Khmer and Burmese** break lines between words, and fields move and select by them, in programs that
+  link a word list (`Plum::words_thai`, `words_lao`, `words_khmer`, `words_burmese`) and load it
+  (`IFontCache::loadWords`). A class of your own that implements `IFontCache` needs `loadWords` and `unloadWords`.
 - The lines a paragraph wraps to all have its direction and order: a line of Latin words in a Hebrew
   paragraph stood at the left before.
 - **Paths take room in a layout:** a `PathVisual` in a row or column was 0 pixels large and now has the size of its

@@ -71,7 +71,7 @@ bool continuesRun(const Character& last, const Character& next) {
 class LineRuns {
  public:
   LineRuns(FieldView field, std::string_view shown, std::vector<AccessTextRun>& runs)
-      : field_(field), shown_(shown), runs_(runs) {}
+      : field_(field), shown_(shown), wordStarts_(wordStartsWithin(shown, field.state.fontData->wordLists())), runs_(runs) {}
 
   void add(const TextLine& line, std::size_t index) {
     const std::string_view text = shown_.substr(line.start, line.end - line.start);
@@ -114,7 +114,8 @@ class LineRuns {
       run.lengths.push_back(static_cast<std::uint8_t>(c.end - c.start));
       run.positions.push_back((run.rtl ? right - c.right : c.left - left) * field_.size);
       run.widths.push_back((c.right - c.left) * field_.size);
-      if (!field_.options.password && startsWord(shown_, offset + c.start)) {  // where they start is a secret too
+      if (!field_.options.password &&
+          (startsWord(shown_, offset + c.start) || std::ranges::binary_search(wordStarts_, offset + c.start))) {  // where they start is a secret too
         run.wordStarts.push_back(static_cast<std::uint8_t>(i));
       }
     }
@@ -138,6 +139,7 @@ class LineRuns {
 
   FieldView field_;
   std::string_view shown_;
+  std::vector<std::size_t> wordStarts_;  // where no separator tells
   std::vector<AccessTextRun>& runs_;
 };
 

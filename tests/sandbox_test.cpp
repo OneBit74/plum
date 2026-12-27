@@ -704,6 +704,29 @@ TEST_F(SandboxTest, LinksInATextOpenAPageOrTheAboutBox) {
   expectReport("about closed \\(escape\\)$");
 }
 
+TEST_F(SandboxTest, ThaiBreaksBetweenItsWordsWhileTheListIsLoaded) {
+  galleryPage(3, "Text");
+  frame();
+  // Pieces of the shown text no line breaks in: words, or all between two spaces.
+  const auto pieces = [this] {
+    std::size_t count = 0;
+    world.each([&](const sandbox::Anchor& anchor, const TextVisual& text) {
+      if (anchor.name == "ThaiText") {
+        count = text.font.font()->shape(text.text)->pieces.size();
+      }
+    });
+    return count;
+  };
+  EXPECT_EQ(pieces(), 16U);
+  click("ThaiWords");
+  expectReport("Thai words unloaded$");
+  frame();
+  EXPECT_EQ(pieces(), 3U);
+  click("ThaiWords");
+  expectReport("Thai words loaded$");
+  EXPECT_EQ(pieces(), 16U);
+}
+
 TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {
   galleryPage(3, "Text");
   frame();

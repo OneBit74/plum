@@ -90,10 +90,22 @@ FreeType's licence asks for a credit in the program's documentation:
 |---|---|---|
 | Inter (`assets/fonts`, `template/assets/fonts`, `widget-template/gallery/assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE.txt` |
 | JetBrains Mono NL (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-JetBrainsMono.txt` |
-| Noto Sans Hebrew, Arabic and CJK, cut down (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-Noto.txt` |
+| Noto Sans Hebrew, Arabic, Thai and CJK, cut down (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-Noto.txt` |
 
 A program that ships a font needs the font's licence beside it: name both in
 `plum_add_assets(... FILES ...)`.
+
+## Word lists
+
+What a program that links `Plum::words_<language>` gets beside its other assets, each with its licence.
+`tools/word-lists.sh` makes them from ICU 78.3's dictionaries.
+
+| What | Licence | Text |
+|---|---|---|
+| Thai | Unicode License v3, ICU License | `plum/text/words/thai/LICENSE.txt` |
+| Khmer | Unicode License v3, ICU License | `plum/text/words/khmer/LICENSE.txt` |
+| Lao, Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell | BSD-2-Clause | `plum/text/words/lao/LICENSE.txt` |
+| Burmese, Copyright (c) 2013, LeRoy Benjamin Sharon | BSD-3-Clause | `plum/text/words/burmese/LICENSE.txt` |
 
 ## Not listed
 

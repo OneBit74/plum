@@ -75,6 +75,7 @@ if(PLUM_INSTALL)
     ${PROJECT_SOURCE_DIR}/cmake/PlumNotices.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumApp.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumLibrary.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/PlumWords.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumDeb.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumMacBundle.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumNotarize.cmake
@@ -108,6 +109,8 @@ if(PLUM_INSTALL)
     OPTIONS ${PLUM_NOTICE_OPTIONS})
   plum_install_notices("${package_notices};${PROJECT_SOURCE_DIR}/licenses/index.json;${PROJECT_SOURCE_DIR}/licenses/MIT-0.txt"
     share/doc/plum)
+  # The word lists programs can link (PlumWords.cmake), each with its licence.
+  install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/text/words DESTINATION share/plum)
   if(EMSCRIPTEN)
     # share/plum, as the installed plum_accessibility links it (plum/accessibility).
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/accessibility/src/accessibility_web.js DESTINATION share/plum)

@@ -188,6 +188,19 @@ in the same commit (see `CLAUDE.md`).
   hyphens that start a word (`-5`, `--flag`; LB20a of Unicode 16). The widest body is stored
   too. A soft hyphen adds the width of "-" to what must fit when a line ends there; a run
   whose text ends with one is shaped with "-" in its place, so a wrapped line shows it.
+- **Words without spaces** (`word_list.cpp`, Thai, Lao, Khmer, Burmese). To UAX #14 a stretch of these scripts is
+  one word; with word lists (`SlugFont::wordLists`) the pieces also end where `wordStartsWithin` finds a word.
+  - A list is a minimal acyclic automaton (DAWG) in one block of bytes, used as it is in the file (format:
+    `tools/words/word_list.py`): 4 to 5 bytes a word. An edge is a letter's number, two flags and the distance to its
+    state; looking up reads a state's edges in order. Every read is checked, so a damaged file gives wrong words at worst.
+  - Per stretch, dynamic programming from its end: for each place a word can start (not before a mark, a vowel that
+    belongs to the letter before, or a stacked letter) the split of the rest with the fewest characters in no
+    word, then the fewest words, then the longest first word. Time: length × longest word (64 at most) × lists.
+    ICU goes from left to right and looks three words ahead.
+  - What no list knows becomes one word as long as it goes on; a single letter joins its neighbour, and signs of repetition
+    stay with their word.
+  - A run keeps the result with its pieces, so it is computed once per shaped text. Text of other scripts
+    costs one comparison per character, and only while a list is loaded.
 - **Line wrapping** (`wrapLines`): greedy over the pieces, so its cost for cached text is one
   addition and comparison per word, not per character. A paragraph that fits takes none. A
   piece goes on the line when its body fits; a line ends behind the last piece that may end

@@ -21,12 +21,15 @@ namespace sandbox {
 Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& services) : ui_(&ui), access_(services.access), address_(services.address) {
   // The font starts with ASCII; other characters get glyphs when text first uses them.
   font_ = services.fonts->load("fonts/Inter-Regular.ttf");
-  // Hebrew, Arabic, Chinese, Japanese and Korean come from fallback fonts (Inter has none
+  // Hebrew, Arabic, Thai, Chinese, Japanese and Korean come from fallback fonts (Inter has none
   // of them). The handle keeps them loaded; the scene's default font is the same cached
   // font, so it gets them too.
   font_.setFallbacks({services.fonts->load("fonts/NotoSansHebrew-Regular.ttf"),
                       services.fonts->load("fonts/NotoSansArabic-Regular.ttf"),
+                      services.fonts->load("fonts/NotoSansThai-Regular.ttf"),
                       services.fonts->load("fonts/NotoSansCJK-Regular.otf")});
+  // Thai is written without spaces: with this list lines break between its words.
+  services.fonts->loadWords(kThaiWords);
   icon_ = services.images->load("images/icon-128.png");
   // Dev mode: F12 (or Settings > Dev mode) opens the Inspector. After the window system,
   // settings and screen readers are set: the Inspector shares them. Nothing in builds

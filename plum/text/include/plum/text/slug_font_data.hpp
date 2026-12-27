@@ -88,7 +88,7 @@ class SlugFont {
   bool ensureGlyphs(std::string_view utf8);
 
   /// Becomes the font `face`, with glyphs for every code point this one had: for a file that
-  /// changed (IFontCache::reload()). The fallbacks stay. Textures are new, so the renderer
+  /// changed (IFontCache::reload()). The fallbacks and word lists stay. Textures are new, so the renderer
   /// must be given the font again, and fonts that have this one as a fallback shape anew after
   /// setFallbacks(). When a glyph cannot be built, throws and stays as it was.
   void reload(FontFace face);
@@ -121,6 +121,11 @@ class SlugFont {
   /// The font of a ShapedGlyph::font from shape() with the same `fonts`: behind the chain come
   /// the ranges' (null if there is none).
   [[nodiscard]] SlugFont* glyphFont(std::uint8_t index, std::span<const FontRange> fonts);
+  /// The words of languages that are written without spaces between them (WordList): lines break
+  /// between those. What was shaped before is shaped again. IFontCache::loadWords() sets them for
+  /// all of its fonts; the first font of a text counts, not its fallbacks.
+  void setWordLists(WordLists lists);
+  [[nodiscard]] const WordLists& wordLists() const;
   /// Whether this font itself has a glyph for the code point (not counting fallbacks).
   [[nodiscard]] bool hasGlyph(char32_t codepoint) const;
 

@@ -4,7 +4,10 @@
 #include "asked_paths.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <exception>
+#include <memory>
+#include <stdexcept>
 #include <unordered_map>
 
 #include "plum/core/file.hpp"
@@ -18,6 +21,8 @@ struct FontCacheCore {
   IRenderer* renderer{};  // reset when the cache is destroyed
   std::unordered_map<std::string, std::weak_ptr<const FontEntry>> loaded;  // by file
   AskedPaths<FontEntry> asked;
+  std::vector<std::string> wordFiles;  // the files of `words`
+  WordLists words;
 };
 
 FontEntry::~FontEntry() {
@@ -89,6 +94,7 @@ class FontCache final : public IFontCache {
         ascii.push_back(c);
       }
       entry->font = std::make_shared<SlugFont>(FontFace{file}, ascii);
+      entry->font->setWordLists(core_->words);
       entry->id = core_->renderer->addFont(entry->font);
     } catch (const std::exception& error) {
       detail::say(MessageLevel::Warning, "font cache", "%s (text with this font is not drawn)", error.what());
@@ -123,6 +129,32 @@ class FontCache final : public IFontCache {
     return true;
   }
 
+  bool loadWords(const std::filesystem::path& path) override {
+    PLUM_ZONE_SCOPED_N("FontCache::loadWords");
+    const std::filesystem::path file = fileOf(path);
+    if (std::ranges::contains(core_->wordFiles, pathText(file))) {
+      return true;
+    }
+    try {
+      core_->words.push_back(std::make_shared<const WordList>(readFile(file)));
+    } catch (const std::exception& error) {
+      detail::say(MessageLevel::Warning, "font cache", "%s: %s (lines do not break between its words)", pathText(path).c_str(),
+                  error.what());
+      return false;
+    }
+    core_->wordFiles.push_back(pathText(file));
+    passWordsOn();
+    return true;
+  }
+
+  void unloadWords() override {
+    if (!core_->words.empty()) {
+      core_->words.clear();
+      core_->wordFiles.clear();
+      passWordsOn();
+    }
+  }
+
   [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
 
   [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
@@ -131,6 +163,29 @@ class FontCache final : public IFontCache {
   [[nodiscard]] std::filesystem::path fileOf(const std::filesystem::path& path) const {
     return detail::assetFile(root_, path);
   }
+  static std::vector<unsigned char> readFile(const std::filesystem::path& file) {
+    const std::unique_ptr<std::FILE, int (*)(std::FILE*)> opened{openFile(file, "rb"), std::fclose};
+    if (opened == nullptr) {
+      throw std::runtime_error("cannot open the file");
+    }
+    std::vector<unsigned char> bytes;
+    unsigned char part[16384];
+    while (const std::size_t count = std::fread(part, 1, sizeof(part), opened.get())) {
+      bytes.insert(bytes.end(), part, part + count);
+    }
+    bytes.shrink_to_fit();
+    return bytes;
+  }
+
+  void passWordsOn() const {
+    for (const auto& [key, weak] : core_->loaded) {
+      if (const std::shared_ptr<const detail::FontEntry> entry = weak.lock()) {
+        entry->font->setWordLists(core_->words);
+        addAgain(*entry);
+      }
+    }
+  }
+
   // The same font under a new id: layouts and drawn frames remember fonts by it.
   void addAgain(const detail::FontEntry& entry) const {
     const FontId id = core_->renderer->addFont(entry.font);

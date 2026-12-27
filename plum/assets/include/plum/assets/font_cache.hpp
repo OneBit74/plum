@@ -82,6 +82,17 @@ class IFontCache {
   /// leaves everything as it was. Not within a frame.
   virtual bool reload(const std::filesystem::path& file) = 0;
 
+  /// Reads the words of a language that is written without spaces between them (WordList): lines
+  /// then break between words, and fields move and select by them. `path` as for load(); PLUM's
+  /// lists are "words-thai/thai.words" and so on, for programs that link Plum::words_thai (lao,
+  /// khmer, burmese). It counts for all fonts of this cache, also later ones, and texts are laid
+  /// out again. Returns whether the list is in use; when the file cannot be read, logs an error
+  /// and changes nothing. Not within a frame.
+  virtual bool loadWords(const std::filesystem::path& path) = 0;
+
+  /// Forgets all word lists. Not within a frame.
+  virtual void unloadWords() = 0;
+
   /// Number of loaded fonts that still have handles.
   [[nodiscard]] virtual std::size_t loadedCount() const = 0;
 

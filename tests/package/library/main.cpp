@@ -2,8 +2,10 @@
 #include <cstdio>
 
 #include "my_widgets/rating.hpp"
+#include "plum/assets/font_cache.hpp"
 #include "plum/assets/program_directory.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/testing/ui_test.hpp"
 
@@ -21,6 +23,10 @@ int main() {
       ok = ok && !star->image.isMissing();
     }
   });
-  std::printf("library check: %s\n", ok ? "ok" : "an image of a library is missing");
-  return ok ? 0 : 1;
+  // A word list of PLUM's package comes the same way.
+  plum::IFontCache* const fonts = plum::fontCache(test.world());
+  const bool words = fonts != nullptr && fonts->loadWords("words-thai/thai.words");
+  std::printf("library check: %s\n", !ok ? "an image of a library is missing" : words ? "ok"
+                                                                                      : "the word list is missing");
+  return ok && words ? 0 : 1;
 }

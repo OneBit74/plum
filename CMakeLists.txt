@@ -58,6 +58,7 @@ include(PlumTargets)
 include(PlumTemplates)
 include(PlumShaders)
 include(PlumApp)
+include(PlumWords)
 include(PlumDependencies)
 
 # What a program using PLUM has to pass on (plum_package; PlumConfig.cmake makes the same list).
@@ -78,6 +79,8 @@ if(EMSCRIPTEN)
   # Emscripten allows in its own CI; every link would warn. flake.lock pins both.
   add_link_options(-Wno-version-check)
 endif()
+
+plum_add_word_lists("${PROJECT_SOURCE_DIR}/plum/text/words")
 
 enable_testing()
 

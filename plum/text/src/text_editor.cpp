@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdint>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 #include "plum/text/utf8.hpp"
@@ -224,26 +225,41 @@ bool TextEditor::eraseCharacter(std::size_t from, std::size_t to) {
   return true;
 }
 
-// Start of the word before `offset`: skip separators, then word characters.
+std::pair<std::size_t, std::size_t> TextEditor::wordAround(std::size_t offset) const {
+  std::size_t start = offset;
+  std::size_t end = offset;
+  while (start > 0 && isWordByte(text_[start - 1])) {
+    --start;
+  }
+  while (end < text_.size() && isWordByte(text_[end])) {
+    ++end;
+  }
+  // Several words, where the language has no spaces between them.
+  const std::size_t first = start;
+  for (const std::size_t next : wordStartsWithin(std::string_view{text_}.substr(start, end - start), wordLists_)) {
+    if (first + next > offset) {
+      end = first + next;
+      break;
+    }
+    start = first + next;
+  }
+  return {start, end};
+}
+
+// Start of the word before `offset`: skip separators, then the word.
 std::size_t TextEditor::previousWord(std::size_t offset) const {
   while (offset > 0 && !isWordByte(text_[previousBoundary(offset)])) {
     offset = previousBoundary(offset);
   }
-  while (offset > 0 && isWordByte(text_[previousBoundary(offset)])) {
-    offset = previousBoundary(offset);
-  }
-  return offset;
+  return offset > 0 ? wordAround(previousBoundary(offset)).first : 0;
 }
 
-// End of the word after `offset`: skip separators, then word characters.
+// End of the word after `offset`: skip separators, then the word.
 std::size_t TextEditor::nextWord(std::size_t offset) const {
   while (offset < text_.size() && !isWordByte(text_[offset])) {
     offset = nextBoundary(offset);
   }
-  while (offset < text_.size() && isWordByte(text_[offset])) {
-    offset = nextBoundary(offset);
-  }
-  return offset;
+  return offset < text_.size() ? wordAround(offset).second : offset;
 }
 
 bool TextEditor::backspace(bool word) {
@@ -330,23 +346,13 @@ void TextEditor::selectAll() {
 void TextEditor::selectWordAt(std::size_t offset) {
   endGroup();
   moveTo(offset, false);
-  std::size_t start = caret_;
-  std::size_t end = caret_;
-  const bool inWord = caret_ < text_.size() && isWordByte(text_[caret_]);
-  if (!inWord) {
+  if (caret_ == text_.size() || !isWordByte(text_[caret_])) {
     // Between words: select the single character (or nothing at the end).
     anchor_ = caret_;
     caret_ = nextBoundary(caret_);
     return;
   }
-  while (start > 0 && isWordByte(text_[previousBoundary(start)])) {
-    start = previousBoundary(start);
-  }
-  while (end < text_.size() && isWordByte(text_[end])) {
-    end = nextBoundary(end);
-  }
-  anchor_ = start;
-  caret_ = end;
+  std::tie(anchor_, caret_) = wordAround(caret_);
 }
 
 namespace {

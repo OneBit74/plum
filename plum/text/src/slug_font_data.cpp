@@ -463,6 +463,7 @@ struct SlugFont::Impl {
   Shaper shaper;  // reads face's bytes, so declared after face (destroyed before it)
   std::unordered_map<std::string, std::shared_ptr<const ShapedRun>> runs;
   std::vector<std::shared_ptr<SlugFont>> fallbacks;
+  WordLists words;
   // Names this font in the keys of other fonts' runs (FontRange): never used twice, and
   // another one after reload(). Fonts are used by one thread at a time, but not all by the same.
   std::uint64_t identity{nextIdentity.fetch_add(1, std::memory_order_relaxed)};
@@ -514,6 +515,7 @@ void SlugFont::reload(FontFace face) {
   addNotdef(fresh->face, fresh->data, fresh->builder);
   addCodepoints(fresh->face, fresh->data, fresh->builder, known);
   fresh->fallbacks = std::move(impl_->fallbacks);
+  fresh->words = std::move(impl_->words);
   fresh->version = impl_->version + 1;
   impl_ = std::move(fresh);
 }
@@ -634,7 +636,7 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   if (levels.size() + 1 == run->boundaries.size() && std::ranges::any_of(levels, [](std::uint8_t level) { return level != 0; })) {
     run->levels = std::move(levels);
   }
-  run->computePieces(utf8, hyphen);
+  run->computePieces(utf8, hyphen, impl.words);
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
     PLUM_MESSAGE_L("text: shaped-run cache full, cleared");
     impl.runs.clear();
@@ -649,6 +651,13 @@ void SlugFont::setFallbacks(std::vector<std::shared_ptr<SlugFont>> fallbacks) {
   impl_->fallbacks = std::move(fallbacks);
   impl_->runs.clear();  // runs were shaped with the old chain
 }
+
+void SlugFont::setWordLists(WordLists lists) {
+  impl_->words = std::move(lists);
+  impl_->runs.clear();  // they break at other places now
+}
+
+const WordLists& SlugFont::wordLists() const { return impl_->words; }
 
 const std::vector<std::shared_ptr<SlugFont>>& SlugFont::fallbacks() const { return impl_->fallbacks; }
 

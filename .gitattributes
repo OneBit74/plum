@@ -1,2 +1,4 @@
 # Licence texts are kept as their authors wrote them, trailing whitespace included.
 licenses/* -whitespace
+plum/text/words/*/LICENSE.txt -whitespace
+*.words binary

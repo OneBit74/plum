@@ -95,6 +95,8 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
 flecs::entity buildCard(flecs::entity root);
 bool debugAtlasEnabled();
 void buildAtlasDebug(flecs::entity root);
+// Thai's words, an asset of Plum::words_thai; loaded at the start (scene.cpp).
+inline constexpr const char* kThaiWords = "words-thai/thai.words";
 // The renderer statistics line (background) and the CPU / frame rate line (Settings), set
 // by the frame loop.
 extern flecs::entity statsLine;

@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "plum/text/slug_font_data.hpp"
@@ -44,6 +45,10 @@ class TextEditor {
   /// others are dropped. Empty: everything. See textFilters for common ones.
   void setFilter(std::function<bool(char32_t)> accepts) { filter_ = std::move(accepts); }
   [[nodiscard]] std::size_t maxLength() const { return maxLength_; }
+
+  /// The words of languages written without spaces between them, for moves, deletions and double
+  /// clicks by word: SlugFont::wordLists() of the font it is shown in (text fields set them).
+  void setWordLists(WordLists lists) { wordLists_ = std::move(lists); }
 
   /// Undo / redo of edits (text, caret and selection). Typing a word is one step (a space
   /// ends it), so is a run of Backspace or Delete presses; a paste or a word deletion is
@@ -87,6 +92,8 @@ class TextEditor {
   [[nodiscard]] std::size_t beforeControls(std::size_t offset) const;
   [[nodiscard]] std::size_t afterControls(std::size_t offset) const;
   bool eraseCharacter(std::size_t from, std::size_t to);
+  // The word the character at `offset` is in, which is a letter: where it starts and ends.
+  [[nodiscard]] std::pair<std::size_t, std::size_t> wordAround(std::size_t offset) const;
   [[nodiscard]] std::size_t previousWord(std::size_t offset) const;
   [[nodiscard]] std::size_t nextWord(std::size_t offset) const;
   bool eraseSelection();
@@ -107,13 +114,14 @@ class TextEditor {
   bool multiline_{false};
   std::size_t maxLength_{0};
   std::function<bool(char32_t)> filter_;
+  WordLists wordLists_;
   std::vector<Snapshot> undo_;
   std::vector<Snapshot> redo_;
   Group group_{Group::None};
 };
 
 /// Whether a word starts at byte `offset` of `text`, as TextEditor's word moves and double
-/// clicks see it.
+/// clicks see it without word lists (with them, also at wordStartsWithin()).
 [[nodiscard]] bool startsWord(std::string_view text, std::size_t offset);
 
 /// Common TextEditor / TextField filters.
