@@ -271,6 +271,14 @@ class TemplateEditTest : public StructureEditTest {
     frame();
     frame();
   }
+  // Unfolds what the Templates tab has for template groups.
+  void openGroups() {
+    const flecs::entity title = findInInspector<TextVisual>(ui, [](const TextVisual& t) { return t.text.starts_with("Template groups") && !t.text.contains("enables"); });
+    ASSERT_TRUE(title.is_valid());
+    inInspector(ui, [title] { title.parent().parent().emit<Click>({}); });
+    frame();
+    frame();
+  }
   [[nodiscard]] bool says(const std::string& text) const {
     return std::ranges::any_of(inspectorTexts(), [&](const std::string& t) { return t.find(text) != std::string::npos; });
   }
@@ -384,7 +392,7 @@ TEST_F(TemplateSaveTest, TheDetailsSaveTheTemplateTheyChange) {
   frame();
   frame();
   EXPECT_FALSE(offered("Save")) << "the instance's own";
-  pressButton("Apply all changes");
+  pressButton("Apply all");
   EXPECT_TRUE(says("From template Plain, unsaved"));
   pressButton("Save");
   EXPECT_TRUE(says("Saved to plain.plum"));
@@ -424,6 +432,7 @@ TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedWithTheNamesOfTheirGroups) {
   card.set<TemplateSource>({.directory = path, .file = "card.plum"});
   dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
   chooseInTree(card);
+  openGroups();
   pressButton("New group");
   pressButton("Add version");
   pressButton("Save");
@@ -472,7 +481,7 @@ TEST_F(TemplateSaveTest, WhatWasAppliedIsUnsavedUntilTheTemplateIsSaved) {
   spawn(instance, TextVisual{.text = "New"}, Part{"more"});
   EXPECT_FALSE(dev::hasUnsavedChanges(plain));
   chooseInTree(instance);
-  pressButton("Apply all changes");
+  pressButton("Apply all");
   EXPECT_TRUE(dev::hasUnsavedChanges(plain));
   chooseInTree(plain);
   pressButton("Save");
@@ -649,7 +658,7 @@ TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
   choose({1, 0});  // an instance of Card in it
   EXPECT_EQ(templateOf(dev::selected(ui)), card);
   chooseInTree(card);
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   EXPECT_TRUE(says("Template uses Card"));
   EXPECT_TRUE(findTemplate(world, "Card").is_valid());
 
@@ -678,13 +687,13 @@ TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
   EXPECT_EQ(findTemplate(world, "Template"), fresh);
   redo();
 
-  pressButton("Duplicate");
+  keyInTree(Key::D, primary());
   EXPECT_THAT(templateRows(), ElementsAre("Card", "Toolbar", "<Card> Column \"Title\"", "Toolbar2"));
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   chooseInTree(fresh);
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   chooseInTree(card);
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   EXPECT_THAT(templateRows(), ElementsAre());
   EXPECT_FALSE(templateOf(one).is_valid());
   EXPECT_TRUE(one.is_alive());
@@ -739,7 +748,7 @@ TEST_F(TemplateEditTest, AVariantIsMadeOfATemplateNamedAndMarkedInTheTree) {
   EXPECT_TRUE(says("In template Card, 2 instances, 1 variant"));
 
   // The base cannot go while the variant is there; undo takes the variant back.
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   EXPECT_TRUE(says("CardVariant is a variant of Card: delete it first"));
   undo();
   undo();
@@ -1289,7 +1298,7 @@ TEST_F(ChangesListTest, EveryChangeOfAVariantIsListedAndTakenBackAsAStep) {
   EXPECT_FALSE(part(instance, "bar").is_valid());
 
   // All at once, one step.
-  pressButton("Revert all changes");
+  pressButton("Revert all");
   EXPECT_THAT(changesOf(variant), ::testing::IsEmpty());
   EXPECT_THAT(shownChildren(variant), ::testing::SizeIs(2));
   undo();
@@ -1380,7 +1389,7 @@ TEST_F(ChangesListTest, EveryKindOfChangeIsAppliedInOneStepAndUndone) {
     EXPECT_EQ(part(two, "mark"), mark) << "the entity itself";
     EXPECT_EQ(templateOf(mark), card);
   };
-  pressButton("Apply all changes");
+  pressButton("Apply all");
   isApplied();
   EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Apply changes to Card");
   for (int i = 0; i < 2; ++i) {
@@ -1418,7 +1427,7 @@ TEST_F(ChangesListTest, SingleChangesAreAppliedAndWhatCannotBeSaysWhy) {
   EXPECT_TRUE(part(one, "bar").is_valid());
   EXPECT_FALSE(part(free, "bar").is_valid());
 
-  pressButton("Apply all changes");
+  pressButton("Apply all");
   EXPECT_TRUE(says("where an instance is placed is its own"));
   EXPECT_FALSE(card.has<Floating>());
   EXPECT_FALSE(part(card, "bar").is_valid());
@@ -1442,7 +1451,7 @@ TEST_F(TemplateEditTest, AComponentTakenFromATemplateLeavesItsInstancesInTheSame
 
 TEST_F(TemplateEditTest, ADeletedTemplatesNameTakenMeanwhileGetsANumber) {
   chooseInTree(card);
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   const flecs::entity other = makeTemplate(world, "Card");
   ASSERT_TRUE(other.is_valid());
   undo();
@@ -1601,6 +1610,7 @@ TEST_F(TemplateEditTest, ATemplateGroupIsMadeFilledAndEnabled) {
     frame();
   };
   chooseInTree(card);
+  openGroups();
   pressButton("New group");
   const flecs::entity group = findTemplateGroup(world, "Group");
   ASSERT_TRUE(group.is_valid());
@@ -1639,7 +1649,7 @@ TEST_F(TemplateEditTest, ATemplateGroupIsMadeFilledAndEnabled) {
   EXPECT_EQ(dev::selected(ui), version);
 
   // It can be deleted while it is shown: the regular one is, then; also by undoing its step.
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   frame();
   EXPECT_FALSE(findGroupTemplate(group, "Card").is_valid());
   EXPECT_EQ(templateOf(one), card);
@@ -1651,7 +1661,7 @@ TEST_F(TemplateEditTest, ATemplateGroupIsMadeFilledAndEnabled) {
   EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
   // The regular one is its base.
   chooseInTree(card);
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   EXPECT_TRUE(says("Fantasy / Card is a variant of Card"));
 
   // The theme's groups are told apart from the program's; all steps can be undone.
@@ -1676,12 +1686,62 @@ TEST_F(TemplateEditTest, ATemplateGroupIsMadeFilledAndEnabled) {
   EXPECT_EQ(findGroupTemplate(group, "Card"), version);
 }
 
+TEST_F(TemplateEditTest, WhatThereIsForTemplateGroupsIsFoldedUntilThereAreSome) {
+  chooseInTree(card);
+  const auto shows = [&](std::string_view label) {
+    return dev::isShown(findInInspector<TextVisual>(ui, [label](const TextVisual& t) { return t.text == label; }));
+  };
+  EXPECT_FALSE(shows("New group"));
+  // A version is selected: its group's settings show.
+  const flecs::entity group = makeTemplateGroup(world, "Fantasy");
+  frame();
+  EXPECT_FALSE(shows("New group")) << "folded by hand or not yet opened: stays so";
+  const flecs::entity version = makeGroupVariant(group, card);
+  ASSERT_TRUE(version.is_valid());
+  dev::select(ui, version);
+  frame();
+  frame();
+  EXPECT_TRUE(shows("New group"));
+  EXPECT_TRUE(shows("Add version"));
+  EXPECT_TRUE(says("Template groups (1)"));
+}
+
+TEST_F(TemplateSaveTest, SaveStandsOutWhileTheSelectedTemplateIsUnsaved) {
+  write("plain.plum", "node(\"Plain\", TextVisual{.text = \"A\"})\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity plain = findTemplate(world, "Plain");
+  chooseInTree(plain);
+  const auto role = [&] {
+    // The Templates tab's, whose row has New too.
+    const flecs::entity variant = findInInspector<TextVisual>(ui, [](const TextVisual& t) { return t.text == "New variant"; }).parent();
+    std::optional<ThemeColor> found;
+    variant.parent().children([&](flecs::entity e) {
+      found = e.get<Button>().label.get<TextVisual>().text == "Save" ? e.get<Themed>().box : found;
+    });
+    return found;
+  };
+  EXPECT_EQ(role(), ThemeColor::Raised);
+  const flecs::entity editor = dev::detailEditor(ui, world.component<TextVisual>(), "text");
+  ASSERT_TRUE(editor.is_valid());
+  inInspector(ui, [editor] {
+    editor.ensure<TextField>().text = "Edited";
+    editor.emit<TextChanged>();
+  });
+  frame();
+  frame();
+  EXPECT_EQ(role(), ThemeColor::Accent);
+  EXPECT_THAT(templateRows(), ::testing::Contains(::testing::StartsWith("Plain \u2022")));
+  pressButton("Save");
+  EXPECT_EQ(role(), ThemeColor::Raised);
+}
+
 TEST_F(TemplateEditTest, AGroupsCopyFollowsNothingAndCannotContainItself) {
   const flecs::entity bar = makeTemplate(world, "Bar", LayoutContainer{});
   instantiate(bar, card);
   const flecs::entity group = makeTemplateGroup(world, "Fantasy");
   enableTemplateGroup(group);
   chooseInTree(card);
+  openGroups();
   pressButton("Add copy");
   const flecs::entity version = findGroupTemplate(group, "Card");
   ASSERT_TRUE(version.is_valid());
@@ -1696,7 +1756,7 @@ TEST_F(TemplateEditTest, AGroupsCopyFollowsNothingAndCannotContainItself) {
   EXPECT_FALSE(items[1].enabled) << items[1].label;
   // While it is shown in Bar the regular one is still what Bar uses.
   chooseInTree(card);
-  pressButton("Delete");
+  keyInTree(Key::Delete);
   EXPECT_TRUE(says("Bar uses Card"));
 }
 

@@ -42,11 +42,11 @@ flecs::entity tabNamed(const flecs::world& world, std::string_view label) {
   return found;
 }
 
-// The first button with this label, on `page` (a button's row lies on it) when one is given.
+// The first button with this label, one that shows before a hidden one, on `page` (a button's row lies on it) when one is given.
 flecs::entity buttonNamed(const flecs::world& world, std::string_view label, flecs::entity page = {}) {
   flecs::entity found;
   world.each([&](flecs::entity e, const Button& button) {
-    if (!found.is_valid() && shows(button.label, label) && (!page.is_valid() || e.parent().parent() == page)) {
+    if ((!found.is_valid() || (!shown(found) && shown(e))) && shows(button.label, label) && (!page.is_valid() || e.parent().parent() == page)) {
       found = e;
     }
   });
@@ -160,7 +160,7 @@ void InspectorReporter::anchorTemplatePanel(flecs::entity inspector) {
   }
   anchor("InspectorCard", treeRow(dev::templateTree(*ui_), card.id()));
   anchorFound("InspectorNewVariant", [&] { return buttonNamed(inspector.world(), "New variant"); });
-  anchorMoving("InspectorRevertChanges", buttonNamed(inspector.world(), "Revert all changes"));
+  anchorMoving("InspectorRevertChanges", buttonNamed(inspector.world(), "Revert all"));
   if (dev::selected(*ui_) != card && baseOf(dev::selected(*ui_)) != card) {
     return;
   }

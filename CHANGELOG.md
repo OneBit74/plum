@@ -33,7 +33,9 @@ patch version (0.2.1) does not.
   - says beside a field that has no effect what counts instead (the theme, the layout), and leads there;
   - shows more of the details: the render view is below the lists now (an arrangement you made stays),
     and there is one pair of Undo and Redo buttons, at the top;
-  - saves a template from the details, where you changed it or applied a change to it.
+  - saves a template from the details, where you changed it or applied a change to it;
+  - has fewer buttons in the Templates tab: Duplicate and Delete are in the menu and on the keys, what
+    there is for template groups folds away, and Save stands out while there is something to save.
 
 ## 0.2.0 (2026-12-26)
 

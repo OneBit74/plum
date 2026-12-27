@@ -867,7 +867,8 @@ void DetailPanel::buildChanges(bool whole) {
   if (whole && !changeRows_.empty()) {
     // The panel does not scroll sideways: a row that cannot narrow would push it out of its pane.
     section.header.ensure<LayoutContainer>().wrap = true;
-    const flecs::entity all = compose(makeButton(section.header, "Revert all changes", small),
+    const ButtonStyle onHeader{.role = ThemeColor::Surface, .textSize = size_, .padding = small.padding};  // not the header's color
+    const flecs::entity all = compose(makeButton(section.header, "Revert all", onHeader),
                                       Tooltip{.text = "Makes it what its template is, in one undo step"});
     all.observe<Click>([this](Click& click) {
       click.handled = true;
@@ -876,7 +877,7 @@ void DetailPanel::buildChanges(bool whole) {
       (void)editor_.revert(changes);
     });
     const flecs::entity give = compose(
-        makeButton(section.header, "Apply all changes", small),
+        makeButton(section.header, "Apply all", onHeader),
         Tooltip{.text = "Makes the template what this is, in one undo step: its other instances follow. What is this "
                         "one's own (its place, its part name) stays out."});
     give.observe<Click>([this](Click& click) {

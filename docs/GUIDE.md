@@ -6538,7 +6538,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   written through `writeField`, so layout and observers see every change as it happens.
   The overlays are drawn into the window's draw list like the application's quads, so
   partial redraws and kept frames cover them (GPU test `gpu_dev_overlay`).
-- **Render view:** (below the detail panel at first) an entity and its subtree are drawn on their
+- **Render view:** (below the lists at first) an entity and its subtree are drawn on their
   own, fitted into the panel (enlarged at most 4 times, centered, on whole pixels, with
   room above for the rotate handle) over checkered squares that show where it is
   translucent. Its header names the entity it shows (its *root*): the entity selected in
@@ -6572,16 +6572,18 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   of another template), next to the entity tree and edited like it: select an entity and
   change its components in the detail panel, drag, use the menu and the keys. Every
   instance follows in the same frame, and every edit is an undo step.
-  - Buttons: **New** (an empty template), **New variant** (below), **Duplicate**, **Delete**
-    (refused while another template uses it or is a variant of it; its instances stay as plain entities and its file stays), **Save**
+  - Buttons: **New** (an empty template), **New variant** (below), **Save**
     (`saveTemplate`: to its file, a new template to a file named after it in the first
-    watched folder). A dot after the name: changed since it was saved. When saving would
+    watched folder). A dot after the name: changed since it was saved, and **Save** stands out
+    while that is the selected one. When saving would
     lose something (comments, what files cannot hold) it says what, and **Save anyway**
     does it. **Save all** writes every template with a dot, but none that would lose
     something: it names those and why, to be saved one by one. The field below renames the selected template (code that calls
-    `findTemplate("Old")` has to follow).
-  - **[Template groups](#template-groups-other-versions-for-a-theme):** the list below the
-    buttons chooses the group that the row under it is for; **New group** makes one. The row:
+    `findTemplate("Old")` has to follow). **Duplicate** and **Delete** are in the menu and on the keys, as
+    for entities; a template is not deleted while another uses it or is a variant of it, and its
+    instances stay as plain entities, its file as it is.
+  - **[Template groups](#template-groups-other-versions-for-a-theme):** a section below the
+    buttons, folded until there are groups (their number is in its title). Its list chooses the group that the row under it is for; **New group** makes one. The row:
     its name (Enter renames it), **Enabled** (as `enableTemplateGroup` would; *by theme*: the
     theme in use enables it already), its **Priority**, and two ways to give it a version of
     the selected template: **Add version** makes a variant of the regular one, which follows
@@ -6637,7 +6639,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     selected, lists everything it does differently: a field with its value (`164 px`, `End`, a
     color with its swatch; only lists are JSON), `+` for added and
     `−` for removed components and entities. **Revert**, **Remove** or **Restore** takes one of
-    them back, **Revert all changes** all in one undo step; **Apply** and **Apply all changes**
+    them back, **Revert all** all in one undo step; **Apply** and **Apply all**
     give them to the template instead; a click on a row selects the
     entity. An entity inside an instance that lacks something shows only that (*Not here,
     unlike in Card*).

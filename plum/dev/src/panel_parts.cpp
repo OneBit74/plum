@@ -65,12 +65,27 @@ void setTip(flecs::entity e, const std::string& text) {
   }
 }
 
-void setAvailable(flecs::entity button, bool available) {
-  const flecs::entity label = button.get<Button>().label;
-  if (const ThemeColor color = available ? ThemeColor::Text : ThemeColor::TextDim; label.get<Themed>().text != color) {
+namespace {
+
+void setTextColor(flecs::entity label, ThemeColor color) {
+  if (label.get<Themed>().text != color) {
     label.ensure<Themed>().text = color;
     label.modified<Themed>();
   }
+}
+
+}  // namespace
+
+void setAvailable(flecs::entity button, bool available) {
+  setTextColor(button.get<Button>().label, available ? ThemeColor::Text : ThemeColor::TextDim);
+}
+
+void setRole(flecs::entity button, ThemeColor role) {
+  if (button.get<Themed>().box != role) {
+    button.ensure<Themed>().box = role;
+    button.modified<Themed>();
+  }
+  setTextColor(button.get<Button>().label, role == ThemeColor::Accent || role == ThemeColor::Danger ? ThemeColor::TextOnAccent : ThemeColor::Text);
 }
 
 void setShown(flecs::entity e, bool shown) {

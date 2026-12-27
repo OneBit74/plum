@@ -22,6 +22,8 @@ void setText(flecs::entity label, const std::string& text);
 void setTip(flecs::entity e, const std::string& text);
 /// A button's look by whether a press on it does something now: its text is dimmed when not.
 void setAvailable(flecs::entity button, bool available);
+/// Gives a button another ButtonStyle::role.
+void setRole(flecs::entity button, ThemeColor role);
 /// Adds or removes Hidden.
 void setShown(flecs::entity e, bool shown);
 /// A section with a header row; a click on that folds the body below it.

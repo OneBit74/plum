@@ -66,13 +66,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
       nameNext_ = true;
     }
   });
-  button("Duplicate", "A copy of the selected template, a template of its own", [this] {
-    if (const flecs::entity twin = editor_.duplicate(current_); twin.is_valid()) {
-      select_(twin);
-    }
-  });
-  button("Delete", "Deletes the selected template; its instances stay, as plain entities", [this] { remove(current_); });
-  button("Save", "Writes the selected template to its file, a new one to a file named after it", [this] { save(false); });
+  save_ = button("Save", "Writes the selected template to its file, a new one to a file named after it", [this] { save(false); });
   button("Save all", "Writes every template with unsaved changes to its file; one whose file would lose something is "
                      "left as it is and named below", [this] { saveAll(); });
   saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
@@ -152,7 +146,10 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
       run();
     });
   };
-  const flecs::entity first = spawn(page_, row);
+  Foldable section = makeFoldable(page_, "Template groups", style.textSize, ThemeColor::Raised, folded_, kGroupsKey);
+  groupsHeader_ = section.header;
+  groupsTitle_ = section.title;
+  const flecs::entity first = spawn(section.body, row);
   groups_ = spawn(first, Dropdown{.placeholder = "No template groups", .textSize = style.textSize},
                   Tooltip{.text = "The template group the buttons beside and below are for: other versions of "
                                   "templates, shown while the group is enabled, by the program or by a theme"});
@@ -166,7 +163,7 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
       group_ = editor_.addGroup(root_.world());
     }
   });
-  groupRow_ = spawn(page_, row, Hidden{});
+  groupRow_ = spawn(section.body, row, Hidden{});
   groupName_ = spawn(groupRow_, TextField{.textSize = style.textSize, .placeholder = "Group name"},
                      LayoutItem{SizeRule::fixed(110.0F), SizeRule::fit()},
                      Tooltip{.text = "The group's name; Enter renames it, also in the themes, and in the files of its versions once they are saved. Code that looks for the "
@@ -199,12 +196,18 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
          "The group's version of the selected template, as a copy: to be built another way, it "
          "follows nothing",
          [this] { addVersion(true); });
-  inGroup_ = spawn(page_, Checkbox{.textSize = style.textSize}, Hidden{},
+  inGroup_ = spawn(section.body, Checkbox{.textSize = style.textSize}, Hidden{},
                    Tooltip{.text = "Whether the selected version is one for the group chosen above; it can be for several"});
   inGroup_.observe<Toggled>([this](Toggled& toggled) { setInGroup(toggled.on); });
   groupProblems_ = makeLabel(page_, "", style.textSize, ThemeColor::TextDim);
   groupProblems_.ensure<TextVisual>().wrap = true;
   groupProblems_.add<Hidden>();
+}
+
+void TemplatePanel::openGroups() {
+  if (folded_.contains(kGroupsKey)) {
+    groupsHeader_.emit<Click>({});
+  }
 }
 
 bool TemplatePanel::hasGroup() const { return std::ranges::contains(shownGroups_, group_); }
@@ -274,6 +277,10 @@ void TemplatePanel::refreshGroups(const flecs::world& app) {
     groups_.modified<Dropdown>();
   }
   setShown(groupRow_, group_.is_valid());
+  setText(groupsTitle_, "Template groups" + (shownGroups_.empty() ? "" : " (" + std::to_string(shownGroups_.size()) + ")"));
+  if (!std::exchange(groupsSeen_, true) && !shownGroups_.empty()) {
+    openGroups();  // an application that has some
+  }
   std::string problems;
   for (const std::string& problem : templateGroupProblems(app)) {
     problems += (problems.empty() ? "" : "\n") + problem;
@@ -330,9 +337,11 @@ void TemplatePanel::refresh(const flecs::world& app, flecs::entity selected, int
   root_ = templateScope(app);
   selected_ = selected;
   if (const flecs::entity before = std::exchange(current_, templateHolding(selected)); before != current_) {
-    if (const std::vector<flecs::entity> groups = groupsOfTemplate(current_);
-        !groups.empty() && !std::ranges::contains(groups, group_)) {
-      group_ = groups.front();  // its version was selected
+    if (const std::vector<flecs::entity> groups = groupsOfTemplate(current_); !groups.empty()) {  // a group's version
+      if (!std::ranges::contains(groups, group_)) {
+        group_ = groups.front();
+      }
+      openGroups();
     }
   }
   const std::vector<std::uint64_t>& expanded = tree_.get<TreeView>().expanded;
@@ -351,6 +360,7 @@ void TemplatePanel::refresh(const flecs::world& app, flecs::entity selected, int
     }
     findChanges(app);
   }
+  setRole(save_, current_.is_valid() && unsaved_.contains(current_.id()) ? ThemeColor::Accent : ThemeColor::Raised);
   const std::string name = current_.is_valid() ? current_.name().c_str() : "";
   if (current_ != named_ || (name != shownName_ && !name_.has<Focused>())) {
     named_ = current_;
