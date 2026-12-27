@@ -145,13 +145,18 @@ bool enterCell(flecs::entity cell) {
   return true;
 }
 
+void ringInside(flecs::entity e) {
+  const flecs::world world = e.world();
+  const FocusRingStyle ring = world.has<FocusRingStyle>() ? world.get<FocusRingStyle>() : FocusRingStyle{};
+  e.set<FocusRingMargin>({glm::vec2{-(ring.gap + ring.width)}});
+}
+
 void dressCells(flecs::entity table, std::span<const flecs::entity> rows, flecs::entity stop) {
   const flecs::world world = table.world();
   const TableView& view = table.get<TableView>();
   const bool cursor = view.cellCursor;
   const std::size_t columns = view.columns.size();
   const int column = cursorColumn(view);
-  const FocusRingStyle ring = world.has<FocusRingStyle>() ? world.get<FocusRingStyle>() : FocusRingStyle{};
   flecs::entity refocus;
   for (const flecs::entity row : rows) {
     if (cursor && row.has<Focused>()) {
@@ -175,8 +180,7 @@ void dressCells(flecs::entity table, std::span<const flecs::entity> rows, flecs:
       if (!takes) {
         cell.remove<FocusRingMargin>();
       } else if (!cell.has<FocusRingMargin>()) {
-        // Cells clip what is in them, the ring too: it goes inside.
-        cell.set<FocusRingMargin>({glm::vec2{-(ring.gap + ring.width)}});
+        ringInside(cell);
       }
     }
   }

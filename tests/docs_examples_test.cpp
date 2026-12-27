@@ -735,6 +735,24 @@ TEST_F(RecipeTest, ATableSortsWhenAskedAndPlaysARow) {
   EXPECT_TRUE(first([&](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "Playing Nocturne"; }).is_valid());
 }
 
+TEST_F(RecipeTest, ACountInATableIsEditedAndHasToBeANumber) {
+  build("table-editing");
+  step();
+  step();
+  const flecs::entity table = first([](flecs::entity e) { return e.has<plum::TableView>(); });
+  const auto shows = [&](const std::string& label) {
+    return first([&](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == label; }).is_valid();
+  };
+  step({plum::TextEvent{U'7'}, plum::TextEvent{U'x'}, press(plum::Key::Enter)});
+  step();
+  EXPECT_TRUE(shows("A whole number, please"));
+  step({press(plum::Key::Backspace), press(plum::Key::Enter)});
+  step();
+  EXPECT_FALSE(first([](flecs::entity e) { return e.has<plum::TextField>(); }).is_valid());
+  EXPECT_TRUE(shows("7"));
+  EXPECT_EQ(plum::tableCursor(table), (plum::TableCell{3, 1}));
+}
+
 TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {
   build("recipe-modal");
   const flecs::entity field = first([](flecs::entity e) { return e.has<plum::TextField>(); });

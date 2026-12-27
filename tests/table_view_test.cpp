@@ -1154,6 +1154,370 @@ TEST_F(CellCursorTest, AnIdleTableDoesNothingAndOneWithoutItHasNoneOfItsParts) {
   EXPECT_EQ(focused(), listRow(table, 1));
 }
 
+// --- Editing in the cells ---
+
+class CellEditingTest : public CellCursorTest {
+ protected:
+  // Name (any text but "bad"), Size (digits only, says why not), Shared.
+  void makeEditable(TableView view, Transform2D placement = {.position = {50, 50}}) {
+    view.columns = threeColumns();
+    view.rowHeight = kRow;
+    table = spawn(root, placement, LayoutItem{SizeRule::fixed(300), SizeRule::fixed(200)}, std::move(view));
+    const auto setName = [this](File& f, const std::string& typed) {
+      ++taken;
+      f.name = typed;
+      return typed != "bad";
+    };
+    const auto setSize = [this](File& f, const std::string& typed) -> std::string {
+      ++taken;
+      if (typed.empty() || !std::ranges::all_of(typed, [](char c) { return c >= '0' && c <= '9'; })) {
+        return "Digits only";
+      }
+      f.size = std::stoi(typed);
+      return {};
+    };
+    bindTable(table, files, &File::id, editable(&File::name, setName),
+              editable([](const File& f) { return std::to_string(f.size); }, setSize),
+              [](flecs::entity in, const State<File>&) { spawn(in, Checkbox{.textSize = 10}); });
+    table.observe<ListSelectionChanged>([this](ListSelectionChanged& e) { changes.push_back(e.index); });
+    table.observe<ListActivated>([this](ListActivated& e) { activated.push_back(e.key); });
+    table.observe<TableCellEdited>([this](TableCellEdited& e) { edited.push_back({static_cast<int>(e.key), static_cast<int>(e.index), e.column}); });
+    step();
+    table.ensure<LayoutItem>().height = SizeRule::fixed(kBody + tableHeader(table, 0).get<LayoutRect>().size.y);
+    step();
+    body().ensure<ScrollContainer>().smooth = false;
+  }
+  void makeEditable(bool cursor = true, SelectionMode mode = SelectionMode::Single) {
+    makeEditable(TableView{.selection = {.mode = mode}, .cellCursor = cursor});
+  }
+  static KeyEvent down(Key k, KeyModifiers modifiers = {}) { return {.key = k, .action = KeyAction::Press, .modifiers = modifiers}; }
+  void write(const std::string& what) {
+    std::vector<InputEvent> events;
+    for (const char c : what) {
+      events.emplace_back(TextEvent{static_cast<char32_t>(c)});
+    }
+    step({}, std::move(events));
+  }
+  void doubleClickAt(glm::vec2 at) {
+    for (int i = 0; i < 2; ++i) {
+      frame({.position = at, .primaryDown = true}, {}, seconds + 0.1F);
+      frame({.position = at}, {}, seconds + 0.2F);
+    }
+    step();
+  }
+  // The field in the cell that is edited; invalid: none is.
+  flecs::entity field() {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const TextField&) { found = e; });
+    return found;
+  }
+  // The cell that is edited and has the focus.
+  flecs::entity open() { return field().is_valid() && field() == focused() ? field().parent() : flecs::entity{}; }
+  const File& file(int id) { return *std::ranges::find(files.peek(), id, &File::id); }
+  // The reason shown under the cell.
+  std::string note() {
+    std::string found;
+    world.each([&](flecs::entity e, const TextVisual& visual) {
+      if (e.parent().has<Accessible>() && e.parent().get<Accessible>().live == AccessLive::Polite) {
+        found = visual.text;
+      }
+    });
+    return found;
+  }
+
+  std::vector<std::array<int, 3>> edited;  // key, index, column
+  int taken{0};
+};
+
+TEST_F(CellEditingTest, F2AndEnterOpenACellEnterTakesTheTextAndGoesDown) {
+  makeEditable();
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  ASSERT_EQ(open(), cell(1, 0));
+  EXPECT_EQ(field().get<TextField>().text, "File 1");
+  EXPECT_EQ(field().get<LayoutRect>().size, cell(1, 0).get<LayoutRect>().size) << "it has the cell, whose height stays";
+  EXPECT_FLOAT_EQ(cell(1, 0).get<LayoutRect>().size.y, kRow);
+  write("New");
+  EXPECT_EQ(field().get<TextField>().text, "New") << "all was selected";
+  EXPECT_EQ(file(1).name, "File 1") << "not yet";
+  key(Key::Enter);
+  EXPECT_EQ(file(1).name, "New");
+  EXPECT_EQ(text(cell(1, 0)), "New");
+  EXPECT_THAT(edited, ElementsAre(std::array{1, 1, 0}));
+  EXPECT_FALSE(field().is_valid());
+  EXPECT_EQ(focused(), cell(2, 0));
+  EXPECT_THAT(selected(), ElementsAre(2));
+  key(Key::Enter);
+  EXPECT_EQ(open(), cell(2, 0));
+  key(Key::Enter, kShift);
+  EXPECT_EQ(focused(), cell(1, 0));
+  EXPECT_EQ(taken, 1) << "nothing was typed there";
+  EXPECT_THAT(activated, IsEmpty());
+  // Where nothing is edited Enter is what it was.
+  key(Key::End);
+  key(Key::F2);
+  EXPECT_FALSE(field().is_valid());
+}
+
+TEST_F(CellEditingTest, EscapeLeavesTheItemAsItWas) {
+  makeEditable();
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  write("New");
+  key(Key::Escape);
+  EXPECT_FALSE(field().is_valid());
+  EXPECT_EQ(file(1).name, "File 1");
+  EXPECT_EQ(text(cell(1, 0)), "File 1");
+  cell(1, 0).children([](flecs::entity shownText) { EXPECT_FALSE(shownText.has<Hidden>()); });
+  EXPECT_EQ(focused(), cell(1, 0));
+  EXPECT_EQ(taken, 0);
+  EXPECT_THAT(edited, IsEmpty());
+}
+
+TEST_F(CellEditingTest, TypingOnACellReplacesItsTextWithNothingLost) {
+  makeEditable();
+  clickAt(center(cell(1, 1)));
+  write("4");
+  step();
+  ASSERT_EQ(open(), cell(1, 1));
+  EXPECT_EQ(field().get<TextField>().text, "4");
+  write("2");
+  EXPECT_EQ(field().get<TextField>().text, "42");
+  // All in one frame, with the key that ends it, and what is typed on.
+  step({}, {down(Key::Enter), TextEvent{U'7'}, TextEvent{U'8'}});
+  step();
+  step();
+  EXPECT_EQ(file(1).size, 42);
+  EXPECT_EQ(open(), cell(2, 1));
+  EXPECT_EQ(field().get<TextField>().text, "78");
+  key(Key::Enter);
+  EXPECT_EQ(file(2).size, 78);
+  // Space selects, and is no text to start with.
+  write(" ");
+  step();
+  EXPECT_FALSE(field().is_valid());
+}
+
+TEST_F(CellEditingTest, TabGoesThroughTheEditableCellsAsShownAndIntoTheNextRow) {
+  makeEditable(TableView{.selection = {.mode = SelectionMode::Single}, .order = {1, 2, 0}, .cellCursor = true});
+  clickAt(center(cell(1, 1)));
+  key(Key::F2);
+  write("5");
+  key(Key::Tab);
+  EXPECT_EQ(file(1).size, 5);
+  EXPECT_EQ(open(), cell(1, 0)) << "not the checkbox between them";
+  key(Key::Tab);
+  EXPECT_EQ(open(), cell(2, 1));
+  EXPECT_THAT(selected(), ElementsAre(2));
+  key(Key::Tab, kShift);
+  EXPECT_EQ(open(), cell(1, 0));
+  key(Key::Escape);
+  // At the last cell it stays on it.
+  goToTableCell(table, kCount - 1, 0);
+  step();
+  step();
+  key(Key::F2);
+  write("Last");
+  key(Key::Tab);
+  EXPECT_EQ(file(kCount - 1).name, "Last");
+  EXPECT_FALSE(field().is_valid());
+  EXPECT_EQ(focused(), cell(kCount - 1, 0));
+  // Into a row that there is none for yet, and what is typed meanwhile.
+  scrollTo({0, 0});
+  const int far = 700;
+  EXPECT_FALSE(cell(far, 1).is_valid());
+  editTableCell(table, far, 1);
+  step({}, {TextEvent{U'9'}});
+  step();
+  step();
+  ASSERT_EQ(open(), cell(far, 1));
+  EXPECT_EQ(field().get<TextField>().text, "9");
+}
+
+TEST_F(CellEditingTest, ARefusedTextStaysOpenAndSaysWhy) {
+  makeEditable();
+  clickAt(center(cell(1, 1)));
+  key(Key::F2);
+  write("4x");
+  key(Key::Enter);
+  EXPECT_EQ(open(), cell(1, 1));
+  EXPECT_EQ(note(), "Digits only");
+  EXPECT_EQ(field().get<Accessible>().description, "Digits only");
+  EXPECT_EQ(file(1).size, 37);
+  EXPECT_THAT(edited, IsEmpty());
+  key(Key::Backspace);
+  step();
+  EXPECT_EQ(note(), "") << "it is another text now";
+  key(Key::Enter);
+  EXPECT_EQ(file(1).size, 4);
+  EXPECT_FALSE(field().is_valid());
+  // A plain no; what the function did to the item is gone.
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  write("bad");
+  key(Key::Tab);
+  EXPECT_EQ(open(), cell(1, 0));
+  EXPECT_NE(note(), "");
+  EXPECT_EQ(file(1).name, "File 1");
+  // Going elsewhere does not lose it either, nor does it take the focus back.
+  clickAt(center(cell(3, 0)));
+  EXPECT_EQ(focused(), cell(3, 0));
+  EXPECT_EQ(field().parent(), cell(1, 0));
+  key(Key::F2);
+  EXPECT_EQ(open(), cell(3, 0)) << "one at a time";
+  EXPECT_EQ(note(), "");
+}
+
+TEST_F(CellEditingTest, LeavingTheFieldTakesTheText) {
+  makeEditable();
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  write("New");
+  clickAt(center(cell(3, 1)));
+  EXPECT_EQ(file(1).name, "New");
+  EXPECT_FALSE(field().is_valid());
+  EXPECT_EQ(focused(), cell(3, 1));
+  EXPECT_THAT(edited, ElementsAre(std::array{1, 1, 0}));
+}
+
+TEST_F(CellEditingTest, ADoubleClickOpensTheCellUnderItAlsoInATurnedTable) {
+  for (const bool cursor : {true, false}) {
+    for (const SelectionMode mode : {SelectionMode::Single, SelectionMode::None}) {
+      makeEditable(TableView{.selection = {.mode = mode}, .cellCursor = cursor}, {.position = {400, 50}, .rotation = 0.7F, .scale = {1.5F, 1.5F}});
+      doubleClickAt(transformPoint(cell(3, 1).get<WorldTransform2D>().matrix, {4, 10}));
+      EXPECT_EQ(open(), cell(3, 1)) << cursor;
+      EXPECT_THAT(activated, IsEmpty());
+      // Clicks in the field are its own.
+      clickAt(center(field()));
+      EXPECT_EQ(open(), cell(3, 1));
+      write("12");
+      key(Key::Escape);
+      EXPECT_FALSE(field().is_valid());
+      table.destruct();
+    }
+  }
+}
+
+TEST_F(CellEditingTest, WithoutACursorF2OpensTheRowsFirstCellAndEnterActivates) {
+  makeEditable(false);
+  clickAt(center(cell(1, 1)));
+  ASSERT_EQ(focused(), listRow(table, 1));
+  key(Key::Enter);
+  EXPECT_THAT(activated, ElementsAre(1));
+  key(Key::F2);
+  ASSERT_EQ(open(), cell(1, 0));
+  write("New");
+  key(Key::Tab);
+  EXPECT_EQ(open(), cell(1, 1));
+  key(Key::Enter);
+  EXPECT_EQ(file(1).name, "New");
+  EXPECT_EQ(focused(), listRow(table, 2));
+  EXPECT_THAT(selected(), ElementsAre(2));
+}
+
+TEST_F(CellEditingTest, ItGoesOnFromTheItemWhereverSortingPutsIt) {
+  makeEditable();
+  table.observe<TableCellEdited>([this](TableCellEdited&) {
+    files.mutate([](std::vector<File>& v) { std::ranges::stable_sort(v, {}, &File::name); });
+  });
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  write("Zz");
+  key(Key::Tab);
+  EXPECT_EQ(files.peek().back().id, 1);
+  ASSERT_EQ(open(), cell(1, 1));
+  EXPECT_EQ(tableCursor(table), (TableCell{1, 1}));
+  EXPECT_GT(body().get<ScrollState>().offset.y, kCount * kRow * 0.9F) << "in view";
+  write("7");
+  key(Key::Enter);
+  EXPECT_EQ(file(1).size, 7);
+}
+
+TEST_F(CellEditingTest, TheItemsMayChangeWhileACellIsEdited) {
+  makeEditable();
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  write("New");
+  // Replaced and in another order, in the frame of the key that ends it.
+  files.mutate([](std::vector<File>& v) {
+    std::ranges::reverse(v);
+    std::ranges::find(v, 1, &File::id)->size = 555;
+  });
+  key(Key::Enter);
+  EXPECT_EQ(file(1), (File{.id = 1, .name = "New", .size = 555}));
+  EXPECT_EQ(std::ranges::count(files.peek(), "New", &File::name), 1);
+  // Its item goes: so does the editing.
+  goToTableCell(table, 5, 0);
+  step();
+  step();
+  key(Key::F2);
+  write("Lost");
+  files.mutate([](std::vector<File>& v) { std::erase_if(v, [](const File& f) { return f.id == 5; }); });
+  step();
+  step();
+  EXPECT_FALSE(field().is_valid());
+  EXPECT_EQ(focused(), cell(4, 0)) << "the one in its place";
+  EXPECT_EQ(std::ranges::count(files.peek(), "Lost", &File::name), 0);
+}
+
+TEST_F(CellEditingTest, ItLastsWhileScrolledAwayAndWhileColumnsMove) {
+  makeEditable();
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  write("New");
+  const flecs::entity before = field();
+  scrollTo({0, 4000});
+  table.ensure<TableView>().order = {2, 1, 0};
+  table.modified<TableView>();
+  step();
+  EXPECT_EQ(open(), cell(1, 0));
+  EXPECT_EQ(field(), before);
+  EXPECT_EQ(field().get<LayoutRect>().size, cell(1, 0).get<LayoutRect>().size);
+  key(Key::Enter);
+  EXPECT_EQ(file(1).name, "New");
+}
+
+TEST_F(CellEditingTest, TheFieldLooksLikeTheCellAndUndoesInItself) {
+  makeEditable();
+  clickAt(center(cell(1, 1)));
+  const float right = inTable(cell(1, 1), cell(1, 1).get<LayoutRect>().size).x;
+  key(Key::F2);
+  EXPECT_EQ(field().get<TextField>().align, TextAlign::Right) << "as the column";
+  EXPECT_FLOAT_EQ(inTable(field(), field().get<LayoutRect>().size).x, right);
+  write("5");
+  key(Key::Z, {.control = true});
+  EXPECT_EQ(field().get<TextField>().text, "37");
+  EXPECT_EQ(open(), cell(1, 1));
+  // An input method has the keyboard until its text is there.
+  step({}, {CompositionEvent{.text = "ka"}});
+  key(Key::Enter);
+  EXPECT_EQ(open(), cell(1, 1));
+}
+
+TEST_F(CellEditingTest, ReadersAreOfferedItAndTablesWithoutItHaveNothingOfIt) {
+  makeEditable();
+  const std::vector<AccessNode> nodes = buildAccessTree(root, 1.0F, {});
+  const auto node = [&nodes](flecs::entity e) { return *std::ranges::find(nodes, e.id(), &AccessNode::id); };
+  ASSERT_EQ(node(cell(1, 0)).customActions.size(), 1U);
+  EXPECT_EQ(node(cell(1, 0)).customActions[0].name, "Edit");
+  EXPECT_THAT(node(cell(1, 2)).customActions, IsEmpty());
+  applyAccessActions(root, std::vector<AccessActionRequest>{{.action = AccessAction::Custom, .target = cell(1, 0).id(), .custom = node(cell(1, 0)).customActions[0].id}});
+  step();
+  step();
+  EXPECT_EQ(open(), cell(1, 0));
+  // Bound anew while a cell is edited.
+  bindRows(table);
+  step();
+  step();
+  EXPECT_FALSE(field().is_valid());
+  clickAt(center(cell(1, 0)));
+  key(Key::F2);
+  write("x");
+  EXPECT_FALSE(field().is_valid());
+  key(Key::Down);
+  EXPECT_EQ(focused(), cell(2, 0)) << "the keyboard is the table's again";
+}
+
 // --- Changes, copies, ends ---
 
 TEST_F(TableViewTest, ColumnsMayChangeWhileItIsShown) {

@@ -16,6 +16,7 @@
 #include "../focus_search.hpp"
 #include "item_keys.hpp"
 #include "table_cells.hpp"
+#include "table_editing.hpp"
 #include "type_search.hpp"
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
@@ -48,6 +49,7 @@ struct ListRowParts {
   std::size_t nth{0};
   flecs::entity tint{};      // valid while the list can be selected in
   bool cursor{false};        // its cells take the focus, not it
+  bool edited{false};        // a double click edits its cells
   bool interactive{false};   // the list added Interactive
   bool focusable{false};     // ... and Focusable
   bool observed{false};      // its clicks (once: observers stay)
@@ -151,11 +153,12 @@ void onRowClick(flecs::entity row, Click& click) {
   const flecs::entity list = widgetOfRows(row.parent());
   const std::shared_ptr<ListData> data = dataOf(list);
   const ItemSelection* selection = data != nullptr ? selectionOf(list) : nullptr;
-  if (selection == nullptr || (selection->mode == SelectionMode::None && !hasCellCursor(list))) {
+  const bool selects = selection != nullptr && (selection->mode != SelectionMode::None || hasCellCursor(list));
+  if (selection == nullptr || (!selects && !hasEditableCells(list))) {
     return;
   }
   const std::optional<TableCell> before = tableCursor(list);
-  click.handled = true;
+  click.handled = selects;
   const auto [key, index] = row.get<ListRow>();
   const SelectionGesture gesture = selectionGesture(click.modifiers, shortcutStyleOf(list.world()));
   const double now = widgetSeconds(list.world());
@@ -163,13 +166,17 @@ void onRowClick(flecs::entity row, Click& click) {
   const bool twice = plain && data->clicked == key && data->clickedAt >= 0.0 && now - data->clickedAt < kDoubleClickSeconds;
   data->clicked = key;
   data->clickedAt = twice || !plain ? -1.0 : now;
-  selectByUser(list, *data, key, gesture);
+  if (selects) {
+    selectByUser(list, *data, key, gesture);
+  }
   flecs::entity focused;
   if (alive(row) && childWith(row.parent(), row.world().id<Focused>(), &focused) == row && focused.has<AcceptsText>()) {
     data->focus.reset();  // the click was into a text in the row: typing goes on there
   }
   tellCursor(list, before, index);
-  if (twice && alive(list)) {
+  if (twice && alive(list) && alive(row) && startEditingAt(list, row, click.position)) {
+    click.handled = true;
+  } else if (twice && selects && alive(list)) {
     list.emit<ListActivated>({.key = key, .index = index});
   }
 }
@@ -225,7 +232,7 @@ bool useCursorKey(flecs::entity table, ListData& data, std::size_t at, flecs::en
     return true;  // typing in a cell
   }
   if ((key == Key::Enter || key == Key::F2) && cell == focused && input.event.action == KeyAction::Press && modifiers == KeyModifiers{}) {
-    input.handled = enterCell(cell);
+    input.handled = (isEditable(cell) && startEditing(table, data.keys[at], cell.get<TableCellPart>().column)) || enterCell(cell);
     return input.handled;
   }
   const ShortcutStyle style = shortcutStyleOf(table.world());
@@ -316,6 +323,10 @@ void onRowsKey(flecs::entity container, KeyInput& input) {
     }
     return;
   }
+  if (key == Key::F2 && at && focusedRow.is_valid() && focused == focusedRow && modifiers == KeyModifiers{} && hasEditableCells(list)) {
+    input.handled = startEditingRow(list, data->keys[*at]);
+    return;
+  }
   // Enter and Space belong to a control in the row that has the focus.
   const bool onControl = focusedRow.is_valid() && focused != focusedRow && !(cursor && cellAround(focused) == focused);
   if ((key != Key::Enter && key != Key::Space) || !at || onControl || (key == Key::Space && mode == SelectionMode::None)) {
@@ -370,14 +381,15 @@ void lend(flecs::entity row, bool wanted, bool& lent) {
 }
 
 // Lets a row be clicked and focused, or takes back what that added. `cursor`: its cells take the
-// focus.
-void setSelectable(flecs::entity row, bool selectable, bool cursor) {
+// focus. `edited`: a double click in it may edit a cell.
+void setSelectable(flecs::entity row, bool selectable, bool cursor, bool edited) {
   ListRowParts parts = row.get<ListRowParts>();
-  if (selectable == alive(parts.tint) && cursor == parts.cursor) {
+  if (selectable == alive(parts.tint) && cursor == parts.cursor && edited == parts.edited) {
     return;
   }
   parts.cursor = cursor;
-  lend<Interactive>(row, selectable || cursor, parts.interactive);
+  parts.edited = edited;
+  lend<Interactive>(row, selectable || cursor || edited, parts.interactive);
   lend<Focusable>(row, selectable && !cursor, parts.focusable);
   if (cursor) {
     row.set<PressFocuses>({cellAtPoint});
@@ -394,7 +406,7 @@ void setSelectable(flecs::entity row, bool selectable, bool cursor) {
     parts.tint.destruct();
     parts.tint = {};
   }
-  if ((selectable || cursor) && !parts.observed) {
+  if ((selectable || cursor || edited) && !parts.observed) {
     parts.observed = true;
     row.observe<Click>([](flecs::entity self, Click& click) { onRowClick(self, click); });
   }
@@ -518,13 +530,18 @@ void placeTabStop(flecs::entity widget, ListData& data, const std::vector<flecs:
 // Whether a focus stands for the row it is in, as the row can be selected or has a cell cursor: it
 // goes with the current item.
 bool standsForRow(flecs::entity widget, const FocusInRow& focus) {
-  if (hasCellCursor(widget)) {
-    std::vector<flecs::entity> inRow;
-    collectFocusable(focus.row, inRow);
-    return focus.place < inRow.size() && cellAround(inRow[focus.place]) == inRow[focus.place];
-  }
   const ItemSelection* selection = selectionOf(widget);
-  return focus.place == 0 && focus.row.has<Focusable>() && selection != nullptr && selection->mode != SelectionMode::None;
+  const bool selects = selection != nullptr && selection->mode != SelectionMode::None;
+  if (!hasCellCursor(widget) && !hasEditableCells(widget)) {
+    return focus.place == 0 && focus.row.has<Focusable>() && selects;
+  }
+  std::vector<flecs::entity> inRow;
+  collectFocusable(focus.row, inRow);
+  if (focus.place >= inRow.size()) {
+    return false;
+  }
+  const flecs::entity focused = inRow[focus.place];
+  return hasCellCursor(widget) ? cellAround(focused) == focused || isCellEditor(focused) : selects && (focused == focus.row || isCellEditor(focused));
 }
 
 // The focus is in the row of an item that is gone from the list: the item after it (in `before`,
@@ -572,7 +589,9 @@ std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, 
   wanted.slotOf = [&data](const ItemId& id) { return data.keys.find(id); };
   const bool selectable = data.selection.mode != SelectionMode::None;
   const bool current = selectable || data.cursor;
-  for (const std::optional<std::uint64_t>& key : {current ? currentItem(data.selection) : std::nullopt, data.focus, data.reveal}) {
+  const flecs::entity widget = widgetOfRows(container);
+  const bool edited = hasEditableCells(widget);
+  for (const std::optional<std::uint64_t>& key : {current ? currentItem(data.selection) : std::nullopt, data.focus, data.reveal, editedItem(widget)}) {
     if (key) {
       wanted.keep.push_back({.key = *key, .nth = 0});
     }
@@ -616,7 +635,7 @@ std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, 
         if (items.showItem(row, slot) && (stale.empty() || stale.back() != row)) {
           stale.push_back(row);
         }
-        setSelectable(row, selectable, data.cursor);
+        setSelectable(row, selectable, data.cursor, edited);
         if (selectable) {
           const bool selected = std::ranges::binary_search(data.chosen, id.key);
           setTag(row, world.id<RowSelected>(), selected);
@@ -731,6 +750,55 @@ void goToItem(flecs::entity widget, std::uint64_t key) {
   data->focus = key;
   markSelectionChanged(widget);
   requestFrame(widget.world());
+}
+
+// The keys as the items are now, if they changed in this frame; the next update looks at all of it.
+void followKeys(flecs::entity widget, ListData& data) {
+  const ListSource* source = widget.try_get<ListSource>();
+  if (source != nullptr && source->items != nullptr && data.version != source->items->version()) {
+    data.keys.set(source->items->keysNow());
+  }
+}
+
+void selectItemByUser(flecs::entity widget, std::uint64_t key) {
+  if (const std::shared_ptr<ListData> data = dataOf(widget)) {
+    followKeys(widget, *data);
+    selectByUser(widget, *data, key, {});
+    requestFrame(widget.world());
+  }
+}
+
+std::optional<std::uint64_t> itemBeside(flecs::entity widget, std::uint64_t key, int step) {
+  const std::shared_ptr<ListData> data = dataOf(widget);
+  const std::optional<std::size_t> at = data != nullptr ? data->keys.find(key) : std::nullopt;
+  if (!at) {
+    return std::nullopt;
+  }
+  const auto to = static_cast<std::ptrdiff_t>(*at) + step;
+  return to >= 0 && std::cmp_less(to, data->keys.size()) ? std::optional{data->keys[static_cast<std::size_t>(to)]} : std::nullopt;
+}
+
+std::optional<std::size_t> itemPlace(flecs::entity widget, std::uint64_t key) {
+  const std::shared_ptr<ListData> data = dataOf(widget);
+  if (data == nullptr) {
+    return std::nullopt;
+  }
+  followKeys(widget, *data);
+  return data->keys.find(key);
+}
+
+void renameItem(flecs::entity widget, std::uint64_t from, std::uint64_t to) {
+  ItemSelection* selection = selectionOf(widget);
+  if (selection == nullptr) {
+    return;
+  }
+  std::ranges::replace(selection->keys, from, to);
+  for (std::optional<std::uint64_t>* key : {&selection->current, &selection->anchor}) {
+    if (*key == from) {
+      *key = to;
+    }
+  }
+  markSelectionChanged(widget);
 }
 
 void registerListRows(const flecs::world& world) {

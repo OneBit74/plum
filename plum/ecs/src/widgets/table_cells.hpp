@@ -50,6 +50,9 @@ void tellCursor(flecs::entity table, const std::optional<TableCell>& before, std
 /// Enter or F2 on a cell: the focus goes to the first control in it. Whether there is one.
 bool enterCell(flecs::entity cell);
 
+/// Draws the focus ring of something that fills a cell inside it: cells clip what is in them.
+void ringInside(flecs::entity e);
+
 /// Makes the cells what the focus goes to, or no more: one Tab stop, in the row `stop`.
 void dressCells(flecs::entity table, std::span<const flecs::entity> rows, flecs::entity stop);
 

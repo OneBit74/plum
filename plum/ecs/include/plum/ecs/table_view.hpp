@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -82,7 +83,8 @@ struct TableCell {
 /// Ctrl+Home and Ctrl+End to those of the table; the other keys move and select as in a list, in the
 /// same column. The rows are still one Tab stop: Tab passes over the controls in the cells. Enter or
 /// F2 goes from a cell to the control in it, Escape back; arrows the control does not use go on
-/// from its cell.
+/// from its cell. In columns bound with editable() the user edits the cells' texts, with or without
+/// a cursor.
 struct TableView {
   std::vector<TableColumn> columns{};
   ItemSelection selection{};  // by itemKey(); a new current item set from code is scrolled into view
@@ -135,6 +137,14 @@ struct TableCursorMoved {
   int column{0};
 };
 
+/// Emitted on a TableView when the user edited a cell (editable()) and its function took the text:
+/// the item has it already. `index`: the item's place in the list. Sort or save now, if you like.
+struct TableCellEdited {
+  std::uint64_t key{0};
+  std::size_t index{0};
+  int column{0};
+};
+
 /// The header of a column (for a Tooltip, say); invalid before the table's first update.
 [[nodiscard]] flecs::entity tableHeader(flecs::entity table, int column);
 /// The cell of the (first) item with `key`; invalid while it has no row.
@@ -146,8 +156,91 @@ struct TableCursorMoved {
 /// it the focus. What is selected stays, and no event comes. Nothing happens without a `cellCursor`.
 /// (Setting `selection.current` and `cursorColumn` moves the cursor and leaves the focus where it is.)
 void goToTableCell(flecs::entity table, std::uint64_t key, int column);
+/// Starts editing a cell as F2 does (a new item's name, say), whether its item has a row now or not;
+/// it is scrolled into view. Nothing happens in a column that is not editable().
+void editTableCell(flecs::entity table, std::uint64_t key, int column);
+
+/// What editable() makes.
+template <typename Get, typename Set>
+struct EditableCell {
+  Get get;
+  Set set;
+};
+
+/// For bindTable(): a cell that shows a text the user can edit.
+///
+///     editable([](const File& f) { return std::to_string(f.size); },
+///              [](File& f, const std::string& typed) { return parseSize(typed, f.size); })
+///
+/// `get(item)` gives the text, as a text cell's function does. `set(item, typed)` puts what the user
+/// typed into the item, which goes into the list. It may refuse: a `bool` false, or a std::string that
+/// says why (empty: taken). Then the item stays as it was, whatever `set` did to it, and the cell stays
+/// open and shows the reason. `set` is not called when the user changed nothing.
+///
+/// F2, a double click, or Enter with the cell cursor on it opens a cell; with the cursor, typing does
+/// too and replaces the text. Enter takes the text and goes a row down (Shift+Enter up), Tab and
+/// Shift+Tab take it and open the next or previous editable cell, in the next row after the last
+/// column; leaving the field takes it too, Escape does not. TableCellEdited says so.
+template <typename Get, typename Set>
+[[nodiscard]] EditableCell<Get, Set> editable(Get get, Set set) {
+  return {std::move(get), std::move(set)};
+}
+/// The same for a member that is a text and may be any.
+template <typename T>
+[[nodiscard]] auto editable(std::string T::* member) {
+  return editable(member, [member](T& item, const std::string& typed) { item.*member = typed; });
+}
 
 namespace detail {
+
+/// The text of an editable cell in a row.
+class CellValue {
+ public:
+  CellValue() = default;
+  CellValue(const CellValue&) = delete;
+  CellValue& operator=(const CellValue&) = delete;
+  virtual ~CellValue() = default;
+  [[nodiscard]] virtual std::string text() const = 0;
+  /// Puts `typed` into the row's item. Empty, or why not.
+  virtual std::string take(const std::string& typed) = 0;
+};
+
+/// What the user reads when a function only says no.
+inline constexpr const char* kNotAccepted = "This value is not accepted.";
+
+template <typename T, typename Get, typename Set>
+class ItemCellValue final : public CellValue {
+ public:
+  ItemCellValue(EditableCell<Get, Set> cell, State<T> item) : cell_(std::move(cell)), item_(std::move(item)) {}
+
+  [[nodiscard]] std::string text() const override { return std::string{std::invoke(cell_.get, item_.peek())}; }
+
+  std::string take(const std::string& typed) override {
+    T changed = item_.peek();  // a refused one leaves no trace
+    using Answer = std::invoke_result_t<const Set&, T&, const std::string&>;
+    if constexpr (std::is_void_v<Answer>) {
+      std::invoke(std::as_const(cell_.set), changed, typed);
+    } else if constexpr (std::same_as<Answer, bool>) {
+      if (!std::invoke(std::as_const(cell_.set), changed, typed)) {
+        return kNotAccepted;
+      }
+    } else {
+      if (std::string reason{std::invoke(std::as_const(cell_.set), changed, typed)}; !reason.empty()) {
+        return reason;
+      }
+    }
+    item_.set(std::move(changed));
+    return {};
+  }
+
+ private:
+  EditableCell<Get, Set> cell_;
+  State<T> item_;
+};
+
+/// Which columns of a table are edited; forgets what was edited before.
+void setEditableColumns(flecs::entity table, std::vector<bool> columns);
+void makeCellEditable(flecs::entity cell, std::shared_ptr<CellValue> value);
 
 /// An empty row of a table, and a cell in it for `column`.
 flecs::entity makeTableRow(flecs::entity rows);
@@ -159,13 +252,25 @@ flecs::entity makeTableText(flecs::entity cell);
 template <typename Cell, typename T>
 concept TableText = std::invocable<const Cell&, const T&> &&
                     std::convertible_to<std::invoke_result_t<const Cell&, const T&>, std::string>;
+/// One made with editable().
 template <typename Cell, typename T>
-concept TableCellMaker = TableText<Cell, T> || std::invocable<const Cell&, flecs::entity, State<T>> ||
+struct IsEditableCell : std::false_type {};
+template <typename Get, typename Set, typename T>
+  requires TableText<Get, T> && std::invocable<const Set&, T&, const std::string&> &&
+           (std::is_void_v<std::invoke_result_t<const Set&, T&, const std::string&>> ||
+            std::same_as<std::invoke_result_t<const Set&, T&, const std::string&>, bool> ||
+            std::constructible_from<std::string, std::invoke_result_t<const Set&, T&, const std::string&>>)
+struct IsEditableCell<EditableCell<Get, Set>, T> : std::true_type {};
+template <typename Cell, typename T>
+concept TableCellMaker = IsEditableCell<Cell, T>::value || TableText<Cell, T> || std::invocable<const Cell&, flecs::entity, State<T>> ||
                          std::invocable<const Cell&, flecs::entity, State<T>, State<std::size_t>>;
 
 template <typename T, typename Cell>
 void fillTableCell(flecs::entity cell, const Cell& fill, const State<T>& item, const State<std::size_t>& index) {
-  if constexpr (TableText<Cell, T>) {
+  if constexpr (IsEditableCell<Cell, T>::value) {
+    bindText(makeTableText(cell), [get = fill.get, item] { return std::string{std::invoke(get, item.get())}; });
+    makeCellEditable(cell, std::make_shared<ItemCellValue<T, decltype(fill.get), decltype(fill.set)>>(fill, item));
+  } else if constexpr (TableText<Cell, T>) {
     bindText(makeTableText(cell), [fill, item] { return std::string{std::invoke(fill, item.get())}; });
   } else if constexpr (std::invocable<const Cell&, flecs::entity, State<T>, State<std::size_t>>) {
     std::invoke(fill, cell, item, index);
@@ -187,7 +292,8 @@ void fillTableCell(flecs::entity cell, const Cell& fill, const State<T>& item, c
 ///                 ...
 ///               });
 ///
-/// A function of the item gives a text, which follows the item. A function (cell, item) or
+/// A function of the item gives a text, which follows the item; editable() makes one the user can
+/// edit. A function (cell, item) or
 /// (cell, item, index) fills the cell, a row that clips what does not fit; its State is the row's
 /// own, as in bindList(), and what it writes to it goes into `items`. Columns without a function
 /// have empty cells. `key(item)` is anything itemKey() takes. Rows are made while widgets are
@@ -205,6 +311,7 @@ void bindTable(flecs::entity table, State<std::vector<T>> items, KeyFn key, Cell
   if (!table.has<TableView>()) {
     table.add<TableView>();
   }
+  detail::setEditableColumns(table, {detail::IsEditableCell<Cells, T>::value...});
   detail::showItems(table, std::make_shared<detail::StateListItems<T, KeyFn, decltype(makeRow)>>(
                                table, std::move(items), std::move(key), std::move(makeRow)));
 }

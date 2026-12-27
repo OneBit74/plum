@@ -4,6 +4,7 @@
 #include "sandbox.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -341,7 +342,8 @@ void sortPhotos(std::vector<Photo>& photos, TableSort sort) {
 // by), dragging one moves its column (or Alt+Left and Alt+Right), dragging the line after one
 // resizes, a double click on it gives the width back; the first column stays while the others
 // scroll sideways (Shift+wheel); rows are selected in as in a list. The arrow keys go from cell to
-// cell, Enter to the checkbox in one and Escape back. Widths and order are kept between runs.
+// cell, Enter to the checkbox in one and Escape back; names and sizes are edited with F2, Enter or by
+// typing, and a size has to be a number. Widths and order are kept between runs.
 void tablePage(flecs::entity page) {
   const State<std::vector<Photo>> photos{photoRoll()};
   const flecs::entity table =
@@ -360,7 +362,14 @@ void tablePage(flecs::entity page) {
             Persist{"widgets/photos"},
             Anchor{"PhotoTable"});
   bindTable(
-      table, photos, &Photo::id, &Photo::name, [](const Photo& p) { return std::to_string(p.kilobytes); }, &Photo::camera,
+      table, photos, &Photo::id, editable(&Photo::name),
+      editable([](const Photo& p) { return std::to_string(p.kilobytes); },
+               [](Photo& p, const std::string& typed) -> std::string {
+                 const char* end = typed.data() + typed.size();
+                 const auto [rest, failed] = std::from_chars(typed.data(), end, p.kilobytes);
+                 return failed == std::errc{} && rest == end && p.kilobytes > 0 ? "" : "A whole number above 0";
+               }),
+      &Photo::camera,
       [](flecs::entity cell, const State<Photo>& photo) {
         const flecs::entity box = spawn(cell, Checkbox{.textSize = 13.0F});
         bindWith<Checkbox>(box, [photo](Checkbox& c) { c.checked = photo.get().keep; });
@@ -386,6 +395,10 @@ void tablePage(flecs::entity page) {
   });
   table.observe<TableColumnMoved>([](TableColumnMoved& moved) {
     report("table column %d moved from %d to %d", moved.column, moved.from, moved.to);
+  });
+  table.observe<TableCellEdited>([photos](TableCellEdited& edited) {
+    const Photo& photo = photos.peek()[edited.index];
+    report("table column %d edited: %s, %d KB", edited.column, photo.name.c_str(), photo.kilobytes);
   });
   table.observe<TableCursorMoved>([photos](TableCursorMoved& moved) {
     report("table cursor on column %d of %s", moved.column, photos.peek()[moved.index].name.c_str());

@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include <flecs.h>
@@ -31,6 +32,16 @@ bool updateListRows(flecs::entity widget, float rowHeight);
 
 /// Makes an item the current one, scrolls it into view and gives its row the focus.
 void goToItem(flecs::entity widget, std::uint64_t key);
+
+/// Selects an item as an arrow key that leads to it would: it is the only one selected, has the focus,
+/// and the application is told.
+void selectItemByUser(flecs::entity widget, std::uint64_t key);
+/// The item `step` places after the one with `key`, in the order the rows have; nullopt: there is none.
+[[nodiscard]] std::optional<std::uint64_t> itemBeside(flecs::entity widget, std::uint64_t key, int step);
+/// Where an item is in the list as that is now.
+[[nodiscard]] std::optional<std::size_t> itemPlace(flecs::entity widget, std::uint64_t key);
+/// An item has another key now: what is selected follows it.
+void renameItem(flecs::entity widget, std::uint64_t from, std::uint64_t to);
 
 /// Typing in a list whose items have a text: goes to the next item that starts with it.
 void goToTyped(flecs::entity list, TextInput& input);

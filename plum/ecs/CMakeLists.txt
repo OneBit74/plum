@@ -71,6 +71,7 @@ add_library(plum_widgets STATIC
   src/widgets/slider.cpp
   src/widgets/split_pane.cpp
   src/widgets/table_cells.cpp
+  src/widgets/table_editing.cpp
   src/widgets/table_columns.cpp
   src/widgets/table_view.cpp
   src/widgets/tabs.cpp

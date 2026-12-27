@@ -113,7 +113,7 @@ void registerWidgetComponents(const flecs::world& world) {
 void updateWidgets(const flecs::world& world, const IRenderer& renderer) {
   PLUM_ZONE_SCOPED;
   // Before all others: their rows may hold any of them.
-  forEachWidget<TableView, TableViewReady>(world, setUpTableView, updateTableView);
+  forEachWidget<TableView, TableViewReady>(world, setUpTableView, [&](flecs::entity table) { updateTableView(table, renderer); });
   forEachWidget<ListView, ListViewReady>(world, setUpListView, updateListView);
   // Set-up first (it adds components and observers), collected so no query is iterated
   // while entities change tables.

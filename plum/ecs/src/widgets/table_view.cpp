@@ -19,6 +19,7 @@
 #include "persist_kinds.hpp"
 #include "table_cells.hpp"
 #include "table_columns.hpp"
+#include "table_editing.hpp"
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
 
@@ -943,6 +944,8 @@ int columnIndexOf(flecs::entity table, int column) {
 // What a reader can ask a header for (AccessCustomAction::id).
 constexpr int kMoveLeft = 1;
 constexpr int kMoveRight = 2;
+// ... and a cell.
+constexpr int kEdit = 1;
 
 std::optional<AccessDescription> describeHeaderCell(flecs::entity cell, AccessBuild& /*build*/) {
   const flecs::entity table = tableOf(cell);
@@ -1041,12 +1044,20 @@ std::optional<AccessDescription> describeCell(flecs::entity cell, AccessBuild& /
     }
     d.node.actions.push_back(AccessAction::Click);
   }
+  if (isEditable(cell) && !controls) {
+    d.node.customActions.push_back({.id = kEdit, .name = "Edit"});
+    d.node.keyShortcuts = "F2";
+  }
   return d;
 }
 
 // A click on a cell goes to its row, which asks the cursor where the focus goes.
 bool actOnCell(flecs::entity cell, const AccessActionRequest& request) {
   const flecs::entity table = tableOf(cell);
+  if (request.action == AccessAction::Custom && request.custom == kEdit && isEditable(cell) && isTableRow(cell.parent())) {
+    editTableCell(table, cell.parent().get<ListRow>().key, cell.get<TableCellPart>().column);
+    return true;
+  }
   if (request.action == AccessAction::Click && hasCellCursor(table) && isTableRow(cell.parent())) {
     const std::optional<TableCell> before = tableCursor(table);
     table.ensure<TableView>().cursorColumn = cell.get<TableCellPart>().column;
@@ -1108,6 +1119,7 @@ void registerTableView(const flecs::world& world) {
   world.component<TableRowsPart>();
   world.component<TableStrut>();
   registerTableCells(world);
+  registerTableEditing(world);
   world.component<TableHeaderCell>();
   world.component<TableDivider>();
   world.component<TableDividerLine>();
@@ -1138,7 +1150,7 @@ void setUpTableView(flecs::entity table) {
   makeParts(table);
 }
 
-void updateTableView(flecs::entity table) {
+void updateTableView(flecs::entity table, const IRenderer& renderer) {
   if (!hasParts(table)) {
     makeParts(table);
   }
@@ -1180,6 +1192,7 @@ void updateTableView(flecs::entity table) {
   showFrozenEdge(table, data);
   showDropLine(table, parts, data);
   placeHeaderStop(data);
+  updateEditing(table, renderer);
 }
 
 }  // namespace detail

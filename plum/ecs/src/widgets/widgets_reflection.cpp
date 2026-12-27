@@ -236,7 +236,7 @@ void describeWidgets(const flecs::world& world) {
   as<DockSide>(world, kValue);
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
-         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeToggled, TreeActivated, TreeMoveRequested, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated, TableSortRequested, TableColumnResized, TableColumnMoved, TableCursorMoved>(world);
+         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeToggled, TreeActivated, TreeMoveRequested, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated, TableSortRequested, TableColumnResized, TableColumnMoved, TableCursorMoved, TableCellEdited>(world);
   internal<DropdownState, ColorPickerState, NumberFieldState, ProgressBarState, ContextMenuState, TreeViewState>(world);
   // Copied with the bar: a copy of one in the system's menu is Hidden too, and has to know why.
   as<MenuBarState>(world, kComputed).member(&MenuBarState::inSystemMenu, "inSystemMenu");

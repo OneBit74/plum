@@ -30,6 +30,8 @@ patch version (0.2.1) does not.
 - `requestFocus` works with an entity an event handler was given: it lacked the tag `Focused` before. A click into
   a text field in a row that can be selected leaves the focus there. A container that is not `smooth` no longer
   scrolls twice as far as needed to what gets the focus.
+- **Editing in a table's cells:** `editable(get, set)` for a column of `bindTable`, with F2, Enter, a double click
+  or typing, Tab to the next cell, and a reason under a text that is refused (`TableCellEdited`, `editTableCell`).
 - **Menu bars** narrower than their titles collect the menus that do not fit in a last one, "»".
 - **Menus:** keys and text that arrive in the frame a menu opens in are the menu's; they went to what had
   the focus before. Popups that would leave the window at the right are moved left.
