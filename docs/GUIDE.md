@@ -6347,13 +6347,20 @@ next build.
   change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),
   `"ss01"`, `"cv05=2"`; measuring, layout and editing use them too.
 - **Right-to-left text (bidi):** each paragraph (up to its `\n`) is ordered for display by the
-  implicit part of the Unicode Bidirectional Algorithm: one starting with Hebrew or Arabic runs
+  Unicode Bidirectional Algorithm (UAX #9): one starting with Hebrew or Arabic runs
   right to left, Latin words and numbers inside it keep their order, and right-to-left words inside
   left-to-right text are reversed in place. Carets sit on a character's leading edge
   (right edge in right-to-left runs), clicks pick the nearest caret, and selections across
   direction changes are drawn as several boxes (`ShapedRun::spans`). Arrow keys move
-  logically (through the text order), as in most editors. Not supported: explicit
-  direction controls (RLE, LRI and friends).
+  logically (through the text order), as in most editors.
+- <a id="bidi-controls"></a>**Direction controls:** where a sentence is put together from parts whose
+  direction is not known, such as a name or a file from the user, put U+2068 (FSI) before the part and
+  U+2069 (PDI) behind it: `"\u2068" + name + "\u2069"`. The part then has the direction of its own first
+  letter and does not mix with the digits and punctuation around it. The other controls of Unicode
+  (LRI, RLI, LRE, RLE, LRO, RLO, PDF, and the marks LRM, RLM and ALM) work too. They are invisible and
+  take no room, whatever the font. In fields the arrow keys, Backspace and Delete go by the characters
+  people see: a control in between is passed over and stays, but a pair that encloses nothing any
+  more is erased with its last character.
 - <a id="paragraph-direction"></a>**Paragraph direction:** with `TextDirection::Auto` a paragraph has the
   direction of its first letter that has one; `LeftToRight` and `RightToLeft` set it for all
   paragraphs of a text (`TextVisual::direction`, `TextField::direction`, `Text::direction`).

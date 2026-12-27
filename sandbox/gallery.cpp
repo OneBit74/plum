@@ -384,8 +384,8 @@ void layoutPage(flecs::entity tabs) {
 
 void openAbout(flecs::entity root);
 
-// Text alignment, an input method's field, lines that break without spaces, styled parts, small sizes, a
-// font by path and a right-to-left label.
+// Text alignment, a field with a right-to-left part, an input method's field, lines that break without
+// spaces, styled parts, small sizes, a font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   std::vector<flecs::entity> directed;  // what the checkbox "RTL" below turns around
@@ -402,6 +402,13 @@ void textPage(flecs::entity tabs) {
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
         TextField{.textSize = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
       .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text.c_str()); });
+  // An isolate (U+2067 to U+2069) around a Hebrew title: its number and full stop stay with it, on its
+  // left. The arrow keys pass the two invisible characters by; erasing the whole title takes them along.
+  spawn(p,
+        LayoutItem{SizeRule::grow(), SizeRule::fit()},
+        TextField{.text = "\u2067\u05E9\u05DC\u05D5\u05DD 7.\u2069: 9 pages", .textSize = kTextSize},
+        Anchor{"TextIsolated"})
+      .observe<TextSubmitted>([](flecs::entity self) { report("isolated \"%s\"", self.get<TextField>().text.c_str()); });
   // Input methods: what is being composed is underlined at the caret, the clause being
   // converted (Japanese: the space key) with a thicker line; Enter there accepts it
   // and only the next one submits. (The placeholder says "Japanese, Korean, Chinese".)

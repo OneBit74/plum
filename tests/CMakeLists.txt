@@ -11,6 +11,7 @@ add_executable(plum_tests
   bindings_test.cpp
   application_test.cpp
   atlas_test.cpp
+  bidi_test.cpp
   docs_examples_test.cpp
   drag_test.cpp
   damage_test.cpp
@@ -109,6 +110,7 @@ plum_target_defaults(plum_tests)
 set_source_files_properties(message_test.cpp PROPERTIES COMPILE_DEFINITIONS
   PLUM_TEST_PROJECT_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
+  PLUM_TEST_UNICODE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/unicode"
   PLUM_TEMPLATE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_files"
   PLUM_STARTER_DIR="${PROJECT_SOURCE_DIR}/template")
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/render/shaders)  # dxbc/

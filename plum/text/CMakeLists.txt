@@ -3,6 +3,7 @@
 # line breaking (libunibreak) and curve/band texture data.
 # No bgfx here, so everything is unit-testable without a GPU.
 add_library(plum_text STATIC
+  src/bidi.cpp
   src/font_face.cpp
   src/glyph_outline.cpp
   src/line_break.cpp

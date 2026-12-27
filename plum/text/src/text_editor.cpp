@@ -22,6 +22,15 @@ bool isWordByte(char c) {
   return b >= 0x80U || std::isalnum(b) != 0 || b == '_';
 }
 
+// The character that starts at `offset`.
+char32_t characterAt(std::string_view text, std::size_t offset) { return decodeUtf8(text.substr(offset, 4)).front(); }
+
+// An opening bidi control and the one that ends it.
+bool isControlPair(char32_t opening, char32_t closing) {
+  return closing == 0x2069 ? opening >= 0x2066 && opening <= 0x2068
+                           : closing == 0x202C && opening >= 0x202A && opening <= 0x202E && opening != 0x202C;
+}
+
 }  // namespace
 
 bool startsWord(std::string_view text, std::size_t offset) {
@@ -164,6 +173,57 @@ std::size_t TextEditor::nextBoundary(std::size_t offset) const {
   return offset;
 }
 
+std::size_t TextEditor::beforeControls(std::size_t offset) const {
+  while (offset > 0) {
+    // All of them have two or three bytes; plain text is done with one look.
+    const std::size_t start = isContinuation(text_[offset - 1]) ? previousBoundary(offset) : offset;
+    if (start == offset || !isBidiControl(characterAt(text_, start))) {
+      break;
+    }
+    offset = start;
+  }
+  return offset;
+}
+
+std::size_t TextEditor::afterControls(std::size_t offset) const {
+  while (offset < text_.size() && static_cast<std::uint8_t>(text_[offset]) >= 0x80U) {
+    if (!isBidiControl(characterAt(text_, offset))) {
+      break;
+    }
+    offset = nextBoundary(offset);
+  }
+  return offset;
+}
+
+// Erases the character [from, to), and the pairs of controls that then have nothing between them,
+// unless the caret is in there.
+bool TextEditor::eraseCharacter(std::size_t from, std::size_t to) {
+  if (from == to) {
+    // Nothing visible on this side. A text of controls only looks empty: then it shall be.
+    if (text_.empty() || afterControls(0) != text_.size()) {
+      return false;
+    }
+    from = 0;
+    to = text_.size();
+  }
+  checkpoint(Group::Deleting);
+  text_.erase(from, to - from);
+  caret_ = caret_ >= to ? caret_ - (to - from) : std::min(caret_, from);
+  for (std::size_t at = beforeControls(from); at < afterControls(at);) {
+    const std::size_t middle = nextBoundary(at);
+    const std::size_t end = nextBoundary(middle);
+    if (caret_ == middle || middle == end || !isControlPair(characterAt(text_, at), characterAt(text_, middle))) {
+      at = middle;
+      continue;
+    }
+    text_.erase(at, end - at);
+    caret_ -= caret_ > at ? end - at : 0;
+    at = beforeControls(at);  // one around it may have nothing between it now
+  }
+  anchor_ = caret_;
+  return true;
+}
+
 // Start of the word before `offset`: skip separators, then word characters.
 std::size_t TextEditor::previousWord(std::size_t offset) const {
   while (offset > 0 && !isWordByte(text_[previousBoundary(offset)])) {
@@ -193,14 +253,16 @@ bool TextEditor::backspace(bool word) {
     endGroup();
     return true;
   }
-  const std::size_t from = word ? previousWord(caret_) : previousBoundary(caret_);
+  if (!word) {
+    const std::size_t to = beforeControls(caret_);
+    return eraseCharacter(previousBoundary(to), to);
+  }
+  const std::size_t from = previousWord(caret_);
   if (from == caret_) {
     return false;
   }
-  checkpoint(word ? Group::None : Group::Deleting);
-  if (word) {
-    endGroup();
-  }
+  checkpoint(Group::None);
+  endGroup();
   text_.erase(from, caret_ - from);
   caret_ = from;
   anchor_ = from;
@@ -214,14 +276,16 @@ bool TextEditor::deleteForward(bool word) {
     endGroup();
     return true;
   }
-  const std::size_t to = word ? nextWord(caret_) : nextBoundary(caret_);
+  if (!word) {
+    const std::size_t from = afterControls(caret_);
+    return eraseCharacter(from, nextBoundary(from));
+  }
+  const std::size_t to = nextWord(caret_);
   if (to == caret_) {
     return false;
   }
-  checkpoint(word ? Group::None : Group::Deleting);
-  if (word) {
-    endGroup();
-  }
+  checkpoint(Group::None);
+  endGroup();
   text_.erase(caret_, to - caret_);
   return true;
 }
@@ -243,7 +307,7 @@ void TextEditor::moveLeft(bool word, bool extend) {
     moveTo(selectionStart(), false);
     return;
   }
-  moveTo(word ? previousWord(caret_) : previousBoundary(caret_), extend);
+  moveTo(word ? previousWord(caret_) : previousBoundary(beforeControls(caret_)), extend);
 }
 
 void TextEditor::moveRight(bool word, bool extend) {
@@ -251,7 +315,7 @@ void TextEditor::moveRight(bool word, bool extend) {
     moveTo(selectionEnd(), false);
     return;
   }
-  moveTo(word ? nextWord(caret_) : nextBoundary(caret_), extend);
+  moveTo(word ? nextWord(caret_) : nextBoundary(afterControls(caret_)), extend);
 }
 
 void TextEditor::moveHome(bool extend) { moveTo(0, extend); }

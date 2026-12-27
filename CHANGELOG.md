@@ -13,6 +13,9 @@ patch version (0.2.1) does not.
 - **`textAreas(entity, begin, end)`** (`plum/ecs/scene.hpp`): the rectangles a part of a text covers.
 - **Paragraph direction:** `direction` of `TextVisual`, `TextField` and `Text` (`TextDirection`) sets it where the
   first letter does not tell, for numbers and names in a right-to-left UI.
+- **Direction controls** in right-to-left text (LRI, RLI, FSI, PDI, LRE, RLE, LRO, RLO, PDF) work, and brackets
+  and numbers with signs stand where Unicode's algorithm (UAX #9) puts them. They are invisible; the
+  arrow keys and Backspace pass them by.
 - The lines a paragraph wraps to all have its direction and order: a line of Latin words in a Hebrew
   paragraph stood at the left before.
 - **Paths take room in a layout:** a `PathVisual` in a row or column was 0 pixels large and now has the size of its

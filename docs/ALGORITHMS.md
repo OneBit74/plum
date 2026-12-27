@@ -166,9 +166,15 @@ in the same commit (see `CLAUDE.md`).
   carets come from all of it. `ShapedGlyph::font` counts on behind the chain (`glyphFont`).
   The cache key gets the ranges with each font's *identity*, a number never used twice and new
   after `reload()`; runs do not own the fonts, which could otherwise keep each other alive.
-- **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
-  and script, rules P2/P3 (or a given direction), W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing
-  runs per line). Not implemented: explicit embeddings and isolates, W4–W6, L3/L4. Levels belong to
+- **Bidi** (`bidi.cpp`). The Unicode bidi algorithm (UAX #9): P2/P3 (or a given direction), the explicit
+  controls with a stack of at most 125 levels (X1–X8), then per isolating run sequence (BD13) the weak
+  types, paired brackets and neutrals (W1–W7, N0–N2), and the levels (I1/I2, L1). Classes and brackets are
+  tables generated from Unicode's data (`bidi_data.inc`, `tools/bidi-data.sh`): 1272 ranges, looked up by
+  bisection. One pass over the text looks for characters that can change an order; without any (all
+  left-to-right text) that is all, and every level is 0. Otherwise the time grows with the length, except
+  that brackets nested in each other are looked through once per level, up to 63. The characters X9 removes stay in the
+  text and take the level before them, so they cut no word in two. `slug_font_data.cpp` then does L2
+  (reversing runs per line); L3/L4 (marks, mirrored brackets) are HarfBuzz's. Levels belong to
   the paragraph: its `ShapedRun` keeps them, if any is not 0, and each line it wraps to takes its
   part of them (`TextLine::levels`), since lines are shaped as strings of their own for drawing. There
   only L1 and L2 run again (`SlugFont::shape` with a `LineOrder`). In the cache key an order stands
@@ -194,7 +200,7 @@ in the same commit (see `CLAUDE.md`).
   answers with the first of the two lines.
 - **Carets.** Each cluster's edges from its glyphs; characters inside one cluster
   (ligatures, combining marks) share its width evenly. Hit testing picks the nearest caret
-  (carets are not monotonic across direction changes).
+  (carets are not monotonic across direction changes). Bidi controls in a cluster get no share.
 - **Text editor.** Caret and selection are UTF-8 byte offsets on code point boundaries.
   Undo is a stack of snapshots (text, caret, anchor; at most 200); typing groups into words.
 

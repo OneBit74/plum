@@ -62,12 +62,14 @@ class TextEditor {
   bool insert(char32_t codepoint);
 
   /// Deletes the selection, or the code point (or word, with `word`) before / after the
-  /// caret. Return true if the text changed.
+  /// caret. Bidi controls between it and the caret stay, except a pair around nothing. Return true
+  /// if the text changed.
   bool backspace(bool word = false);
   bool deleteForward(bool word = false);
 
   /// Caret movement; `extend` keeps the anchor (Shift), otherwise the selection collapses.
-  /// Moving left/right with a selection and no `extend` jumps to its start/end.
+  /// Moving left/right with a selection and no `extend` jumps to its start/end. A step passes
+  /// invisible bidi controls together with the character behind them.
   void moveLeft(bool word, bool extend);
   void moveRight(bool word, bool extend);
   void moveHome(bool extend);
@@ -81,6 +83,10 @@ class TextEditor {
  private:
   [[nodiscard]] std::size_t previousBoundary(std::size_t offset) const;
   [[nodiscard]] std::size_t nextBoundary(std::size_t offset) const;
+  // Past the bidi controls beside `offset`.
+  [[nodiscard]] std::size_t beforeControls(std::size_t offset) const;
+  [[nodiscard]] std::size_t afterControls(std::size_t offset) const;
+  bool eraseCharacter(std::size_t from, std::size_t to);
   [[nodiscard]] std::size_t previousWord(std::size_t offset) const;
   [[nodiscard]] std::size_t nextWord(std::size_t offset) const;
   bool eraseSelection();

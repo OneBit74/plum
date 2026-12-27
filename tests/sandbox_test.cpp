@@ -582,6 +582,19 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, ErasingARightToLeftTitleTakesItsControlsAlong) {
+  galleryPage(3, "Text");
+  frame();
+  click("TextIsolated");
+  press(Key::Home);
+  press(Key::Delete, {}, 6);
+  press(Key::Enter);
+  expectReport("isolated \"\u2067\\.\u2069: 9 pages\"$");
+  press(Key::Delete);  // the full stop, and what was around it
+  press(Key::Enter);
+  expectReport("isolated \": 9 pages\"$");
+}
+
 TEST_F(SandboxTest, TextsStartOnTheSideOfTheirDirection) {
   galleryPage(3, "Text");
   frame();

@@ -14,6 +14,7 @@
 
 #include "plum/core/profiling.hpp"
 #include "plum/text/utf8.hpp"
+#include "bidi.hpp"
 #include "shaper.hpp"
 
 namespace plum {
@@ -264,7 +265,8 @@ struct Item {
 // The font of the chain for each character: the first that has it (`has(font, c)`; none has
 // it: the first of all). Spaces join a run only between two characters of it (else they stay
 // with the first font: a space between a right-to-left word and Latin text must not move to
-// the RTL run's far end); combining marks stay with their base.
+// the RTL run's far end); so do bidi controls, which need no glyph. Combining marks stay with
+// their base.
 // `wanted`: per character the font of a range that covers it, which goes first (also for
 // spaces, whose width differs in monospaced fonts); -1: none.
 template <typename Has>
@@ -275,7 +277,7 @@ std::vector<int> chooseFonts(std::u32string_view codepoints, int fonts, const st
     const char32_t c = codepoints[i];
     if (!wanted.empty() && wanted[i] >= 0 && has(wanted[i], c)) {
       fontOf[i] = wanted[i];
-    } else if (c == U' ') {
+    } else if (c == U' ' || isBidiControl(c)) {
       fontOf[i] = kNeutral;
     } else if (Shaper::isMark(c) && i > 0 && fontOf[i - 1] >= 0 && has(fontOf[i - 1], c)) {
       fontOf[i] = fontOf[i - 1];
@@ -607,9 +609,9 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   std::vector<std::uint8_t> levels;
   if (order.direction != TextDirection::Auto && !codepoints.empty() && order.levels.size() == codepoints.size()) {
     levels.assign(order.levels.begin(), order.levels.end());
-    Shaper::resetTrailingSpaces(codepoints, rtlParagraph, levels);
+    resetTrailingSpaces(codepoints, rtlParagraph, levels);
   } else {
-    levels = Shaper::bidiLevels(codepoints, order.direction, rtlParagraph);
+    levels = bidiLevels(codepoints, order.direction, rtlParagraph);
   }
   std::vector<Item> items = splitItems(codepoints, fontOf, levels);
   toVisualOrder(items);
