@@ -117,6 +117,11 @@ Timing problems that the engine solves for the application:
 - **Torn-off tabs:** their pages exist (the application builds every page into the bar),
   so the engine can tear them off again by itself: the saved windows are recreated with
   `detachTab`/`moveTab` at their saved place and size, without an application hook.
+- **Expanded and chosen items** (added 2026-12-27) are saved by their keys, which have to mean the same
+  item in the next run. What is expanded comes with `Persist`; a selection only with
+  `Persist::selection`, since it is often the program's own state. The restored current item does
+  not scroll the list to itself when the scroll offset is kept too. Children loaded on demand are
+  asked for with `TreeToggled`, as if the user had opened the item.
 - **Positions inside the window:** a restored in-canvas position is kept inside the main
   window (it may be smaller than last time) so the window can be reached.
 

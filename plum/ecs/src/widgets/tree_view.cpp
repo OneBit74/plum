@@ -4,7 +4,7 @@
 #include "widget_parts.hpp"
 #include "../double_click.hpp"
 #include "access_kinds.hpp"
-#include "ascii.hpp"
+#include "type_search.hpp"
 #include "virtual_rows.hpp"
 
 #include <algorithm>
@@ -26,7 +26,6 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/selection.hpp"
 #include "plum/ecs/theme.hpp"
-#include "plum/text/utf8.hpp"
 
 namespace plum {
 
@@ -36,7 +35,6 @@ namespace {
 
 constexpr std::string_view kCollapsedArrow = "\xE2\x80\xBA";  // U+203A, as a submenu's arrow
 constexpr std::string_view kExpandedArrow = "\xE2\x8C\x84";   // U+2304, as a dropdown's arrow
-constexpr float kSearchPause = 1.0F;  // seconds after which typing starts a new search
 constexpr float kRowPadding = 2.0F;
 constexpr float kRowLeft = 4.0F;
 constexpr float kDragStart = 4.0F;   // pixels the pointer moves before a press drags its row
@@ -680,8 +678,7 @@ void expandSiblings(flecs::entity tree) {
   }
 }
 
-// Type-to-search: letters typed within a second of each other form a prefix; a new search
-// starts after the current row, a longer prefix may stay on it.
+// Type-to-search (type_search.hpp) among the shown items.
 void onTreeText(flecs::entity tree, TextInput& input) {
   if (input.codepoint == U' ') {
     return;  // Space selects (KeyInput)
@@ -693,31 +690,54 @@ void onTreeText(flecs::entity tree, TextInput& input) {
   }
   const TreeView& t = tree.get<TreeView>();
   TreeViewState& typed = tree.ensure<TreeViewState>();
-  const double now = widgetSeconds(tree.world());
-  if (now - typed.lastTyped > kSearchPause || typed.lastTyped < 0.0) {
-    typed.search.clear();
-  }
-  typed.lastTyped = now;
-  std::string letter;
-  appendUtf8(letter, input.codepoint);
-  typed.search += lowerAscii(letter);
+  const bool more = typeForSearch(typed.search, typed.lastTyped, input.codepoint, widgetSeconds(tree.world()));
   input.handled = true;
   const std::vector<std::size_t> shown = visibleItems(t);
-  if (shown.empty()) {
-    return;
-  }
   const std::optional<std::uint64_t> current = currentKey(tree);
   const std::optional<std::size_t> index = current ? indexOf(t, *current) : std::nullopt;
   const auto at = index ? std::ranges::find(shown, *index) : shown.end();
-  const std::size_t pos = at == shown.end() ? 0 : static_cast<std::size_t>(at - shown.begin());
-  const std::size_t first = at == shown.end() ? 0 : (typed.search.size() > letter.size() ? pos : pos + 1);
-  for (std::size_t n = 0; n < shown.size(); ++n) {
-    const TreeItem& item = t.items[shown[(first + n) % shown.size()]];
-    if (lowerAscii(item.label).starts_with(typed.search)) {
-      select(tree, item.key, true);
-      return;
+  const std::optional<std::size_t> pos =
+      at != shown.end() ? std::optional{static_cast<std::size_t>(at - shown.begin())} : std::nullopt;
+  const std::optional<std::size_t> found = findTyped(shown.size(), pos, more, [&](std::size_t i) {
+    return startsWithLower(t.items[shown[i]].label, typed.search);
+  });
+  if (found) {
+    select(tree, std::uint64_t{t.items[shown[*found]].key}, true);
+  }
+}
+
+// Items Persist expanded that are shown now (`shown`: indices) and get their children only when
+// asked: asks as if the user had expanded them.
+void askForRestored(flecs::entity tree, const std::vector<std::size_t>& shown) {
+  std::unordered_set<std::uint64_t>& restored = tree.ensure<TreeViewState>().restored;
+  if (restored.empty()) {
+    return;
+  }
+  const auto waits = [](const TreeView& t, std::size_t i) {
+    const bool loaded = i + 1 < t.items.size() && t.items[i + 1].depth > t.items[i].depth;
+    return t.items[i].hasChildren && !loaded && treeExpanded(t, t.items[i].key);
+  };
+  const TreeView& t = tree.get<TreeView>();
+  std::vector<std::uint64_t> keys;
+  for (const std::size_t i : shown) {
+    if (restored.erase(t.items[i].key) > 0 && waits(t, i)) {
+      keys.push_back(t.items[i].key);
     }
   }
+  if (keys.empty()) {
+    return;
+  }
+  requestFrame(tree.world());
+  // Not from here: handlers change the items.
+  afterEvents(tree.world(), [tree, keys, waits] {
+    for (const std::uint64_t key : keys) {
+      const TreeView* now = widgetOf<TreeView>(tree);
+      const std::optional<std::size_t> i = now != nullptr ? indexOf(*now, key) : std::nullopt;
+      if (i && waits(*now, *i)) {
+        tree.emit<TreeToggled>({key, true});
+      }
+    }
+  });
 }
 
 // Whether every scroll container around `tree` shows what is at `pointer` (window pixels).
@@ -1354,7 +1374,7 @@ void updateTreeView(flecs::entity tree) {
   placeFocus(tree, rows, made.focusLost);
   // A selection made from code (not by keys or clicks, which focus its row: focus reveals
   // it) is scrolled into view, also when the tree is built with one.
-  if (t.selected && !pendingFocus && newSelection) {
+  if (t.selected && !pendingFocus && newSelection && !staysWhereScrolled(tree, tree, *t.selected)) {
     if (const flecs::entity row = rowIn(rows, *t.selected); row.is_valid() && !row.has<Focused>()) {
       scrollIntoView(row);
     }
@@ -1368,6 +1388,7 @@ void updateTreeView(flecs::entity tree) {
   tree.ensure<TreeViewState>().pendingFocus.reset();
   tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected, .selection = t.selection, .icons = t.icons, .iconColor = look.iconColor, .selectedColor = look.selectedColor, .size = size, .indent = t.indent, .rows = rows.size(), .slots = slots, .rowHeight = rowHeight};
   placeVirtualRows(tree, made);
+  askForRestored(tree, shown);
 }
 
 }  // namespace detail

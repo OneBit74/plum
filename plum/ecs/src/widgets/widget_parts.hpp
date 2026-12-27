@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include <flecs.h>
@@ -104,7 +105,8 @@ flecs::entity topOf(flecs::entity e);
 flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& color);
 
 // Moves a laid-out popup so its top-left is at `below` (window pixels), or, when it would
-// leave the viewport at the bottom and fits above, so its bottom-left is at `above`.
+// leave the viewport at the bottom and fits above, so its bottom-left is at `above`; further
+// left when it would leave it at the right.
 void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRenderer& renderer);
 
 // Rows of a menu (a dropdown's list, a context menu): a check-mark column, then the text.
@@ -193,6 +195,15 @@ void registerWidgetAccess(const flecs::world& world);
 void registerTabPageAccess(const flecs::world& world);
 // widgets_persistence.cpp: what Persist keeps of the widgets (persist_kinds.hpp).
 void registerWidgetPersistence(const flecs::world& world);
+
+// On a list, table or tree whose selection Persist restored: the current item, until the widget
+// has seen it.
+struct RestoredCurrent {
+  std::optional<std::uint64_t> key{};
+};
+// Whether `current`, new to the widget, is the restored one and stays out of view if it is: the
+// scroll offset around `rows`, the entity with the rows, is restored too. Asked once.
+bool staysWhereScrolled(flecs::entity widget, flecs::entity rows, std::uint64_t current);
 
 // `items[index]` when there is one.
 template <typename Item>
@@ -377,6 +388,7 @@ void updateSplitPane(flecs::entity split);
 
 // context_menu.cpp
 struct ContextMenuReady {};
+void registerContextMenus(const flecs::world& world);
 // The item a row of an open menu shows (null when the menu no longer has it).
 const MenuItem* menuItemOf(flecs::entity row);
 void setUpContextMenu(flecs::entity menu);
@@ -412,6 +424,8 @@ struct TreeViewState {
   // The row to focus once it exists (focus follows the selection a frame later; further keys
   // in the same frame count from here).
   std::optional<std::uint64_t> pendingFocus{};
+  // Expanded by Persist: those that still need their children are asked for once shown.
+  std::unordered_set<std::uint64_t> restored{};
 };
 // A drag of a row of a draggable TreeView, on the tree (always there, so handlers write it
 // in place): whether a press is held, the item, where the press was (window pixels),

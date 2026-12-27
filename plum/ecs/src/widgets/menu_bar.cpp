@@ -5,12 +5,17 @@
 // In the window each title is a part with a ContextMenu of its own, whose popup, submenus and
 // keys are context_menu.cpp's; here is what moves between them. Shortcuts and the key that
 // goes to the bar come after everything that has the focus had them (key_fallbacks.hpp).
+//
+// A bar too narrow for its titles shows the first ones that fit and one more, "»", whose
+// menu has the others as submenus. Titles are measured by themselves, once per text, and layout
+// is told widths that do not depend on which are shown (PartLayout), so one pass decides.
 #include "menu_bar.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,6 +23,7 @@
 
 #include "key_fallbacks.hpp"
 #include "menu_parts.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -41,6 +47,16 @@ struct SystemMenuState {
   bool quit{false};
 };
 
+constexpr const char* kMoreMenus = "\u00BB";  // the title of the menus that do not fit
+
+// On a title: its width, and what it was measured with.
+struct TitleWidth {
+  std::string label{};
+  float textSize{0.0F};
+  float contentScale{0.0F};
+  float width{0.0F};
+};
+
 bool inSystemMenu(flecs::entity bar) { return bar.get<MenuBarState>().inSystemMenu; }
 
 const MenuItem* itemAtPath(const std::vector<MenuItem>& menus, const std::vector<int>& path) {
@@ -62,10 +78,17 @@ bool behindModal(flecs::entity bar) {
   return modal.is_valid() && !isWithin(bar, modal);
 }
 
+// The index of the title that stands for the menus that do not fit: after all others.
+int moreIndex(const MenuBarState& state) { return static_cast<int>(state.titles.size()); }
+bool showsMore(const MenuBarState& state) { return state.shown < moreIndex(state) && alive(state.more); }
+
+// A title that is in the bar now.
 flecs::entity titleAt(flecs::entity bar, int index) {
-  const std::vector<flecs::entity>& titles = bar.get<MenuBarState>().titles;
-  return index >= 0 && index < static_cast<int>(titles.size()) ? titles[static_cast<std::size_t>(index)]
-                                                               : flecs::entity{};
+  const MenuBarState& state = bar.get<MenuBarState>();
+  if (index == moreIndex(state)) {
+    return showsMore(state) ? state.more : flecs::entity{};
+  }
+  return index >= 0 && index < state.shown ? state.titles[static_cast<std::size_t>(index)] : flecs::entity{};
 }
 flecs::entity barOf(flecs::entity title) {
   const MenuBarTitle* part = title.try_get<MenuBarTitle>();
@@ -76,9 +99,10 @@ bool isOpen(flecs::entity title) {
   return menu != nullptr && menu->open;
 }
 flecs::entity openTitle(flecs::entity bar) {
-  const std::vector<flecs::entity>& titles = bar.get<MenuBarState>().titles;
-  const auto found = std::ranges::find_if(titles, isOpen);
-  return found != titles.end() ? *found : flecs::entity{};
+  const MenuBarState& state = bar.get<MenuBarState>();
+  const auto found = std::ranges::find_if(state.titles, isOpen);
+  return found != state.titles.end() ? *found : isOpen(state.more) ? state.more
+                                                                   : flecs::entity{};
 }
 // The title the keyboard is on while no menu is open.
 flecs::entity focusedTitle(flecs::entity bar) {
@@ -87,6 +111,11 @@ flecs::entity focusedTitle(flecs::entity bar) {
 }
 
 bool usable(const MenuItem* menu) { return menu != nullptr && menu->enabled && !menu->separator && !menu->submenu.empty(); }
+// Whether the title at `index` is in the bar and has a menu to open.
+bool opens(flecs::entity bar, int index) {
+  return alive(titleAt(bar, index)) &&
+         (index == moreIndex(bar.get<MenuBarState>()) || usable(itemAt(bar.get<MenuBar>().menus, index)));
+}
 
 // What gets the focus back once the bar is left.
 flecs::entity focusBeforeBar(flecs::entity bar) {
@@ -99,7 +128,7 @@ flecs::entity focusBeforeBar(flecs::entity bar) {
 // Opens a title's menu and closes another's; `highlightFirst` for the keyboard.
 void openMenuAt(flecs::entity bar, int index, bool highlightFirst) {
   const flecs::entity title = titleAt(bar, index);
-  if (!alive(title) || !usable(itemAt(bar.get<MenuBar>().menus, index))) {
+  if (!opens(bar, index)) {
     return;
   }
   const flecs::entity back = focusBeforeBar(bar);
@@ -117,11 +146,10 @@ void openMenuAt(flecs::entity bar, int index, bool highlightFirst) {
 
 // The next title from `from` whose menu can be opened (wrapping).
 int nextTitle(flecs::entity bar, int from, int step) {
-  const std::vector<MenuItem>& menus = bar.get<MenuBar>().menus;
-  const int count = static_cast<int>(menus.size());
+  const int count = moreIndex(bar.get<MenuBarState>()) + 1;
   for (int i = 1; i <= count; ++i) {
     const int index = (((from + (step * i)) % count) + count) % count;
-    if (usable(itemAt(menus, index))) {
+    if (opens(bar, index)) {
       return index;
     }
   }
@@ -221,9 +249,66 @@ flecs::entity makeTitle(flecs::entity bar, int index) {
   return title;
 }
 
-void updateTitle(flecs::entity title, const MenuItem& menu, float size) {
+// Invalid when a program deleted it.
+flecs::entity labelOf(flecs::entity title) {
+  flecs::entity found;
+  title.children([&](flecs::entity label) {
+    if (label.has<TextVisual>()) {
+      found = label;
+    }
+  });
+  return found;
+}
+
+void setTitleText(flecs::entity title, const std::string& text, float size) {
   const float textSize = size > 0.0F ? size : themeOf(title.world()).textSize;
-  setShown(title, !menu.separator);
+  const flecs::entity label = labelOf(title);
+  if (!label.is_valid()) {
+    return;
+  }
+  setLabel(label, text);
+  if (label.get<TextVisual>().size != textSize) {
+    label.ensure<TextVisual>().size = textSize;
+    markLayoutDirty(label);
+  }
+}
+
+// How wide the title is, whether it is shown or not. Laid out by itself when its text is new.
+float titleWidth(flecs::entity title, const IRenderer& renderer) {
+  const flecs::entity label = labelOf(title);
+  static const TextVisual kNone;
+  const TextVisual& text = label.is_valid() ? label.get<TextVisual>() : kNone;
+  const float scale = renderer.contentScale();
+  if (const TitleWidth* known = title.try_get<TitleWidth>();
+      known != nullptr && known->label == text.text && known->textSize == text.size && known->contentScale == scale) {
+    return known->width;
+  }
+  TitleWidth measured{.label = text.text, .textSize = text.size, .contentScale = scale};
+  updateLayout(title, glm::vec2{0.0F}, renderer);
+  markLayoutDirty(title);  // its place and size in the bar are the bar's to say
+  measured.width = title.get<LayoutRect>().size.x;
+  title.set<TitleWidth>(measured);
+  return measured.width;
+}
+
+void styleTitle(flecs::entity title, bool canOpen) {
+  const bool lit = isOpen(title) || title.has<Focused>();
+  styleBox(title, std::nullopt, lit ? ThemeColor::Accent : ThemeColor::Surface, canOpen);
+  const flecs::entity label = labelOf(title);
+  if (!label.is_valid()) {
+    return;
+  }
+  styleText(label, std::nullopt, !canOpen ? ThemeColor::TextDim : lit ? ThemeColor::TextOnAccent
+                                                                      : ThemeColor::Text);
+}
+
+// `fits`: it is in the bar, not in the last title's menu.
+void updateTitle(flecs::entity title, const MenuItem& menu, float size, bool fits) {
+  setShown(title, !menu.separator && fits);
+  if (!fits) {
+    closeMenu(title, true);
+    return;
+  }
   ContextMenu& own = title.ensure<ContextMenu>();
   own.textSize = size;
   if (own.items != menu.submenu) {
@@ -232,20 +317,131 @@ void updateTitle(flecs::entity title, const MenuItem& menu, float size) {
   if (isOpen(title) && !menu.enabled) {
     closeMenu(title, true);
   }
-  const bool lit = isOpen(title) || title.has<Focused>();
-  styleBox(title, std::nullopt, lit ? ThemeColor::Accent : ThemeColor::Surface, usable(&menu));
-  title.children([&](flecs::entity label) {
-    if (label.has<TextVisual>()) {
-      setLabel(label, menu.label);
-      if (label.get<TextVisual>().size != textSize) {
-        label.ensure<TextVisual>().size = textSize;
-        markLayoutDirty(label);
-      }
-      styleText(label, std::nullopt,
-                !usable(&menu) ? ThemeColor::TextDim : lit ? ThemeColor::TextOnAccent
-                                                           : ThemeColor::Text);
+  styleTitle(title, usable(&menu));
+}
+
+// --- Menus that do not fit ---
+
+// Whether the bar places its titles in one row, which may get too narrow for them.
+bool canRunOut(flecs::entity bar) {
+  const LayoutContainer* layout = bar.try_get<LayoutContainer>();
+  return layout != nullptr && layout->direction == LayoutDirection::Row && !layout->wrap && layout->columns.empty();
+}
+
+// What the program put into the bar beside the titles needs at least, gaps included.
+float roomOfOthers(flecs::entity bar, float gap) {
+  float sum = 0.0F;
+  bar.children([&](flecs::entity child) {
+    if (child.has<MenuBarTitle>() || !isLayoutItem(child)) {
+      return;
     }
+    const LayoutItem& item = layoutItemOf(child);
+    const LayoutRect* rect = child.try_get<LayoutRect>();
+    const float content = item.width.kind == SizeRule::Kind::Fixed ? item.width.value : rect != nullptr ? rect->contentMin.x
+                                                                                                        : 0.0F;
+    sum += std::max(content, item.minSize.x) + gap;
   });
+  return sum;
+}
+
+// The title for the menus that do not fit, after the others; made when it is first needed.
+flecs::entity moreTitle(flecs::entity bar) {
+  if (const flecs::entity more = bar.get<MenuBarState>().more; alive(more)) {
+    return more;
+  }
+  const flecs::entity more = makeTitle(bar, moreIndex(bar.get<MenuBarState>()));
+  more.add<Hidden>();
+  bar.ensure<MenuBarState>().more = more;
+  placeAfter(more, bar.get<MenuBarState>().titles.back());
+  return more;
+}
+
+// How many of the titles are in the bar: all, or as many of the first as leave room for the
+// one that stands for the others.
+int titlesThatFit(flecs::entity bar, const std::vector<MenuItem>& menus, const std::vector<flecs::entity>& titles,
+                  float size, const IRenderer& renderer) {
+  const int count = static_cast<int>(titles.size());
+  if (count == 0 || !canRunOut(bar)) {
+    if (bar.has<PartLayout>()) {
+      bar.remove<PartLayout>();
+      markLayoutDirty(bar);
+    }
+    return count;
+  }
+  const LayoutContainer& layout = bar.get<LayoutContainer>();
+  const float gap = layout.gap;
+  const float padding = layout.padding.x + layout.padding.z;
+  const float others = roomOfOthers(bar, gap);
+  float all = -gap;
+  for (std::size_t i = 0; i < titles.size(); ++i) {
+    all += menus[i].separator ? 0.0F : titleWidth(titles[i], renderer) + gap;
+  }
+  const LayoutRect* rect = bar.try_get<LayoutRect>();
+  constexpr float kRounding = 0.5F;
+  const float room = rect != nullptr ? rect->size.x - padding - others + kRounding : all;
+  int fitting = count;
+  float moreWidth = 0.0F;
+  if (all > room) {
+    const flecs::entity more = moreTitle(bar);
+    setTitleText(more, kMoreMenus, size);
+    moreWidth = titleWidth(more, renderer);
+    float used = moreWidth;
+    fitting = 0;
+    for (std::size_t i = 0; i < titles.size(); ++i) {
+      used += menus[i].separator ? 0.0F : titleWidth(titles[i], renderer) + gap;
+      if (used > room) {
+        break;
+      }
+      ++fitting;
+    }
+  }
+  // Layout: the bar asks for the room of all titles, whichever are shown, and can do with less.
+  const PartLayout wanted{.preferredWidth = fitting < count ? all + padding + others : -1.0F,
+                          .minimumWidth = moreWidth + padding + others};
+  if (const PartLayout* now = bar.try_get<PartLayout>(); now == nullptr || *now != wanted) {
+    bar.set<PartLayout>(wanted);
+    markLayoutDirty(bar);
+  }
+  return fitting;
+}
+
+// Whether `items` are `menus` as the last title shows them.
+bool collects(const std::vector<MenuItem>& items, std::span<const MenuItem> menus) {
+  return std::ranges::equal(items, menus, [](const MenuItem& item, const MenuItem& menu) {
+    return item.label == menu.label && item.enabled == usable(&menu) && item.separator == menu.separator &&
+           item.submenu == menu.submenu;
+  });
+}
+
+void updateMore(flecs::entity bar, const std::vector<MenuItem>& menus, float size) {
+  const MenuBarState& state = bar.get<MenuBarState>();
+  const flecs::entity more = state.more;
+  if (!alive(more)) {
+    return;
+  }
+  more.ensure<MenuBarTitle>().index = moreIndex(state);
+  const bool shown = showsMore(state);
+  if (!shown) {
+    if (isOpen(more) || more.has<Focused>()) {
+      leaveBar(bar);  // the menus are in the bar again
+    }
+    setShown(more, false);
+    return;
+  }
+  setShown(more, true);
+  setTitleText(more, kMoreMenus, size);
+  ContextMenu& own = more.ensure<ContextMenu>();
+  own.textSize = size;
+  if (const std::span rest = std::span{menus}.subspan(static_cast<std::size_t>(state.shown)); !collects(own.items, rest)) {
+    own.items.assign(rest.begin(), rest.end());
+    for (MenuItem& item : own.items) {
+      item.enabled = usable(&item);  // one without items is no command
+    }
+  }
+  if (const flecs::entity focused = focusedTitle(bar); alive(focused) && focused != more && focused.has<Hidden>()) {
+    requestFocus(bar.world(), more);
+  }
+  styleTitle(more, true);
 }
 
 // While a menu is open, the title the pointer comes to opens its own.
@@ -255,6 +451,9 @@ void followHover(flecs::entity bar) {
     if (title.has<Hovered>()) {
       hovered = title;
     }
+  }
+  if (const flecs::entity more = bar.get<MenuBarState>().more; alive(more) && more.has<Hovered>()) {
+    hovered = more;
   }
   MenuBarState& state = bar.ensure<MenuBarState>();
   if (std::exchange(state.lastHovered, hovered) == hovered || !alive(hovered)) {
@@ -408,7 +607,11 @@ void menuItemChosen(flecs::entity owner, const MenuItem& item, std::vector<int> 
   }
   const flecs::entity bar = barOf(owner);
   if (alive(bar)) {
-    path.insert(path.begin(), owner.get<MenuBarTitle>().index);
+    if (const MenuBarState& state = bar.get<MenuBarState>(); owner == state.more) {
+      path.front() += state.shown;  // its items are the menus from there on
+    } else {
+      path.insert(path.begin(), owner.get<MenuBarTitle>().index);
+    }
   }
   emitChosen(alive(bar) ? bar : owner, item, std::move(path));
 }
@@ -416,6 +619,7 @@ void menuItemChosen(flecs::entity owner, const MenuItem& item, std::vector<int> 
 void registerMenuBar(const flecs::world& world) {
   registerWidget<MenuBar, MenuBarReady, MenuBarState>(world);
   world.component<MenuBarTitle>();
+  world.component<TitleWidth>();
   world.component<SystemMenuState>();
   if (!world.has<SystemMenuState>()) {
     world.set<SystemMenuState>({});
@@ -439,26 +643,46 @@ void setUpMenuBar(flecs::entity bar) {
   }
 }
 
-void updateMenuBar(flecs::entity bar) {
+void updateMenuBar(flecs::entity bar, const IRenderer& renderer) {
   const std::vector<MenuItem> menus = bar.get<MenuBar>().menus;  // a copy: titles are made meanwhile
   std::vector<flecs::entity> titles = bar.get<MenuBarState>().titles;
+  const std::size_t before = titles.size();
   std::erase_if(titles, [](flecs::entity title) { return !alive(title); });
   while (titles.size() > menus.size()) {
     titles.back().destruct();
     titles.pop_back();
   }
+  const bool added = titles.size() < menus.size();
   while (titles.size() < menus.size()) {
     titles.push_back(makeTitle(bar, static_cast<int>(titles.size())));
   }
   for (std::size_t i = 0; i < titles.size(); ++i) {
     titles[i].ensure<MenuBarTitle>().index = static_cast<int>(i);
   }
-  bar.ensure<MenuBarState>().titles = titles;
+  {
+    MenuBarState& state = bar.ensure<MenuBarState>();
+    state.titles = titles;
+    if (titles.size() != before) {
+      state.shown = static_cast<int>(titles.size());
+    }
+    if (added && alive(state.more)) {
+      placeAfter(state.more, titles.back());
+    }
+  }
   const float size = bar.get<MenuBar>().textSize;
   followHover(bar);
   for (std::size_t i = 0; i < titles.size(); ++i) {
-    updateTitle(titles[i], menus[i], size);
+    setTitleText(titles[i], menus[i].label, size);
   }
+  if (!hiddenInTree(bar)) {  // else nothing says how wide it is
+    const int fitting = titlesThatFit(bar, menus, titles, size, renderer);
+    bar.ensure<MenuBarState>().shown = fitting;
+  }
+  const int shown = bar.get<MenuBarState>().shown;
+  for (std::size_t i = 0; i < titles.size(); ++i) {
+    updateTitle(titles[i], menus[i], size, static_cast<int>(i) < shown);
+  }
+  updateMore(bar, menus, size);
 }
 
 void placeMenuBars(const flecs::world& world, bool available, std::span<const flecs::entity> windows,

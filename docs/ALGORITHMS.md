@@ -824,6 +824,16 @@ in the same commit (see `CLAUDE.md`).
   title moves the open menu, so a resting pointer does not undo the arrow keys. Shortcuts are a
   depth-first search through the enabled items for each key that nothing with the focus used
   (`KeyFallbacks`, functions `FocusManager` calls after bubbling), O(items) per key press.
+  Titles that fit: with widths w_i (each measured once), gap g and room R (the bar less its padding
+  and what else is in it), all if their sum with gaps is at most R, else the longest prefix that
+  leaves room for the last title "»". O(titles) when an update runs, no layout.
+- **Input previews** (`InputPreviews`, `plum/ecs/internal/key_fallbacks.hpp`). Functions called for each key
+  and character before it is delivered, in the order they were added, until one takes it; a menu
+  that was opened but has no popup yet gets its keys so.
+- **Typing to jump to an item** (`widgets/type_search.hpp`; trees, lists, dropdowns). The typed prefix is
+  kept until a second passes without a character; a linear search from the item after the current one
+  (from the current one for a longer prefix), going round, compares it with the texts' starts, ASCII
+  case ignored, without copying them. O(items) per character.
 - **The Mac's menu bar** (`plum/platform/src/system_menu_cocoa.cpp`). `UiSystem` sends the menus
   when they differ from the last ones sent. The platform keeps a tree of its `NSMenuItem`s beside them
   and reconciles by position: an item of the same kind (command, menu, line) is updated, another is
@@ -1533,6 +1543,10 @@ in the same commit (see `CLAUDE.md`).
   the update writes every tagged entity's values (the store ignores unchanged ones). An
   entity is never saved before it was restored, so its starting state cannot overwrite
   the saved one.
+- **Expanded and chosen items** (`widgets/widgets_persistence.cpp`). Per entity a copy of the keys last
+  saved (`KeptItems`); an update compares it with the widget's (O(keys), no allocation) and writes
+  only a change. More than 256 expanded keys are put into a hash set against the items: those
+  that are items stay, of the others the last 256.
 - **What an entity keeps** is chosen by its components: `NativeWindow` (position, size),
   else a position when layout does not place it (no `LayoutContainer` parent, or
   `Floating`; not a resize grip), plus `ScrollContainer`, `Tabs`, `TextField` (not

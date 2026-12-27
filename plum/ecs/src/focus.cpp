@@ -88,7 +88,20 @@ bool runKeyFallbacks(const detail::DeliveredKey& key) {
   return fallbacks != nullptr && std::ranges::any_of(fallbacks->functions, [&key](const auto& f) { return f(key); });
 }
 
+// Whether one of the functions built on this used the input before anybody got it.
+bool runInputPreviews(detail::ComingInput& input) {
+  const detail::InputPreviews* previews = input.root.is_alive() ? input.root.world().try_get<detail::InputPreviews>() : nullptr;
+  return previews != nullptr && std::ranges::any_of(previews->functions, [&input](const auto& f) { return f(input); });
+}
+
 }  // namespace
+
+void detail::addInputPreview(const flecs::world& world, bool (*preview)(ComingInput& input)) {
+  std::vector<bool (*)(ComingInput&)>& functions = world.ensure<InputPreviews>().functions;
+  if (!std::ranges::contains(functions, preview)) {
+    functions.push_back(preview);
+  }
+}
 
 void detail::addKeyFallback(const flecs::world& world, bool (*fallback)(const DeliveredKey& key)) {
   std::vector<bool (*)(const DeliveredKey&)>& functions = world.ensure<KeyFallbacks>().functions;
@@ -152,6 +165,10 @@ void registerFocusComponents(const flecs::world& world) {
   world.component<detail::KeyFallbacks>();
   if (!world.has<detail::KeyFallbacks>()) {
     world.set<detail::KeyFallbacks>({});
+  }
+  world.component<detail::InputPreviews>();
+  if (!world.has<detail::InputPreviews>()) {
+    world.set<detail::InputPreviews>({});
   }
   world.component<KeepsFocus>();
   world.component<FocusMovesToNextRow>();
@@ -296,6 +313,10 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     if (const auto* key = std::get_if<KeyEvent>(&event)) {
       deliverKey(root, modal, *key);
     } else if (const auto* text = std::get_if<TextEvent>(&event)) {
+      detail::ComingInput coming{.root = root, .modal = modal, .focused = focused_, .text = text};
+      if (runInputPreviews(coming)) {
+        continue;
+      }
       TextInput input{text->codepoint};
       bubble(alive(focused_) ? focused_ : (modal.is_valid() ? modal : root), input, modal);
     } else if (const auto* composed = std::get_if<CompositionEvent>(&event); composed != nullptr && alive(focused_)) {
@@ -321,6 +342,16 @@ void FocusManager::deliverKey(flecs::entity root, flecs::entity modal, const Key
   const bool pressed = key.action != KeyAction::Release;
   const bool altTapped = altHeld_ && key.key == Key::LeftAlt && !pressed;
   altHeld_ = key.key == Key::LeftAlt && (altHeld_ ? pressed : key.action == KeyAction::Press);
+  detail::ComingInput coming{.root = root, .modal = modal, .focused = focused_, .key = &pressedKey};
+  if (runInputPreviews(coming)) {
+    return;
+  }
+  if (alive(coming.instead)) {
+    KeyInput input{pressedKey};
+    const bool used = bubble(coming.instead, input, modal);
+    (void)runKeyFallbacks({.root = root, .modal = modal, .event = pressedKey, .handled = used, .altTapped = altTapped});
+    return;
+  }
   if (key.key == Key::Tab && pressed) {
     moveInTabOrder(modal.is_valid() ? modal : root, key.modifiers.shift);
     return;

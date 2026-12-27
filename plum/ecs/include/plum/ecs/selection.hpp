@@ -21,7 +21,7 @@ namespace plum {
 
 /// The key widgets know an item by, from the application's own: a number or an enum is itself,
 /// a text its 64-bit hash (the same in every run and on every system, so it can be saved),
-/// anything else its std::hash.
+/// anything else its std::hash (which may differ in the next run: not to be saved).
 template <typename K>
 [[nodiscard]] constexpr std::uint64_t itemKey(const K& key) {
   if constexpr (std::is_enum_v<K>) {

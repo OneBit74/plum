@@ -62,6 +62,7 @@ void setUpListView(flecs::entity list) {
   }
   list.add<ListViewReady>();
   setUpListRows(list, list);
+  list.observe<TextInput>([](flecs::entity self, TextInput& input) { goToTyped(self, input); });
 }
 
 void updateListView(flecs::entity list) { (void)updateListRows(list, list.get<ListView>().rowHeight); }

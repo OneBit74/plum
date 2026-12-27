@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -33,7 +35,8 @@ namespace plum {
 /// or Cmd adds or removes, Shift takes a range), a double click or Enter activates
 /// (ListActivated), and the list is one Tab stop in which Up, Down, PageUp, PageDown, Home and
 /// End move, with Shift taking the items on the way, with Ctrl (not on a Mac) only moving;
-/// Space selects the current item or adds and removes it, Ctrl+A (Cmd+A) selects all. Clicks
+/// Space selects the current item or adds and removes it, Ctrl+A (Cmd+A) selects all, and with
+/// bindList()'s `text` typing jumps to an item. Clicks
 /// and keys that a control in a row handles are its own. Selected rows have RowSelected and a
 /// tint; hovered ones a lighter one.
 struct ListView {
@@ -88,6 +91,11 @@ class ListItems : public Binding {
   virtual flecs::entity makeRow(flecs::entity parent, std::size_t index) = 0;
   /// Brings a row's States up to its item. Whether one changed.
   virtual bool showItem(flecs::entity row, std::size_t index) = 0;
+  /// Whether items have a text to jump to by typing (bindList()'s `text`).
+  [[nodiscard]] virtual bool hasText() const { return false; }
+  /// Whether an item's text starts with `typed` (its ASCII letters in lower case), whatever the
+  /// case of its own.
+  [[nodiscard]] virtual bool textStartsWith(std::size_t /*index*/, std::string_view /*typed*/) const { return false; }
   /// The row is about to be deleted.
   virtual void forget(flecs::entity row) = 0;
 
@@ -100,14 +108,17 @@ struct ListSource {
   std::shared_ptr<ListItems> items;
 };
 
+[[nodiscard]] bool textStartsWithTyped(std::string_view text, std::string_view typed);
+
 /// Makes `items` what `list` shows, instead of what it showed.
 void showItems(flecs::entity list, std::shared_ptr<ListItems> items);
 
-template <typename T, typename KeyFn, typename MakeRow>
+/// `TextFn`: nullptr_t without a text to jump to by typing.
+template <typename T, typename KeyFn, typename MakeRow, typename TextFn = std::nullptr_t>
 class StateListItems final : public ListItems {
  public:
-  StateListItems(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRow make)
-      : ListItems(list), items_(std::move(items)), key_(std::move(key)), make_(std::move(make)) {}
+  StateListItems(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRow make, TextFn text = {})
+      : ListItems(list), items_(std::move(items)), key_(std::move(key)), make_(std::move(make)), text_(std::move(text)) {}
 
   bool update(flecs::entity /*list*/) override {
     const bool wrote = writeBack();
@@ -189,6 +200,17 @@ class StateListItems final : public ListItems {
     return row.item.version() + row.index.version() != before;
   }
 
+  [[nodiscard]] bool hasText() const override { return !std::is_null_pointer_v<TextFn>; }
+  [[nodiscard]] bool textStartsWith(std::size_t index, std::string_view typed) const override {
+    if constexpr (!std::is_null_pointer_v<TextFn>) {
+      if (index < items_.peek().size()) {
+        const auto& text = std::invoke(text_, items_.peek()[index]);
+        return textStartsWithTyped(text, typed);
+      }
+    }
+    return false;
+  }
+
   void forget(flecs::entity row) override { rows_.erase(row.id()); }
 
  private:
@@ -202,6 +224,7 @@ class StateListItems final : public ListItems {
   State<std::vector<T>> items_;
   KeyFn key_;
   MakeRow make_;
+  TextFn text_;
   std::unordered_map<flecs::entity_t, Row> rows_;
   std::uint64_t followed_{0};  // the list's version the rows were last matched with
   std::uint64_t noticed_{0};   // the list's version updateBindings() last saw
@@ -226,16 +249,22 @@ class StateListItems final : public ListItems {
 /// anything itemKey() takes. Rows are made while widgets are updated, so with a UiSystem or
 /// updateWidgets() only. Binding again replaces what the list showed. FocusMovesToNextRow on the
 /// list works as with bindEach().
-template <typename T, typename KeyFn, typename MakeRow>
+///
+/// `text(item)`, optional, is what an item is found by when the user types: in a list that can be
+/// selected in, typing goes to the next item whose text starts with the typed letters (within a
+/// second of each other), rows out of view included. `&Task::title` does; a function should return
+/// a reference or a string_view where it can, as it is called for many items.
+template <typename T, typename KeyFn, typename MakeRow, typename TextFn = std::nullptr_t>
   requires std::invocable<KeyFn, const T&> &&
+           (std::is_null_pointer_v<TextFn> || std::is_invocable_r_v<std::string_view, const TextFn&, const T&>) &&
            (std::invocable<MakeRow, flecs::entity, State<T>> ||
             std::invocable<MakeRow, flecs::entity, State<T>, State<std::size_t>>)
-void bindList(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRow makeRow) {
+void bindList(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRow makeRow, TextFn text = {}) {
   if (!list.has<ListView>()) {
     list.add<ListView>();
   }
-  detail::showItems(list, std::make_shared<detail::StateListItems<T, KeyFn, MakeRow>>(
-                              list, std::move(items), std::move(key), std::move(makeRow)));
+  detail::showItems(list, std::make_shared<detail::StateListItems<T, KeyFn, MakeRow, TextFn>>(
+                              list, std::move(items), std::move(key), std::move(makeRow), std::move(text)));
 }
 
 }  // namespace plum

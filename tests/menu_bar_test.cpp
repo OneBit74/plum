@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/clone.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/modal.hpp"
@@ -278,6 +280,17 @@ TEST_F(MenuBarTest, KeysOfOneFrameFollowTheOpenMenu) {
   EXPECT_EQ(chosen, std::vector<std::string>{"grid"});
 }
 
+TEST_F(MenuBarTest, KeysOfTheFrameThatOpensAMenuFromItsTitleAreTheMenus) {
+  const flecs::entity before = field("text");
+  press(Key::F10);
+  frame();
+  const auto key = [](Key k) { return InputEvent{KeyEvent{.key = k, .action = KeyAction::Press}}; };
+  frame({}, {key(Key::Enter), key(Key::Down), key(Key::Right), key(Key::Enter)});  // Recent > a.txt
+  EXPECT_EQ(chosen, std::vector<std::string>{"a"});
+  frame();
+  EXPECT_TRUE(before.has<Focused>()) << "not the title";
+}
+
 TEST_F(MenuBarTest, ATapOfAltGoesThereUnlessSomethingCameBetween) {
   const auto alt = [](KeyAction action) {
     return InputEvent{KeyEvent{.key = Key::LeftAlt, .action = action, .modifiers = {.alt = action == KeyAction::Press}}};
@@ -351,6 +364,243 @@ TEST_F(MenuBarTest, NoShortcutsOfAHiddenBarOrFromBehindAModal) {
   click(center(title(0)));
   frame();
   EXPECT_TRUE(open().empty());
+}
+
+// A bar with room for `count` of its four titles (each as wide as its padding: the renderer has
+// no fonts) and the one for the others, as wide.
+class NarrowMenuBarTest : public MenuBarTest {
+ protected:
+  void SetUp() override {
+    MenuBarTest::SetUp();
+    padding = bar.get<LayoutContainer>().padding.x * 2.0F;
+    step = title(0).get<LayoutRect>().size.x + bar.get<LayoutContainer>().gap;
+  }
+  void makeRoomFor(int count) {
+    bar.set<LayoutItem>({SizeRule::fixed(padding + (step * static_cast<float>(count + 1)) - 2.0F), SizeRule::fit()});
+    frame();
+  }
+  const MenuBarState& state() { return bar.get<MenuBarState>(); }
+  std::vector<bool> shown() {
+    std::vector<bool> found;
+    for (const flecs::entity t : state().titles) {
+      found.push_back(!t.has<Hidden>());
+    }
+    return found;
+  }
+  std::uint64_t layouts() { return world.get<LayoutCacheStats>().laidOut; }
+
+  float padding{0.0F};
+  float step{0.0F};
+};
+
+TEST_F(NarrowMenuBarTest, MenusThatDoNotFitAreInALastOneAndKeepTheirPaths) {
+  EXPECT_FALSE(state().more.is_valid()) << "nothing is made while all fit";
+  makeRoomFor(2);
+  EXPECT_EQ(shown(), (std::vector{true, true, false, false}));
+  EXPECT_EQ(state().shown, 2);
+  const flecs::entity more = state().more;
+  ASSERT_TRUE(more.is_valid() && !more.has<Hidden>());
+  const float right = transformPoint(more.get<WorldTransform2D>().matrix, more.get<LayoutRect>().size).x;
+  EXPECT_LE(right, bar.get<LayoutRect>().size.x);
+  EXPECT_GT(more.get<Transform2D>().position.x, title(1).get<Transform2D>().position.x);
+  click(center(more));
+  frame();
+  ASSERT_TRUE(more.get<ContextMenuState>().open);
+  const flecs::entity popup = more.get<ContextMenuState>().popup;
+  EXPECT_FALSE(row(popup, 0).has<Interactive>()) << "Off is disabled there too";
+  click(center(row(popup, 1)));
+  frame();
+  ASSERT_EQ(more.get<ContextMenuState>().submenus.size(), 1U);
+  click(center(row(more.get<ContextMenuState>().submenus[0].popup, 0)));
+  EXPECT_EQ(chosen, std::vector<std::string>{"grid"});
+  EXPECT_EQ(path, (std::vector{3, 0}));
+  // The first ones as before, and shortcuts of all.
+  click(center(title(0)));
+  frame();
+  click(center(row(menu(0).popup, 0)));
+  EXPECT_EQ(path, (std::vector{0, 0}));
+  frame();
+  press(Key::F5);
+  EXPECT_EQ(chosen, (std::vector<std::string>{"grid", "new", "grid"}));
+  EXPECT_EQ(path, (std::vector{3, 0}));
+}
+
+TEST_F(NarrowMenuBarTest, EveryWidthIsDecidedAtOnceAndStays) {
+  const float all = padding + (step * 4.0F) - bar.get<LayoutContainer>().gap;
+  for (float width = all + 5.0F; width > 0.0F; width -= 1.0F) {
+    SCOPED_TRACE(width);
+    bar.set<LayoutItem>({SizeRule::fixed(width), SizeRule::fit()});
+    frame();
+    const int fitting = state().shown;
+    EXPECT_EQ(fitting < 4, width < all - 0.5F);
+    const std::uint64_t before = layouts();
+    frame();
+    frame();
+    EXPECT_EQ(state().shown, fitting);
+    EXPECT_EQ(layouts(), before) << "nothing left to lay out";
+    if (width > padding + step) {
+      EXPECT_FLOAT_EQ(bar.get<LayoutRect>().size.x, width);
+    }
+  }
+  bar.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  frame();
+  EXPECT_EQ(shown(), std::vector<bool>(4, true));
+  EXPECT_TRUE(state().more.has<Hidden>());
+}
+
+TEST_F(NarrowMenuBarTest, ABarInAPanelIsAsNarrowAsThePanel) {
+  const flecs::entity panel = spawn(root, LayoutContainer{.align = LayoutAlign::Stretch},
+                                    LayoutItem{SizeRule::fixed(padding + (step * 3.0F)), SizeRule::fit()});
+  const flecs::entity inside = spawn(panel, MenuBar{.menus = bar.get<MenuBar>().menus});
+  frame();
+  EXPECT_FLOAT_EQ(inside.get<LayoutRect>().size.x, padding + (step * 3.0F));
+  EXPECT_EQ(inside.get<MenuBarState>().shown, 2);
+  // Beside the titles something of the program's, which keeps its room.
+  const flecs::entity extra = spawn(inside, LayoutItem{.width = SizeRule::fixed(step), .height = SizeRule::fixed(4), .pushToEnd = true});
+  frame();
+  EXPECT_EQ(inside.get<MenuBarState>().shown, 1);
+  EXPECT_LE(extra.get<Transform2D>().position.x + step, inside.get<LayoutRect>().size.x);
+  // One that wraps has room below.
+  inside.ensure<LayoutContainer>().wrap = true;
+  frame();
+  frame();
+  EXPECT_EQ(inside.get<MenuBarState>().shown, 4);
+}
+
+TEST_F(NarrowMenuBarTest, TheKeyboardGoesThereToo) {
+  const flecs::entity before = field("text");
+  makeRoomFor(1);
+  press(Key::F10);
+  frame();
+  press(Key::Left);  // wraps to the last title
+  frame();
+  EXPECT_TRUE(state().more.has<Focused>());
+  press(Key::Right);
+  frame();
+  EXPECT_TRUE(title(0).has<Focused>());
+  press(Key::End);
+  frame();
+  press(Key::Enter);
+  frame();
+  ASSERT_TRUE(state().more.get<ContextMenuState>().open);
+  press(Key::Left);  // the menu before it
+  frame();
+  EXPECT_EQ(open(), std::vector{0});
+  press(Key::Left);
+  frame();
+  press(Key::End);  // View, past the disabled one
+  press(Key::Right);
+  press(Key::Enter);
+  EXPECT_EQ(chosen, std::vector<std::string>{"grid"});
+  EXPECT_EQ(path, (std::vector{3, 0}));
+  frame();
+  EXPECT_TRUE(before.has<Focused>());
+}
+
+TEST_F(NarrowMenuBarTest, HoveringMovesToItAndBackAlsoInATurnedBar) {
+  bar.set<Transform2D>({.position = {400, 300}, .rotation = 2.0F, .scale = {1.5F, 1.5F}});
+  makeRoomFor(1);
+  click(center(title(0)));
+  frame();
+  ASSERT_EQ(open(), std::vector{0});
+  frame({.position = center(state().more)});
+  frame({.position = center(state().more)});
+  EXPECT_TRUE(open().empty());
+  EXPECT_TRUE(state().more.get<ContextMenuState>().open);
+  frame({.position = center(title(0))});
+  frame({.position = center(title(0))});
+  EXPECT_EQ(open(), std::vector{0});
+  EXPECT_FALSE(state().more.get<ContextMenuState>().open);
+}
+
+TEST_F(NarrowMenuBarTest, ResizingClosesAMenuThatMovesAndKeepsTheKeyboard) {
+  const flecs::entity before = field("text");
+  click(center(title(3)));
+  frame();
+  ASSERT_EQ(open(), std::vector{3});
+  makeRoomFor(2);
+  frame();
+  EXPECT_TRUE(open().empty());
+  EXPECT_EQ(popups(), 0U);
+  EXPECT_TRUE(before.has<Focused>());
+  // A focused title goes into the last one, and comes back out of the bar with it.
+  press(Key::F10);
+  frame();
+  press(Key::Right);
+  frame();
+  ASSERT_TRUE(title(1).has<Focused>());
+  makeRoomFor(1);
+  frame();
+  EXPECT_TRUE(state().more.has<Focused>());
+  makeRoomFor(4);
+  frame();
+  EXPECT_TRUE(before.has<Focused>());
+}
+
+TEST_F(NarrowMenuBarTest, ItFollowsChangesOfTheMenus) {
+  makeRoomFor(2);
+  const flecs::entity more = state().more;
+  bar.ensure<MenuBar>().menus[3].submenu[0].label = "Raster";
+  bar.ensure<MenuBar>().menus[2].enabled = true;
+  bar.modified<MenuBar>();
+  frame();
+  const std::vector<MenuItem>& items = more.get<ContextMenu>().items;
+  ASSERT_EQ(items.size(), 2U);
+  EXPECT_TRUE(items[0].enabled);
+  EXPECT_EQ(items[1].submenu[0].label, "Raster");
+  bar.ensure<MenuBar>().menus.push_back({.label = "Empty"});
+  bar.modified<MenuBar>();
+  frame();
+  ASSERT_EQ(more.get<ContextMenu>().items.size(), 3U);
+  EXPECT_FALSE(more.get<ContextMenu>().items[2].enabled) << "a menu without items is no command";
+  EXPECT_EQ(more.get<MenuBarTitle>().index, 5);
+  bar.ensure<MenuBar>().menus.resize(2);
+  bar.modified<MenuBar>();
+  frame();
+  EXPECT_TRUE(more.has<Hidden>());
+  bar.ensure<MenuBar>().menus.clear();
+  bar.modified<MenuBar>();
+  frame();
+  frame();
+  EXPECT_TRUE(state().titles.empty());
+}
+
+TEST_F(NarrowMenuBarTest, ACopyHasALastTitleOfItsOwn) {
+  makeRoomFor(1);
+  const flecs::entity copy = cloneSubtree(bar, root);
+  frame();
+  const MenuBarState& own = copy.get<MenuBarState>();
+  EXPECT_EQ(own.shown, 1);
+  EXPECT_NE(own.more, state().more);
+  EXPECT_EQ(own.more.parent(), copy);
+  int titles = 0;
+  copy.children([&](flecs::entity child) { titles += child.has<MenuBarTitle>() ? 1 : 0; });
+  EXPECT_EQ(titles, 5);
+}
+
+TEST_F(NarrowMenuBarTest, DeletingTheLastTitleOrItsLabelIsNoCrash) {
+  makeRoomFor(2);
+  state().more.destruct();
+  frame();
+  frame();
+  ASSERT_TRUE(state().more.is_alive()) << "made again";
+  EXPECT_EQ(state().shown, 2);
+  state().more.children([](flecs::entity label) { label.destruct(); });
+  title(0).children([](flecs::entity label) { label.destruct(); });
+  frame();
+  makeRoomFor(4);
+  EXPECT_EQ(state().shown, 4);
+}
+
+TEST_F(NarrowMenuBarTest, ScreenReadersHearMoreAndNotWhatIsLeftOut) {
+  makeRoomFor(1);
+  std::vector<std::string> names;
+  for (const AccessNode& node : buildAccessTree(root, 1.0F, {})) {
+    if (node.role == AccessRole::MenuItem) {
+      names.push_back(node.name);
+    }
+  }
+  EXPECT_EQ(names, (std::vector<std::string>{"File", "More"}));
 }
 
 class MenuBarEditTest : public MenuBarTest {

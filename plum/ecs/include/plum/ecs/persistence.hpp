@@ -44,12 +44,23 @@ namespace plum {
 ///   gone are skipped. Windows torn off its stacks are not kept.
 ///   With DockSpace::rememberClosed also `key/closed`, as for Tabs.
 ///
+/// - TreeView: `key/expanded`, the keys of the expanded items. An item that has its children only
+///   once TreeToggled asks for them is asked for again when it is shown (TreeToggled with
+///   `expanded`, from the engine). Of keys that are no items (not loaded yet, or gone) the last 256
+///   stay saved.
+/// - ListView, TableView and TreeView with `selection`: `key/chosen` and `key/current`, the chosen
+///   items and the current one, by itemKey(); of more than 1000 chosen items none. No event tells
+///   of what is restored. The keys must mean the same item in the next run: numbers of your own and
+///   texts do, an entity's id or what itemKey() leaves to std::hash does not.
+///
 /// An entity is restored in the first update after it gets Persist (before anything is
 /// laid out or drawn) and saved at the end of every update after that. A key belongs to
 /// one entity: when a second one with the same key is restored, a warning is printed (they
 /// would overwrite each other's saved state).
 struct Persist {
   std::string key;
+  /// What is chosen in a ListView, a TableView or a TreeView too (see above).
+  bool selection{false};
 };
 
 /// Tag added by the engine once a Persist entity's saved state was applied.

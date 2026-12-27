@@ -7,12 +7,15 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "../double_click.hpp"
 #include "../focus_search.hpp"
 #include "item_keys.hpp"
+#include "type_search.hpp"
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
 
@@ -74,6 +77,9 @@ struct ListData {
   // The last click, for double clicks.
   std::uint64_t clicked{0};
   double clickedAt{-1.0};
+  // What was typed to jump to an item.
+  std::string search;
+  double lastTyped{-1.0};
 };
 
 // On the widget (the list, the table), which outlives its rows.
@@ -547,6 +553,34 @@ bool holdsControls(flecs::entity row) {
   return found;
 }
 
+bool textStartsWithTyped(std::string_view text, std::string_view typed) { return startsWithLower(text, typed); }
+
+void goToTyped(flecs::entity list, TextInput& input) {
+  const std::shared_ptr<ListData> data = dataOf(list);
+  const ItemSelection* selection = data != nullptr ? selectionOf(list) : nullptr;
+  const std::shared_ptr<ListItems> items = data != nullptr ? list.get<ListSource>().items : nullptr;
+  if (selection == nullptr || selection->mode == SelectionMode::None || items == nullptr || !items->hasText() ||
+      input.codepoint == U' ') {  // Space selects (KeyInput)
+    return;
+  }
+  flecs::entity focused;
+  const flecs::entity focusedRow = childWith(list, list.world().id<Focused>(), &focused);
+  if (focused.is_valid() && focused.has<AcceptsText>()) {
+    return;  // typing in a row
+  }
+  const bool more = typeForSearch(data->search, data->lastTyped, input.codepoint, widgetSeconds(list.world()));
+  input.handled = true;
+  if (data->version != items->version()) {
+    return;  // changed in this frame: the keys are still the old ones
+  }
+  const std::optional<std::size_t> found =
+      findTyped(data->keys.size(), keyboardSlot(*selection, *data, focusedRow), more,
+                [&](std::size_t slot) { return items->textStartsWith(slot, data->search); });
+  if (found) {
+    selectByUser(list, *data, data->keys[*found], {});
+  }
+}
+
 std::vector<flecs::entity> listRowsOf(flecs::entity widget) { return existingRows(containerOf(widget)).rows; }
 
 std::size_t listItemCount(flecs::entity widget) {
@@ -636,7 +670,7 @@ bool updateListRows(flecs::entity widget, float rowHeight) {
   }
   const bool selectable = data->selection.mode != SelectionMode::None;
   setTag(container, world.id<TakesScrollKeys>(), selectable);
-  if (selectable && goTo && !data->focus) {
+  if (selectable && goTo && !staysWhereScrolled(widget, container, *goTo) && !data->focus) {
     data->reveal = goTo;
   }
 

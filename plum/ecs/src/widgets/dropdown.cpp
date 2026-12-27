@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Dropdown and its popup.
 #include "widget_parts.hpp"
-#include "ascii.hpp"
+#include "type_search.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 
 #include "plum/core/profiling.hpp"
@@ -18,7 +17,6 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/render/affine2d.hpp"
-#include "plum/text/utf8.hpp"
 
 namespace plum {
 
@@ -27,11 +25,6 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 namespace {
 
 constexpr std::string_view kArrow = "\xE2\x8C\x84";  // U+2304 down arrowhead
-constexpr double kSearchPause = 1.0;  // seconds after which typing starts a new search
-
-double steadySeconds() {
-  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 bool isDisabled(const Dropdown& d, int index) {
   return std::ranges::find(d.disabled, index) != d.disabled.end();
@@ -123,35 +116,30 @@ void setOpen(flecs::entity dropdown, bool open) {
   dropdown.modified<DropdownState>();
 }
 
-// Type-to-search: letters typed within a second of each other form a prefix.
+// Type-to-search (type_search.hpp), always from the first option on.
 void onDropdownText(flecs::entity dropdown, TextInput& input) {
   if (!dropdown.has<Dropdown>()) {
     return;
   }
   const Dropdown& d = dropdown.get<Dropdown>();
   DropdownState& state = dropdown.ensure<DropdownState>();
-  const double now = steadySeconds();
-  if (now - state.lastTyped > kSearchPause) {
-    state.search.clear();
-  }
-  if (input.codepoint == U' ' && state.search.empty()) {
+  const double now = widgetSeconds(dropdown.world());
+  if (input.codepoint == U' ' && startsSearch(state.search, state.lastTyped, now)) {
     return;  // Space opens and picks (KeyInput)
   }
-  state.lastTyped = now;
-  std::string letter;
-  appendUtf8(letter, input.codepoint);
-  state.search += lowerAscii(letter);
+  (void)typeForSearch(state.search, state.lastTyped, input.codepoint, now);
   input.handled = true;
-  for (std::size_t i = 0; i < d.options.size(); ++i) {
-    if (!isDisabled(d, static_cast<int>(i)) && lowerAscii(d.options[i]).starts_with(state.search)) {
-      if (state.open) {
-        state.highlighted = static_cast<int>(i);
-        dropdown.modified<DropdownState>();
-      } else if (!d.multiple) {  // a closed multi-select does not choose by typing
-        choose(dropdown, static_cast<int>(i));
-      }
-      return;
-    }
+  const std::optional<std::size_t> found = findTyped(d.options.size(), std::nullopt, true, [&](std::size_t i) {
+    return !isDisabled(d, static_cast<int>(i)) && startsWithLower(d.options[i], state.search);
+  });
+  if (!found) {
+    return;
+  }
+  if (state.open) {
+    state.highlighted = static_cast<int>(*found);
+    dropdown.modified<DropdownState>();
+  } else if (!d.multiple) {  // a closed multi-select does not choose by typing
+    choose(dropdown, static_cast<int>(*found));
   }
 }
 

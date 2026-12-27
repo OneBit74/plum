@@ -115,11 +115,14 @@ struct LayoutRect {
 struct Floating {};
 
 namespace detail {
-/// On a widget's part: what layout does otherwise in it. Mark layout dirty when it changes.
+/// On a widget or its part: what layout does otherwise in it. Mark layout dirty when it changes.
 struct PartLayout {
-  /// The width a part that scrolls sideways asks for, instead of its content's (which the widget
-  /// made as wide as the room it got); negative: its content's.
+  /// The width it asks for, instead of its content's, where the widget makes the content follow
+  /// the room it got (a part that scrolls sideways, a menu bar that leaves out titles); negative:
+  /// its content's.
   float preferredWidth{-1.0F};
+  /// The automatic minimum of its width, instead of what its content needs; negative: that.
+  float minimumWidth{-1.0F};
   /// The first `pinned` items of a row or column stay where they are although it, or what is in
   /// it, is scrolled by `scrolled` pixels to the left: they are placed that much further right.
   int pinned{0};

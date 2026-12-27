@@ -79,6 +79,11 @@ Description describeMenuItem(flecs::entity e, AccessBuild& /*build*/) {
 Description describeMenuBarTitle(flecs::entity e, AccessBuild& /*build*/) {
   const MenuBarTitle& title = e.get<MenuBarTitle>();
   const MenuBar* bar = widgetOf<MenuBar>(title.bar);
+  if (bar != nullptr && title.bar.get<MenuBarState>().more == e) {
+    AccessDescription d = accessPressed(e, AccessRole::MenuItem, "More");
+    d.node.expanded = e.get<ContextMenuState>().open;
+    return d;
+  }
   const MenuItem* menu = bar != nullptr ? itemAt(bar->menus, title.index) : nullptr;
   if (menu == nullptr) {
     return std::nullopt;

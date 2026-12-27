@@ -2,6 +2,7 @@
 // Popups (dropdown lists, context menus, tooltips) and menu rows.
 #include "widget_parts.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "plum/ecs/components.hpp"
@@ -51,12 +52,16 @@ flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& col
 
 void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRenderer& renderer) {
   const LayoutRect* rect = popup.try_get<LayoutRect>();
-  const float height = rect != nullptr ? rect->size.y : 0.0F;
-  const float own = viewportOf(popup).y;  // the popup's window (several native windows)
-  const float viewport = own > 0.0F ? own : renderer.viewportSize().y;
+  const glm::vec2 size = rect != nullptr ? rect->size : glm::vec2{0.0F};
+  const glm::vec2 own = viewportOf(popup);  // the popup's window (several native windows)
+  const glm::vec2 viewport = own.x > 0.0F ? own : renderer.viewportSize();
   // Above when it would leave the window below and fits above (as native menus do).
-  const bool flip = viewport > 0.0F && below.y + height > viewport && above.y - height >= 0.0F;
-  const glm::vec2 topLeft = flip ? glm::vec2{above.x, above.y - height} : below;
+  const bool flip = viewport.y > 0.0F && below.y + size.y > viewport.y && above.y - size.y >= 0.0F;
+  glm::vec2 topLeft = flip ? glm::vec2{above.x, above.y - size.y} : below;
+  // Further left when it would leave the window at the right.
+  if (viewport.x > 0.0F && topLeft.x + size.x > viewport.x) {
+    topLeft.x = std::max(viewport.x - size.x, std::min(topLeft.x, 0.0F));
+  }
   const WorldTransform2D* topWorld = popup.parent().try_get<WorldTransform2D>();
   const glm::mat3 toTop = topWorld != nullptr && invertible(topWorld->matrix)
                               ? glm::inverse(topWorld->matrix)

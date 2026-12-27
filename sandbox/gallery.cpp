@@ -790,7 +790,10 @@ void longList(flecs::entity p) {
                                    LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
                                    ScrollContainer{},
                                    surface(ThemeColor::Field, ThemeRadius::Control),
-                                   ListView{},
+                                   ListView{.selection = {.mode = SelectionMode::Multiple}},
+                                   Persist{.key = "gallery/long list", .selection = true},
+                                   Tooltip{.text = "Type a number to go to the next item that starts with it. What is "
+                                                   "chosen, and where the list is scrolled to, is there after a restart"},
                                    Anchor{"LongList"});
   bindWith<ListView>(list, [mode](ListView& view) {
     const auto wanted = static_cast<SelectionMode>(mode.get());
@@ -804,7 +807,7 @@ void longList(flecs::entity p) {
     bindText(makeLabel(row, "", 13.0F), [item] { return item.get().title; });
     return row;
   };
-  bindList(list, items, [](const TodoItem& i) { return i.id; }, makeRow);
+  bindList(list, items, [](const TodoItem& i) { return i.id; }, makeRow, [](const TodoItem& i) { return std::to_string(i.id); });
   list.observe<ListSelectionChanged>([](flecs::entity self, ListSelectionChanged& changed) {
     report("long list %zu selected, at %zu", self.get<ListView>().selection.keys.size(), changed.index + 1);
   });

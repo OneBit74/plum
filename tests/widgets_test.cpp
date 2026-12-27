@@ -677,11 +677,18 @@ TEST_F(WidgetsTest, ToggleSwitchKnobSlidesOnTheAnimationClock) {
   const float off = 2.0F;
   const float on = track.get<plum::LayoutRect>().size.x - knob.get<BoxVisual>().size.x - 2.0F;
   EXPECT_EQ(knob.get<Transform2D>().position.x, off);
+  // The track's color: a role at rest, between the two while the knob slides.
+  const plum::Theme& theme = plum::themeOf(world);
+  const auto trackColor = [&] { return track.get<plum::InteractiveColors>().normal; };
+  EXPECT_EQ(track.get<plum::Themed>().box, plum::ThemeColor::Border);
   (void)plum::takeFrameDemand(world);
   toggle.ensure<plum::ToggleSwitch>().on = true;
   at(1.0F);  // the change shows from here
   EXPECT_EQ(knob.get<Transform2D>().position.x, off);
+  EXPECT_FALSE(track.get<plum::Themed>().box);
+  EXPECT_EQ(trackColor(), theme[plum::ThemeColor::Border]);
   at(1.075F);  // half way in time, and by smoothstep half way in place
+  EXPECT_NEAR(trackColor().r, (theme[plum::ThemeColor::Border].r + theme[plum::ThemeColor::Accent].r) / 2.0F, 0.01F);
   EXPECT_NEAR(knob.get<Transform2D>().position.x, (off + on) / 2.0F, 0.01F);
   EXPECT_EQ(plum::takeFrameDemand(world), 0.0F) << "a sliding knob asks for the next frame";
   at(1.1F);
@@ -692,6 +699,8 @@ TEST_F(WidgetsTest, ToggleSwitchKnobSlidesOnTheAnimationClock) {
   at(1.2F);
   EXPECT_EQ(knob.get<Transform2D>().position.x, on);
   EXPECT_TRUE(std::isinf(plum::takeFrameDemand(world))) << "at rest it asks for nothing";
+  EXPECT_EQ(track.get<plum::Themed>().box, plum::ThemeColor::Accent) << "follows the theme again";
+  EXPECT_FALSE(track.has<plum::InteractiveColors>());
   // Back while sliding: it turns around where it is.
   toggle.ensure<plum::ToggleSwitch>().on = false;
   at(1.25F);

@@ -463,6 +463,17 @@ TEST_F(SandboxTreeTest, ASelectionFromCodeScrollsThereAndRowsThereTakeClicks) {
   expectReport("tree selected (Number 99\\d\\d|Downloads)$");
 }
 
+TEST_F(SandboxTreeTest, OpenFoldersAndWhatIsChosenAreSaved) {
+  press(Key::Down);
+  press(Key::End);
+  press(Key::Up, {}, 2);
+  press(Key::Right);
+  expectReport("tree expanded Numbers");
+  frame();
+  EXPECT_THAT(settings.value("widgets/file tree/expanded").value_or(""), ::testing::HasSubstr("1,"));
+  EXPECT_NE(settings.value("widgets/file tree/current").value_or(""), "");
+}
+
 TEST_F(SandboxTreeTest, ARowDraggedOntoAnotherMoves) {
   const glm::vec2 top = at("FileTreeView", {0.0F, -1.0F});
   drag(top + glm::vec2{0, 30}, at("FileTreeView", {0.0F, 1.0F}) - glm::vec2{0, 20}, 8);
@@ -771,6 +782,8 @@ TEST_F(SandboxTest, AListOf10000RowsIsSelectedInByPointerAndKeyboard) {
   frames(60);  // it scrolls there smoothly
   click("LongList");
   expectReport("long list 1 selected, at (499\\d|500\\d)$");
+  type(U"72");  // items are found by their numbers
+  expectReport("long list 1 selected, at 72\\d*$");
   click(at("LongListModes", {-1.0F, 0.0F}) + glm::vec2{8, 0});
   expectReport("long list selection mode 0");
 }
@@ -1116,6 +1129,44 @@ TEST_F(SandboxTest, TheMenuBarDoesWhatItSays) {
   expectReport("menu quit");
   frame();
   EXPECT_TRUE(window.shouldClose());
+}
+
+TEST_F(SandboxTest, MenusWithoutRoomAreInTheLastOne) {
+  press(Key::F10);
+  frames(2);
+  press(Key::Right, {}, 2);  // View
+  frames(2);
+  press(Key::Enter);
+  frames(2);
+  press(Key::End);
+  press(Key::Enter);
+  expectReport("menu narrow bar");
+  frames(3);
+  const auto shown = [this] {
+    int count = 0;
+    world.each([&](const MenuBar& bar, const MenuBarState& state) { count = bar.menus.size() == 5 && bar.menus[0].label == "Song" ? state.shown : count; });
+    return count;
+  };
+  const int before = shown();
+  EXPECT_GT(before, 0);
+  EXPECT_LT(before, 5);
+  const auto grip = [this] { return at("NarrowMenu", {1.0F, 1.0F}) - glm::vec2{5.0F, 5.0F}; };
+  drag(grip(), grip() + glm::vec2{220, 0}, 8);
+  frames(2);
+  EXPECT_EQ(shown(), 5);
+  drag(grip(), grip() - glm::vec2{220, 0}, 8);
+  frames(2);
+  EXPECT_EQ(shown(), before);
+  click(at("NarrowMenuBar", {-1.0F, 0.0F}) + glm::vec2{20, 0});
+  frames(2);
+  press(Key::Left);  // wraps to the last one
+  frames(2);
+  press(Key::End);  // Output
+  press(Key::Right);
+  frames(2);
+  press(Key::Enter);
+  expectReport("narrow menu Speakers, menu 5 item 1");
+  click("NarrowMenuClose");
 }
 
 TEST_F(SandboxTest, OnAMacTheSameMenusAreInTheSystemsBar) {

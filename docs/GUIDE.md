@@ -3514,6 +3514,8 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. If that has not happened `kScrollWaitSeconds` (2 s) after it started waiting, it scrolls as far as the content goes then (the list is shorter than last time). Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
 | `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). With `rememberClosed` also `key/closed`, the keys of the tabs the user closed: built as usual, they are closed again (see [closed tabs](#closed-tabs)). |
 | `TableView` | `key/widths`, `key/order`: what the user set, by the columns' keys (`TableColumn::key`, else the title); `key/scroll` | At its first update. Columns not saved (new in this version) come last, saved ones that are gone are skipped. |
+| `TreeView` | `key/expanded`: the keys of the expanded items | At its first update. An expanded item whose children are not there yet (`hasChildren`) gets a `TreeToggled{key, true}` once it is shown, so the handler that loads them does so again, level by level. Of expanded keys that are no items the last 256 stay saved. |
+| `ListView`, `TableView`, `TreeView` with `Persist{.key = ..., .selection = true}` | `key/chosen`, `key/current`: the keys of the chosen items and the current one | At its first update, without an event. If the scroll place is kept too (`Persist` on the `ScrollContainer`; a table does it itself), that counts, else the current item is scrolled into view. More than 1000 chosen items are not saved. Set the selection's `mode` when you make the widget, not later. |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
 | `SplitPane` | `key/ratios`: the panes' shares | At its first update. |
@@ -3524,6 +3526,10 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
   opens it from them (see [Setting up an application](#setting-up-an-application)).
   `saveWindowGeometry(window, store, key, placed)` does the saving for other `IWindow`s
   (`placed`: `IWindowSystem::placesWindows()`; without places a position saved before stays).
+- **Items by keys that last.** Expanded and chosen items are saved by their keys, so a key has to
+  mean the same item in the next run: a number of your data's (a database id), or a text. Entity ids
+  do not, nor do keys that `itemKey` can only give to `std::hash` (types that are no number, enum
+  or text).
 - **One key per entity.** Two entities with the same key would overwrite each other's
   saved state; restoring the second prints a warning (`plum: Persist key "..." is on two
   entities`).
@@ -4008,7 +4014,8 @@ root grow; the preview is a `DockPreview` widget part.
 A menu that opens where the user asks for one on the entity or anything inside it: a
 right click (on a Mac also Ctrl+click), or Shift+F10 / the Menu key while it has focus (the `ContextRequested` event,
 which bubbles). While open it has the keyboard: Up/Down move the highlight past disabled
-items and separators, Home/End jump, Enter or Space choose, Escape closes. The pointer
+items and separators, Home/End jump, Enter or Space choose, Escape closes. That begins at once: keys
+of the same frame, after the one that opened it, are the menu's already. The pointer
 highlights the row it is over. A click on an item chooses it, a click anywhere else closes
 the menu. Choosing emits `MenuChosen{index, path, id, role, handled}` on the entity; after a choice or
 Escape, focus returns to where it was. `openContextMenu(entity, at)` opens it from code.
@@ -4022,7 +4029,8 @@ the pointer moves towards an open submenu (inside the triangle from where it was
 submenu's near edge), the rows it crosses on the way change nothing, so a diagonal path
 into the submenu keeps it open. Clicks and keys act at once. The top menu keeps the keyboard throughout; keys act on the
 innermost open menu. `MenuChosen::index` is the item's index in its own menu, `path` the
-indices from the top menu down to it. A `separator` item is a thin line.
+indices from the top menu down to it. A `separator` item is a thin line. Near the window's right
+edge the menu is moved left, near the bottom it opens upwards.
 
 <!-- guide-example: context-menu -->
 ```cpp
@@ -4070,13 +4078,19 @@ The program's menus, described once. With a system menu bar (macOS, after
 entity in both cases. Change `menus` at any time (labels, `enabled`, `checked`, whole menus),
 followed by `modified<MenuBar>()`; `findMenuItem(menus, id)` finds an item. See the recipe [A menu bar](#a-menu-bar).
 
+**Menus that do not fit.** When the bar is narrower than its titles, the last ones are left out, and a
+title "»" at the end ("More" for screen readers) has their menus as submenus. `MenuChosen` says the
+same `path` and `id` as from the menu itself, and the shortcuts work as before. A bar whose
+`LayoutContainer` you made a column or let `wrap` shows all titles.
+
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `menus` | `std::vector<MenuItem>` | `{}` | The menus in the bar, each with its items in `submenu`. A disabled or empty menu does not open. |
 | `textSize` | `float` | `0` | Text size in the window; `0` = the theme's `textSize`. |
 | `inWindow` | `bool` | `false` | In the window also where the system has a menu bar (games, tests). |
 
-**State** (`MenuBarState`): `titles` (one per menu; they carry `MenuBarTitle{bar, index}`), `restoreFocus`,
+**State** (`MenuBarState`): `titles` (one per menu; they carry `MenuBarTitle{bar, index}`), `shown` (how many of them fit),
+`more` (the title "»", invalid until one was needed), `restoreFocus`,
 `lastHovered`, `inSystemMenu` (it is `Hidden` because the system's menu bar shows it).
 
 A click on a title opens its menu, a second one closes it. While one is open, hovering another
@@ -4618,6 +4632,8 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
                [](flecs::entity list, plum::State<Item> item) { return makeRow(list, item); });
 ```
 
+- A fifth argument, `text(item)`, lets the user type to go to an item: `&Item::title`, or a function
+  (called for many items: return a reference or a `string_view` where you can).
 - `list` becomes a `ListView` and a column (unless it has a `LayoutContainer`). It may be the
   `ScrollContainer` itself or be anywhere in one, turned or not, with other content before and
   after its rows. Outside a vertical `ScrollContainer` every item gets a row.
@@ -4652,6 +4668,7 @@ out. `isSelected`, `selectItem` and `selectAllItems` work on it anywhere, for li
 | Up, Down, PageUp, PageDown, Home, End | Go and select; with Shift extend; with Ctrl (not on a Mac) only go. Cmd+Up/Down on a Mac: the ends. |
 | Space | Selects the current item; in `Multiple` adds or removes it, with Shift extends. |
 | Ctrl+A (Cmd+A) | Selects all (`Multiple`). |
+| Typing | With `bindList`'s `text`: selects the next item whose text starts with what was typed within a second of each other, ASCII letters in either case. A space selects and is not part of it; typing in a text field in a row stays there. |
 
 The list is one Tab stop; while the focus is in it these keys do not scroll the container.
 Clicks and keys a control in a row handles (a button, a text field) stay the control's.

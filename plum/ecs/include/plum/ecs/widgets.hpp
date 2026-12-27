@@ -531,7 +531,10 @@ void openContextMenu(flecs::entity menu, glm::vec2 at);
 /// is Hidden, unless `inWindow`. Elsewhere it is a row of titles, as wide as its container: a
 /// click opens a menu, hovering another title or Left and Right move on while one is open.
 /// F10 or a tap of the left Alt key (Mac style: Ctrl+F2 or F10) goes to the titles with the
-/// keyboard; arrows, Enter and Escape as in a ContextMenu.
+/// keyboard; arrows, Enter and Escape as in a ContextMenu. Titles that do not fit into its width
+/// are left out, and a last title "»" ("More" for screen readers) has their menus as submenus;
+/// MenuChosen says the path in `menus` all the same. (Not in a bar whose LayoutContainer wraps, is a
+/// column or a grid.)
 ///
 /// An item's shortcut works while its bar is shown, wherever the focus is in the window, unless
 /// what has the focus used the key itself (Ctrl+C in a text field). Edit commands
@@ -550,12 +553,15 @@ struct MenuBar {
 /// The titles of a MenuBar and where it shows. Added with the MenuBar and kept by it: read it,
 /// do not set it.
 struct MenuBarState {
-  std::vector<flecs::entity> titles{};
+  std::vector<flecs::entity> titles{};  // one per menu; those that do not fit are Hidden
+  int shown{0};                  // how many of the first titles are in the bar
+  flecs::entity more{};          // the title of the others (once needed; Hidden while all fit)
   flecs::entity restoreFocus{};  // focused before the keyboard went to the titles
   flecs::entity lastHovered{};   // hover changes open the next menu
   bool inSystemMenu{false};      // Hidden because the system's menu bar shows it
 };
-/// On the parts of a MenuBar in the window, one per menu.
+/// On the parts of a MenuBar in the window: one per menu, and one after them (`index` the number
+/// of menus) for the menus that do not fit.
 struct MenuBarTitle {
   flecs::entity bar{};
   int index{0};
@@ -684,7 +690,8 @@ struct TreeView {
 struct TreeSelectionChanged {
   std::uint64_t key{0};
 };
-/// Emitted on a TreeView when the user expanded or collapsed an item.
+/// Emitted on a TreeView when the user expanded or collapsed an item, and when Persist expanded one
+/// again whose children are not there yet (TreeItem::hasChildren).
 struct TreeToggled {
   std::uint64_t key{0};
   bool expanded{false};
