@@ -571,6 +571,19 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, PathsAreClickedWhereTheyAreDrawn) {
+  galleryPage(9, "Paths");
+  frame();
+  const glm::vec2 canvas = at("PathsCanvas", {-1.0F, -1.0F});
+  click(canvas + glm::vec2{149, 38});  // the zigzag's first stroke
+  expectReport("paths clicked zigzag$");
+  click(canvas + glm::vec2{170, 115});
+  expectReport("paths clicked blob$");
+  click(canvas + glm::vec2{205, 20});  // within the zigzag's bounds, beside it
+  click(canvas + glm::vec2{12, 120});  // a handle, on the curve's end
+  EXPECT_EQ(std::ranges::count_if(reports, [](const std::string& line) { return line.contains("paths clicked"); }), 2);
+}
+
 TEST_F(SandboxTest, TheAddressHasTheGallerysPage) {
   galleryPage(3, "Text");
   EXPECT_EQ(address.fragment(), "Text");

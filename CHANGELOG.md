@@ -5,6 +5,9 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **Paths take the pointer:** an `Interactive` entity with a `PathVisual`, and no box, image or layout, is hit where
+  its fill and stroke are drawn; thin strokes are at least 6 pixels wide to grab. `hitsPath`
+  (`plum/render/stroke.hpp`) is the test itself.
 - **`Keyframes`** (`plum/ecs/animation.hpp`): an animation through several values, for shakes and pulses.
 - **Repeating images:** the edges and middle of nine slices can repeat instead of stretching, and so can a whole
   image (`ImageVisual::repeatX` and `repeatY`; `Image` has them too).

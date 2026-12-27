@@ -57,7 +57,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Touch: the on-screen keyboard for text fields on phones.
       - `P3` Touch: two fingers (zooming a canvas), a long press for the context menu, `detail::FingerDrags` for programs, touch screens on the desktop (GLFW reports none; not looked at).
    5. *Paths:*
-      - `P3` Hit tests on strokes and fills (a `PathVisual` does not take the pointer yet).
       - `P3` Layout measuring a `PathVisual` (now it needs a size given).
       - `P3` A self-intersecting translucent stroke blends twice where it crosses.
       - `P3` Antialiased edges for bent images (the strip uses the image's own edges).

@@ -43,7 +43,8 @@ in the same commit (see `CLAUDE.md`).
 - **Picking** (`pick`, `pickTopmost`, `pickDropTarget`, `pickFileDropTarget`) repeats the same traversal; each hit
   is a candidate compared by (layer, stack, z, sequence number), the last drawn wins. Points
   are tested in the entity's local space (inverse world transform), so rotated and scaled
-  boxes hit where drawn; rounded corners use the box's signed distance. A stacking
+  boxes hit where drawn; rounded corners use the box's signed distance; an entity without a
+  rectangle is tested by its path ("Hits on paths"). A stacking
   context's own area blocks what lies behind it. An active modal sets a floor
   (layer, stack) below which nothing is hit. A file drop that hits a covering context or
   nothing goes to the nearest `FileDropTarget` among the ancestors of that context (or the
@@ -291,6 +292,16 @@ in the same commit (see `CLAUDE.md`).
   of a frame, when the outlines the last frame did not draw hold most of the curves and
   the data spans more than four texture rows, the set is rebuilt from the drawn ones and
   uploaded again whole.
+- **Hits on paths** (`path_hit.cpp`, `hitsPath`). Fill: the winding number from the signed
+  crossings of a ray to the right. A segment whose control points all lie on one side of the
+  point crosses like the line between its ends; only one whose bounds hold the point is halved
+  (de Casteljau) until its halves do not. Crossings are counted by which ends are below the
+  ray, so they add up over halves and segments without gaps. Before anything
+  else the path's bounds are tested, which `Path` keeps up while it is made. Stroke: one bounds
+  test per segment, grown by the stroke's reach; only then is the path flattened and the nearest
+  point of each piece (`quadraticDistance`) compared with the half width there, joins and caps
+  by the same shapes as the shader's. For the least width in window pixels the piece itself is
+  taken through the transform (a quadratic stays one), which is exact under uneven scales.
 - **Chains** (`path_chain.cpp`). `placeAlongPath` walks each flattened subpath by arc
   length (`samplePath`: binary search over the pieces' start lengths, then length →
   parameter in the piece); closed subpaths round length / spacing to a whole count. Chord

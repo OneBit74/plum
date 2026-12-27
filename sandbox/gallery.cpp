@@ -900,7 +900,8 @@ void updateAccessView(flecs::entity root, const IAccessibility& access, float co
 // links (ChainVisual, every other link edge-on), a rope (an image bent along it) or dots
 // (zero-length dashes with round caps); Move animates the dashes, links and rope along
 // it. The zigzag is half transparent with the chosen join (each pixel covered once); the
-// blob is a closed spline, filled and outlined.
+// blob is a closed spline, filled and outlined. Curve, zigzag and blob take the pointer where
+// they are drawn: it is a hand there, and a click is reported.
 void pathsPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   const flecs::entity controls = spawn(p, rowLayout());
@@ -946,6 +947,11 @@ void pathsPage(flecs::entity tabs) {
                                        Anchor{"PathsHandle" + std::to_string(i)});
     handle.observe<DragEnd>([i](DragEnd& end) { report("paths handle %zu at %.0f %.0f", i, end.position.x, end.position.y); });
     handles.push_back(handle);
+  }
+
+  for (const auto& [shape, name] : {std::pair{curve, "curve"}, std::pair{zigzag, "zigzag"}, std::pair{blob, "blob"}}) {
+    compose(shape, Interactive{}, PointerCursor{PointerShape::Hand});
+    shape.observe<Click>([name](Click&) { report("paths clicked %s", name); });
   }
 
   // The control polygon and the spline run through the handles (PathThrough): they follow

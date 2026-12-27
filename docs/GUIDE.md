@@ -1620,9 +1620,16 @@ and `Text::fonts` do the same for one `drawText`.
 
 A `Path` (lines, Beziers, B-splines, circles; see [Drawing without the
 ECS](#drawing-without-the-ecs)) drawn in the entity's own coordinates, from its origin (a
-laid-out entity's top-left corner). It does not make the entity hit by the pointer, and
-layout does not measure it: give the entity a size (`LayoutItem`, `BoxVisual`) when it
-needs one. Replace the component (`set`) to change the path.
+laid-out entity's top-left corner). Layout does not measure it: give the entity a size
+(`LayoutItem`) when it needs one. Replace the component (`set`) to change the path.
+
+On an `Interactive` entity without a `LayoutRect`, box or image, the path takes the pointer
+where it is drawn, turned and scaled as it is: a wire can be clicked, and what lies within its
+bounds but beside it can be, too. The inside of a `fill` counts whatever its color (a
+transparent one makes the whole inside of an outline react), and so does the stroke with its
+widths, joins and caps, the gaps between dashes included. A thin stroke is taken at least 6
+window pixels across. A `PathImageVisual` or `ChainVisual` on the path counts as wide as its
+images. With a box or a layout, that rectangle counts instead.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -1995,7 +2002,7 @@ tags and emits the pointer events (see [Events](#events)).
 
 | Tag | Kind | Meaning |
 |---|---|---|
-| `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle. |
+| `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle, else its [`PathVisual`](#pathvisual) where it is drawn. |
 | `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released, modifiers}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
 | `TakesWheel` | tag | The wheel over the entity is its own: it gets `WheelTurned{steps, position, local, modifiers}` instead of a scroll container around it scrolling (zoomable canvases, maps, views that pan). Needs `Interactive`. See [What scrolls a container](#what-scrolls-a-container). |
 | `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
@@ -2153,7 +2160,7 @@ point, by the same rules but whether it is `Interactive` or not, and behind a mo
 renderer)`: a `VisualArea{center, size, radii}` in the entity's own coordinates: its
 `LayoutRect` (laid-out containers without a visual too), else its box, image, gradient or
 border, a text by its lines (needs the renderer for its font), a path by its control
-points plus half its stroke.
+points plus half its stroke. Picking tests a path itself, not these bounds.
 
 A drag updates the target's `WorldTransform2D` in the same frame (through
 `updateWorldTransforms(entity, parentWorld)`, which recomputes one subtree), so dragged
@@ -6050,6 +6057,9 @@ transparent strokes stay even at corners and along curves; where a path crosses 
 the crossing parts do blend over each other. For walking along a path yourself,
 `flattenPath(path)` gives each subpath as quadratic pieces with their arc lengths and
 `samplePath(subpath, distance)` the point and unit tangent at a distance along it.
+`hitsPath(path, fill, &stroke, point, grabWidth, transform)` tells whether a point (path
+units) is on the fill or the stroke; `grabWidth` is the least width of the stroke in window
+pixels (what `transform` maps to), for the pointer.
 
 **Chains along a path** (`render/path_chain.hpp`). `placeAlongPath(path, AlongPath{spacing,
 offset, fitClosed, chord})` returns a `PathPlacement{position, direction, rotation,
