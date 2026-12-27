@@ -254,6 +254,7 @@ void treePage(flecs::entity page) {
             LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
             ScrollContainer{.horizontal = true},  // sideways for long names (open Downloads)
             Themed{.radius = ThemeRadius::Control},  // the tree clips to its rounded corners
+            Persist{"widgets/file tree view"},
             Anchor{"FileTreeView"});
   const flecs::entity tree =
       spawn(treeScroll,
@@ -263,6 +264,7 @@ void treePage(flecs::entity page) {
                      .textSize = 14.0F,
                      .draggable = true,
                      .icons = fileIcons()},
+            Persist{.key = "widgets/file tree", .selection = true},  // open folders and what is chosen
             Anchor{"FileTree"},
             Tooltip{.text = "Click to select, the arrow or a double click opens a folder; arrow keys, "
                             "Enter and typing work too, * opens all folders beside the selected "
@@ -270,7 +272,7 @@ void treePage(flecs::entity page) {
                             "a folder held over opens, the list scrolls at its edges, Escape "
                             "cancels the drag. Ctrl (Cmd) or Shift with a click or the keys selects "
                             "several, which move together; Alt+arrows move them too"});
-  const State<std::string> chosen{"Nothing selected"};
+  const State<std::string> chosen{"Click an item or use the arrow keys"};
   const flecs::entity treeFooter = spawn(page, rowLayout());
   const flecs::entity chosenLabel = makeLabel(treeFooter, "", 13.0F, ThemeColor::TextDim);
   chosenLabel.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});

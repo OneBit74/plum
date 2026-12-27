@@ -670,7 +670,7 @@ bool updateListRows(flecs::entity widget, float rowHeight) {
   }
   const bool selectable = data->selection.mode != SelectionMode::None;
   setTag(container, world.id<TakesScrollKeys>(), selectable);
-  if (selectable && goTo && !data->focus) {
+  if (selectable && goTo && !staysWhereScrolled(widget, container, *goTo) && !data->focus) {
     data->reveal = goTo;
   }
 

@@ -23,6 +23,8 @@ patch version (0.2.1) does not.
 - **Menus:** keys and text that arrive in the frame a menu opens in are the menu's; they went to what had
   the focus before. Popups that would leave the window at the right are moved left.
 - **Lists:** `bindList` takes a function for an item's text; typing then jumps to the item.
+- **`Persist`** keeps the expanded items of a `TreeView`, and with `selection` what is chosen in a tree, a list
+  or a table. A tree that already has `Persist` opens as the user left it from now on.
 - **Switches:** the track's color fades while the knob slides.
 - **Split panes** cut off what does not fit into a pane; it lay over the next one before.
 - **Tooltips** of something larger than the scroll container around it appear below the part that shows; they

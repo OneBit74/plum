@@ -21,7 +21,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
-      - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights.
       - `P3` Browser-test steps for the Gallery, submenus and tab dragging.
       - `P3` Menu bar: a template saved from a bar that the Mac's menu bar shows is `Hidden` (the bar hides it meanwhile).

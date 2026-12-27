@@ -706,6 +706,40 @@ void onTreeText(flecs::entity tree, TextInput& input) {
   }
 }
 
+// Items Persist expanded that are shown now (`shown`: indices) and get their children only when
+// asked: asks as if the user had expanded them.
+void askForRestored(flecs::entity tree, const std::vector<std::size_t>& shown) {
+  std::unordered_set<std::uint64_t>& restored = tree.ensure<TreeViewState>().restored;
+  if (restored.empty()) {
+    return;
+  }
+  const auto waits = [](const TreeView& t, std::size_t i) {
+    const bool loaded = i + 1 < t.items.size() && t.items[i + 1].depth > t.items[i].depth;
+    return t.items[i].hasChildren && !loaded && treeExpanded(t, t.items[i].key);
+  };
+  const TreeView& t = tree.get<TreeView>();
+  std::vector<std::uint64_t> keys;
+  for (const std::size_t i : shown) {
+    if (restored.erase(t.items[i].key) > 0 && waits(t, i)) {
+      keys.push_back(t.items[i].key);
+    }
+  }
+  if (keys.empty()) {
+    return;
+  }
+  requestFrame(tree.world());
+  // Not from here: handlers change the items.
+  afterEvents(tree.world(), [tree, keys, waits] {
+    for (const std::uint64_t key : keys) {
+      const TreeView* now = widgetOf<TreeView>(tree);
+      const std::optional<std::size_t> i = now != nullptr ? indexOf(*now, key) : std::nullopt;
+      if (i && waits(*now, *i)) {
+        tree.emit<TreeToggled>({key, true});
+      }
+    }
+  });
+}
+
 // Whether every scroll container around `tree` shows what is at `pointer` (window pixels).
 bool inScrolledView(flecs::entity tree, glm::vec2 pointer) {
   for (flecs::entity e = tree.parent(); e.is_valid() && e.id() != 0; e = e.parent()) {
@@ -1340,7 +1374,7 @@ void updateTreeView(flecs::entity tree) {
   placeFocus(tree, rows, made.focusLost);
   // A selection made from code (not by keys or clicks, which focus its row: focus reveals
   // it) is scrolled into view, also when the tree is built with one.
-  if (t.selected && !pendingFocus && newSelection) {
+  if (t.selected && !pendingFocus && newSelection && !staysWhereScrolled(tree, tree, *t.selected)) {
     if (const flecs::entity row = rowIn(rows, *t.selected); row.is_valid() && !row.has<Focused>()) {
       scrollIntoView(row);
     }
@@ -1354,6 +1388,7 @@ void updateTreeView(flecs::entity tree) {
   tree.ensure<TreeViewState>().pendingFocus.reset();
   tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected, .selection = t.selection, .icons = t.icons, .iconColor = look.iconColor, .selectedColor = look.selectedColor, .size = size, .indent = t.indent, .rows = rows.size(), .slots = slots, .rowHeight = rowHeight};
   placeVirtualRows(tree, made);
+  askForRestored(tree, shown);
 }
 
 }  // namespace detail

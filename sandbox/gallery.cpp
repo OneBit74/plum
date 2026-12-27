@@ -740,7 +740,10 @@ void longList(flecs::entity p) {
                                    LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
                                    ScrollContainer{},
                                    surface(ThemeColor::Field, ThemeRadius::Control),
-                                   ListView{},
+                                   ListView{.selection = {.mode = SelectionMode::Multiple}},
+                                   Persist{.key = "gallery/long list", .selection = true},
+                                   Tooltip{.text = "Type a number to go to the next item that starts with it. What is "
+                                                   "chosen, and where the list is scrolled to, is there after a restart"},
                                    Anchor{"LongList"});
   bindWith<ListView>(list, [mode](ListView& view) {
     const auto wanted = static_cast<SelectionMode>(mode.get());

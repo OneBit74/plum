@@ -20,6 +20,7 @@
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -245,6 +246,189 @@ TEST_F(PersistenceTest, AListViewComesBackWhereItWasScrolledTo) {
   frame(1.0F);
   EXPECT_EQ(list.get<ScrollState>().offset, (glm::vec2{0, 8000}));
   EXPECT_TRUE(listRow(list, 402).is_valid());
+}
+
+// Fruit (Apple, Pear), Shelves whose content comes when it is asked for.
+std::vector<TreeItem> shelves() {
+  return {{.key = 1, .label = "Fruit"},
+          {.key = 2, .label = "Apple", .depth = 1},
+          {.key = 3, .label = "Pear", .depth = 1},
+          {.key = 4, .label = "Shelves", .hasChildren = true}};
+}
+
+TEST_F(PersistenceTest, ATreeOpensWhatWasOpenAndAsksForWhatItHasToLoad) {
+  SettingsStore store;
+  ui.setSettings(&store);
+  const flecs::entity tree = spawn(root, TreeView{.items = shelves()}, Persist{"tree"});
+  frame(0.0F);
+  EXPECT_EQ(store.value("tree/expanded"), "");
+  EXPECT_FALSE(store.value("tree/chosen")) << "the selection only when asked for";
+  setTreeExpanded(tree, 4, true);
+  setTreeExpanded(tree, 1, true);
+  setTreeExpanded(tree, 40, true);  // inside Shelves
+  frame(0.1F);
+  EXPECT_EQ(store.value("tree/expanded"), "4,1,40,");
+
+  flecs::world next;
+  UiSystem nextUi{next};
+  nextUi.setSettings(&store);
+  const flecs::entity nextRoot = next.entity().set<Transform2D>({});
+  const flecs::entity again = spawn(nextRoot, TreeView{.items = shelves(), .expanded = {2}}, Persist{"tree"});
+  std::vector<std::uint64_t> asked;
+  again.observe<TreeToggled>([&asked](flecs::entity self, TreeToggled& toggled) {
+    asked.push_back(toggled.key);
+    TreeView& view = self.ensure<TreeView>();
+    if (toggled.key == 4) {
+      view.items.push_back({.key = 40, .label = "Top", .depth = 1, .hasChildren = true});
+    }  // the content of Top never comes
+    self.modified<TreeView>();
+  });
+  nextUi.update(nextRoot, {}, renderer);
+  EXPECT_EQ(again.get<TreeView>().expanded, (std::vector<std::uint64_t>{4, 1, 40}));
+  EXPECT_TRUE(treeRow(again, 3).is_valid());
+  EXPECT_EQ(asked, (std::vector<std::uint64_t>{4}));  // not for Fruit, whose items are there
+  EXPECT_TRUE(treeRow(again, 40).is_valid()) << "in the first frame";
+  for (int i = 0; i < 4; ++i) {
+    nextUi.update(nextRoot, {}, renderer);
+  }
+  EXPECT_EQ(asked, (std::vector<std::uint64_t>{4, 40})) << "each once";
+  EXPECT_EQ(store.value("tree/expanded"), "4,1,40,");
+}
+
+TEST_F(PersistenceTest, ExpandedItemsThatAreGoneDoNotPileUp) {
+  SettingsStore store;
+  std::string many;
+  for (int i = 0; i < 1000; ++i) {
+    many += std::to_string(1000 + i) + ",";
+  }
+  store.setValue("tree/expanded", "1," + many + "junk,4,");
+  ui.setSettings(&store);
+  spawn(root, TreeView{.items = shelves()}, Persist{"tree"});
+  frame(0.0F);
+  const auto kept = store.get<std::vector<std::string>>("tree/expanded").value();
+  EXPECT_EQ(kept.size(), 2U + 256U);
+  EXPECT_EQ(kept.front(), "1");
+  EXPECT_EQ(kept[1], "1744") << "the last ones";
+  EXPECT_EQ(kept.back(), "4");
+}
+
+TEST_F(PersistenceTest, TheSelectionOfATreeComesBackWhenAskedFor) {
+  for (const SelectionMode mode : {SelectionMode::None, SelectionMode::Multiple}) {
+    SettingsStore store;
+    flecs::world first;
+    UiSystem firstUi{first};
+    firstUi.setSettings(&store);
+    const flecs::entity firstRoot = first.entity().set<Transform2D>({});
+    const flecs::entity tree = spawn(firstRoot, TreeView{.items = shelves(), .selection = {.mode = mode}},
+                                     Persist{.key = "tree", .selection = true});
+    firstUi.update(firstRoot, {}, renderer);
+    tree.ensure<TreeView>().selected = 4;
+    firstUi.update(firstRoot, {}, renderer);
+    flecs::world next;
+    UiSystem nextUi{next};
+    nextUi.setSettings(&store);
+    const flecs::entity nextRoot = next.entity().set<Transform2D>({});
+    const flecs::entity again = spawn(nextRoot, TreeView{.items = shelves(), .selected = 1, .selection = {.mode = mode}},
+                                      Persist{.key = "tree", .selection = true});
+    int told = 0;
+    again.observe<TreeSelectionChanged>([&told](TreeSelectionChanged&) { ++told; });
+    nextUi.update(nextRoot, {}, renderer);
+    nextUi.update(nextRoot, {}, renderer);
+    EXPECT_EQ(again.get<TreeView>().selected, 4U);
+    EXPECT_EQ(isSelected(again.get<TreeView>().selection, 4), mode == SelectionMode::Multiple);
+    EXPECT_EQ(told, 0);
+  }
+}
+
+// A list or a table of 1000 numbers, 100 px of 20 px rows.
+class ChosenItemsTest : public PersistenceTest {
+ protected:
+  ChosenItemsTest() {
+    items.mutate([](std::vector<int>& v) { std::ranges::iota(v, 0); });
+  }
+  flecs::entity makeList(const Persist& persist, SelectionMode mode = SelectionMode::Multiple) {
+    const flecs::entity list =
+        spawn(root, Transform2D{}, LayoutContainer{.direction = LayoutDirection::Column},
+              LayoutItem{SizeRule::fixed(100), SizeRule::fixed(100)}, ScrollContainer{.smooth = false},
+              ListView{.selection = {.mode = mode}, .rowHeight = 20.0F}, persist);
+    bindList(list, items, [](int i) { return i; }, [](flecs::entity rows, const State<int>&) { return spawn(rows, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(20)}); });
+    return list;
+  }
+  void frames() {
+    for (int i = 0; i < 4; ++i) {
+      frame(static_cast<float>(i));
+    }
+  }
+  State<std::vector<int>> items{std::vector<int>(1000, 0)};
+};
+
+TEST_F(ChosenItemsTest, AreKeptOnlyWhenAskedFor) {
+  SettingsStore store;
+  store.set("plain/chosen", std::vector<std::string>{"7"});
+  ui.setSettings(&store);
+  const flecs::entity plain = makeList(Persist{"plain"});
+  const flecs::entity list = makeList(Persist{.key = "list", .selection = true});
+  frames();
+  EXPECT_TRUE(plain.get<ListView>().selection.keys.empty());
+  for (const flecs::entity e : {plain, list}) {
+    e.ensure<ListView>().selection.keys = {3, 5};
+    e.ensure<ListView>().selection.current = 5;
+  }
+  frames();
+  EXPECT_EQ(store.value("plain/chosen"), "7,");
+  EXPECT_EQ(store.value("list/chosen"), "3,5,");
+  EXPECT_EQ(store.value("list/current"), "5");
+  // All of a long list are not written down one by one.
+  selectAllItems(list.ensure<ListView>().selection, std::vector<std::uint64_t>(1001, 1));
+  frames();
+  EXPECT_EQ(store.value("list/chosen"), "");
+  EXPECT_EQ(store.value("list/current"), "5");
+}
+
+TEST_F(ChosenItemsTest, ComeBackWithoutMovingWhatWasScrolledTo) {
+  SettingsStore store;
+  store.set("list/scroll", glm::vec2{0, 8000});
+  store.setValue("list/chosen", "3,500,");
+  store.setValue("list/current", "500");
+  ui.setSettings(&store);
+  const flecs::entity list = makeList(Persist{.key = "list", .selection = true});
+  frames();
+  EXPECT_EQ(list.get<ListView>().selection.keys, (std::vector<std::uint64_t>{3, 500}));
+  EXPECT_EQ(list.get<ListView>().selection.current, 500U);
+  EXPECT_EQ(list.get<ScrollState>().offset, (glm::vec2{0, 8000}));
+  EXPECT_TRUE(listRow(list, 500).has<RowSelected>());
+  // A current item set later is shown as ever.
+  list.ensure<ListView>().selection.current = 3;
+  frames();
+  EXPECT_LE(list.get<ScrollState>().offset.y, 60.0F);
+}
+
+TEST_F(ChosenItemsTest, AreShownWhereTheScrollOffsetIsNotKept) {
+  SettingsStore store;
+  store.setValue("list/chosen", "500,");
+  store.setValue("list/current", "500");
+  ui.setSettings(&store);
+  const flecs::entity outer = spawn(root, Transform2D{}, LayoutContainer{}, LayoutItem{SizeRule::fixed(100), SizeRule::fixed(100)}, ScrollContainer{.smooth = false});
+  const flecs::entity list = spawn(outer, ListView{.selection = {.mode = SelectionMode::Single}, .rowHeight = 20.0F}, Persist{.key = "list", .selection = true});
+  bindList(list, items, [](int i) { return i; }, [](flecs::entity rows, const State<int>&) { return spawn(rows, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(20)}); });
+  frames();
+  EXPECT_NEAR(outer.get<ScrollState>().offset.y, 500.0F * 20.0F, 100.0F);
+}
+
+TEST_F(ChosenItemsTest, OfATableTooAndItsScrollOffsetWins) {
+  SettingsStore store;
+  store.set("table/scroll", glm::vec2{0, 8000});
+  store.setValue("table/chosen", "500,");
+  store.setValue("table/current", "500");
+  ui.setSettings(&store);
+  const flecs::entity table = spawn(root, Transform2D{}, LayoutItem{SizeRule::fixed(200), SizeRule::fixed(200)},
+                                    TableView{.columns = {{.title = "Number"}}, .selection = {.mode = SelectionMode::Single}, .rowHeight = 20.0F},
+                                    Persist{.key = "table", .selection = true});
+  bindTable(table, items, [](int i) { return i; }, [](int i) { return std::to_string(i); });
+  frames();
+  EXPECT_EQ(table.get<TableView>().selection.keys, (std::vector<std::uint64_t>{500}));
+  EXPECT_EQ(store.get<glm::vec2>("table/scroll"), (glm::vec2{0, 8000}));
+  EXPECT_TRUE(listRow(table, 402).is_valid());
 }
 
 TEST_F(PersistenceTest, AScrollOffsetIsGivenUpWhenTheUserScrollsFirst) {

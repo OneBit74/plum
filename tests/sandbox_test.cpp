@@ -463,6 +463,17 @@ TEST_F(SandboxTreeTest, ASelectionFromCodeScrollsThereAndRowsThereTakeClicks) {
   expectReport("tree selected (Number 99\\d\\d|Downloads)$");
 }
 
+TEST_F(SandboxTreeTest, OpenFoldersAndWhatIsChosenAreSaved) {
+  press(Key::Down);
+  press(Key::End);
+  press(Key::Up, {}, 2);
+  press(Key::Right);
+  expectReport("tree expanded Numbers");
+  frame();
+  EXPECT_THAT(settings.value("widgets/file tree/expanded").value_or(""), ::testing::HasSubstr("1,"));
+  EXPECT_NE(settings.value("widgets/file tree/current").value_or(""), "");
+}
+
 TEST_F(SandboxTreeTest, ARowDraggedOntoAnotherMoves) {
   const glm::vec2 top = at("FileTreeView", {0.0F, -1.0F});
   drag(top + glm::vec2{0, 30}, at("FileTreeView", {0.0F, 1.0F}) - glm::vec2{0, 20}, 8);

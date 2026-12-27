@@ -256,7 +256,7 @@ void savePersisted(const flecs::world& world, SettingsStore& store) {
 }
 
 void detail::describePersistence(const flecs::world& world) {
-  as<Persist>(world, kEditable).member(&Persist::key, "key");
+  as<Persist>(world, kEditable).member(&Persist::key, "key").member(&Persist::selection, "selection");
   internal<PersistRestored, PendingScroll>(world);
   inGroup<Persist>(world, ComponentGroup::Other);
 }

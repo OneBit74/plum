@@ -690,7 +690,8 @@ struct TreeView {
 struct TreeSelectionChanged {
   std::uint64_t key{0};
 };
-/// Emitted on a TreeView when the user expanded or collapsed an item.
+/// Emitted on a TreeView when the user expanded or collapsed an item, and when Persist expanded one
+/// again whose children are not there yet (TreeItem::hasChildren).
 struct TreeToggled {
   std::uint64_t key{0};
   bool expanded{false};

@@ -1513,6 +1513,10 @@ in the same commit (see `CLAUDE.md`).
   the update writes every tagged entity's values (the store ignores unchanged ones). An
   entity is never saved before it was restored, so its starting state cannot overwrite
   the saved one.
+- **Expanded and chosen items** (`widgets/widgets_persistence.cpp`). Per entity a copy of the keys last
+  saved (`KeptItems`); an update compares it with the widget's (O(keys), no allocation) and writes
+  only a change. More than 256 expanded keys are put into a hash set against the items: those
+  that are items stay, of the others the last 256.
 - **What an entity keeps** is chosen by its components: `NativeWindow` (position, size),
   else a position when layout does not place it (no `LayoutContainer` parent, or
   `Floating`; not a resize grip), plus `ScrollContainer`, `Tabs`, `TextField` (not

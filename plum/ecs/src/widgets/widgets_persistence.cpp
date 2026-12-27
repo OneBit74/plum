@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: MPL-2.0
 // What Persist keeps of the widgets: tabs and torn-off windows, docks, split panes, resize
-// grips (see persist_kinds.hpp).
+// grips, expanded and chosen items (see persist_kinds.hpp).
 #include "persist_kinds.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
 #include "plum/ecs/native_window.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/selection.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "widget_parts.hpp"
 
@@ -399,13 +406,168 @@ void saveGrip(flecs::entity entity, const Persist& persist, SettingsStore& store
   }
 }
 
+// --- Expanded and chosen items ---
+
+// On a list, table or tree: what was saved last. Saving runs in every update; only a change
+// makes text of many keys.
+struct KeptItems {
+  std::optional<std::vector<std::uint64_t>> expanded{};
+  std::optional<std::vector<std::uint64_t>> chosen{};
+  std::optional<std::uint64_t> current{};
+};
+
+constexpr std::size_t kKeptWithoutItem = 256;  // expanded keys that are no items
+constexpr std::size_t kMostChosen = 1000;
+
+// As SettingCodec<std::vector<std::string>> writes them; digits need no escapes.
+std::string encodeKeys(const std::vector<std::uint64_t>& keys) {
+  std::string text;
+  for (const std::uint64_t key : keys) {
+    text += SettingCodec<std::uint64_t>::encode(key);
+    text += ',';
+  }
+  return text;
+}
+
+std::optional<std::vector<std::uint64_t>> savedKeys(const SettingsStore& store, const std::string& name) {
+  const auto saved = store.get<std::vector<std::string>>(name);
+  if (!saved) {
+    return std::nullopt;
+  }
+  std::vector<std::uint64_t> keys;
+  for (const std::string& text : *saved) {
+    if (const auto key = SettingCodec<std::uint64_t>::decode(text)) {
+      keys.push_back(*key);
+    }
+  }
+  return keys;
+}
+
+// The expanded keys, but of those that are no items only the last: some are not loaded yet, some
+// are gone for good, and those must not pile up from run to run.
+std::vector<std::uint64_t> expandedToKeep(const TreeView& tree) {
+  if (tree.expanded.size() <= kKeptWithoutItem) {
+    return tree.expanded;
+  }
+  std::unordered_set<std::uint64_t> items;
+  for (const TreeItem& item : tree.items) {
+    items.insert(item.key);
+  }
+  std::vector<std::uint64_t> kept;
+  std::size_t others = 0;
+  for (auto key = tree.expanded.rbegin(); key != tree.expanded.rend(); ++key) {
+    if (items.contains(*key) || others++ < kKeptWithoutItem) {
+      kept.push_back(*key);
+    }
+  }
+  std::ranges::reverse(kept);
+  return kept;
+}
+
+void restoreChosen(flecs::entity entity, const Persist& persist, const SettingsStore& store, ItemSelection& selection) {
+  std::optional<std::vector<std::uint64_t>> keys = savedKeys(store, persistKey(persist, "chosen"));
+  if (!keys) {
+    return;
+  }
+  if (selection.mode == SelectionMode::Single && keys->size() > 1) {
+    keys->resize(1);  // it was Multiple in an earlier version
+  }
+  selection.keys = std::move(*keys);
+  selection.current = store.get<std::uint64_t>(persistKey(persist, "current"));
+  selection.anchor = selection.current;
+  entity.set<RestoredCurrent>({currentItem(selection)});
+}
+
+void saveChosen(flecs::entity entity, const Persist& persist, SettingsStore& store, const std::vector<std::uint64_t>& keys,
+                const std::optional<std::uint64_t>& current) {
+  KeptItems* kept = entity.try_get_mut<KeptItems>();
+  if (kept == nullptr || (kept->chosen == keys && kept->current == current)) {
+    return;
+  }
+  kept->chosen = keys;
+  kept->current = current;
+  store.setValue(persistKey(persist, "chosen"), keys.size() <= kMostChosen ? encodeKeys(keys) : std::string{});
+  store.setValue(persistKey(persist, "current"), current ? SettingCodec<std::uint64_t>::encode(*current) : std::string{});
+}
+
+template <typename Widget>
+void restoreItems(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
+  entity.set<KeptItems>({});
+  if (persist.selection) {
+    ItemSelection selection = entity.get<Widget>().selection;
+    restoreChosen(entity, persist, store, selection);
+    entity.ensure<Widget>().selection = std::move(selection);
+    entity.modified<Widget>();
+  }
+}
+
+template <typename Widget>
+void saveItems(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  const ItemSelection& selection = entity.get<Widget>().selection;
+  if (persist.selection && selection.mode != SelectionMode::None) {
+    saveChosen(entity, persist, store, selection.keys, selection.current);
+  }
+}
+
+void restoreTree(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
+  entity.set<KeptItems>({});
+  if (std::optional<std::vector<std::uint64_t>> expanded = savedKeys(store, persistKey(persist, "expanded"))) {
+    entity.ensure<TreeViewState>().restored = {expanded->begin(), expanded->end()};
+    entity.ensure<TreeView>().expanded = std::move(*expanded);
+    entity.modified<TreeView>();
+  }
+  if (persist.selection) {
+    ItemSelection selection = entity.get<TreeView>().selection;
+    restoreChosen(entity, persist, store, selection);
+    if (selection != entity.get<TreeView>().selection) {
+      TreeView& tree = entity.ensure<TreeView>();
+      tree.selected = currentItem(selection);
+      if (tree.selection.mode != SelectionMode::None) {
+        tree.selection = std::move(selection);
+      }
+      entity.modified<TreeView>();
+    }
+  }
+}
+
+void saveTree(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  const TreeView& tree = entity.get<TreeView>();
+  if (KeptItems* kept = entity.try_get_mut<KeptItems>(); kept != nullptr && kept->expanded != tree.expanded) {
+    kept->expanded = tree.expanded;
+    store.setValue(persistKey(persist, "expanded"), encodeKeys(expandedToKeep(tree)));
+  }
+  if (persist.selection) {
+    const bool several = tree.selection.mode != SelectionMode::None;
+    saveChosen(entity, persist, store, several ? tree.selection.keys : std::vector<std::uint64_t>{},
+               several ? tree.selection.current : tree.selected);
+  }
+}
+
 }  // namespace
 
+bool staysWhereScrolled(flecs::entity widget, flecs::entity rows, std::uint64_t current) {
+  RestoredCurrent* restored = widget.try_get_mut<RestoredCurrent>();
+  if (restored == nullptr || !restored->key || std::exchange(restored->key, std::nullopt) != current) {
+    return false;
+  }
+  for (flecs::entity e = rows; e.is_valid(); e = e.parent()) {
+    if (const ScrollContainer* scroll = e.try_get<ScrollContainer>(); scroll != nullptr && scroll->vertical) {
+      return e.has<Persist>() || e.parent() == widget;  // a table keeps the offset of its rows
+    }
+  }
+  return false;
+}
+
 void registerWidgetPersistence(const flecs::world& world) {
+  world.component<KeptItems>();
+  world.component<RestoredCurrent>();
   persistComponent<Tabs>(world, restoreTabs, saveTabs);
   persistComponent<DockSpace>(world, restoreDock, saveDock);
   persistComponent<SplitPane>(world, restoreSplit, saveSplit);
   persistComponent<ResizeHandle>(world, restoreGrip, saveGrip, true);  // at its target's corner
+  persistComponent<ListView>(world, restoreItems<ListView>, saveItems<ListView>);
+  persistComponent<TableView>(world, restoreItems<TableView>, saveItems<TableView>);
+  persistComponent<TreeView>(world, restoreTree, saveTree);
 }
 
 }  // namespace plum::detail
