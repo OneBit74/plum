@@ -9,6 +9,7 @@
 
 #include "plum/text/shaped_run.hpp"
 #include "plum/text/utf8.hpp"
+#include "plum/text/word_list.hpp"
 
 namespace plum {
 namespace {
@@ -52,7 +53,7 @@ std::string_view withoutTrailingSpaces(std::string_view line) {
   return line;
 }
 
-void ShapedRun::computePieces(std::string_view text, float hyphen) {
+void ShapedRun::computePieces(std::string_view text, float hyphen, const WordLists& words) {
   pieces.clear();
   characterStarts.assign(boundaries.size(), true);
   widestPiece = 0.0F;
@@ -65,6 +66,12 @@ void ShapedRun::computePieces(std::string_view text, float hyphen) {
   // default: no line starts with a small kana or a prolonged sound mark. The language is not known.
   std::vector<char> lineBreaks(n);
   set_linebreaks_utf32(codepoints.data(), n, "-strict", lineBreaks.data());
+  // To these rules, text without spaces between words is one word; a dictionary knows better.
+  if (!words.empty() && std::ranges::any_of(codepoints, [](utf32_t c) { return detail::hasNoSpaces(c); })) {
+    for (const std::size_t start : detail::wordStartsWithin(std::u32string{codepoints.begin(), codepoints.end()}, words)) {
+      lineBreaks[start - 1] = LINEBREAK_ALLOWBREAK;
+    }
+  }
   std::vector<char> graphemes(n);
   set_graphemebreaks_utf32(codepoints.data(), n, nullptr, graphemes.data());
   std::vector<bool> glyphStarts(n + 1, false);
@@ -81,7 +88,7 @@ void ShapedRun::computePieces(std::string_view text, float hyphen) {
     trailing = isBreakSpace(c) ? trailing + advances[i] : 0.0F;
     piece.body = trailing > 0.0F ? piece.body : piece.width;
     wordStarts = isBreakSpace(c) || (wordStarts && c == U'-');
-    characterStarts[i + 1] = graphemes[i] == GRAPHEMEBREAK_BREAK;
+    characterStarts[i + 1] = graphemes[i] == GRAPHEMEBREAK_BREAK && !detail::stacksNext(c);
     const bool allowed = (lineBreaks[i] == LINEBREAK_ALLOWBREAK || lineBreaks[i] == LINEBREAK_MUSTBREAK) &&
                          glyphStarts[i + 1] &&          // not inside a ligature ("->")
                          !(wordStarts && c == U'-');    // "-5", "--flag" (rule LB20a of Unicode 16)

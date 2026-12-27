@@ -582,6 +582,19 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, ErasingARightToLeftTitleTakesItsControlsAlong) {
+  galleryPage(3, "Text");
+  frame();
+  click("TextIsolated");
+  press(Key::Home);
+  press(Key::Delete, {}, 6);
+  press(Key::Enter);
+  expectReport("isolated \"\u2067\\.\u2069: 9 pages\"$");
+  press(Key::Delete);  // the full stop, and what was around it
+  press(Key::Enter);
+  expectReport("isolated \": 9 pages\"$");
+}
+
 TEST_F(SandboxTest, TextsStartOnTheSideOfTheirDirection) {
   galleryPage(3, "Text");
   frame();
@@ -689,6 +702,29 @@ TEST_F(SandboxTest, LinksInATextOpenAPageOrTheAboutBox) {
   frame();
   press(Key::Escape);
   expectReport("about closed \\(escape\\)$");
+}
+
+TEST_F(SandboxTest, ThaiBreaksBetweenItsWordsWhileTheListIsLoaded) {
+  galleryPage(3, "Text");
+  frame();
+  // Pieces of the shown text no line breaks in: words, or all between two spaces.
+  const auto pieces = [this] {
+    std::size_t count = 0;
+    world.each([&](const sandbox::Anchor& anchor, const TextVisual& text) {
+      if (anchor.name == "ThaiText") {
+        count = text.font.font()->shape(text.text)->pieces.size();
+      }
+    });
+    return count;
+  };
+  EXPECT_EQ(pieces(), 16U);
+  click("ThaiWords");
+  expectReport("Thai words unloaded$");
+  frame();
+  EXPECT_EQ(pieces(), 3U);
+  click("ThaiWords");
+  expectReport("Thai words loaded$");
+  EXPECT_EQ(pieces(), 16U);
 }
 
 TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {

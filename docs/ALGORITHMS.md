@@ -166,9 +166,15 @@ in the same commit (see `CLAUDE.md`).
   carets come from all of it. `ShapedGlyph::font` counts on behind the chain (`glyphFont`).
   The cache key gets the ranges with each font's *identity*, a number never used twice and new
   after `reload()`; runs do not own the fonts, which could otherwise keep each other alive.
-- **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
-  and script, rules P2/P3 (or a given direction), W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing
-  runs per line). Not implemented: explicit embeddings and isolates, W4–W6, L3/L4. Levels belong to
+- **Bidi** (`bidi.cpp`). The Unicode bidi algorithm (UAX #9): P2/P3 (or a given direction), the explicit
+  controls with a stack of at most 125 levels (X1–X8), then per isolating run sequence (BD13) the weak
+  types, paired brackets and neutrals (W1–W7, N0–N2), and the levels (I1/I2, L1). Classes and brackets are
+  tables generated from Unicode's data (`bidi_data.inc`, `tools/bidi-data.sh`): 1272 ranges, looked up by
+  bisection. One pass over the text looks for characters that can change an order; without any (all
+  left-to-right text) that is all, and every level is 0. Otherwise the time grows with the length, except
+  that brackets nested in each other are looked through once per level, up to 63. The characters X9 removes stay in the
+  text and take the level before them, so they cut no word in two. `slug_font_data.cpp` then does L2
+  (reversing runs per line); L3/L4 (marks, mirrored brackets) are HarfBuzz's. Levels belong to
   the paragraph: its `ShapedRun` keeps them, if any is not 0, and each line it wraps to takes its
   part of them (`TextLine::levels`), since lines are shaped as strings of their own for drawing. There
   only L1 and L2 run again (`SlugFont::shape` with a `LineOrder`). In the cache key an order stands
@@ -182,6 +188,19 @@ in the same commit (see `CLAUDE.md`).
   hyphens that start a word (`-5`, `--flag`; LB20a of Unicode 16). The widest body is stored
   too. A soft hyphen adds the width of "-" to what must fit when a line ends there; a run
   whose text ends with one is shaped with "-" in its place, so a wrapped line shows it.
+- **Words without spaces** (`word_list.cpp`, Thai, Lao, Khmer, Burmese). To UAX #14 a stretch of these scripts is
+  one word; with word lists (`SlugFont::wordLists`) the pieces also end where `wordStartsWithin` finds a word.
+  - A list is a minimal acyclic automaton (DAWG) in one block of bytes, used as it is in the file (format:
+    `tools/words/word_list.py`): 4 to 5 bytes a word. An edge is a letter's number, two flags and the distance to its
+    state; looking up reads a state's edges in order. Every read is checked, so a damaged file gives wrong words at worst.
+  - Per stretch, dynamic programming from its end: for each place a word can start (not before a mark, a vowel that
+    belongs to the letter before, or a stacked letter) the split of the rest with the fewest characters in no
+    word, then the fewest words, then the longest first word. Time: length × longest word (64 at most) × lists.
+    ICU goes from left to right and looks three words ahead.
+  - What no list knows becomes one word as long as it goes on; a single letter joins its neighbour, and signs of repetition
+    stay with their word.
+  - A run keeps the result with its pieces, so it is computed once per shaped text. Text of other scripts
+    costs one comparison per character, and only while a list is loaded.
 - **Line wrapping** (`wrapLines`): greedy over the pieces, so its cost for cached text is one
   addition and comparison per word, not per character. A paragraph that fits takes none. A
   piece goes on the line when its body fits; a line ends behind the last piece that may end
@@ -194,7 +213,7 @@ in the same commit (see `CLAUDE.md`).
   answers with the first of the two lines.
 - **Carets.** Each cluster's edges from its glyphs; characters inside one cluster
   (ligatures, combining marks) share its width evenly. Hit testing picks the nearest caret
-  (carets are not monotonic across direction changes).
+  (carets are not monotonic across direction changes). Bidi controls in a cluster get no share.
 - **Text editor.** Caret and selection are UTF-8 byte offsets on code point boundaries.
   Undo is a stack of snapshots (text, caret, anchor; at most 200); typing groups into words.
 

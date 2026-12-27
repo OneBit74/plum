@@ -30,6 +30,7 @@ FreeType's licence asks for a credit in the program's documentation:
 | AccessKit (accesskit-c, with `nix/accesskit-size-of-set.patch`; Windows: also a change to the windows crate, `nix/accesskit-c-cross.nix`) | MIT (or Apache-2.0), parts BSD-3-Clause from Chromium | `accesskit-MIT.txt`, `accesskit-chromium.txt`, `accesskit-AUTHORS.txt` | desktop; builds with `PLUM_ACCESSKIT` |
 | Tracy | BSD-3-Clause | `tracy.txt` | desktop; only builds with `PLUM_ENABLE_PROFILING` |
 | Slug shader code, ported in `plum/render/shaders/fs_text.sc`. Slug shader code Copyright 2017 by Eric Lengyel. | MIT | `Slug-LICENSE-MIT.txt` | everywhere |
+| Unicode's bidi classes and brackets, as tables in `plum/text/src/bidi_data.inc` | Unicode License v3 | `unicode.txt` | everywhere |
 
 ## Inside bgfx, bx and bimg
 
@@ -89,10 +90,22 @@ FreeType's licence asks for a credit in the program's documentation:
 |---|---|---|
 | Inter (`assets/fonts`, `template/assets/fonts`, `widget-template/gallery/assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE.txt` |
 | JetBrains Mono NL (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-JetBrainsMono.txt` |
-| Noto Sans Hebrew, Arabic and CJK, cut down (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-Noto.txt` |
+| Noto Sans Hebrew, Arabic, Thai and CJK, cut down (`assets/fonts`) | OFL-1.1 | `assets/fonts/LICENSE-Noto.txt` |
 
 A program that ships a font needs the font's licence beside it: name both in
 `plum_add_assets(... FILES ...)`.
+
+## Word lists
+
+What a program that links `Plum::words_<language>` gets beside its other assets, each with its licence.
+`tools/word-lists.sh` makes them from ICU 78.3's dictionaries.
+
+| What | Licence | Text |
+|---|---|---|
+| Thai | Unicode License v3, ICU License | `plum/text/words/thai/LICENSE.txt` |
+| Khmer | Unicode License v3, ICU License | `plum/text/words/khmer/LICENSE.txt` |
+| Lao, Copyright (C) 2013 Brian Eugene Wilson, Robert Martin Campbell | BSD-2-Clause | `plum/text/words/lao/LICENSE.txt` |
+| Burmese, Copyright (c) 2013, LeRoy Benjamin Sharon | BSD-3-Clause | `plum/text/words/burmese/LICENSE.txt` |
 
 ## Not listed
 
@@ -103,6 +116,8 @@ A program that ships a font needs the font's licence beside it: name both in
 - Tools that only run during the build or the tests and are in none of PLUM's packages: shaderc
   (with glslang, SPIRV-Cross, SPIRV-Tools and others in it), GoogleTest, AccessKit's procedural
   macros and build scripts.
+- `tests/unicode`, an extract of Unicode's test of its bidi algorithm: only the tests read it. Its
+  licence is `licenses/unicode.txt` too.
 
 When a dependency is added, removed or updated, change `licenses/index.json` if needed and run
 `tools/notices.sh`; the test `notices_current` fails until that is done.

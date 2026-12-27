@@ -16,4 +16,10 @@ void appendUtf8(std::string& out, char32_t codepoint);
 /// Removes the last code point (all of its bytes) from UTF-8 text; does nothing if empty.
 void popBackUtf8(std::string& text);
 
+/// Whether a character is one of Unicode's controls for the order of right-to-left text
+/// (Bidi_Control: LRM, RLM, ALM and the embeddings, overrides and isolates). They are invisible.
+[[nodiscard]] constexpr bool isBidiControl(char32_t c) {
+  return c == 0x061C || c == 0x200E || c == 0x200F || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069);
+}
+
 }  // namespace plum

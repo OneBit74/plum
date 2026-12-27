@@ -198,7 +198,8 @@ if(EXISTS "${notices}/licenses/bimg-encode.txt")
 endif()
 # What the libraries it links bring: directly, and one through the other.
 file(GLOB_RECURSE installed "${WORK_DIR}/program/*")
-foreach(file my-widgets/star.png my-widgets/star@2x.png test-notes/icons/note.png fonts/Inter-Regular.ttf)
+foreach(file my-widgets/star.png my-widgets/star@2x.png test-notes/icons/note.png fonts/Inter-Regular.ttf
+        words-thai/thai.words words-thai/LICENSE.txt)
   set(found "${installed}")
   list(FILTER found INCLUDE REGEX "/assets/${file}$")
   if(NOT found AND NOT EXISTS "${consumer}/library/library_check.data")  # the web: packed into one file

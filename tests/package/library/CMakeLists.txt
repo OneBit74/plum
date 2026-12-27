@@ -14,7 +14,7 @@ add_executable(library_check main.cpp)
 plum_program(library_check CONSOLE)
 plum_add_assets(library_check ${PLUM_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)
 plum_package(library_check)
-target_link_libraries(library_check PRIVATE Test::notes Plum::testing)  # last: the order does not matter
+target_link_libraries(library_check PRIVATE Test::notes Plum::words_thai Plum::testing)  # last: the order does not matter
 if(EMSCRIPTEN)
   target_link_options(library_check PRIVATE -sALLOW_MEMORY_GROWTH=1)
 endif()

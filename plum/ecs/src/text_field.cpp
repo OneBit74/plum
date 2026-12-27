@@ -202,6 +202,13 @@ bool eraseToLineEdge(FieldEdit field, bool backward) {
   return backward || e.hasSelection() ? e.backspace() : e.deleteForward();
 }
 
+// Word moves and double clicks see the words that lines break between.
+void useWordsOfFont(FieldEdit field) {
+  if (field.state.fontData != nullptr) {
+    field.state.editor.setWordLists(field.state.fontData->wordLists());
+  }
+}
+
 // What a field did with a key.
 enum class KeyUse : std::uint8_t {
   Unused,   // the key bubbles to the field's ancestors
@@ -393,6 +400,7 @@ bool onKey(flecs::entity entity, FieldEdit field, const KeyEvent& event) {
   }
   const ShortcutStyle style = shortcutStyleOf(entity.world());
   const bool mac = style == ShortcutStyle::Mac;
+  useWordsOfFont(field);
   const KeyUse use = useKey(entity, field,
                             {.event = event,
                              .mac = mac,
@@ -815,6 +823,7 @@ void updateTextFields(const flecs::world& world, const PointerInteraction& inter
         moveOnLine(field, field.state.lines, index, offset, /*extend=*/true);  // Shift+click extends the selection
         field.state.dragging = true;
       } else if (seconds - field.state.lastPressTime < detail::kDoubleClickSeconds) {
+        useWordsOfFont(field);
         field.state.editor.selectWordAt(offset);
         field.state.dragging = false;
       } else {

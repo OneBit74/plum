@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "plum/text/slug_font_data.hpp"
@@ -45,6 +46,10 @@ class TextEditor {
   void setFilter(std::function<bool(char32_t)> accepts) { filter_ = std::move(accepts); }
   [[nodiscard]] std::size_t maxLength() const { return maxLength_; }
 
+  /// The words of languages written without spaces between them, for moves, deletions and double
+  /// clicks by word: SlugFont::wordLists() of the font it is shown in (text fields set them).
+  void setWordLists(WordLists lists) { wordLists_ = std::move(lists); }
+
   /// Undo / redo of edits (text, caret and selection). Typing a word is one step (a space
   /// ends it), so is a run of Backspace or Delete presses; a paste or a word deletion is
   /// a step of its own; moving the caret ends the current step. Return true if anything
@@ -62,12 +67,14 @@ class TextEditor {
   bool insert(char32_t codepoint);
 
   /// Deletes the selection, or the code point (or word, with `word`) before / after the
-  /// caret. Return true if the text changed.
+  /// caret. Bidi controls between it and the caret stay, except a pair around nothing. Return true
+  /// if the text changed.
   bool backspace(bool word = false);
   bool deleteForward(bool word = false);
 
   /// Caret movement; `extend` keeps the anchor (Shift), otherwise the selection collapses.
-  /// Moving left/right with a selection and no `extend` jumps to its start/end.
+  /// Moving left/right with a selection and no `extend` jumps to its start/end. A step passes
+  /// invisible bidi controls together with the character behind them.
   void moveLeft(bool word, bool extend);
   void moveRight(bool word, bool extend);
   void moveHome(bool extend);
@@ -81,6 +88,12 @@ class TextEditor {
  private:
   [[nodiscard]] std::size_t previousBoundary(std::size_t offset) const;
   [[nodiscard]] std::size_t nextBoundary(std::size_t offset) const;
+  // Past the bidi controls beside `offset`.
+  [[nodiscard]] std::size_t beforeControls(std::size_t offset) const;
+  [[nodiscard]] std::size_t afterControls(std::size_t offset) const;
+  bool eraseCharacter(std::size_t from, std::size_t to);
+  // The word the character at `offset` is in, which is a letter: where it starts and ends.
+  [[nodiscard]] std::pair<std::size_t, std::size_t> wordAround(std::size_t offset) const;
   [[nodiscard]] std::size_t previousWord(std::size_t offset) const;
   [[nodiscard]] std::size_t nextWord(std::size_t offset) const;
   bool eraseSelection();
@@ -101,13 +114,14 @@ class TextEditor {
   bool multiline_{false};
   std::size_t maxLength_{0};
   std::function<bool(char32_t)> filter_;
+  WordLists wordLists_;
   std::vector<Snapshot> undo_;
   std::vector<Snapshot> redo_;
   Group group_{Group::None};
 };
 
 /// Whether a word starts at byte `offset` of `text`, as TextEditor's word moves and double
-/// clicks see it.
+/// clicks see it without word lists (with them, also at wordStartsWithin()).
 [[nodiscard]] bool startsWord(std::string_view text, std::size_t offset);
 
 /// Common TextEditor / TextField filters.

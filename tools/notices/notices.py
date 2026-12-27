@@ -131,6 +131,8 @@ class Notices:
             return self.rust(recipe["rust"])
         if "url" in recipe:
             texts = [read(self.download(recipe["url"]))]
+            if not recipe.get("headers"):
+                return [tidy(texts[0])]
         elif "headers" in recipe:
             texts = self.files(self.source(recipe["source"]), recipe["headers"])
         else:

@@ -41,14 +41,12 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).
       - `P3` Per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").
    4. *Text and input:*
-      - `P3` Line breaking for Thai, Lao, Khmer and Burmese (words without spaces need a dictionary; now an overlong run is split between characters).
       - `P2` Input methods: typing real Japanese, Pinyin and Korean, dead keys and the candidate list's place by hand, on the Mac and in Safari and Firefox.
       - `P2` Input methods: trying Windows on a PC (needs hardware).
       - `P2` Input methods: typing with IBus and Fcitx 5 on an X11 desktop by hand (the `linux` lane has a small input method of its own).
       - `P3` Input methods: Fcitx 5 offers XIM's composed text only when told to in its settings; talking to it over D-Bus would do without (and serve Wayland).
       - `P2` Input methods: a check with a screen reader on the web (the textarea speaks for the field).
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
-      - `P3` Explicit bidi controls (RLE, LRI, ...): `Shaper::bidiLevels` ignores them; its levels already reach the lines of a wrapped paragraph.
       - `P2` Touch: trying it by hand in Safari on an iPhone and Chrome on Android (needs hardware; only Chrome with made-up touches ran it). In the sandbox's fields Name, Note, Notes and PIN: (1) a tap opens the keyboard, also after "Done" or Back closed it; (2) Backspace, also held, Enter, suggestions and corrected words, a swiped word; (3) a field in the lower half stays visible above the keyboard, and the picture is back in its place afterwards, also after turning the phone; (4) from Name to PIN and back the keyboard stays, and a tap beside the fields closes it; (5) nothing offers to save the PIN; (6) Japanese or Chinese input, and a tap into the field while composing. On the Gallery's Scrolling page: (7) two fingers on the pad zoom and move what it shows, which stays under them, and the page itself never zooms; and (8) a long press on a row of the sandbox's list opens its menu, without the browser's own menu or selection.
       - `P3` Touch: the kind of keyboard per field (numbers, an e-mail address), and what its Enter key says.
       - `P3` Touch: the keyboard in a page that shows the program in a frame, as the tutorial's versions do: the frame does not learn how much of it the keyboard covers.

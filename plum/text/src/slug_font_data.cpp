@@ -14,6 +14,7 @@
 
 #include "plum/core/profiling.hpp"
 #include "plum/text/utf8.hpp"
+#include "bidi.hpp"
 #include "shaper.hpp"
 
 namespace plum {
@@ -264,7 +265,8 @@ struct Item {
 // The font of the chain for each character: the first that has it (`has(font, c)`; none has
 // it: the first of all). Spaces join a run only between two characters of it (else they stay
 // with the first font: a space between a right-to-left word and Latin text must not move to
-// the RTL run's far end); combining marks stay with their base.
+// the RTL run's far end); so do bidi controls, which need no glyph. Combining marks stay with
+// their base.
 // `wanted`: per character the font of a range that covers it, which goes first (also for
 // spaces, whose width differs in monospaced fonts); -1: none.
 template <typename Has>
@@ -275,7 +277,7 @@ std::vector<int> chooseFonts(std::u32string_view codepoints, int fonts, const st
     const char32_t c = codepoints[i];
     if (!wanted.empty() && wanted[i] >= 0 && has(wanted[i], c)) {
       fontOf[i] = wanted[i];
-    } else if (c == U' ') {
+    } else if (c == U' ' || isBidiControl(c)) {
       fontOf[i] = kNeutral;
     } else if (Shaper::isMark(c) && i > 0 && fontOf[i - 1] >= 0 && has(fontOf[i - 1], c)) {
       fontOf[i] = fontOf[i - 1];
@@ -461,6 +463,7 @@ struct SlugFont::Impl {
   Shaper shaper;  // reads face's bytes, so declared after face (destroyed before it)
   std::unordered_map<std::string, std::shared_ptr<const ShapedRun>> runs;
   std::vector<std::shared_ptr<SlugFont>> fallbacks;
+  WordLists words;
   // Names this font in the keys of other fonts' runs (FontRange): never used twice, and
   // another one after reload(). Fonts are used by one thread at a time, but not all by the same.
   std::uint64_t identity{nextIdentity.fetch_add(1, std::memory_order_relaxed)};
@@ -512,6 +515,7 @@ void SlugFont::reload(FontFace face) {
   addNotdef(fresh->face, fresh->data, fresh->builder);
   addCodepoints(fresh->face, fresh->data, fresh->builder, known);
   fresh->fallbacks = std::move(impl_->fallbacks);
+  fresh->words = std::move(impl_->words);
   fresh->version = impl_->version + 1;
   impl_ = std::move(fresh);
 }
@@ -607,9 +611,9 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   std::vector<std::uint8_t> levels;
   if (order.direction != TextDirection::Auto && !codepoints.empty() && order.levels.size() == codepoints.size()) {
     levels.assign(order.levels.begin(), order.levels.end());
-    Shaper::resetTrailingSpaces(codepoints, rtlParagraph, levels);
+    resetTrailingSpaces(codepoints, rtlParagraph, levels);
   } else {
-    levels = Shaper::bidiLevels(codepoints, order.direction, rtlParagraph);
+    levels = bidiLevels(codepoints, order.direction, rtlParagraph);
   }
   std::vector<Item> items = splitItems(codepoints, fontOf, levels);
   toVisualOrder(items);
@@ -632,7 +636,7 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   if (levels.size() + 1 == run->boundaries.size() && std::ranges::any_of(levels, [](std::uint8_t level) { return level != 0; })) {
     run->levels = std::move(levels);
   }
-  run->computePieces(utf8, hyphen);
+  run->computePieces(utf8, hyphen, impl.words);
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
     PLUM_MESSAGE_L("text: shaped-run cache full, cleared");
     impl.runs.clear();
@@ -647,6 +651,13 @@ void SlugFont::setFallbacks(std::vector<std::shared_ptr<SlugFont>> fallbacks) {
   impl_->fallbacks = std::move(fallbacks);
   impl_->runs.clear();  // runs were shaped with the old chain
 }
+
+void SlugFont::setWordLists(WordLists lists) {
+  impl_->words = std::move(lists);
+  impl_->runs.clear();  // they break at other places now
+}
+
+const WordLists& SlugFont::wordLists() const { return impl_->words; }
 
 const std::vector<std::shared_ptr<SlugFont>>& SlugFont::fallbacks() const { return impl_->fallbacks; }
 

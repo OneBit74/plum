@@ -5,10 +5,16 @@
 #include <cmath>
 #include <map>
 
+#include "plum/text/utf8.hpp"
+
 namespace plum {
 namespace {
 
 bool isContinuation(char c) { return (static_cast<unsigned char>(c) & 0xC0U) == 0x80U; }
+
+bool isControlAt(std::string_view text, std::uint32_t start) {
+  return static_cast<unsigned char>(text[start]) >= 0x80U && isBidiControl(decodeUtf8(text.substr(start, 4)).front());
+}
 
 }  // namespace
 
@@ -58,13 +64,26 @@ void ShapedRun::computeCarets(std::string_view text) {
         next == clusters.end() ? static_cast<std::uint32_t>(text.size()) : next->first;
     const auto first = std::lower_bound(boundaries.begin(), boundaries.end(), it->first);
     const auto last = std::lower_bound(boundaries.begin(), boundaries.end(), clusterEnd);
-    const auto count = static_cast<float>(std::max<std::ptrdiff_t>(last - first, 1));
-    const auto index = static_cast<float>(std::lower_bound(first, last, at) - first);
+    const auto place = std::lower_bound(first, last, at);
+    std::ptrdiff_t count = std::max<std::ptrdiff_t>(last - first, 1);
+    std::ptrdiff_t before = place - first;
+    bool visible = true;
+    if (count > 1) {
+      // Invisible controls get nothing of it.
+      const auto isControl = [text](std::uint32_t start) { return isControlAt(text, start); };
+      if (const std::ptrdiff_t controls = std::count_if(first, last, isControl); controls > 0 && controls < count) {
+        count -= controls;
+        before -= std::count_if(first, place, isControl);
+        visible = !isControl(at);
+      }
+    }
     const Span& span = it->second;
-    const float share = (span.right - span.left) / count;
+    const float each = (span.right - span.left) / static_cast<float>(count);
+    const float share = visible ? each : 0.0F;
+    const float passed = each * static_cast<float>(before);
     advances[i] = share;
     rtlChar[i] = span.rtl;
-    lefts[i] = span.rtl ? span.right - (share * (index + 1.0F)) : span.left + (share * index);
+    lefts[i] = span.rtl ? span.right - passed - share : span.left + passed;
     carets[i] = span.rtl ? lefts[i] + share : lefts[i];
   }
   // The end caret: the trailing edge of the last character.

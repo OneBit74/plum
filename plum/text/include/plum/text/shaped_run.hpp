@@ -9,6 +9,8 @@
 
 #include <glm/glm.hpp>
 
+#include "plum/text/word_list.hpp"
+
 namespace plum {
 
 class SlugFont;
@@ -97,7 +99,8 @@ struct ShapedRun {
   /// Fills boundaries, carets, advances and lefts from `glyphs` for the shaped `text`.
   void computeCarets(std::string_view text);
   /// Then: fills pieces, characterStarts and widestPiece. `hyphen`: a hyphen's width (em).
-  void computePieces(std::string_view text, float hyphen);
+  /// `words`: for text without spaces between words, which breaks between those of the lists.
+  void computePieces(std::string_view text, float hyphen, const WordLists& words = {});
 };
 
 /// `line` without the spaces at its end that a line may break behind (also the wide one of

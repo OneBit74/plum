@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+#include "plum/assets/font_cache.hpp"
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -62,6 +63,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
@@ -69,6 +71,9 @@ namespace sandbox {
 namespace {
 
 constexpr float kTextSize = 14.0F;
+constexpr const char* kThaiSentence =  // "Everyone has the right to life, liberty and security of person."
+    "\u0E04\u0E19\u0E17\u0E38\u0E01\u0E04\u0E19\u0E21\u0E35\u0E2A\u0E34\u0E17\u0E18\u0E34\u0E43\u0E19\u0E01\u0E32\u0E23\u0E14\u0E33\u0E23\u0E07\u0E0A\u0E35\u0E27\u0E34\u0E15 "
+    "\u0E40\u0E2A\u0E23\u0E35\u0E20\u0E32\u0E1E \u0E41\u0E25\u0E30\u0E04\u0E27\u0E32\u0E21\u0E21\u0E31\u0E48\u0E19\u0E04\u0E07\u0E41\u0E2B\u0E48\u0E07\u0E15\u0E31\u0E27\u0E15\u0E19";
 constexpr const char* kCodeFont = "fonts/JetBrainsMonoNL-Regular.ttf";
 
 flecs::entity page(flecs::entity tabs) {
@@ -385,8 +390,8 @@ void layoutPage(flecs::entity tabs) {
 
 void openAbout(flecs::entity root);
 
-// Text alignment, an input method's field, lines that break without spaces, styled parts, small sizes, a
-// font by path and a right-to-left label.
+// Text alignment, a field with a right-to-left part, an input method's field, lines that break without
+// spaces and between Thai words, styled parts, small sizes, a font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   std::vector<flecs::entity> directed;  // what the checkbox "RTL" below turns around
@@ -401,8 +406,19 @@ void textPage(flecs::entity tabs) {
   }
   spawn(p,
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
-        TextField{.textSize = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
+        TextField{.text = "\u0E04\u0E19\u0E17\u0E38\u0E01\u0E04\u0E19\u0E21\u0E35\u0E2A\u0E34\u0E17\u0E18\u0E34",  // the first words of kThaiSentence
+                  .textSize = kTextSize,
+                  .placeholder = "a centered field",
+                  .align = TextAlign::Center},
+        Anchor{"TextCentered"})
       .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text.c_str()); });
+  // An isolate (U+2067 to U+2069) around a Hebrew title: its number and full stop stay with it, on its
+  // left. The arrow keys pass the two invisible characters by; erasing the whole title takes them along.
+  spawn(p,
+        LayoutItem{SizeRule::grow(), SizeRule::fit()},
+        TextField{.text = "\u2067\u05E9\u05DC\u05D5\u05DD 7.\u2069: 9 pages", .textSize = kTextSize},
+        Anchor{"TextIsolated"})
+      .observe<TextSubmitted>([](flecs::entity self) { report("isolated \"%s\"", self.get<TextField>().text.c_str()); });
   // Input methods: what is being composed is underlined at the caret, the clause being
   // converted (Japanese: the space key) with a thicker line; Enter there accepts it
   // and only the next one submits. (The placeholder says "Japanese, Korean, Chinese".)
@@ -426,6 +442,10 @@ void textPage(flecs::entity tabs) {
             kTextSize)
       .ensure<TextVisual>()
       .wrap = true;
+  // Thai has no spaces between words: lines break between those of a word list, and a double click or
+  // Ctrl+Left selects or passes one in the centered field. The checkbox "Thai" takes the list away.
+  const flecs::entity thai = makeLabel(narrow, kThaiSentence, kTextSize);
+  thai.set<Anchor>({"ThaiText"}).ensure<TextVisual>().wrap = true;
   // Parts of one text with their own color, underline and font (TextSpan): they wrap with it.
   const std::string styled = "Parts of a text: colored, underlined, both at once, code() in another font.";
   const auto part = [&styled](std::string_view words, std::optional<ThemeColor> role, bool underline) {
@@ -489,12 +509,22 @@ void textPage(flecs::entity tabs) {
   // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
   // right-to-left line, so Start is the right edge.
   const flecs::entity fonts = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
-  const flecs::entity otf = makeLabel(fonts, "Inter .otf", kTextSize);
+  const flecs::entity otf = makeLabel(fonts, ".otf", kTextSize);
   otf.ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
   otf.modified<TextVisual>();  // loads it
   const flecs::entity hebrew = makeLabel(fonts, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize);
   hebrew.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().fontPath = "fonts/NotoSansHebrew-Regular.ttf";
   hebrew.modified<TextVisual>();
+  // Posted: fonts change between frames, not in the middle of one.
+  spawn(fonts, Checkbox{.checked = true, .label = "Thai", .textSize = kTextSize}, Anchor{"ThaiWords"})
+      .observe<Toggled>([](flecs::entity self, Toggled& toggled) {
+        const flecs::world world = self.world().get_world();
+        uiPoster(world).post([ecs = world.c_ptr(), on = toggled.on] {
+          IFontCache& cache = *fontCache(flecs::world{ecs});
+          on ? static_cast<void>(cache.loadWords(kThaiWords)) : cache.unloadWords();
+          report("Thai words %s", on ? "loaded" : "unloaded");
+        });
+      });
   // The direction of paragraphs, given instead of taken from their letters: Start is the right edge
   // then, and full stops stand on the left.
   spawn(fonts, Checkbox{.label = "RTL", .textSize = kTextSize}, Anchor{"TextRightToLeft"})

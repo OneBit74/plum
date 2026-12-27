@@ -38,18 +38,6 @@ class Shaper {
   /// Whether a code point is a combining mark (it belongs with the character before it).
   [[nodiscard]] static bool isMark(char32_t codepoint);
 
-  /// Bidi embedding levels for one paragraph (the implicit part of the Unicode Bidirectional
-  /// Algorithm, UAX #9: with Auto the direction from the first strong character, weak types
-  /// W1-W3 and W7 (marks, European and Arabic digits), neutrals N1/N2, implicit levels
-  /// I1/I2, trailing whitespace L1). No explicit embeddings or isolates (RLE, LRI...); the
-  /// separators of W4-W6 count as neutrals. Even levels are left to right, odd right to
-  /// left. `rtlParagraph` receives the paragraph direction.
-  [[nodiscard]] static std::vector<std::uint8_t> bidiLevels(std::u32string_view text, TextDirection direction,
-                                                            bool& rtlParagraph);
-  /// Gives the spaces at the end of a line the paragraph's level (L1), so that they stand at
-  /// its end.
-  static void resetTrailingSpaces(std::u32string_view line, bool rtlParagraph, std::span<std::uint8_t> levels);
-
  private:
   hb_font_t* font_{nullptr};
   hb_buffer_t* buffer_{nullptr};

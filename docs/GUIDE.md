@@ -2560,7 +2560,7 @@ Keys follow the world's **shortcut style** (`ShortcutStyle`, in `platform/input.
   Option+letters type (dead keys), other Ctrl+letters, F1 to F12 and the Menu key bubble on.
 
 Mouse: click places the caret, drag selects, double click selects a word, Shift+click
-extends the selection.
+extends the selection. Words of Thai, Lao, Khmer and Burmese are found if the program [loads them](#words-without-spaces).
 
 #### Input methods
 
@@ -6447,13 +6447,20 @@ next build.
   change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),
   `"ss01"`, `"cv05=2"`; measuring, layout and editing use them too.
 - **Right-to-left text (bidi):** each paragraph (up to its `\n`) is ordered for display by the
-  implicit part of the Unicode Bidirectional Algorithm: one starting with Hebrew or Arabic runs
+  Unicode Bidirectional Algorithm (UAX #9): one starting with Hebrew or Arabic runs
   right to left, Latin words and numbers inside it keep their order, and right-to-left words inside
   left-to-right text are reversed in place. Carets sit on a character's leading edge
   (right edge in right-to-left runs), clicks pick the nearest caret, and selections across
   direction changes are drawn as several boxes (`ShapedRun::spans`). Arrow keys move
-  logically (through the text order), as in most editors. Not supported: explicit
-  direction controls (RLE, LRI and friends).
+  logically (through the text order), as in most editors.
+- <a id="bidi-controls"></a>**Direction controls:** where a sentence is put together from parts whose
+  direction is not known, such as a name or a file from the user, put U+2068 (FSI) before the part and
+  U+2069 (PDI) behind it: `"\u2068" + name + "\u2069"`. The part then has the direction of its own first
+  letter and does not mix with the digits and punctuation around it. The other controls of Unicode
+  (LRI, RLI, LRE, RLE, LRO, RLO, PDF, and the marks LRM, RLM and ALM) work too. They are invisible and
+  take no room, whatever the font. In fields the arrow keys, Backspace and Delete go by the characters
+  people see: a control in between is passed over and stays, but a pair that encloses nothing any
+  more is erased with its last character.
 - <a id="paragraph-direction"></a>**Paragraph direction:** with `TextDirection::Auto` a paragraph has the
   direction of its first letter that has one; `LeftToRight` and `RightToLeft` set it for all
   paragraphs of a text (`TextVisual::direction`, `TextField::direction`, `Text::direction`).
@@ -6471,8 +6478,8 @@ next build.
   no-break hyphen (U+2011) hold together what they join; a zero width space (U+200B) allows a
   break; a soft hyphen (U+00AD) does too and is only visible, as a hyphen, where a line ends
   with it. A word wider than the line starts a line of its own and is split between
-  characters (accents and joined emoji stay whole); Thai and other scripts that write words
-  without spaces are treated as such words. Layout never makes text narrower than its widest
+  characters (accents and joined emoji stay whole); so is Thai, Lao, Khmer and Burmese, which have no
+  spaces between words, unless the program loads [their words](#words-without-spaces). Layout never makes text narrower than its widest
   unbreakable part (`narrowestWrap`), so it is split only where a fixed width forces it.
 - **Fallback fonts:** `fontHandle.setFallbacks({hebrew, arabic})` gives a font a chain of
   fonts for characters it lacks (the handle keeps them loaded; it applies wherever the
@@ -6480,10 +6487,41 @@ next build.
   runs by the first font that has each character (spaces join a run only between two of
   its characters; combining marks stay with their base), and the renderer draws each run
   from its own font. Characters no font has show the main font's box. Test fonts:
-  `assets/fonts/NotoSansHebrew-Regular.ttf`, `NotoSansArabic-Regular.ttf`, `NotoSansCJK-Regular.otf` (OFL, see
+  `assets/fonts/NotoSansHebrew-Regular.ttf`, `NotoSansArabic-Regular.ttf`,
+  `NotoSansThai-Regular.ttf`, `NotoSansCJK-Regular.otf` (OFL, see
   `LICENSE-Noto.txt`; made by `tools/make_test_fonts.sh`).
 - **For code:** `assets/fonts/JetBrainsMonoNL-Regular.ttf`, all characters equally wide and without
   ligatures (`->` stays two characters). OFL: ship `LICENSE-JetBrainsMono.txt` with it.
+
+<a id="words-without-spaces"></a>**Thai, Lao, Khmer and Burmese** are written without spaces between words, so only a
+list of words tells where a line may break. PLUM has one for each; a program gets those it links, as files beside its
+other assets, on every platform and in its packages:
+
+```cmake
+target_link_libraries(my_app PRIVATE Plum::words_thai)  # also words_lao, words_khmer, words_burmese
+plum_add_assets(my_app assets)
+```
+
+```cpp
+fonts->loadWords("words-thai/thai.words");  // fonts: the IFontCache, at the start of the program
+```
+
+- Lines then break between words, and Ctrl/Alt+arrows, erasing by word, double clicks and screen readers
+  take one word at a time. It counts for all fonts of the cache, those loaded later too.
+- Several lists can be loaded. `unloadWords()` forgets them all. Both lay all texts out again; while the program
+  runs, call them from a function posted with [`uiPoster(world)`](#other-threads-uiposter), so that fonts do
+  not change in the middle of a frame.
+- Sizes, in the package and in memory: Thai 108 KB (26,000 words), Lao 139 KB (31,000), Burmese 210 KB (41,000),
+  Khmer 376 KB (81,000). Without a list nothing is added to a program, and texts in other scripts cost the same with one.
+- Names and other words that are not in a list stay together as far as the known words around them allow. A zero width
+  space (U+200B) in the text sets a break by hand, a word joiner (U+2060) prevents one.
+- The words come from ICU's dictionaries, each under its own permissive licence: `LICENSE.txt` beside the list, which
+  the package of your program contains.
+- For words of your own (product names, another language in these scripts) make a list from a text file with one word per
+  line, `python3 tools/words/word_list.py words.txt my.words` in PLUM's sources, and load it as well.
+- The font has to have the letters: give yours a fallback such as Noto Sans Thai.
+- Without `IFontCache`: `SlugFont::setWordLists` and `WordList` (`plum/text/word_list.hpp`). `wordStartsWithin` gives the
+  words of any text, for a search or a word count.
 
 Paths are relative to `AssetConfig::root`. For assets shipped next to the program use
 `programDirectory()` (`plum/assets/program_directory.hpp`: the directory of the running

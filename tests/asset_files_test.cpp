@@ -278,6 +278,31 @@ TEST_F(AssetFilesTest, APartOfATextHasItsOwnFontFile) {
   EXPECT_FALSE(visual.spans[1].font) << "a part without a font has the text's, not the default";
 }
 
+TEST_F(AssetFilesTest, WordListsCountForAllFontsAndLayOutTextsAgain) {
+  const fs::path thai = fs::path{PLUM_TEST_WORDS_DIR} / "thai/thai.words";
+  const std::string text = "\xE0\xB8\x97\xE0\xB8\xB8\xE0\xB8\x81\xE0\xB8\x84\xE0\xB8\x99";  // "every person", two words
+  const FontHandle first = fonts->load("fonts/text.ttf");
+  const FontId before = first.id();
+  EXPECT_EQ(first.font()->shape(text)->pieces.size(), 1U);
+  EXPECT_FALSE(fonts->loadWords("no.words"));
+  EXPECT_FALSE(fonts->loadWords("fonts/text.ttf")) << "no word list";
+  EXPECT_EQ(first.id(), before);
+
+  EXPECT_TRUE(fonts->loadWords(thai));
+  const FontId with = first.id();
+  EXPECT_NE(with, before) << "layouts with it are measured again";
+  EXPECT_EQ(first.font()->shape(text)->pieces.size(), 2U);
+  EXPECT_TRUE(fonts->loadWords(thai)) << "a second time changes nothing";
+  EXPECT_EQ(first.id(), with);
+  put("fonts/Inter-Regular.ttf", "fonts/later.ttf");
+  EXPECT_EQ(fonts->load("fonts/later.ttf").font()->shape(text)->pieces.size(), 2U);
+
+  fonts->unloadWords();
+  EXPECT_NE(first.id(), with);
+  EXPECT_EQ(first.font()->shape(text)->pieces.size(), 1U);
+  EXPECT_EQ(liveFonts.size(), 1U);
+}
+
 TEST_F(AssetFilesTest, AFontThatCannotBeReadAgainStays) {
   const FontHandle text = fonts->load("fonts/text.ttf");
   const FontId before = text.id();
