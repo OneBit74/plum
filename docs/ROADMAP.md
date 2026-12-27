@@ -23,7 +23,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
       - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights; typing to jump to an item.
-      - `P3` Tree view: item icons.
       - `P3` Keys pressed in the frame a context menu opens go to the old focus (the popup takes focus a frame later).
       - `P3` The switch track color fades with the knob.
       - `P3` Browser-test steps for the Gallery, submenus and tab dragging.
@@ -171,7 +170,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Deleted entities stay in the world (disabled) until it ends, also when their undo step is dropped.
       - `P3` A subtree holding a native window can be moved or deleted (only the window itself is refused).
       - `P3` Copy and paste stay in the Inspector (not the system clipboard, not between runs).
-      - `P1` "Add child" offers six kinds (no widgets such as Slider or Tabs, no templates yet).
+      - `P1` "Add child" offers six kinds and instances of templates, but no widgets such as Slider or Tabs.
       - `P3` No browser-test step for structure editing.
       - `P3` A text field's typed text as a field (it lives in `TextEditor`).
       - `P3` Arrays as rows instead of JSON.
