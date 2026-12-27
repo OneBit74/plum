@@ -4095,6 +4095,11 @@ a tooltip can be dismissed without moving the pointer. `tooltipShown(world)` and
 `hideTooltip(world)` do the same from code. Hover needs `Interactive` entities, so put it on a button, a row or
 an icon. Text longer than 280 px wraps; the time comes from the animation clock.
 
+In a scroll container (or a `ClipsChildren` entity) the popup sits below the part of the entity
+that shows, not below what is scrolled away; so a long list or tree can have a tooltip itself.
+When nothing of the entity itself shows (it has no size, say, and only something inside it is
+hovered), the popup is at the pointer.
+
 ```cpp
 plum::makeButton(toolbar, "Save").set<plum::Tooltip>({.text = "Saves the file (Ctrl+S)"});
 ```

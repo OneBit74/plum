@@ -4,6 +4,9 @@
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "ui_fixture.hpp"
@@ -166,6 +169,63 @@ TEST_F(TooltipTest, EscapeHidesItAndDoesNothingElse) {
   // Without a tooltip, Escape goes on as usual.
   frame(3.1F, over, false, {escape});
   EXPECT_EQ(keys, 1);
+}
+
+// An owner with more in it than the container around it shows (a tree in a scroll list).
+class ClippedTooltipTest : public TooltipTest {
+ protected:
+  // A container at `at` that shows 200 x 100 of an owner of `size`.
+  flecs::entity clippedOwner(glm::vec2 at, glm::vec2 size) {
+    list = plum::spawn(root, Transform2D{.position = at}, plum::LayoutContainer{},
+                       plum::LayoutItem{plum::SizeRule::fixed(200), plum::SizeRule::fixed(100)},
+                       plum::ScrollContainer{.horizontal = true});
+    return plum::spawn(list, plum::LayoutItem{plum::SizeRule::fixed(size.x), plum::SizeRule::fixed(size.y)},
+                       plum::BoxVisual{}, plum::Interactive{}, Tooltip{.text = "Tip", .delay = 0.5F});
+  }
+  // Where the tooltip is after the pointer rested at `at`.
+  glm::vec2 shownAt(glm::vec2 at) {
+    for (const float seconds : {0.0F, 0.1F, 0.2F, 1.0F, 1.1F}) {
+      frame(seconds, at);
+    }
+    return popups().size() == 1U ? popups().front().get<Transform2D>().position : glm::vec2{-1.0F};
+  }
+
+  flecs::entity list;
+};
+
+TEST_F(ClippedTooltipTest, SitsBelowWhatTheContainerShowsOfTheOwner) {
+  clippedOwner({300, 200}, {200, 400});
+  EXPECT_EQ(shownAt({320, 220}), glm::vec2(300, 304));  // the list ends at y 300, its content at y 600
+}
+
+TEST_F(ClippedTooltipTest, StartsAtTheVisibleEdgeOfAnOwnerScrolledSideways) {
+  clippedOwner({300, 200}, {600, 100});
+  frame(0.0F, away);
+  list.ensure<plum::ScrollState>().offset = {150, 0};
+  list.ensure<plum::ScrollState>().target = {150, 0};
+  EXPECT_EQ(shownAt({320, 220}), glm::vec2(300, 304));  // the owner begins at x 150
+}
+
+TEST_F(ClippedTooltipTest, FlipsAboveTheVisiblePartAtTheWindowsBottom) {
+  clippedOwner({300, 495}, {200, 400});
+  const glm::vec2 at = shownAt({320, 520});
+  ASSERT_EQ(popups().size(), 1U);
+  EXPECT_EQ(at.y + popups().front().get<plum::LayoutRect>().size.y, 491.0F);
+}
+
+TEST_F(ClippedTooltipTest, SitsBelowTheUprightBoundsOfATurnedContainer) {
+  clippedOwner({400, 200}, {200, 400});
+  list.ensure<Transform2D>().rotation = glm::radians(90.0F);  // covers x 300..400, y 200..400
+  const glm::vec2 at = shownAt({380, 220});
+  EXPECT_NEAR(at.x, 300.0F, 0.01F);
+  EXPECT_NEAR(at.y, 404.0F, 0.01F);
+}
+
+TEST_F(ClippedTooltipTest, SitsAtThePointerWhenNothingOfTheOwnerItselfShows) {
+  button.remove<Tooltip>();
+  const flecs::entity panel = plum::spawn(root, Transform2D{}, Tooltip{.text = "Panel"});
+  button.child_of(panel);
+  EXPECT_EQ(shownAt(over), glm::vec2(100, 120));  // the panel has no size
 }
 
 }  // namespace
