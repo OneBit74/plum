@@ -21,6 +21,7 @@
 #include "plum/ecs/theme.hpp"
 #include "access_kinds.hpp"
 #include "entity_tree_walk.hpp"
+#include "focus_search.hpp"
 #include "keep_in_view.hpp"
 #include "native_window_host.hpp"
 #include "ui_texture_host.hpp"
@@ -445,9 +446,6 @@ void UiSystem::placeFollowers(const flecs::world& world) {
   updatePathsThrough(world);
 }
 
-// Input methods: on in each window while what has its focus takes text (no password field),
-// with the caret's place for their candidate lists. A composition whose field already took
-// what was shown (the user pressed the mouse or went elsewhere) is dropped.
 void UiSystem::updatePointerShape(std::vector<Frame>& frames) const {
   for (Frame& frame : frames) {
 #if PLUM_DEV_TOOLS
@@ -473,12 +471,21 @@ void UiSystem::updatePointerShape(std::vector<Frame>& frames) const {
   }
 }
 
+// Input methods: on in each window while what has its focus takes text (no password field),
+// with the caret's place for their candidate lists. A composition whose field already took
+// what was shown (the user pressed the mouse or went elsewhere) is dropped.
 void UiSystem::updateTextInput(std::vector<Frame>& frames) {
   for (Frame& frame : frames) {
     if (frame.window == nullptr || !frame.root.is_alive()) {
       continue;
     }
     detail::WindowInput& input = *frame.input;
+    if (input.pickedRoot != frame.root) {
+      input.pickedRoot = frame.root;
+      input.textPicker = std::make_shared<const TextInputPicker>(
+          [root = frame.root](glm::vec2 at) { return detail::textInputAt(root, at); });
+      frame.window->setTextInputPicker(input.textPicker);
+    }
     const flecs::entity focused = input.focus.focused();
     const bool alive = focused.id() != 0 && focused.is_alive();
     for (const InputEvent& event : frame.events) {
@@ -493,8 +500,8 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
       frame.window->cancelComposition();
     }
     std::optional<TextInputArea> area;
-    const bool takesText =
-        alive && !frame.blocked && focused.has<AcceptsText>() && (!field || !field->options.password);
+    const bool takesText = alive && !frame.blocked && focused.has<AcceptsText>();
+    const bool password = takesText && field && field->options.password;
     const LayoutRect* rect = takesText ? focused.try_get<LayoutRect>() : nullptr;
     const WorldTransform2D* placement = takesText ? focused.try_get<WorldTransform2D>() : nullptr;
     if (takesText && rect != nullptr && placement != nullptr) {
@@ -503,11 +510,20 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
       const ClipRect bounds = transformedBounds(placement->matrix, glm::vec2{caret}, glm::vec2{caret.x + caret.z, caret.y + caret.w});
       area = TextInputArea{.position = bounds.min, .size = bounds.max - bounds.min};
     }
-    // Only the change to off: another UiSystem (an in-page Inspector) may share the window.
-    if (area || input.textInput.value_or(true)) {
-      frame.window->setTextInput(area);
+    // Only the change to off: another UiSystem (an in-page Inspector) may share the window. On
+    // before off, so that a keyboard on the screen stays between a password and another field.
+    const bool text = area && !password;
+    const bool wasPassword = std::exchange(input.passwordInput, area && password);
+    if (input.passwordInput) {
+      frame.window->setPasswordInput(area);
     }
-    input.textInput = area.has_value();
+    if (text || input.textInput.value_or(true)) {
+      frame.window->setTextInput(text ? area : std::nullopt);
+    }
+    if (wasPassword && !input.passwordInput) {
+      frame.window->setPasswordInput(std::nullopt);
+    }
+    input.textInput = text;
   }
 }
 

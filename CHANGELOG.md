@@ -18,6 +18,8 @@ patch version (0.2.1) does not.
 - **`toLocal(entity, point)`** (`plum/ecs/scene.hpp`): a point of the window in an entity's own coordinates.
 - **Windows inside the page** (a `NativeWindow` in the browser) are resized by a grip in their corner, unless
   `resizable` is off; `size` follows, and `Persist` keeps it.
+- **Phones** (the web): a tap on a text field opens the keyboard, for passwords too; what is typed stays in view.
+  An `IWindow` of your own can do the same by `setPasswordInput` and `setTextInputPicker`.
 - **The web:** `plum_program` makes a program a page, with PLUM's own HTML or yours (`WEB_PAGE`). Remove your
   own `SUFFIX`, WebGL and `--shell-file` settings.
 - **`FocusMovesToNextRow`** (`plum/ecs/focus.hpp`): a tag for the container of `bindEach`, a list or a table:

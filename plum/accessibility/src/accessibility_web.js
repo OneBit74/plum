@@ -11,7 +11,8 @@
 // focus moves become action requests the engine polls (plum_a11y_take).
 //
 // While a text field has focus, the page's focus is in the <textarea> input methods type
-// into (plum/platform/src/text_input_web.cpp): it then speaks for the field's element.
+// into, or the <input> for passwords (plum/platform/src/text_input_web.cpp): it then speaks for
+// the field's element.
 
 addToLibrary({
   $engineA11y: {
@@ -199,10 +200,10 @@ addToLibrary({
       }
     },
 
-    // The textarea of the platform's text input, if it has the page's focus.
+    // The element of the platform's text input, if it has the page's focus.
     textInput: function() {
-      const input = document.getElementById('plum-text-input');
-      return input && document.activeElement === input ? input : null;
+      const active = document.activeElement;
+      return active && ['plum-text-input', 'plum-password-input'].includes(active.id) ? active : null;
     },
 
     // Gives it the name of the focused field `el`; the field's text is its description (the
@@ -224,7 +225,8 @@ addToLibrary({
       }
       if (!this.root) {
         this.root = this.element(0);
-        this.root.style.cssText += 'left:0;top:0;width:0;height:0;';
+        // Its elements show outside it: while the canvas is moved up for a keyboard, so is this.
+        this.root.style.cssText += 'left:0;top:0;width:0;height:0;overflow:visible;';
         document.body.appendChild(this.root);
       }
       for (const node of update.nodes) {

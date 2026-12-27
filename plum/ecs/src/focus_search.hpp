@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include "plum/ecs/focus.hpp"
+#include "plum/platform/window.hpp"
 
 namespace plum::detail {
 
@@ -38,6 +39,10 @@ struct FocusInRow {
 /// Asks for the focus for the entity at `place` in `row`, its last one when it has fewer.
 /// Returns it; invalid: nothing in the row takes the focus.
 flecs::entity requestFocusInRow(flecs::entity row, std::size_t place);
+
+/// What the user could type after a click at `at` (window pixels): the kind of the text field that
+/// takes the focus by it.
+[[nodiscard]] TextInputKind textInputAt(flecs::entity root, glm::vec2 at);
 
 struct FocusStep {
   flecs::entity target;  // what to focus; invalid: nothing in that direction

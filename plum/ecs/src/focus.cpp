@@ -38,6 +38,28 @@ bool keepsFocus(flecs::entity entity) {
   return false;
 }
 
+// What a press that hits `pressed` gives the focus to (invalid: nothing has it then).
+flecs::entity focusedByPress(flecs::entity pressed) {
+  const flecs::entity target = alive(pressed) && pressed.has<FocusesParent>() ? pressed.parent() : pressed;
+  return alive(target) && target.has<Focusable>() ? target : flecs::entity{};
+}
+
+}  // namespace
+
+TextInputKind detail::textInputAt(flecs::entity root, glm::vec2 at) {
+  if (!alive(root)) {
+    return TextInputKind::None;
+  }
+  const flecs::entity target = focusedByPress(pick(root, at));
+  if (!alive(target) || !target.has<AcceptsText>() || keepsFocus(pickTopmost(root, at))) {
+    return TextInputKind::None;
+  }
+  const TextField* field = target.try_get<TextField>();
+  return field != nullptr && field->password ? TextInputKind::Password : TextInputKind::Text;
+}
+
+namespace {
+
 using detail::collectFocusable;
 
 std::optional<FocusDirection> directionOf(Key key) {
@@ -301,11 +323,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   // so do presses a modal blocks (nothing was hit).
   const bool blocked = modal.is_valid() && pointer != nullptr && !alive(pointer->pressTopmost());
   if (pointer != nullptr && pointer->pressedThisFrame() && !blocked && !keepsFocus(pointer->pressTopmost())) {
-    flecs::entity target = pointer->pressTarget();
-    if (alive(target) && target.has<FocusesParent>()) {
-      target = target.parent();
-    }
-    focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
+    focus(focusedByPress(pointer->pressTarget()));
   }
 
   altHeld_ = altHeld_ && (pointer == nullptr || !pointer->pressedThisFrame());

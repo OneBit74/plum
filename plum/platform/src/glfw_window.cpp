@@ -124,7 +124,8 @@ EM_JS(bool, plum_page_focused, (), { return document.hasFocus(); });
 
 EM_JS(void, plum_window_inner_size, (int* width, int* height), {
   HEAP32[width >> 2] = window.innerWidth;
-  HEAP32[height >> 2] = window.innerHeight;
+  // Some browsers make the page smaller for the on-screen keyboard (text_input_web.cpp).
+  HEAP32[height >> 2] = Module['plumTextInput'].heldHeight(window.innerWidth, window.innerHeight);
 });
 
 EM_JS(void, plum_set_cursor, (const char* cursor), {
@@ -715,6 +716,12 @@ class GlfwWindow final : public IWindow, public IClipboard {
     const glm::vec2 scale = logicalPerWindowUnit();
     detail::setTextInput(window_, TextInputArea{.position = area->position / scale, .size = area->size / scale});
   }
+#if defined(__EMSCRIPTEN__)  // a canvas pixel is a logical one
+  void setPasswordInput(const std::optional<TextInputArea>& area) override { detail::setPasswordInput(area); }
+  void setTextInputPicker(std::weak_ptr<const TextInputPicker> picker) override {
+    detail::setTextInputPicker(std::move(picker));
+  }
+#endif
   void cancelComposition() override { detail::cancelComposition(window_); }
   void setPointerShape(PointerShape shape) override {
     if (shape == shape_) {

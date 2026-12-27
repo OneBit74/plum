@@ -50,7 +50,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
       - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.
       - `P3` Hit areas for text runs.
-      - `P2` Touch: the on-screen keyboard for text fields on phones.
+      - `P2` Touch: trying it by hand in Safari on an iPhone and Chrome on Android (needs hardware; only Chrome with made-up touches ran it). In the sandbox's fields Name, Note, Notes and PIN: (1) a tap opens the keyboard, also after "Done" or Back closed it; (2) Backspace, also held, Enter, suggestions and corrected words, a swiped word; (3) a field in the lower half stays visible above the keyboard, and the picture is back in its place afterwards, also after turning the phone; (4) from Name to PIN and back the keyboard stays, and a tap beside the fields closes it; (5) nothing offers to save the PIN; (6) Japanese or Chinese input, and a tap into the field while composing.
+      - `P3` Touch: the kind of keyboard per field (numbers, an e-mail address), and what its Enter key says.
+      - `P3` Touch: the keyboard in a page that shows the program in a frame, as the tutorial's versions do: the frame does not learn how much of it the keyboard covers.
       - `P3` Touch: two fingers (zooming a canvas), a long press for the context menu, `detail::FingerDrags` for programs, touch screens on the desktop (GLFW reports none; not looked at).
    5. *Paths:*
       - `P3` Hit tests on strokes and fills (a `PathVisual` does not take the pointer yet).

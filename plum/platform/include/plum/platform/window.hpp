@@ -212,6 +212,16 @@ struct TextInputArea {
   friend bool operator==(const TextInputArea&, const TextInputArea&) = default;
 };
 
+/// What is typed at a place.
+enum class TextInputKind : std::uint8_t {
+  None,
+  Text,
+  Password,
+};
+
+/// What a tap at a point (logical pixels of the window) would let the user type.
+using TextInputPicker = std::function<TextInputKind(glm::vec2)>;
+
 /// What the mouse pointer looks like, as the system draws it. The Resize shapes name the
 /// direction of their arrows; ResizeDownRight is the one for a bottom-right corner.
 enum class PointerShape : std::uint8_t {
@@ -299,6 +309,14 @@ class IWindow {
   /// keys and characters). Off until the first call. UiSystem calls it every frame for the
   /// focused text field. Does nothing where input methods are not supported.
   virtual void setTextInput(const std::optional<TextInputArea>& /*area*/) {}
+  /// A password field has the focus, with the caret at `area`, or none any more (unset): input
+  /// methods stay off, but a touch screen shows its keyboard. UiSystem calls it every frame
+  /// for such a field. Does nothing where there is no keyboard on the screen.
+  virtual void setPasswordInput(const std::optional<TextInputArea>& /*area*/) {}
+  /// Asked in the moment a finger lifts, between two updates: a phone's browser shows its keyboard
+  /// only for what gets the focus then. UiSystem sets it once and keeps it alive. A window has
+  /// one: while that lives, others are ignored.
+  virtual void setTextInputPicker(std::weak_ptr<const TextInputPicker> /*picker*/) {}
   /// Drops the text being composed, without any event: whoever showed it has dealt with it.
   virtual void cancelComposition() {}
 

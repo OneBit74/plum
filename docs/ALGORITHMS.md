@@ -760,6 +760,14 @@ in the same commit (see `CLAUDE.md`).
   method returns it, told apart from a new one by its time stamp (returned: not later than the
   last one sent). At the end of an update each window is told the caret's
   upright bounds, and a composition whose field already took its text is canceled.
+- **Keyboards on the screen** (`platform/src/text_input_web.cpp`). They change the text of the page's
+  element and often send no keys. The element always holds two characters without a width; after a
+  change, the common prefix of its text and those two tells what happened: each one missing is a
+  Backspace, what follows is typed (a line break: Enter), and the element is filled anew. So the names that
+  browsers give to changes do not matter. Keys that did arrive (GLFW reports them) are not counted twice. When a
+  finger lifts within 8 px, the window asks `UiSystem` for the field there (`detail::textInputAt`: a pick by
+  the last frame's transforms), so nothing is kept per frame. The canvas is moved by the least amount that
+  keeps the caret, and 12 px around it, inside the visible viewport: the amount before, clamped.
 - **Gamepads** (`platform/gamepad.hpp`, `platform/src/gamepads.cpp`). Read once per poll;
   each window's `GamepadTracker` compares the state with its last one and makes the button
   events. Dead zones are radial for sticks: `(length - 0.2) / 0.8` along the stick's

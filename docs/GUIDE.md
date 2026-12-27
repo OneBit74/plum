@@ -147,8 +147,10 @@ first time (a few minutes) and again only when a source or that project changes.
 prefix built elsewhere: `-DPLUM_CROSS_DEPENDENCIES_PREFIX=<prefix> -DPLUM_CROSS_DEPENDENCIES_BUILD=OFF`.
 
 Fingers work without any code of the page's: a tap clicks, a swipe scrolls
-([what scrolls a container](#what-scrolls-a-container)). The on-screen keyboard and gestures of two
-fingers are not supported. Of a wheel, one notch is one step (`ScrollContainer::wheelStep`); a
+([what scrolls a container](#what-scrolls-a-container)). A tap on a text field opens the phone's
+keyboard, and it closes when the field loses the focus; the canvas keeps its size and moves up as far as the caret
+needs it. In a page that shows the program in a frame (`<iframe>`) the browser alone keeps the field in view.
+Gestures of two fingers are not supported. Of a wheel, one notch is one step (`ScrollContainer::wheelStep`); a
 touchpad scrolls by the pixels the browser reports.
 
 The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
@@ -2559,7 +2561,10 @@ and the portable Linux programs have; with another GLFW accepted text arrives.
 
 In code of your own that has no `UiSystem`: `IWindow::setTextInput(area)` turns input
 methods on (`area`: the caret, in logical pixels) or off, `CompositionEvent`s arrive among
-the `inputEvents()`, and `IWindow::cancelComposition()` drops what is being composed.
+the `inputEvents()`, and `IWindow::cancelComposition()` drops what is being composed. For the keyboard
+of a phone's browser there are two more: `setPasswordInput(area)` while a password field has the focus, and
+`setTextInputPicker(picker)`, a function that says what is typed at a point (`TextInputKind`), since a
+browser opens its keyboard only in the moment the finger lifts, not in the next frame.
 
 ### Scrolling
 
