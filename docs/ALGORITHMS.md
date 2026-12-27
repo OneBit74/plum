@@ -946,7 +946,8 @@ in the same commit (see `CLAUDE.md`).
 - **Copying a subtree** (`clone.cpp`). Depth first: each entity's ids are copied with
   flecs' copy hooks (`ecs_set_id` with the source's value; tags added), skipping `ChildOf`
   and names, flecs' own components, the engine's internal and event types and computed tags
-  (except `WidgetPart`); children follow in order, without observers and, below an entity
+  (except `WidgetPart`; what widgets gave the original is copied with the note of it, since the
+  copy's widget finds it there); children follow in order, without observers and, below an entity
   with a `MakesParts` component, without its parts. The pairs (source, copy) are recorded.
   Then references are remapped (`redirectEntities` in `value_json.cpp`): each copied
   described component is walked by its description (structs, arrays, lists, optionals), and
@@ -1111,6 +1112,14 @@ in the same commit (see `CLAUDE.md`).
   `changesOf` walks instance and template together: O(entities x
   fields) JSON, for tools: the Inspector's detail panel does it, and compares the shown
   entity's fields, after an edit and else twice a second, not in every frame.
+- **What widgets give the entities of instances** (`internal/given_by_widget.hpp`). Set-up is
+  the one moment a widget adds components to the entity it is on. For an entity of an instance
+  (the templates name `InstanceOf` in a singleton, the widgets do not know them) the component
+  ids are compared before and after it, and the new ones kept with a copy of their value in
+  `GivenByWidgets` on the entity. `changesOf` leaves out what still has that value. Fields a
+  widget goes on writing (a pane's share, the `Hidden` of tab pages) are noted as such where it
+  writes them, when they change. Cost: a component check per widget made (a text field without a box of its own:
+  one component more, once there are templates); nothing per frame.
 - **Apply to template** (`applyChange`, `ecs/src/template_apply.cpp`). A change of
   `changesOf` is made on the template entity its instance entity points at. Values are copied
   as they are (a `ScratchValue`, no JSON) and their references turned back: the walk that maps

@@ -1155,7 +1155,21 @@ bool StructureEditor::revert(const std::vector<TemplateChange>& changes) {
     bool did = false;
     switch (change.kind) {
       case Kind::Field: did = revert(change.entity, change.component, change.field); break;
-      case Kind::ComponentAdded: did = removeComponent(change.entity, change.component); break;
+      case Kind::ComponentAdded: {
+        // A widget somebody added goes with what it gave the entity.
+        const std::vector<flecs::entity> with = detail::givenBy(change.entity, change.component);
+        const auto given = detail::valueGivenByWidget(change.entity, change.component);
+        did = removeComponent(change.entity, change.component);
+        // Without what it gave it the widget would not work, and it gives it only once.
+        if (did && given) {
+          history_.perform("Restore " + componentName(change.component),
+                           counted<ComponentPresence>(writes_, change.entity, change.component, true, given));
+        }
+        for (const flecs::entity component : with) {
+          removeComponent(change.entity, component);
+        }
+        break;
+      }
       case Kind::ComponentRemoved:
         did = !change.entity.has(change.component);
         if (did) {

@@ -23,6 +23,7 @@
 #include "plum/platform/input.hpp"
 #include "plum/render/renderer.hpp"
 #include "entity_tree_walk.hpp"
+#include "given_by_widget.hpp"
 #include "widget_kind.hpp"
 
 namespace plum::detail {
@@ -139,7 +140,10 @@ void forEachWidget(const flecs::world& world, SetUp&& setUp, Update&& update) {
   for (const flecs::entity e : entities) {
     if (!e.has<Ready>()) {
       PLUM_ZONE_SCOPED_N("Set up widget");
+      const NoteGiven note{e, world.component<Widget>()};  // the first update belongs to it
       setUp(e);
+      update(e);
+      continue;
     }
     update(e);
   }

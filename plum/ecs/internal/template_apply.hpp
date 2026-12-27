@@ -4,6 +4,8 @@
 #pragma once
 
 #include <functional>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include <flecs.h>
@@ -19,6 +21,16 @@ namespace plum::detail {
 /// syncTemplates() without the instance `apart`: a change that comes from it is there
 /// already, and when it is taken back the instance keeps it.
 bool syncTemplatesExcept(const flecs::world& world, flecs::entity apart);
+
+/// The value of `component`, as JSON, that a widget gave `entity` of an instance ("": a tag, or
+/// one the widget keeps writing); nullopt when no widget gave it.
+[[nodiscard]] std::optional<std::string> valueGivenByWidget(flecs::entity entity, flecs::entity component);
+/// Whether `entity` of an instance has `component` only as a widget gave it: not a change of
+/// the instance's.
+[[nodiscard]] bool isAsGivenByWidget(flecs::entity entity, flecs::entity component);
+
+/// What the widget of the component `widget` gave `entity`, and nobody changed since.
+[[nodiscard]] std::vector<flecs::entity> givenBy(flecs::entity entity, flecs::entity widget);
 
 /// Copies the entity an instance added into the template, in its place, and makes it the
 /// instance's entity of that copy; returns the copy. The caller has checked applyProblem()

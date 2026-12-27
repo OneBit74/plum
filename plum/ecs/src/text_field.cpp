@@ -19,6 +19,7 @@
 #include "plum/ecs/theme.hpp"
 #include "double_click.hpp"
 #include "entity_tree_walk.hpp"
+#include "given_by_widget.hpp"
 
 namespace plum {
 
@@ -675,10 +676,19 @@ void registerTextFieldComponents(const flecs::world& world, IClipboard* clipboar
         // A field without a box of its own gets the theme's field background (set through
         // the observer's stage, like any change made inside an observer).
         if (const flecs::entity staged = it.entity(row); !staged.has<BoxVisual>()) {
-          Themed themed = staged.has<Themed>() ? staged.get<Themed>() : Themed{};
+          const bool own = staged.has<Themed>();
+          Themed themed = own ? staged.get<Themed>() : Themed{};
           themed.box = themed.box.value_or(ThemeColor::Field);
           themed.radius = themed.radius.value_or(ThemeRadius::Control);
-          staged.set<BoxVisual>({}).set<Themed>(themed);
+          const BoxVisual box{};
+          staged.set<BoxVisual>(box).set<Themed>(themed);
+          const flecs::entity_t boxId = realWorld.component<BoxVisual>();
+          const flecs::entity_t by = realWorld.component<TextField>();
+          if (own) {
+            detail::noteGiven(staged, by, {{boxId, &box}});
+          } else {
+            detail::noteGiven(staged, by, {{boxId, &box}, {realWorld.component<Themed>(), &themed}});
+          }
         }
         entity.observe<KeyInput>([entity](KeyInput& input) {
           if (const std::optional<FieldEdit> field = editField(entity)) {

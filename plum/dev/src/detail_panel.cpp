@@ -32,6 +32,7 @@
 #include "entity_tree.hpp"
 #include "field_overrides.hpp"
 #include "panel_parts.hpp"
+#include "template_apply.hpp"
 #include "template_saving.hpp"
 
 namespace plum::dev {
@@ -667,7 +668,8 @@ Foldable DetailPanel::addFoldable(flecs::entity parent, flecs::entity_t key, con
 
 bool DetailPanel::isAddedHere(flecs::entity component) const {
   return componentRole(component) == ComponentRole::Editable && templateOf(target_).is_valid() &&
-         !target_.world().entity(target_.get<InstanceOf>().node).has(component);
+         !target_.world().entity(target_.get<InstanceOf>().node).has(component) &&
+         !detail::isAsGivenByWidget(target_, component);
 }
 
 flecs::entity DetailPanel::addRemoveButton(flecs::entity parent, flecs::entity component) {
@@ -922,8 +924,12 @@ void DetailPanel::buildChanges(bool whole) {
     });
     const Kind kind = row.change.kind;
     const bool added = kind == Kind::ComponentAdded || kind == Kind::EntityAdded;
-    row.button = compose(makeButton(line, kind == Kind::Field ? "Revert" : added ? "Remove" : "Restore", small),
+    const bool given = kind == Kind::ComponentAdded && detail::valueGivenByWidget(row.change.entity, row.change.component);
+    row.button = compose(makeButton(line, kind == Kind::Field || given ? "Revert" : added ? "Remove"
+                                                                                          : "Restore",
+                                    small),
                          Tooltip{.text = kind == Kind::Field ? "Gives it the template's value again"
+                                         : given             ? "Makes it what the widget gives it again"
                                          : added             ? "Takes it away: the template has none"
                                                              : "Brings it back as the template has it"});
     row.button.observe<Click>([this, change = row.change](Click& click) {

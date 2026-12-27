@@ -21,6 +21,7 @@ add_library(plum_ui_core STATIC
   src/focus.cpp
   src/focus_search.cpp
   src/frames.cpp
+  src/given_by_widget.cpp
   src/interaction.cpp
   src/keep_in_view.cpp
   src/layout.cpp

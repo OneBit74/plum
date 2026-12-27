@@ -46,6 +46,8 @@ patch version (0.2.1) does not.
   - adds widgets with **Add child**: controls such as a slider or a dropdown, a scroll area, tabs, a split pane;
   - shows by the pointer's shape what a handle does;
   - lets all instances of a template follow while a handle is dragged in its preview.
+- **`changesOf`** (and so **Revert all** and **Apply all** in the Inspector) leaves out what a widget gave its
+  entity by itself.
 - **Saving a variant** that changed an entity without a part name: the Inspector gives it one in the base and
   saves both (**Name parts**). `TemplateText::unnamed` and `TemplateSave::unnamed` name such entities.
 - **Saving a template** keeps the comments of an entity that moved to another parent.
