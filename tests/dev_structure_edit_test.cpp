@@ -798,6 +798,21 @@ TEST_F(TemplateEditTest, WidgetsAddedToATemplateWorkInItsInstances) {
   EXPECT_THAT(changes(), ElementsAre("0 Tabs.selected"));
 }
 
+// It is not in "Add child", and tells layout how narrow it may get.
+TEST_F(TemplateEditTest, WhatAMenuBarNotesForLayoutIsNoChangeOfAnInstance) {
+  spawn(card, MenuBar{.menus = {{.label = "File", .submenu = {{.label = "Open"}}}}});
+  templateChanged(card);
+  frame();
+  frame();
+  ASSERT_EQ(shownChildren(one).size(), 3U);
+  ASSERT_TRUE(shownChildren(one)[2].has<detail::PartLayout>());
+  std::vector<std::string> added;
+  for (const TemplateChange& change : changesOf(one)) {
+    added.emplace_back(change.component.is_valid() ? change.component.name().c_str() : "");
+  }
+  EXPECT_THAT(added, ::testing::IsEmpty());
+}
+
 // "Revert all" and "Apply all" are about what somebody changed, not about what a widget gives
 // the entity it is on.
 TEST_F(TemplateEditTest, WhatAWidgetGivesItsEntityIsNoChange) {
