@@ -3297,7 +3297,9 @@ What a file may hold, so that both ways accept it:
 `writeTemplate` does not keep comments. It lists as lost: components nobody described, event
 handlers, entity names (parts are named by `Part`), references out of the template, and what
 an instance or variant did with entities that have no `Part` to name them by (changed or
-removed one, put something before it) or moved to another place. A variant is written as its
+removed one, put something before it) or moved to another place. For the former
+`TemplateText::unnamed` has the entities, of the template they come from: with a `Part` there
+(and that template saved too) nothing is lost. A variant is written as its
 differences from the base only. Entities that others refer to and that have
 no `Part` get a part name in the file.
 
@@ -3365,7 +3367,7 @@ program built before a change shows it.
   Inspector shows them). When something would be lost (comments inside what was removed, what
   files cannot hold, a change of the file that was not taken yet), `saveTemplate` returns
   `SaveStatus::Refused` with the `reasons` and leaves the file alone; `{.force = true}` saves
-  nevertheless.
+  nevertheless. `TemplateSave::unnamed` has the entities that lack only a `Part`.
 - Call them outside event handlers (or in `afterEvents`). A thread looks at the files every
   `interval` (200 ms) and wakes a sleeping loop through `setUiWakeup`.
 - Without dev tools, on the web, and where the source folder does not exist, nothing is
@@ -6649,7 +6651,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     watched folder). A dot after the name: changed since it was saved, and **Save** stands out
     while that is the selected one. When saving would
     lose something (comments, what files cannot hold) it says what, and **Save anyway**
-    does it. **Save all** writes every template with a dot, but none that would lose
+    does it. When it is a change to an entity without a part name, **Name parts** gives it one
+    (`deleteFile`, `box`: after its text or what it is) in the template it comes from, as one
+    undo step, and saves both. A template made in code has no file to keep the name in: add the
+    `Part` in the code. **Save all** writes every template with a dot, but none that would lose
     something: it names those and why, to be saved one by one. The field below renames the selected template (code that calls
     `findTemplate("Old")` has to follow). **Duplicate** and **Delete** are in the menu and on the keys, as
     for entities; a template is not deleted while another uses it or is a variant of it, and its

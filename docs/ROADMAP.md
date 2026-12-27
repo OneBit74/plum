@@ -148,7 +148,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A contract cannot ask for a component on a part (only that the part exists).
    3. *Template files:*
       - `P3` A template cannot be renamed by its file while the application runs.
-      - `P1` Inherited children moved within an instance or a variant have no words in a file, nor have changes to entities without a part name (both listed as lost).
+      - `P1` Inherited children moved within an instance or a variant have no words in a file (listed as lost).
       - `P3` Fields without a description (callbacks, `PathVisual::path`) compile but do not load, and the writer cannot see them.
    4. *Theme and Assets panels:*
       - `P3` A file that could not be loaded when it was asked for does not show once it is there or repaired (hot reload follows only what was loaded).

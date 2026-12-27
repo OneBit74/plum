@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "template_saving.hpp"
 
+#include <algorithm>
+#include <utility>
+
+#include "entity_tree.hpp"
+
 namespace plum::dev {
 
 SaveReport saveAndReport(flecs::entity templ, bool force) {
@@ -24,12 +29,49 @@ SaveReport saveAndReport(flecs::entity templ, bool force) {
   for (const std::string& reason : result.reasons) {
     text += "\n" + reason;
   }
+  std::vector<flecs::entity> withoutFile;
+  for (const UnnamedPart& part : result.unnamed) {
+    if (const flecs::entity from = templateHolding(part.entity); hasWatchedFile(from)) {
+      report.unnamed.push_back(part);
+    } else if (!std::ranges::contains(withoutFile, from)) {
+      withoutFile.push_back(from);
+      const std::string name = templateLabel(from);
+      text += from.has<TemplateSource>()
+                  ? "\nThe files of " + name + " are not followed: add the Part there"
+                  : "\n" + name + " has no file that could keep a part name: add the Part in the code that makes it, or save " +
+                        name + " first";
+    }
+  }
   if (!result.commentsLeft.empty()) {
     text += "\nComments left beside what was removed:";
   }
   for (const std::string& comment : result.commentsLeft) {
     text += "\n" + comment;
   }
+  return report;
+}
+
+SaveReport nameAndSave(StructureEditor& editor, flecs::entity templ, const std::vector<UnnamedPart>& parts) {
+  editor.nameParts(parts);
+  std::vector<flecs::entity> changed;
+  for (const UnnamedPart& part : parts) {
+    if (const flecs::entity from = part.entity.is_alive() ? templateHolding(part.entity) : flecs::entity{};
+        from.is_valid() && !std::ranges::contains(changed, from)) {
+      changed.push_back(from);
+    }
+  }
+  std::string saved;
+  for (const flecs::entity from : changed) {
+    const SaveReport report = saveAndReport(from, false);
+    if (report.status != SaveStatus::Saved && report.status != SaveStatus::Unchanged) {
+      // Not Refused: "Save anyway" is about `templ`.
+      return {.status = SaveStatus::Failed,
+              .text = saved + report.text + "\nSave " + templateLabel(from) + " first, then " + templateLabel(templ)};
+    }
+    saved += report.text + "\n";
+  }
+  SaveReport report = saveAndReport(templ, false);
+  report.text = saved + report.text;
   return report;
 }
 

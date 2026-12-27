@@ -25,6 +25,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "file_watcher.hpp"
+#include "template_saving.hpp"
 #include "template_merge.hpp"
 #include "template_versions.hpp"
 
@@ -147,7 +148,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       if (const TemplateSource* source = templ.try_get<TemplateSource>();
           source != nullptr && source->directory == directory_) {
         files_[source->file].templ = templ;
-        files_[source->file].saved = writeTemplate(templ).text;
+        files_[source->file].agreed(writeTemplate(templ));
       }
     }
     follow(true);
@@ -200,7 +201,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
 
   [[nodiscard]] bool unsaved(flecs::entity templ) const {
     const File* file = fileOf(templ);
-    return file == nullptr || writeTemplate(templ).text != file->saved;
+    return file == nullptr || !file->says(writeTemplate(templ));
   }
   [[nodiscard]] bool holds(flecs::entity templ) const { return fileOf(templ) != nullptr; }
 
@@ -223,7 +224,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       }
     } else {
       const File& file = known->second;
-      if (file.problem.empty() && onDisk == file.content && written.text == file.saved) {
+      if (file.problem.empty() && onDisk == file.content && file.says(written)) {
         result.status = SaveStatus::Unchanged;
         return result;
       }
@@ -258,6 +259,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     std::ranges::copy(written.lost, std::back_inserter(reasons));
     if (!reasons.empty() && !force) {
       result.status = SaveStatus::Refused;
+      result.unnamed = written.unnamed;
       result.commentsLeft.clear();
       return result;
     }
@@ -266,7 +268,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       return result;
     }
     // The watcher sees the new file too; its contents are known then.
-    files_[result.file] = {.templ = templ, .content = std::move(text), .saved = written.text, .problem = {}};
+    files_[result.file] = {.templ = templ, .content = std::move(text), .saved = written.text, .lost = written.lost, .problem = {}};
     templ.set<TemplateSource>({.directory = directory_, .file = result.file});
     result.status = SaveStatus::Saved;
     return result;
@@ -277,7 +279,14 @@ class Folder : public std::enable_shared_from_this<Folder> {
     flecs::entity templ;
     std::string content;  // as last read
     std::string saved;    // writeTemplate() when the template and the file agreed
-    std::string problem;  // why `content` was not taken
+    std::vector<std::string> lost;  // what it could not say then: a new loss is a change too
+    std::string problem;            // why `content` was not taken
+
+    void agreed(TemplateText written) {
+      saved = std::move(written.text);
+      lost = std::move(written.lost);
+    }
+    [[nodiscard]] bool says(const TemplateText& now) const { return now.text == saved && now.lost == lost; }
   };
 
   [[nodiscard]] const File* fileOf(flecs::entity templ) const {
@@ -379,7 +388,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       return made.error();
     }
     syncTemplates(world);
-    file.saved = writeTemplate(file.templ).text;
+    file.agreed(writeTemplate(file.templ));
     return error;
   }
   void tell(const TemplateReload& report) const {
@@ -461,6 +470,8 @@ TemplateSave saveTemplate(flecs::entity templ, const SaveOptions& options) {
       groupsOfTemplate(templ).empty() ? nullptr : folderOf(folders, findTemplate(templ.world(), templ.name().c_str()));
   return (regulars != nullptr ? regulars : folders.front())->save(templ, options.force);
 }
+
+bool hasWatchedFile(flecs::entity templ) { return folderOf(foldersOf(templ), templ) != nullptr; }
 
 bool hasUnsavedChanges(flecs::entity templ) {
   const std::vector<std::shared_ptr<Folder>> folders = foldersOf(templ);

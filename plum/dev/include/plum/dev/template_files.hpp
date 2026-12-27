@@ -21,6 +21,7 @@
 
 #include <flecs.h>
 
+#include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_folder.hpp"
 
 namespace plum::dev {
@@ -56,6 +57,8 @@ struct TemplateSave {
   /// Saved: comments that stand beside something the template no longer has. They stay in the
   /// file; whether they still say something is for a person to see.
   std::vector<std::string> commentsLeft{};
+  /// Refused: entities whose missing part name is a reason (TemplateText::unnamed).
+  std::vector<UnnamedPart> unnamed{};
 };
 
 struct SaveOptions {

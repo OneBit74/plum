@@ -92,6 +92,13 @@ std::expected<flecs::entity, TemplateFileError> readTemplate(const flecs::world&
 /// error nothing changes. Not from event handlers.
 std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::string_view text);
 
+/// An entity of a template that a file of another one would have to name, and cannot: it has
+/// no Part.
+struct UnnamedPart {
+  flecs::entity entity;  // where it comes from: the template that has it, not an instance
+  std::string name;      // what an instance calls it; mostly empty
+};
+
 /// A template as a file, and what the file does not hold.
 struct TemplateText {
   std::string text;
@@ -100,6 +107,9 @@ struct TemplateText {
   /// Members of described components that have no description themselves (callbacks,
   /// PathVisual::path) cannot be seen and are not listed.
   std::vector<std::string> lost;
+  /// Entities without a part name in the templates this one uses, for which some of `lost` is
+  /// lost: with a Part there it is written.
+  std::vector<UnnamedPart> unnamed{};
 };
 
 /// Writes `templ` as a template file: fields that differ from their defaults, in a stable

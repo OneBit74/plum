@@ -328,6 +328,51 @@ TEST(TemplateFileTest, TemplatesMadeInCodeWithButtonsAreKept) {
   EXPECT_THAT(labels, ElementsAre("Yes", "No"));
 }
 
+// What a file cannot say of an entity without a part name, it can once the template that
+// entity comes from names it.
+TEST(TemplateFileTest, WhatHasNoPartNameIsToBeNamedWhereItComesFrom) {
+  TemplateWorld made;
+  const flecs::entity base = makeTemplate(made.world, "Base", LayoutContainer{});
+  const flecs::entity text = spawn(base, TextVisual{.text = "A"});
+  const flecs::entity box = spawn(base, BoxVisual{});
+  const flecs::entity middle = makeVariant(made.world, "Middle", base);
+  const flecs::entity variant = makeVariant(made.world, "Variant", middle);
+  const auto child = [](flecs::entity of, int index) {
+    return of.world().entity(ecs_get_ordered_children(of.world(), of).ids[index]);
+  };
+  // Changed, without a component, and something before it.
+  child(variant, 0).set<TextVisual>({.text = "B"});
+  child(variant, 1).remove<BoxVisual>();
+  const flecs::entity added = spawn(variant, Hidden{});
+  std::vector<flecs::entity_t> order{added.id(), child(variant, 0).id(), child(variant, 1).id()};
+  ecs_set_child_order(made.world, variant, order.data(), 3);
+  const TemplateText lossy = writeTemplate(variant);
+  EXPECT_EQ(lossy.lost.size(), 3U) << ::testing::PrintToString(lossy.lost);
+  EXPECT_THAT(lossy.lost, ::testing::Each(HasSubstr("(the template 'Base' has no part name for it: give it a Part there, and save that too)")));
+  ASSERT_EQ(lossy.unnamed.size(), 2U);
+  EXPECT_EQ(lossy.unnamed[0].entity, text);
+  EXPECT_EQ(lossy.unnamed[1].entity, box);
+
+  // A name only the variant gave does not help: its base's file has none.
+  child(variant, 2).set<Part>({"box"});
+  const TemplateText still = writeTemplate(variant);
+  EXPECT_THAT(still.lost, ::testing::Contains(HasSubstr("that 'box' of an instance has no BoxVisual (the template 'Base'")));
+  EXPECT_EQ(still.unnamed.back().name, "box");
+
+  text.set<Part>({"text"});
+  box.set<Part>({"box"});
+  templateChanged(base);
+  const TemplateText whole = writeTemplate(variant);
+  EXPECT_THAT(whole.lost, IsEmpty());
+  EXPECT_THAT(whole.unnamed, IsEmpty());
+  TemplateWorld second;
+  for (const flecs::entity templ : {base, middle, variant}) {
+    second.read(writeTemplate(templ).text);
+  }
+  EXPECT_EQ(writeTemplate(second.get("Variant")).text, whole.text);
+  EXPECT_THAT(whole.text, HasSubstr(R"(before("text", node(Hidden{})))"));
+}
+
 TEST(TemplateFileTest, TheWriterListsWhatAFileCannotHold) {
   TemplateWorld made;
   made.readFiles();
@@ -357,8 +402,11 @@ TEST(TemplateFileTest, TheWriterListsWhatAFileCannotHold) {
   children.at(0).destruct();
   part(variant, "inner").child_of(variant);
   EXPECT_THAT(writeTemplate(variant).lost,
-              ElementsAre(HasSubstr("a child of the root of an instance was removed (it has no Part"),
+              ElementsAre(HasSubstr("a child of the root of an instance was removed (the template 'Base' "
+                                    "has no part name for it: give it a Part there, and save that too)"),
                           HasSubstr("children of 'box' of an instance were moved")));
+  EXPECT_THAT(writeTemplate(variant).unnamed,
+              ElementsAre(::testing::Field(&UnnamedPart::entity, base.world().entity(ecs_get_ordered_children(base.world(), base).ids[0]))));
   EXPECT_THAT(writeTemplate(outside).lost, ElementsAre("not a template"));
   // What is left is still a file.
   TemplateWorld second;

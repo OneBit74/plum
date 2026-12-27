@@ -561,6 +561,41 @@ std::string templateNameFor(flecs::entity entity) {
   return name.empty() ? "Template" : name;
 }
 
+// A part name for an entity without one: the first words of its text, else what it is;
+// "deleteFile", "scrollContainer".
+std::string partNameFor(flecs::entity entity) {
+  const Button* button = entity.try_get<Button>();
+  const flecs::entity label = button != nullptr && button->label.is_alive() ? button->label : entity;
+  const TextVisual* visual = label.try_get<TextVisual>();
+  const auto wordsOf = [](std::string_view text) {
+    constexpr std::size_t kLongest = 24;
+    std::string name;
+    bool capital = false;
+    for (const char c : text) {
+      const auto u = static_cast<unsigned char>(c);
+      if (u >= 0x80) {
+        return std::string{};  // half of a word says nothing
+      }
+      if (std::isalnum(u) == 0 || (name.empty() && std::isdigit(u) != 0)) {
+        if (name.size() >= kLongest) {
+          break;
+        }
+        capital = !name.empty();
+        continue;
+      }
+      name += static_cast<char>(capital ? std::toupper(u) : name.empty() ? std::tolower(u)
+                                                                         : u);
+      capital = false;
+    }
+    return name.size() > 2 * kLongest ? std::string{} : name;  // no words
+  };
+  std::string name = visual != nullptr ? wordsOf(visual->text) : std::string{};
+  if (name.empty()) {
+    name = wordsOf(entityShortLabel(entity));
+  }
+  return name.empty() ? "part" : name;
+}
+
 // Letters, digits and _: what a path and a file's name can hold.
 bool isPlainName(const std::string& name) {
   return !name.empty() && std::ranges::all_of(name, [](char c) {
@@ -1200,6 +1235,27 @@ std::vector<TemplateChange> StructureEditor::apply(const std::vector<TemplateCha
   const flecs::entity instance = detail::changedInstance(changes.front());
   const UndoGroup step{history_, "Apply changes" + (instance.is_valid() ? " to " + std::string{templateOf(instance).name().c_str()} : "")};
   return detail::applyInOrder(changes, [this](const TemplateChange& change) { return apply(change); });
+}
+
+void StructureEditor::nameParts(const std::vector<UnnamedPart>& parts) {
+  const UndoGroup step{history_, parts.size() == 1 ? "Name a part" : "Name parts"};
+  for (const auto& [entity, wanted] : parts) {
+    const std::optional<Part> before =
+        entity.is_alive() && entity.has<Part>() ? std::optional{entity.get<Part>()} : std::nullopt;
+    const flecs::entity templ = entity.is_alive() ? templateHolding(entity) : flecs::entity{};
+    if (!templ.is_valid() || (before && !before->name.empty())) {
+      continue;
+    }
+    // An instance that has a name for it already has it under that.
+    const bool given = !wanted.empty();
+    const std::string name = freeName(given ? wanted : partNameFor(entity), [&](const std::string& n) {
+      return std::ranges::any_of(detail::allTemplatesOf(entity.world()), [&](flecs::entity other) {
+        return (other == templ || (!given && usesTemplate(other, templ))) && part(other, n).is_valid();
+      });
+    });
+    history_.perform("Name " + entityShortLabel(entity) + " " + name,
+                     counted<ValueChange<Part>>(writes_, entity, before, Part{name}));
+  }
 }
 
 bool StructureEditor::addComponent(flecs::entity entity, flecs::entity component) {

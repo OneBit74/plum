@@ -495,6 +495,62 @@ TEST_F(TemplateSaveTest, TheDetailsSaveTheTemplateTheyChange) {
   EXPECT_FALSE(says("In template Plain, 1 instance, unsaved"));
 }
 
+// A variant's change to an entity without a part name: its base names it, in one step, and
+// both files are written.
+TEST_F(TemplateSaveTest, WhatHasNoPartNameGetsOneAndIsSaved) {
+  const std::string base = "node(\"Base\",\n  // What it says.\n  node(TextVisual{.text = \"Delete file\"}), node(BoxVisual{}))\n";
+  write("base.plum", base);
+  write("loud.plum", "variant(\"Loud\", \"Base\")\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity baseOne = findTemplate(world, "Base");
+  const flecs::entity loud = findTemplate(world, "Loud");
+  const flecs::entity text = shownChildren(loud)[0];
+  ASSERT_TRUE(writeField<TextVisual>(text, "size", "30"));
+  shownChildren(loud)[1].remove<BoxVisual>();
+  chooseInTree(loud);
+  pressButton("Save");
+  EXPECT_TRUE(says(
+      "Not saved, loud.plum would lose:\nchanges to an entity without a Part inside an instance (the template "
+      "'Base' has no part name for it: give it a Part there, and save that too)"))
+      << ::testing::PrintToString(inspectorTexts());
+  EXPECT_EQ(content("base.plum"), base);
+  pressButton("Name parts");
+  EXPECT_TRUE(says("Saved to base.plum\nSaved to loud.plum")) << ::testing::PrintToString(inspectorTexts());
+  EXPECT_EQ(content("base.plum"),
+            "node(\"Base\",\n  // What it says.\n  node(\"deleteFile\", TextVisual{.text = \"Delete file\"}), "
+            "node(\"box\", BoxVisual{}))\n");
+  EXPECT_THAT(content("loud.plum"), ::testing::HasSubstr("with<&TextVisual::size>(\"deleteFile\", 30)"));
+  EXPECT_THAT(content("loud.plum"), ::testing::HasSubstr("without<BoxVisual>(\"box\")"));
+  EXPECT_FALSE(dev::hasUnsavedChanges(baseOne));
+  EXPECT_FALSE(dev::hasUnsavedChanges(loud));
+  // Both names are one step.
+  undo();
+  EXPECT_FALSE(part(baseOne, "deleteFile").is_valid());
+  EXPECT_FALSE(part(baseOne, "box").is_valid());
+  EXPECT_TRUE(dev::hasUnsavedChanges(baseOne));
+  redo();
+  EXPECT_TRUE(part(loud, "deleteFile").is_valid());
+  EXPECT_FALSE(dev::hasUnsavedChanges(baseOne));
+
+  // A base from code keeps no name: it says so, and offers none.
+  const flecs::entity coded = makeTemplate(world, "Coded", LayoutContainer{});
+  spawn(coded, TextVisual{.text = "A"});
+  write("over.plum", "variant(\"Over\", \"Coded\")\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity over = findTemplate(world, "Over");
+  ASSERT_TRUE(over.is_valid());
+  ASSERT_TRUE(writeField<TextVisual>(shownChildren(over)[0], "size", "30"));
+  chooseInTree(over);
+  pressButton("Save");
+  EXPECT_TRUE(says("Coded has no file that could keep a part name: add the Part in the code that makes it"))
+      << ::testing::PrintToString(inspectorTexts());
+  bool offered = false;
+  dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Button& button) {
+    offered = offered || (dev::isShown(e) && button.label.is_alive() && button.label.get<TextVisual>().text == "Name parts");
+  });
+  EXPECT_FALSE(offered);
+}
+
 TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedWithTheNamesOfTheirGroups) {
   write("card.plum", writeTemplate(card).text);
   card.set<TemplateSource>({.directory = path, .file = "card.plum"});

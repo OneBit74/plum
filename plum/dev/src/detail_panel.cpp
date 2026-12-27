@@ -137,6 +137,8 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
   saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
                         Tooltip{.text = "Writes the file although the things named below are lost"});
   saveAnyway_.observe<Click>([this](Click&) { save(true); });
+  nameParts_ = compose(makeButton(buttons, "Name parts", accent), Hidden{}, Tooltip{.text = kNamePartsTip});
+  nameParts_.observe<Click>([this](Click&) { nameAndSave(); });
   notice_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
   notice_.ensure<TextVisual>().wrap = true;
   problems_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
@@ -162,6 +164,7 @@ void DetailPanel::show(flecs::entity entity) {
   built_ = false;
   notify("", ThemeColor::Danger);
   setShown(saveAnyway_, false);
+  setShown(nameParts_, false);
   requestFrame(panel_.world());  // built before the Inspector's next update
 }
 
@@ -330,6 +333,7 @@ void DetailPanel::showOrigin() {
   setShown(save_, unsaved);
   if (!unsaved) {
     setShown(saveAnyway_, false);
+    setShown(nameParts_, false);
   }
   setShown(origin_, !text.empty());
   setText(originText_, text);
@@ -371,10 +375,21 @@ void DetailPanel::save(bool force) {
   if (!templ.is_valid()) {
     return;
   }
-  const SaveReport report = saveAndReport(templ, force);
+  showSaved(saveAndReport(templ, force));
+}
+
+void DetailPanel::nameAndSave() {
+  if (const flecs::entity templ = savedTemplate(); templ.is_valid()) {
+    showSaved(dev::nameAndSave(editor_, templ, unnamed_));
+  }
+}
+
+void DetailPanel::showSaved(const SaveReport& report) {
   const bool done = report.status == SaveStatus::Saved || report.status == SaveStatus::Unchanged;
   notify(report.text, done ? ThemeColor::TextDim : ThemeColor::Danger);
   setShown(saveAnyway_, report.status == SaveStatus::Refused);
+  unnamed_ = report.unnamed;
+  setShown(nameParts_, !unnamed_.empty());
   ++writes_;  // every panel looks again what is unsaved
 }
 

@@ -26,6 +26,7 @@
 #include "template_apply.hpp"
 #include "template_types.hpp"
 #include "template_versions.hpp"
+#include "templates_detail.hpp"
 #include "value_json.hpp"
 
 namespace plum {
@@ -132,7 +133,7 @@ class Writer {
     std::string text = detail::kTemplateFileHeader + std::to_string(detail::kTemplateFileVersion) + "\n";
     doc.print(text, 0, 0, 0);
     text += "\n";
-    return {.text = std::move(text), .lost = std::move(lost_)};
+    return {.text = std::move(text), .lost = std::move(lost_), .unnamed = std::move(unnamed_)};
   }
 
  private:
@@ -193,6 +194,51 @@ class Writer {
       return std::nullopt;
     }
     return path;
+  }
+
+  // Whether the template that `entity` is from gives it no name. One that only the instance
+  // gave is not known yet where at() looks for it.
+  [[nodiscard]] bool isUnnamed(flecs::entity entity) const {
+    return partName(entity).empty() || (!isOwn(entity) && partName(nodeOf(entity)).empty());
+  }
+  // The entities whose names make the path from `scope` to `entity`.
+  template <class F>
+  static void eachOnPath(flecs::entity scope, flecs::entity entity, const F& visit) {
+    for (flecs::entity e = entity; e.is_valid() && e.id() != 0 && e != scope; e = e.parent()) {
+      if (e == entity || isInstanceRoot(e)) {
+        visit(e);
+      }
+    }
+  }
+  // pathFrom() for what `scope`, an entity of an instance, has from its template.
+  [[nodiscard]] std::optional<std::string> pathInto(flecs::entity scope, flecs::entity entity) const {
+    bool named = true;
+    eachOnPath(scope, entity, [&](flecs::entity e) { named = named && !isUnnamed(e); });
+    return named ? pathFrom(scope, entity) : std::nullopt;
+  }
+  // Why pathInto() found none and what to do about it, for the description of a loss.
+  std::string withoutPath(flecs::entity scope, flecs::entity entity) {
+    std::string templates;
+    eachOnPath(scope, entity, [&](flecs::entity e) {
+      if (!isUnnamed(e)) {
+        return;
+      }
+      const std::string given = partName(e);
+      // Not the copy in another instance: the entity that all of them are made from.
+      flecs::entity origin = e;
+      for (flecs::entity node = nodeOf(e); node.is_valid() && !node.has<Template>(); node = nodeOf(node)) {
+        origin = node;
+      }
+      if (!std::ranges::contains(unnamed_, origin, &UnnamedPart::entity)) {
+        unnamed_.push_back({.entity = origin, .name = given});
+      }
+      const std::string name = detail::templateRootOf(origin).name().c_str();
+      if (!templates.contains("'" + name + "'")) {
+        templates += (templates.empty() ? "the template '" : " or '") + name + "'";
+      }
+    });
+    return templates.empty() ? " (another part has the same name)"
+                             : " (" + templates + " has no part name for it: give it a Part there, and save that too)";
   }
 
   // Gives entities that link<> refers to, and that have no part name, one in the file.
@@ -328,7 +374,7 @@ class Writer {
   // What `entity`, part of the instance `scope`, has that its template does not give it.
   void instanceItems(flecs::entity scope, flecs::entity entity, Doc& doc, Removed& removed) {
     const flecs::entity node = nodeOf(entity);
-    const std::optional<std::string> path = pathFrom(scope, entity);
+    const std::optional<std::string> path = pathInto(scope, entity);
     Doc here{.head = call("at", path.value_or("")), .items = {}, .tail = ")", .continued = true};
     Doc& additions = entity == scope ? doc : here;
     std::vector<Doc> fields;
@@ -367,7 +413,7 @@ class Writer {
         removed.components.push_back(
             {.head = "without<" + cppName(component) + ">(" + literal(*path) + ")"});
       } else {
-        lose("that " + label(entity) + " of an instance has no " + cppName(component));
+        lose("that " + label(entity) + " of an instance has no " + cppName(component) + withoutPath(scope, entity));
       }
     }
 
@@ -382,11 +428,12 @@ class Writer {
       if (added.empty()) {
         continue;
       }
-      if (const std::optional<std::string> next = pathFrom(entity, child)) {
+      if (const std::optional<std::string> next = pathInto(entity, child)) {
         additions.items.push_back(
             {.head = call("before", *next), .items = std::exchange(added, {}), .tail = ")", .continued = true});
       } else {
-        lose("the place of children added to " + label(entity) + " of an instance (before an entity without a Part)");
+        lose("the place of children added to " + label(entity) + " of an instance, before " + label(child) +
+             withoutPath(entity, child));
         std::ranges::move(std::exchange(added, {}), std::back_inserter(additions.items));
       }
     }
@@ -394,7 +441,7 @@ class Writer {
     checkChildren(scope, entity, inherited, removed);
 
     if (!path && (!fields.empty() || !here.items.empty())) {
-      lose("changes to " + label(entity) + " inside an instance (parts are found by their Part)");
+      lose("changes to " + label(entity) + " inside an instance" + withoutPath(scope, entity));
     } else {
       std::ranges::move(fields, std::back_inserter(doc.items));
       if (!here.items.empty()) {
@@ -422,10 +469,10 @@ class Writer {
     }
     for (const flecs::entity gone : removedParts(entity)) {
       std::erase(wanted, gone.id());
-      if (const std::optional<std::string> path = pathFrom(nodeOf(scope), gone)) {
+      if (const std::optional<std::string> path = pathInto(nodeOf(scope), gone)) {
         removed.parts.push_back({.head = call("without", *path) + ")"});
       } else {
-        lose("that a child of " + label(entity) + " of an instance was removed (it has no Part to name it by)");
+        lose("that a child of " + label(entity) + " of an instance was removed" + withoutPath(nodeOf(scope), gone));
       }
     }
     if (wanted != there) {
@@ -654,6 +701,7 @@ class Writer {
   flecs::entity root_;
   std::unordered_map<flecs::entity_t, std::string> names_;  // part names given in the file
   std::vector<std::string> lost_;
+  std::vector<UnnamedPart> unnamed_;
 };
 
 }  // namespace
