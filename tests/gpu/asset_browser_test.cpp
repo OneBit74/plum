@@ -101,6 +101,8 @@ TEST_F(AssetBrowserGpuTest, PreviewsAnImageAndAFont) {
   EXPECT_GT(largest.get<LayoutRect>().size.y, 2.0F * largest.get<TextVisual>().size);
   dev::selectAsset(*ui, "fonts/Inter-Regular.ttf");
   static_cast<void>(settled("inter"));
+  dev::selectAsset(*ui, "fonts/NotoSansCJK-Regular.otf");
+  static_cast<void>(settled("cjk"));
 }
 
 }  // namespace

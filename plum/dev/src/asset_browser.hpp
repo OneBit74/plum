@@ -145,7 +145,7 @@ class AssetBrowser {
   std::vector<flecs::entity> samples_;
   flecs::entity textPane_;
   flecs::entity text_;     // the start of a text file
-  std::string sample_;     // what the samples say by default (a script the font has)
+  std::string sample_;     // what the samples say by default (characters the font has)
   std::string typed_;      // what the user typed instead
   bool typedChanged_{false};
   std::map<std::string, std::uint64_t> keys_;  // tree item keys, one per path seen

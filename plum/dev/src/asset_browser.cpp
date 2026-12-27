@@ -40,13 +40,19 @@ constexpr float kPaneTop = 4.0F;       // between the filter field and the tree
 constexpr std::array kSampleSizes{12.0F, 16.0F, 24.0F, 36.0F, 56.0F};
 
 // Tried in order: the first a font has every character of.
-constexpr std::array<std::string_view, 6> kSamples{
+constexpr std::array<std::string_view, 11> kSamples{
     "The quick brown fox jumps over the lazy dog 0123456789",
     "The quick brown fox jumps over the lazy dog",
     "דג סקרן שט בים מאוכזב ולפתע מצא חברה",
     "نص حكيم له سر قاطع وذو شأن عظيم",
     "Ξεσκεπάζω την ψυχοφθόρα βδελυγμία",
     "Съешь же ещё этих мягких французских булок",
+    // Without spaces: a font of these characters only may have none.
+    "日本語の文字、简体中文、한국어",
+    "吾輩は猫である。名前はまだ無い。",
+    "视野无限广，窗外有蓝天",
+    "視野無限廣，窗外有藍天",
+    "다람쥐 헌 쳇바퀴에 타고파",
 };
 
 // File names are UTF-8 (on Windows a path made from a std::string is not).
@@ -75,7 +81,46 @@ std::string imageFacts(const fs::path& file, std::uintmax_t bytes) {
 }
 
 bool covers(const SlugFont& font, std::string_view text) {
-  return std::ranges::all_of(decodeUtf8(text), [&font](char32_t c) { return c == U' ' || font.hasGlyph(c); });
+  return std::ranges::all_of(decodeUtf8(text), [&font](char32_t c) { return font.hasGlyph(c); });
+}
+
+// Characters that show nothing by themselves: control characters, spaces, joiners, accents.
+bool drawsNothing(char32_t c) {
+  struct Range {
+    char32_t first, last;
+  };
+  constexpr std::array<Range, 11> kRanges{{{0x00, 0x20},
+                                           {0x7F, 0xA0},
+                                           {0xAD, 0xAD},
+                                           {0x300, 0x36F},
+                                           {0x2000, 0x200F},
+                                           {0x2028, 0x202F},
+                                           {0x205F, 0x206F},
+                                           {0x3000, 0x3000},
+                                           {0xD800, 0xDFFF},
+                                           {0xFE00, 0xFE0F},
+                                           {0xFEFF, 0xFEFF}}};
+  return std::ranges::any_of(kRanges, [c](Range range) { return c >= range.first && c <= range.last; });
+}
+
+// The first characters a font has, for one that no sample fits: icons, other scripts. ASCII comes
+// last: icon fonts often have some of it, which says little about them. Empty if it has none.
+std::string firstCharacters(const SlugFont& font) {
+  constexpr int kCount = 40;
+  std::string text;
+  int found = 0;
+  const auto look = [&](char32_t first, char32_t last) {
+    for (char32_t c = first; c <= last && found < kCount; ++c) {
+      if (!drawsNothing(c) && font.hasGlyph(c)) {
+        appendUtf8(text, c);
+        ++found;
+      }
+    }
+  };
+  look(0xA1, 0x2FFFF);
+  look(0xF0000, 0x10FFFD);  // private use: large icon fonts
+  look(0x21, 0x7E);
+  return text;
 }
 
 }  // namespace
@@ -585,7 +630,7 @@ void AssetBrowser::loadFont() {
   }
   const auto found = std::ranges::find_if(kSamples, [&font](std::string_view text) { return covers(*font.font(), text); });
   loadedFont_ = font.id();
-  sample_ = found != kSamples.end() ? *found : kSamples.front();
+  sample_ = found != kSamples.end() ? std::string{*found} : firstCharacters(*font.font());
   setShown(area_, false);
   setShown(fontPane_, true);
   lines_.ensure<ScrollState>().offset = {};
