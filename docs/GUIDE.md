@@ -6534,7 +6534,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   selected together with one it is inside counts once, as a part of that. When one of them does not allow it
   (a window, a widget's part, a template that another one uses) nothing is done, and a line above the tree says why.
   Adding children, making templates and pinning are for one entity. The details show what all of
-  them have (see *The detail panel*).
+  them have (see *The detail panel*), and one set of handles moves, turns and scales them (see *Handles*).
 - **Editing the structure** in the entity tree, each change an undo step (`Add Box`,
   `Delete Button`, `Move Column`...):
   - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
@@ -6676,6 +6676,13 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     drag selects what is there, the next one steps up). Entities a `LayoutContainer`
     places cannot be moved (layout writes their position; make one `Floating` to move it).
     Windows (the application's root, native windows) are outlined only.
+  - **Several** selected entities are outlined each, with one upright frame around all of them. The area
+    inside it moves them, the round handle turns them about the frame's center (Shift: 15-degree steps) and the
+    corners scale them about it, always in proportion; a group is not resized. The arrow keys move them too.
+    An entity inside another selected one goes along with that. Those a layout places have a dimmer outline: a move
+    leaves them where they are, and the label beside the pointer says how many; turned and scaled they stay in
+    their places. Entities in another window than the current one, or not in the render view, are left out.
+    A click in the frame selects one entity again.
   The pointer's shape says what a handle does: arrows the way it resizes or scales (turned
   with the entity), a cross on the round handle, the move shape on the area and the pivot, and
   "not allowed" on a hollow handle. While a handle is dragged a label beside the pointer says what comes of it: the position,
@@ -6702,7 +6709,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   counts as a click, so a small entity covered by its handles can still be clicked through. The selection's handles are drawn over the view and work as in the
   application's windows: move (by the area inside the outline), resize or scale (Alt,
   Shift), turn (Shift: 15 degrees), the pivot (shared with the application's window),
-  each drag one undo step; the view keeps its fit while a handle is dragged and fits the
+  each drag one undo step; of several entities of the scene the view shows the nearest one around
+  all of them; the view keeps its fit while a handle is dragged and fits the
   result at the release. The entity under the pointer is outlined in the view with its
   label, as in select mode. After a click in the view the arrow keys move the selection as
   above. The wheel pans the view, and so does a drag with the middle button, or with the

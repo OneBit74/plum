@@ -38,12 +38,17 @@ flecs::entity InspectorState::inApplication() const {
   return pointedOut.is_alive() && !isSetAside(pointedOut) ? pointedOut : selection();
 }
 
+Selection InspectorState::allInApplication() const {
+  const flecs::entity one = inApplication();
+  return one == pointedOut ? Selection{one} : selectedAll();
+}
+
 flecs::entity InspectorState::windowOf(flecs::entity panel) const {
   const flecs::entity shownIn = panel.is_valid() ? windowRootOf(panel) : flecs::entity{};
   return shownIn.is_valid() && shownIn.has<NativeWindow>() ? shownIn : window;
 }
 
-bool nudgeKey(InspectorState& state, const KeyEvent& key, flecs::entity entity, flecs::entity shown) {
+bool nudgeKey(InspectorState& state, const KeyEvent& key, std::span<const Nudged> entities) {
   if (key.action == KeyAction::Release || (key.modifiers != KeyModifiers{} && key.modifiers != KeyModifiers{.shift = true})) {
     return false;
   }
@@ -59,7 +64,7 @@ bool nudgeKey(InspectorState& state, const KeyEvent& key, flecs::entity entity, 
   if (key.action == KeyAction::Press) {
     state.history.endMerge();
   }
-  if (!nudge(state.history, entity, shown, by)) {
+  if (!nudge(state.history, entities, by)) {
     return false;
   }
   ++state.writes;

@@ -45,6 +45,8 @@ class ViewInteraction {
   void showSelection(UiSystem& ui);
   /// What the view shows as the selection.
   [[nodiscard]] flecs::entity shown() const { return shown_; }
+  /// What the view should show for that: of several of the scene the entity around all of them.
+  [[nodiscard]] flecs::entity toShow() const;
 
   /// The pointer of the view's window: the middle button held over the view pans it, from wherever the focus is. No widget
   /// gets that button, so `pointer` is the one of the window that shows the view.
@@ -90,7 +92,11 @@ class ViewInteraction {
   TemplatePreview& preview_;
   const flecs::world& world_;  // the Inspector's
   flecs::entity pinned_;
+  // What handles belong to: shown_, or all of several where the view shows them.
+  [[nodiscard]] std::vector<flecs::entity> shownHere() const;
+
   flecs::entity shown_;  // in the application's world
+  std::vector<flecs::entity> shownWith_;  // what stands for the others of several
   SelectionOverlay handles_;  // the selection's, through the view's fit
   HoverOverlay hover_;
   std::optional<HandleDrag> drag_;

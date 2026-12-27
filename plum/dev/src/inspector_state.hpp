@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -18,6 +19,8 @@
 #include "selection_trail.hpp"
 
 namespace plum::dev {
+
+struct Nudged;  // handles.hpp
 
 struct InspectorState {
   // --- The application's world ---
@@ -48,14 +51,16 @@ struct InspectorState {
   /// What is outlined in the application's windows, with the handles, and moved by arrow keys
   /// there: pointedOut, else the selection.
   [[nodiscard]] flecs::entity inApplication() const;
+  /// All that are outlined there.
+  [[nodiscard]] Selection allInApplication() const;
   /// The Inspector window that shows `panel`: the Inspector's own, or the window its
   /// torn-off tab went into.
   [[nodiscard]] flecs::entity windowOf(flecs::entity panel) const;
 };
 
-/// An arrow key moves `entity` by a pixel, with Shift by ten; a held key is one undo step.
-/// `shown`: see nudge(). Whether it did.
-bool nudgeKey(InspectorState& state, const KeyEvent& key, flecs::entity entity, flecs::entity shown);
+/// An arrow key moves `entities` by a pixel, with Shift by ten; a held key is one undo step.
+/// Whether it did.
+bool nudgeKey(InspectorState& state, const KeyEvent& key, std::span<const Nudged> entities);
 
 /// Draws into the surface of `window`'s OS window, then makes the surface before it current
 /// again (as UiSystem::draw does). False, and nothing drawn: it has no OS window.

@@ -53,7 +53,7 @@ patch version (0.2.1) does not.
   - shows by the pointer's shape what a handle does;
   - changes several entities at once: Ctrl+click and Shift+click in the trees select them, the details show what
     all have ("–" where values differ) and change it for all, and Delete, Duplicate, Copy, Cut, Paste and drags take
-    all, each as one undo step;
+    all, each as one undo step; one frame around them moves, turns and scales them together;
   - lets all instances of a template follow while a handle is dragged in its preview.
 - **Windows on ARM:** PLUM builds for it (preset `windows-arm64`), and releases have an SDK for it. No one has
   run a program with a window there yet.

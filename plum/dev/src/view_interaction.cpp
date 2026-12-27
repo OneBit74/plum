@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "view_interaction.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "plum/ecs/focus.hpp"
@@ -74,11 +75,16 @@ void ViewInteraction::showPinned(UiSystem& ui) {
   const bool there = pinned_.is_alive() && !isSetAside(pinned_);
   const flecs::entity root = there ? preview_.standInFor(ui, pinned_) : flecs::entity{};
   view_->showPinned(root);
-  const flecs::entity target = state_.selection();
+  const Selection selected = state_.selectedAll();
+  const flecs::entity target = selected.current;
   shown_ = {};
+  shownWith_.clear();
   if (root.is_valid() && target.is_valid() && templateHolding(target) == templateHolding(pinned_)) {
     const flecs::entity standIn = preview_.standInFor(ui, target);
     shown_ = detail::isWithin(standIn, root) ? standIn : flecs::entity{};
+    if (selected.several()) {
+      shownWith_ = templateHolding(target).is_valid() ? preview_.standInsFor(target, selected.others) : selected.others;
+    }
   }
 }
 
@@ -87,9 +93,15 @@ void ViewInteraction::showSelection(UiSystem& ui) {
     showPinned(ui);
     return;
   }
-  const flecs::entity target = state_.selection();
+  const Selection selected = state_.selectedAll();
+  const flecs::entity target = selected.current;
+  shownWith_.clear();
   shown_ = preview_.standInFor(ui, target);
-  if (!templateHolding(target).is_valid()) {
+  const bool ofTemplate = templateHolding(target).is_valid();
+  if (selected.several()) {
+    shownWith_ = ofTemplate ? preview_.standInsFor(target, selected.others) : selected.others;
+  }
+  if (!ofTemplate) {
     return;
   }
   if (!detail::isWithin(shown_, view_->root())) {
@@ -97,6 +109,32 @@ void ViewInteraction::showSelection(UiSystem& ui) {
     view_->fitAgain();                 // not as another one was zoomed or panned by hand
   }
   view_->pickedInView(shown_);
+}
+
+flecs::entity ViewInteraction::toShow() const {
+  if (shownWith_.empty() || pinned_.is_valid() || !shown_.is_alive() || isPreview(shown_)) {
+    return shown_;
+  }
+  flecs::entity around = shown_;
+  for (const flecs::entity other : shownWith_) {
+    while (around.parent().id() != 0 && other.is_alive() && !detail::isWithin(other, around)) {
+      around = around.parent();
+    }
+  }
+  return around;
+}
+
+std::vector<flecs::entity> ViewInteraction::shownHere() const {
+  std::vector<flecs::entity> found;
+  const flecs::entity root = view_ ? view_->root() : flecs::entity{};
+  const auto add = [&](flecs::entity e) {
+    if (e.is_alive() && detail::isWithin(e, root)) {
+      found.push_back(e);
+    }
+  };
+  add(shown_);
+  std::ranges::for_each(shownWith_, add);
+  return found;
 }
 
 // A press, hold or release on the render view's panel (in the Inspector's update): a
@@ -113,7 +151,11 @@ void ViewInteraction::onPointer(const PointerHeld& held) {
     }
     const Handle handle = handles_.target().is_valid() ? handles_.hit(held.position) : Handle::None;
     if (handle != Handle::None && !app_.dragging()) {
-      drag_.emplace(handles_, handle, held.position, held.modifiers, preview_.standsFor(handles_.target()));
+      if (handles_.group()) {
+        drag_.emplace(handles_, handle, held.position, state_.appRoot, [this](flecs::entity e) { return preview_.standsFor(e); });
+      } else {
+        drag_.emplace(handles_, handle, held.position, held.modifiers, preview_.standsFor(handles_.target()));
+      }
       view_->freeze(true);
     } else if (view) {
       selectAt(held.position, *view);
@@ -142,7 +184,11 @@ void ViewInteraction::onKey(KeyInput& input) {
   } else if (key.key == Key::Escape && held_) {
     input.handled = true;  // it canceled the drag: the focus stays
   } else if (!dragging() && !app_.dragging() && shown_.is_alive()) {
-    if (handleRules(shown_, state_.appRoot).move && nudgeKey(state_, key, preview_.edited(shown_), shown_)) {
+    std::vector<Nudged> moved;
+    for (const flecs::entity entity : movable(shownWith_.empty() ? std::vector{shown_} : shownHere(), state_.appRoot)) {
+      moved.push_back({.entity = preview_.edited(entity), .shown = entity});
+    }
+    if (!moved.empty() && nudgeKey(state_, key, moved)) {
       input.handled = true;
     }
   }
@@ -260,10 +306,14 @@ void ViewInteraction::selectAt(glm::vec2 at, const glm::mat3& view) {
   if (!root.is_valid() || !inApplication) {
     return;
   }
+  if (!shownWith_.empty()) {
+    picker_.forget();  // one of several, not its parent
+  }
   const flecs::entity hit = picker_.click(root, *inApplication, shown_, state_.renderer);
   const flecs::entity chosen = detail::isWithin(hit, root) ? hit : root;  // nothing there, or stepped past the root
   view_->pickedInView(chosen);
   shown_ = chosen;
+  shownWith_.clear();
   state_.select(preview_.edited(chosen));
 }
 
@@ -281,6 +331,11 @@ void ViewInteraction::cancelDrag() {
 
 bool ViewInteraction::showHandles(const IRenderer& renderer) {
   const std::optional<glm::mat3> view = transform();
+  if (view && !shownWith_.empty()) {
+    const std::vector<flecs::entity> here = shownHere();
+    handles_.showGroup(here, state_.selectedAll().size() - std::min(state_.selectedAll().size(), here.size()), state_.appRoot, renderer, *view);
+    return handles_.target().is_valid();
+  }
   if (!view || !detail::isWithin(shown_, view_->root())) {
     handles_.hide();
     return false;
@@ -290,6 +345,9 @@ bool ViewInteraction::showHandles(const IRenderer& renderer) {
 }
 
 void ViewInteraction::setPivot(glm::vec2 local, const IRenderer& renderer) {
+  if (handles_.group()) {
+    return;
+  }
   handles_.setPivot(local);
   showHandles(renderer);
 }

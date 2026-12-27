@@ -168,7 +168,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A text field's typed text as a field (it lives in `TextEditor`).
       - `P3` Arrays as rows instead of JSON.
       - `P3` Removing a widget component leaves the parts it made on the screen, without effect; adding it back uses them again (widgets could delete their parts on removal).
-      - `P2` Changing several entities at once: selecting many in the entity tree (Ctrl, Shift), their shared fields edited together with mixed values shown, as one undo step, and handles for a group.
+      - `P3` Several entities are selected in the trees only: Ctrl+click and Shift+click in the application's window and in the render view select one, as any click.
       - `P3` Pinned panels are not kept across a restart (entity ids do not last).
    6. *Render view* (chunk 10):
       - `P3` It redraws the subtree (no render to texture, so no pixel peeking or pixel grid when zoomed in; see 3.2).

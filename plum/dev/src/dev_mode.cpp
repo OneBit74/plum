@@ -212,7 +212,7 @@ class Inspector final : public DevHooks {
     pins_.refresh(input.seconds);
     forEachView([&](ViewInteraction& view) {
       view.showSelection(ui);
-      view.view()->refresh(view.shown(), &renderer);
+      view.view()->refresh(view.toShow(), &renderer);
     });
     if (assets_) {
       assets_->refresh(input.seconds);
@@ -359,11 +359,17 @@ class Inspector final : public DevHooks {
   // returned.
   std::span<const InputEvent> withoutNudges(flecs::entity root, std::span<const InputEvent> events,
                                             std::vector<InputEvent>& kept) {
-    const flecs::entity entity = state_.inApplication();
-    if (!state_.window.is_valid() || !app_.selectMode() || dragging() || !entity.is_valid() || !handleRules(entity, root).move) {
+    if (events.empty() || !state_.window.is_valid() || !app_.selectMode() || dragging()) {
       return events;
     }
-    return without(events, kept, [this, entity](const KeyEvent& key) { return nudgeKey(state_, key, entity, entity); });
+    std::vector<Nudged> moved;
+    for (const flecs::entity entity : movable(state_.allInApplication().all(), root)) {
+      moved.push_back({.entity = entity, .shown = entity});
+    }
+    if (moved.empty()) {
+      return events;
+    }
+    return without(events, kept, [&](const KeyEvent& key) { return nudgeKey(state_, key, moved); });
   }
 
   void cancelDrags(flecs::entity appRoot) {
@@ -527,22 +533,26 @@ class Inspector final : public DevHooks {
   // render views that show it (their root or inside it).
   void updateSelection(UiSystem& ui, const IRenderer& renderer) {
     app_.showHandles(ui, renderer);
-    std::vector<ViewInteraction*> showing;
+    std::vector<ViewInteraction*> all;
+    std::vector<ViewInteraction*> showing;  // one entity: several turn about their center
     forEachView([&](ViewInteraction& view) {
       if (view.showHandles(renderer)) {
-        showing.push_back(&view);
+        all.push_back(&view);
+        if (!view.handles().group()) {
+          showing.push_back(&view);
+        }
       }
     });
     // One pivot for all: the one being dragged gives it to the others, else the application's.
     const auto dragged = std::ranges::find_if(showing, &ViewInteraction::draggingPivot);
-    const SelectionOverlay* from = dragged != showing.end()              ? &(*dragged)->handles()
-                                   : app_.handles()->target().is_valid() ? app_.handles()
-                                   : !showing.empty()                    ? &showing.front()->handles()
-                                                                         : nullptr;
+    const SelectionOverlay* from = dragged != showing.end()                                          ? &(*dragged)->handles()
+                                   : app_.handles()->target().is_valid() && !app_.handles()->group() ? app_.handles()
+                                   : !showing.empty()                                                ? &showing.front()->handles()
+                                                                                                     : nullptr;
     if (from != nullptr && from->target().is_valid()) {
       const flecs::entity target = from->target();
       const glm::vec2 pivot = from->pivot();
-      if (from != app_.handles() && app_.handles()->target() == target) {
+      if (from != app_.handles() && app_.handles()->target() == target && !app_.handles()->group()) {
         app_.setPivot(pivot, renderer);
       }
       for (ViewInteraction* view : showing) {
@@ -552,7 +562,7 @@ class Inspector final : public DevHooks {
       }
     }
     app_.showReadout(renderer);
-    for (ViewInteraction* view : showing) {
+    for (ViewInteraction* view : all) {
       view->showReadout(renderer);
     }
   }

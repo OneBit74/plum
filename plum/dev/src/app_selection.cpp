@@ -43,11 +43,15 @@ PointerState AppSelection::takePointer(flecs::entity windowRoot, const PointerSt
     }
     if (const Handle handle = handleAt(windowRoot, change.position); handle != Handle::None && !drag_) {
       use.devHolds = true;
-      drag_.emplace(*handles_, handle, change.position, pointer.modifiers);
+      if (handles_->group()) {
+        drag_.emplace(*handles_, handle, change.position, state_.appRoot, nullptr);
+      } else {
+        drag_.emplace(*handles_, handle, change.position, pointer.modifiers);
+      }
       dragWindow_ = windowRoot.id();
     } else if (selectMode_ || pointer.modifiers.alt) {
       use.devHolds = true;
-      state_.select(picker_.click(windowRoot, change.position, state_.selection(), state_.renderer));
+      selectAt(windowRoot, change.position);
     }
   }
   if (drag_ && dragWindow_ == windowRoot.id()) {
@@ -69,10 +73,17 @@ void AppSelection::endDrag(flecs::entity windowRoot) {
   const glm::vec2 at = drag_->startPoint();
   drag_.reset();
   if (handle == Handle::Move && !moved) {
-    state_.select(picker_.click(windowRoot, at, state_.selection(), state_.renderer));
+    selectAt(windowRoot, at);
   } else {
     picker_.forget();  // the next click on the same place selects, it does not step up
   }
+}
+
+void AppSelection::selectAt(flecs::entity windowRoot, glm::vec2 point) {
+  if (state_.selectedAll().several()) {
+    picker_.forget();  // one of them, not its parent
+  }
+  state_.select(picker_.click(windowRoot, point, state_.selection(), state_.renderer));
 }
 
 // The handle of the selection that a press at `point` in the window whose scene is
@@ -148,28 +159,41 @@ void AppSelection::updateHover(UiSystem& ui, const IRenderer& renderer) {
 
 // The window is the one that shows the selection (none for an entity outside every window).
 void AppSelection::showHandles(UiSystem& ui, const IRenderer& renderer) {
-  const flecs::entity target = state_.inApplication();
-  selectionWindow_ = {};
-  for (flecs::entity e = target; e.id() != 0; e = e.parent()) {
-    if (e == state_.appRoot || (e.has<NativeWindow>() && ui.nativeWindow(e) != nullptr)) {
-      selectionWindow_ = e;
-      break;
+  const Selection selected = state_.allInApplication();
+  const auto windowOf = [&](flecs::entity entity) {
+    for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
+      if (e == state_.appRoot || (e.has<NativeWindow>() && ui.nativeWindow(e) != nullptr)) {
+        return e;
+      }
     }
-  }
-  if (!selectionWindow_.is_valid()) {
-    handles_->hide();
+    return flecs::entity{};
+  };
+  selectionWindow_ = windowOf(selected.current);
+  if (selected.several()) {  // those in one window: the current one's, else the first there is
+    std::vector<flecs::entity> there;
+    for (const flecs::entity entity : selected.all()) {
+      const flecs::entity window = windowOf(entity);
+      selectionWindow_ = selectionWindow_.is_valid() ? selectionWindow_ : window;
+      if (window.is_valid() && window == selectionWindow_) {
+        there.push_back(entity);
+      }
+    }
+    handles_->showGroup(there, selected.size() - there.size(), state_.appRoot, renderer);
+  } else if (selectionWindow_.is_valid()) {
+    handles_->show(selected.current, state_.appRoot, renderer);
   } else {
-    handles_->show(target, state_.appRoot, renderer);
+    handles_->hide();
   }
-  if (handles_->target() != shownSelection_) {
+  if (handles_->target() != shownSelection_ || handles_->members() != shownMembers_) {
     shownSelection_ = handles_->target();
+    shownMembers_ = handles_->members();
     requestFrame(state_.appRoot.world());  // drawn (or gone) in the next frame
   }
 }
 
 void AppSelection::setPivot(glm::vec2 local, const IRenderer& renderer) {
   handles_->setPivot(local);
-  if (handles_->target().is_valid()) {
+  if (handles_->target().is_valid() && !handles_->group()) {
     handles_->show(handles_->target(), state_.appRoot, renderer);
   }
 }

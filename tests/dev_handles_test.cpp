@@ -10,11 +10,13 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "plum/ecs/interaction.hpp"
 #include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
 #include "dev_mode_fixture.hpp"
 #include "handles.hpp"
 
@@ -692,6 +694,176 @@ TEST_F(HandleTest, TheHoverOutlineLeavesTheHandlesAlone) {
   EXPECT_EQ(dev::hovered(ui), box);
   frame({}, {.position = handle(dev::Handle::Rotate), .inside = true});  // over the back box
   EXPECT_FALSE(dev::hovered(ui).is_valid());
+}
+
+// --- Several entities ---
+
+class SeveralHandlesTest : public HandleTest {
+ protected:
+  void selectAll(const std::vector<flecs::entity>& entities) {
+    dev::setEnabled(ui, true);
+    dev::selectSeveral(ui, entities);
+    frame();
+    frame();
+  }
+  static glm::vec2 on(flecs::entity e, glm::vec2 local = {}) {
+    return glm::vec2{e.get<WorldTransform2D>().matrix * glm::vec3{local, 1}};
+  }
+  static void expectAt(flecs::entity e, glm::vec2 place, float within = 1.0e-2F) {
+    EXPECT_NEAR(glm::distance(on(e), place), 0.0F, within) << on(e).x << ", " << on(e).y;
+  }
+  std::size_t steps() { return dev::undoStack(ui)->undoCount(); }
+
+  // In a turned and doubled parent, in a mirrored one, and turned itself.
+  flecs::entity turnedParent = spawn(root, Transform2D{.position = {300, 200}, .rotation = 0.7F, .scale = {2, 2}});
+  flecs::entity mirror = spawn(root, Transform2D{.position = {500, 300}, .rotation = 0.2F, .scale = {-1, 1}});
+  flecs::entity a = spawn(turnedParent, Transform2D{.position = {10, 5}, .rotation = 0.3F}, BoxVisual{.size = {30, 20}});
+  flecs::entity b = spawn(mirror, Transform2D{.position = {20, 10}}, BoxVisual{.size = {40, 20}});
+  flecs::entity c = spawn(root, Transform2D{.position = {400, 420}, .rotation = -0.4F}, BoxVisual{.size = {50, 30}});
+};
+
+TEST_F(SeveralHandlesTest, OneFrameAroundAllMovesThemTogetherWhateverTheirParents) {
+  selectAll({a, b, c});
+  const glm::vec2 center = handle(dev::Handle::Move);
+  EXPECT_EQ(handle(dev::Handle::Pivot), center);
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Top)) << "a group is not stretched";
+  const std::vector<glm::vec2> before{on(a), on(b), on(c)};
+  drag(center, center + glm::vec2{30, -20});
+  frame();
+  expectAt(a, before[0] + glm::vec2{30, -20});
+  expectAt(b, before[1] + glm::vec2{30, -20});
+  expectAt(c, before[2] + glm::vec2{30, -20});
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::Move), center + glm::vec2{30, -20}), 0.0F, 1.0e-2F);
+  EXPECT_EQ(steps(), 1U);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Move 3 entities");
+  EXPECT_EQ(dev::selectedAll(ui).size(), 3U);
+  dev::undoStack(ui)->undo();
+  frame();
+  expectAt(a, before[0]);
+  expectAt(b, before[1]);
+  expectAt(c, before[2]);
+
+  // A press in the frame that does not move is a click: one of them.
+  click(on(c));
+  EXPECT_EQ(dev::selectedAll(ui), std::vector<flecs::entity>{c});
+}
+
+TEST_F(SeveralHandlesTest, TheyTurnAboutTheirCommonCenter) {
+  selectAll({a, b, c});
+  const glm::vec2 center = handle(dev::Handle::Move);
+  const std::vector<flecs::entity> all{a, b, c};
+  std::vector<glm::vec2> places;
+  std::vector<glm::vec2> corners;
+  for (const flecs::entity e : all) {
+    places.push_back(on(e) - center);
+    corners.push_back(on(e, {10, 0}) - center);
+  }
+  const glm::vec2 arm = handle(dev::Handle::Rotate) - center;
+  const float angle = 1.1F;
+  drag(center + arm, center + turned(arm, angle));
+  frame();
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    expectAt(all[i], center + turned(places[i], angle), 0.05F);
+    EXPECT_NEAR(glm::distance(on(all[i], {10, 0}), center + turned(corners[i], angle)), 0.0F, 0.05F) << i;
+  }
+  EXPECT_EQ(steps(), 1U);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Turn 3 entities");
+
+  // Escape during the next one: all as they were.
+  const float was = b.get<Transform2D>().rotation;
+  const glm::vec2 at = handle(dev::Handle::Rotate);
+  frame({}, {.position = at, .primaryDown = true, .inside = true});
+  frame({}, {.position = at + glm::vec2{60, 60}, .primaryDown = true, .inside = true});
+  EXPECT_NE(b.get<Transform2D>().rotation, was);
+  frame({press(Key::Escape)}, {.position = at + glm::vec2{60, 60}, .primaryDown = true, .inside = true});
+  frame({}, {.position = at, .inside = true});
+  EXPECT_EQ(b.get<Transform2D>().rotation, was);
+  EXPECT_EQ(steps(), 1U);
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::Rotate), at), 0.0F, 1.0e-2F) << "the frame too";
+}
+
+TEST_F(SeveralHandlesTest, ACornerScalesThemAboutTheirCommonCenter) {
+  selectAll({a, b, c});
+  const glm::vec2 center = handle(dev::Handle::Move);
+  const std::vector<glm::vec2> before{on(a) - center, on(b) - center, on(c, {25, 15}) - center};
+  const glm::vec2 corner = handle(dev::Handle::BottomRight);
+  drag(corner, center + ((corner - center) * 1.5F));
+  frame();
+  expectAt(a, center + (before[0] * 1.5F), 0.05F);
+  expectAt(b, center + (before[1] * 1.5F), 0.05F);
+  EXPECT_NEAR(glm::distance(on(c, {25, 15}), center + (before[2] * 1.5F)), 0.0F, 0.05F);
+  EXPECT_NEAR(b.get<Transform2D>().scale.y, 1.5F, 1.0e-3F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Scale 3 entities");
+  dev::undoStack(ui)->undo();
+  EXPECT_EQ(c.get<Transform2D>().scale, glm::vec2{1.0F});
+}
+
+TEST_F(SeveralHandlesTest, AChildMovesOnceWithItsParentAndLayoutKeepsWhatItPlaces) {
+  const flecs::entity inC = spawn(c, Transform2D{.position = {5, 5}}, BoxVisual{.size = {10, 10}});
+  const flecs::entity column = spawn(root, Transform2D{.position = {600, 100}}, LayoutContainer{},
+                                     LayoutItem{SizeRule::fixed(100), SizeRule::fixed(100)});
+  const flecs::entity laidOut = spawn(column, BoxVisual{.size = {40, 20}}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)});
+  selectAll({c, inC, laidOut});
+  const glm::vec2 place = on(c);
+  const glm::vec2 child = on(inC);
+  const glm::vec2 stays = on(laidOut);
+  const glm::vec2 grip = handle(dev::Handle::Move);
+  frame({}, {.position = grip, .primaryDown = true, .inside = true});
+  frame({}, {.position = grip + glm::vec2{10, 40}, .primaryDown = true, .inside = true});
+  EXPECT_EQ(dev::handleReadout(ui), "by 10, 40; 1 stays, placed by its layout");
+  frame({}, {.position = grip + glm::vec2{10, 40}, .inside = true});
+  frame();
+  expectAt(c, place + glm::vec2{10, 40});
+  expectAt(inC, child + glm::vec2{10, 40});
+  EXPECT_EQ(inC.get<Transform2D>().position, (glm::vec2{5, 5}));
+  expectAt(laidOut, stays);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Move 1 entity");
+}
+
+TEST_F(SeveralHandlesTest, ArrowKeysMoveAllAsOneStepWhileHeld) {
+  selectAll({a, b});
+  const glm::vec2 one = on(a);
+  const glm::vec2 other = on(b);
+  frame({press(Key::Right)});
+  frame({KeyEvent{.key = Key::Right, .action = KeyAction::Repeat}});
+  frame();
+  expectAt(a, one + glm::vec2{2, 0});
+  expectAt(b, other + glm::vec2{2, 0});
+  EXPECT_EQ(steps(), 1U);
+  dev::undoStack(ui)->undo();
+  frame();
+  expectAt(a, one);
+  expectAt(b, other);
+}
+
+TEST_F(SeveralHandlesTest, InATemplatesPreviewTheTemplatesEntitiesMove) {
+  const flecs::entity card = makeTemplate(world, "Card", Transform2D{}, BoxVisual{.size = {200, 100}});
+  const flecs::entity one = spawn(card, Transform2D{.position = {20, 20}}, BoxVisual{.size = {30, 20}}, Part{"one"});
+  const flecs::entity two = spawn(card, Transform2D{.position = {100, 50}, .rotation = 0.5F}, BoxVisual{.size = {30, 20}}, Part{"two"});
+  templateChanged(card);
+  const flecs::entity instance = instantiate(root, card);
+  selectAll({one, two});
+  frame();
+  const std::optional<glm::vec2> at = dev::renderViewHandlePosition(ui, dev::Handle::Move);
+  const std::optional<glm::mat3> view = dev::renderViewTransform(ui);
+  ASSERT_TRUE(at && view);
+  const float zoom = glm::length(glm::vec2{(*view)[0]});
+  const auto hold = [&](glm::vec2 p, bool down) {  // the pointer of the Inspector's window
+    system.made.front()->pointerState = {.position = p, .primaryDown = down, .inside = true};
+    frame();
+  };
+  hold(*at, true);
+  hold(*at + (glm::vec2{10, 5} * zoom), true);
+  EXPECT_NEAR(one.get<Transform2D>().position.x, 30.0F, 0.01F) << "live";
+  hold(*at + (glm::vec2{10, 5} * zoom), false);
+  frame();
+  EXPECT_NEAR(two.get<Transform2D>().position.y, 55.0F, 0.01F);
+  EXPECT_NEAR(part(instance, "one").get<Transform2D>().position.x, 30.0F, 0.01F) << "every instance follows";
+  EXPECT_EQ(steps(), 1U);
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_EQ(one.get<Transform2D>().position, (glm::vec2{20, 20}));
+  EXPECT_EQ(two.get<Transform2D>().position, (glm::vec2{100, 50}));
 }
 
 }  // namespace

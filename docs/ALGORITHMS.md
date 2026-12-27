@@ -1416,6 +1416,18 @@ in the same commit (see `CLAUDE.md`).
   Writes go through `writeField` each frame (the engine's rules: modified, layout dirty);
   at the release the JSON of `Transform2D` (`LayoutItem`, `ImageVisual::size`) from the start and now
   become one undo step of `FieldChange`s in a group.
+- **Handles of several entities** (`SelectionOverlay::showGroup`, `HandleDrag::updateGroup`): the frame is the
+  union of the members' upright bounds in the pixels the overlay is drawn in, C its center; an outline
+  per member (entities kept for the next group). A drag has one change G in those pixels for all: a
+  translation, a rotation about C (the pointer's angle accumulated as for one entity) or a scale about C
+  by dot(p - C, s - C) / |s - C|^2 (s: the press). With P a member's parent matrix, its free position
+  becomes P^-1 G P(pos0); its rotation grows by the angle its x axis turns by under P^-1 G P, plus the whole
+  rounds the pointer went, which is right in turned, scaled and mirrored parents (in one scaled
+  unevenly no rotation is exact: `Transform2D` has no skew); its scale is multiplied. During the
+  drag the frame is the one from the start with G applied, as the union around turning entities would
+  breathe. Members inside another moving member are left out (hash set of ids, walk up the parents),
+  for a move after those a layout places. O(members) per pointer move, and per frame while several
+  are selected.
 - **Handles in the render view:** the same overlay and drag, shown through the view's fit V
   (application window pixels to the Inspector's): the overlay's matrix is V x W, so its
   handles and hit tests are in the Inspector's pixels with their usual size, and a drag
