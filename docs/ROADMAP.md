@@ -17,7 +17,16 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` The Windows build never ran on a real PC (see 2.7).
-   3. *Bugs* (found by reading the code, 2026-12-23): none open.
+   3. *Bugs* (found by an analysis of the public API's thread safety, 2026-12-27):
+      - `P1` `UiPoster::post` during or after shutdown uses the freed window: the queue outlives the world and keeps the wake function, which holds a plain `IWindow*` (the template, the examples, the sandbox and the guide do it so, with detached workers). `setUiWakeup(world, {})` first does not help, as `post()` calls its copy outside the lock (both seen with ASan and a stand-in window). Idea: the world's end closes the queue, and waking happens under a lock of its own that closing and `setUiWakeup` take too, as `AccessKitWindow` does.
+      - `P1` `UiPoster::post` after the world's end keeps every action until the last poster goes, and they are destroyed on that thread: one with the last `ImageHandle` or `FontHandle` calls the renderer from there. Idea: a closed queue drops its actions on the UI thread and takes no more.
+      - `P1` `runPosted`: when an action throws, those posted after it are lost. To decide: what happens to them and to the exception.
+      - `P1` `State::version()` does not assert the thread as the other accessors do.
+   4. *Threads* (same analysis; one UI thread and `UiPoster` stay the design):
+      - `P1` Guide: a section on threads. What may be called from any thread (`UiPoster::post`, `IWindow::wake` while the window exists, `sendMessage`, `setMessageHandler`) and that all else is the UI thread's; posted work waits while no window is visible, so a worker that waits for an answer waits too; whether `decodeImage` and `makeImage` may run on workers (they look safe; to be checked).
+      - `P1` Headers: `IWindow`, `IRenderer`, `IClipboard`, `IUrlOpener`, the caches and `UiSystem` do not say that they belong to the UI thread, nor `ImageHandle::id()` that it may load a file and upload it although it is `const`.
+      - `P1` The message handler: say that it may run on several threads at once and still run when `setMessageHandler` returns; the guide's example writes to its log without a lock.
+      - `P1` Tests for posting during shutdown and after the world's end, and a ThreadSanitizer lane in `tools/check.sh` (only ASan and UBSan now; flecs is not instrumented).
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
