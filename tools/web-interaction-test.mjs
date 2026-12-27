@@ -906,6 +906,10 @@ if (results.every((r) => r.startsWith('PASS'))) {
     return result.result.value;
   };
   const named = {};
+  // Afresh: the steps before closed tabs and moved windows, which the settings keep.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: 'localStorage.clear()' });
+  lines.length = 0;
+  await send('Page.reload');
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   noPointer();
   await step('a tap on a text field opens the keyboard while the finger lifts', async () => {
@@ -975,6 +979,21 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // The user closed it: a tap brings it back, for which the element gets the focus once more.
     await fingerTap(...named.NameField);
     if ((await evaluate('focused.join()')) !== 'plum-text-input') throw new Error(`focused: ${await evaluate('focused.join()')}`);
+  });
+  await step('a long press opens a context menu, and lifting chooses nothing', async () => {
+    const at = await latestLine(/sandbox: anchor row3 (\S+) (\S+) (\S+) (\S+)/, 'anchor row3');
+    lines.length = 0;
+    await touch('touchStart', [+at[1], +at[2]]);
+    await expectElement('[role=menu]', 'the menu while the finger rests');
+    await touch('touchEnd');
+    await frames();
+    if (lines.some((line) => line.includes('menu '))) throw new Error('lifting chose an item');
+    const item = await evaluate(`(() => {
+      const box = [...document.querySelectorAll('[role=menuitem]')].find((e) => e.getAttribute('aria-label') === 'Move to bottom').getBoundingClientRect();
+      return [box.left + box.width / 2, box.top + box.height / 2];
+    })()`);
+    await fingerTap(...item);
+    await expectLine(/sandbox: menu Move to bottom on Row \d+/, 'the item');
   });
   await step('two fingers zoom and pan a canvas, and press nothing', async () => {
     await evaluate('location.hash = "#Scrolling"; 0');

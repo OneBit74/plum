@@ -2665,6 +2665,11 @@ In `ScrollInteraction::update`, but for the finger:
   (a `Draggable` in a list, selecting text), and at once on `TracksPointer` and `TakesWheel` entities and a
   scrollbar's thumb. So a press on something that scrolls comes when the finger is lifted (a tap), with the
   release. `TouchInteraction` does this before everything else sees the pointer.
+- **A long press** (0.35 s without moving) opens the context menu: it sends `ContextRequested` as a right click
+  does, and if something handles that, the finger does nothing more, so lifting it neither clicks nor chooses an
+  item. If nothing does, the press goes on as above. So an entity with a `ContextMenu` inside something that
+  scrolls is dragged by a finger only in a direction that does not scroll. What follows the pointer (`TracksPointer`,
+  such as a slider's knob, but not on a canvas) asks for no menu.
 - **Two fingers** (`PointerState::secondFinger`) turn the wheel at the point between them: a step for 48 px that
   both move, and with Ctrl a step for 1.25 times the distance that they spread. A `TakesWheel` canvas gets
   that as `WheelTurned` without code of its own, and stays under the fingers if it zooms by

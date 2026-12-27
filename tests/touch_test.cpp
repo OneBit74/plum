@@ -386,6 +386,94 @@ TEST_F(TouchTest, ASecondFingerEndsThePressOfTheFirst) {
   EXPECT_EQ(offset(list).y, scrolled);
 }
 
+TEST_F(TouchTest, RestingOpensAContextMenuAndLiftingChoosesNothing) {
+  list.ensure<Transform2D>().rotation = glm::radians(90.0F);  // its rows go to the left, from x 100
+  list.modified<Transform2D>();
+  rows[1].set<ContextMenu>({.items = {{"Open"}, {"Delete"}}});
+  int chosen = 0;
+  rows[1].observe<MenuChosen>([&chosen](MenuChosen&) { ++chosen; });
+  touch({0, 0}, false);
+  const glm::vec2 at = center(rows[1]);
+  ASSERT_NEAR(at.x, 25.0F, 0.01F);
+  rest(at, true, 0.3);
+  EXPECT_FALSE(rows[1].get<ContextMenuState>().open);
+  rest(at, true, 0.1);
+  ASSERT_TRUE(rows[1].get<ContextMenuState>().open);
+  EXPECT_EQ(rows[1].get<ContextMenuState>().at, at);
+  EXPECT_FALSE(rows[1].has<Pressed>());
+  touch(at + glm::vec2(30, 20), true);  // onto the menu
+  touch(at + glm::vec2(30, 20), false);
+  touch({0, 0}, false);
+  EXPECT_TRUE(rows[1].get<ContextMenuState>().open);
+  EXPECT_EQ(chosen, 0);
+  EXPECT_EQ(clicks, 0);
+  // The next tap chooses.
+  const flecs::entity popup = rows[1].get<ContextMenuState>().popup;
+  flecs::entity item;
+  popup.children([&item](flecs::entity e) {
+    if (const auto* found = e.try_get<ContextMenuItem>(); found != nullptr && found->index == 1) {
+      item = e;
+    }
+  });
+  touch(center(item), true);
+  touch(center(item), false);
+  EXPECT_EQ(chosen, 1);
+}
+
+TEST_F(TouchTest, MovingBeforeTheTimeIsUpScrollsInsteadOfOpeningAMenu) {
+  rows[1].set<ContextMenu>({.items = {{"Open"}}});
+  touch({0, 0}, false);
+  rest(swipe({150, 170}, {0, -4}, 5), true, 0.6);
+  EXPECT_FALSE(rows[1].get<ContextMenuState>().open);
+  EXPECT_NEAR(offset(list).y, 12.0F, 0.01F);
+}
+
+// Where nothing scrolls the press comes at once.
+TEST_F(TouchTest, RestingWhereNothingScrollsCancelsThePressForAMenu) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {500, 100}}, BoxVisual{.size = {100, 100}, .pivot = {0, 0}}, Interactive{}, Draggable{});
+  card.observe<Click>([this](Click&) { ++clicks; });
+  int asked = 0;
+  bool handles = true;
+  card.observe<ContextRequested>([&](ContextRequested& request) {
+    ++asked;
+    request.handled = handles;
+  });
+  touch({0, 0}, false);
+  rest({550, 150}, true, 0.3);
+  EXPECT_TRUE(card.has<Pressed>());
+  rest({550, 150}, true, 0.3);
+  EXPECT_EQ(asked, 1);
+  EXPECT_FALSE(card.has<Pressed>());
+  touch({580, 150}, true);
+  touch({580, 150}, false);
+  EXPECT_EQ(card.get<Transform2D>().position, glm::vec2(500, 100));
+  EXPECT_EQ(clicks, 0);
+  // Asked, but nothing opens: the press goes on.
+  handles = false;
+  rest({550, 150}, true, 0.6);
+  EXPECT_EQ(asked, 2);
+  EXPECT_TRUE(card.has<Pressed>());
+  touch({570, 150}, true);
+  touch({570, 150}, false);
+  EXPECT_EQ(card.get<Transform2D>().position, glm::vec2(520, 100));
+  // Dragged, then held still: no menu.
+  touch({570, 150}, true);
+  rest({590, 150}, true, 0.6);
+  touch({590, 150}, false);
+  EXPECT_EQ(asked, 2);
+}
+
+// Holding a slider's knob is part of sliding.
+TEST_F(TouchTest, RestingOnWhatFollowsThePointerAsksForNoMenu) {
+  int asked = 0;
+  root.observe<ContextRequested>([&asked](ContextRequested&) { ++asked; });
+  const flecs::entity slider = spawn(root, Transform2D{.position = {500, 100}}, BoxVisual{.size = {100, 20}, .pivot = {0, 0}}, Interactive{}, TracksPointer{});
+  touch({0, 0}, false);
+  rest({550, 110}, true, 0.6);
+  EXPECT_TRUE(slider.has<Pressed>());
+  EXPECT_EQ(asked, 0);
+}
+
 TEST_F(TouchTest, TheMouseIsLeftAlone) {
   frame({.position = {150, 250}, .primaryDown = true}, {}, 1.0F);
   EXPECT_TRUE(rows[2].has<Pressed>() || rows[3].has<Pressed>());

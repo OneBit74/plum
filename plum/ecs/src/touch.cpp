@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "plum/core/profiling.hpp"
@@ -20,7 +21,7 @@ namespace plum {
 namespace {
 
 constexpr float kSlop = 8.0F;             // logical pixels a finger moves before it is no tap
-constexpr double kHold = 0.35;            // s a finger rests before it drags like a mouse
+constexpr double kHold = 0.35;            // s a finger rests before it opens a menu or drags like a mouse
 constexpr double kSpeedWindow = 0.1;      // s before the release that its speed is taken from
 constexpr float kGlideDrag = 3.0F;        // 1/s: how fast a glide loses its speed
 constexpr float kGlideStop = 20.0F;       // px/s: slower than that it ends
@@ -70,10 +71,7 @@ bool pan(flecs::entity e, glm::vec2 by) {
 }
 
 // Which ways a finger on `pressed` drags it at once, whatever could scroll around it.
-detail::FingerDrags ownDrags(flecs::entity root, flecs::entity pressed, glm::vec2 at) {
-  if (detail::takesWheelAt(root, at).is_valid()) {
-    return {};
-  }
+detail::FingerDrags ownDrags(flecs::entity pressed, glm::vec2 at) {
   if (!alive(pressed)) {
     return {false, false};
   }
@@ -110,6 +108,9 @@ PointerState TouchInteraction::filter(flecs::entity root, const PointerState& po
   PointerState out = pointer;
   out.buttonEvents.clear();
   out.pressPosition.reset();
+  if (std::exchange(cancel_, false)) {
+    out.buttonEvents.push_back({.down = false, .position = start_, .modifiers = pointer.modifiers, .cancelled = true});
+  }
   bool delivered = finger_ == Finger::Drags;  // whether the rest of the UI hears of the finger
   bool pressedNow = false;
   const auto deliverPress = [&] {
@@ -167,11 +168,21 @@ PointerState TouchInteraction::filter(flecs::entity root, const PointerState& po
   }
   if (finger_ != Finger::Up) {
     moveTo(pointer.position);
-    if (finger_ == Finger::Undecided && !caught_ && seconds - startSeconds_ >= kHold) {
-      finger_ = Finger::Drags;
-      deliverPress();
+    if (glm::distance(pointer.position, start_) > kSlop) {
+      menu_ = Menu::Never;
     }
-    if (finger_ == Finger::Undecided && !caught_ && !std::isnan(seconds)) {
+    const bool held = seconds - startSeconds_ >= kHold;
+    const bool undecided = finger_ == Finger::Undecided && !caught_;
+    const bool asks = menu_ == Menu::Ask && (undecided || finger_ == Finger::Drags);
+    if (asks && held) {
+      out.secondaryPresses.push_back(start_);
+      out.inside = true;
+      menu_ = Menu::Asked;
+      requestFrame(root.world());  // for what follows from the answer
+    } else if (undecided && held) {
+      finger_ = Finger::Drags;  // no menu
+      deliverPress();
+    } else if ((undecided || asks) && !std::isnan(seconds)) {
       requestFrame(root.world(), static_cast<float>(kHold - (seconds - startSeconds_)));
     } else if (finger_ == Finger::Scrolls) {
       requestFrame(root.world());  // a finger that rests loses its speed
@@ -192,6 +203,17 @@ PointerState TouchInteraction::filter(flecs::entity root, const PointerState& po
   return out;
 }
 
+void TouchInteraction::contextAnswered(bool opened) {
+  if (menu_ != Menu::Asked) {
+    return;
+  }
+  menu_ = Menu::Never;
+  if (opened) {
+    cancel_ = finger_ == Finger::Drags;
+    finger_ = Finger::Spent;
+  }
+}
+
 void TouchInteraction::begin(flecs::entity root, glm::vec2 at, double seconds) {
   start_ = last_ = at;
   startSeconds_ = seconds;
@@ -206,9 +228,12 @@ void TouchInteraction::begin(flecs::entity root, glm::vec2 at, double seconds) {
   // A finger that stops what glides does only that, unless it goes on to scroll.
   caught_ = std::ranges::find(scrollers_, glider_) != scrollers_.end();
   glider_ = {};
-  const detail::FingerDrags own = ownDrags(root, pressed_, at);
+  const bool canvas = detail::takesWheelAt(root, at).is_valid();
+  const detail::FingerDrags own = canvas ? detail::FingerDrags{} : ownDrags(pressed_, at);
   dragsX_ = own.horizontal;
   dragsY_ = own.vertical;
+  // Not where holding still is part of a drag (a slider's knob); a canvas has menus.
+  menu_ = !canvas && dragsX_ && dragsY_ ? Menu::Never : Menu::Ask;
   finger_ = scrollers_.empty() || (dragsX_ && dragsY_) ? Finger::Drags : Finger::Undecided;
 }
 

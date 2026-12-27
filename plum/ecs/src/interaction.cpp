@@ -525,6 +525,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
 
   modifiers_ = pointer.modifiers;
   pressedThisFrame_ = false;
+  contextHandled_ = false;
   pressTarget_ = flecs::entity{};
   pressTopmost_ = flecs::entity{};
   for (const PointerButtonEvent& event : buttonTransitions(pointer, wasDown_)) {
@@ -548,7 +549,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
     emitUserAction(alive(asked) ? asked : root);
     if (alive(asked)) {
       ContextRequested request{at};
-      bubble(asked, request, modal);
+      contextHandled_ = bubble(asked, request, modal) || contextHandled_;
     }
   }
   for (const PointerButtonEvent& event : pointer.middleEvents) {

@@ -382,6 +382,9 @@ class ContextClicks {
 ///   Nothing is pressed then. A finger that stops such a glide does not click.
 /// - It drags like a mouse where nothing scrolls that way, after resting for 0.35 s, and at once
 ///   on what follows the pointer itself: TracksPointer, TakesWheel, a scrollbar's thumb.
+/// - Resting for 0.35 s on anything but what follows the pointer, it first asks for a context menu
+///   (secondaryPresses, so ContextRequested). If something handles that, the finger does
+///   nothing more, and a press it made is cancelled; else it goes on as above.
 /// - A second finger (PointerState::secondFinger) ends all that without a click; the two zoom
 ///   (PointerState::pinch) and pan (its wheel) what is between them. When one lifts, the other does
 ///   nothing more.
@@ -395,6 +398,12 @@ class TouchInteraction {
 
   /// Whether the primary button (or the finger) was down in the last update, whatever became of it.
   [[nodiscard]] bool down() const { return rawDown_; }
+  /// Whether the context menu this asked for was opened (PointerInteraction::contextHandled()), to
+  /// be told in the same frame. Without an answer it was not.
+  void contextAnswered(bool opened);
+  /// Whether the finger that is down does nothing more: it opened a menu, or pinched.
+  [[nodiscard]] bool spent() const { return finger_ == Finger::Pinches || finger_ == Finger::Spent; }
+
   /// Whether a finger scrolls now, or what it scrolled still glides.
   [[nodiscard]] bool scrolling() const { return finger_ == Finger::Scrolls || glider_.id() != 0; }
 
@@ -406,6 +415,11 @@ class TouchInteraction {
     Scrolls,
     Pinches,  // with a second one
     Spent,    // nothing more until it lifts
+  };
+  enum class Menu : std::uint8_t {
+    Never,  // of this finger, or no more
+    Ask,    // once it rested long enough
+    Asked,  // in the last frame
   };
   struct Sample {
     glm::vec2 position;
@@ -421,6 +435,8 @@ class TouchInteraction {
   bool rawDown_{false};  // the unfiltered button, for buttonTransitions()
   Finger finger_{Finger::Up};
   bool caught_{false};  // it stopped a glide
+  Menu menu_{Menu::Never};
+  bool cancel_{false};  // the press it made ends in the next frame
   glm::vec2 start_{0.0F};
   double startSeconds_{0.0};
   flecs::entity pressed_;                  // what is under its start
@@ -458,6 +474,8 @@ class PointerInteraction {
   /// replayed in order at their own positions (PointerState::buttonEvents), so a click
   /// shorter than a frame still clicks, and presses and releases act where they happened.
   void update(flecs::entity root, const PointerState& pointer);
+  /// Whether something handled a ContextRequested of the last update's secondary presses.
+  [[nodiscard]] bool contextHandled() const { return contextHandled_; }
 
   [[nodiscard]] flecs::entity hovered() const { return hovered_; }
   /// What the primary button holds, or an invalid entity.
@@ -506,6 +524,7 @@ class PointerInteraction {
   flecs::entity pressTarget_;
   flecs::entity pressTopmost_;
   bool pressedThisFrame_{false};
+  bool contextHandled_{false};
   flecs::entity pressed_;
   bool wasDown_{false};
 };

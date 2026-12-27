@@ -447,6 +447,20 @@ TEST_F(TextCompositionTest, InputMethodsAreOnWhileAFieldHasFocusButNotForPasswor
   EXPECT_EQ(window.cancelled, 1);
 }
 
+TEST_F(TextCompositionTest, AFingerThatOpenedAMenuOpensNoKeyboard) {
+  const flecs::entity field = makeField();
+  field.observe<ContextRequested>([](ContextRequested& request) { request.handled = true; });
+  step();
+  const std::shared_ptr<const TextInputPicker> pick = window.picker.lock();
+  const PointerState held{.position = center(field), .primaryDown = true, .inside = true, .touch = true};
+  for (const double seconds : {1.0, 1.2, 1.4}) {
+    ui.update(root, {.pointer = held, .seconds = seconds, .window = &window}, renderer);
+  }
+  EXPECT_EQ((*pick)(center(field)), TextInputKind::None);
+  ui.update(root, {.pointer = {.position = center(field), .inside = true, .touch = true}, .seconds = 1.5, .window = &window}, renderer);
+  EXPECT_EQ((*pick)(center(field)), TextInputKind::Text);
+}
+
 // For a keyboard on the screen.
 TEST_F(TextCompositionTest, TheWindowHearsOfPasswordFieldsApartFromTheOthers) {
   const flecs::entity field = makeField();

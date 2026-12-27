@@ -415,6 +415,7 @@ void UiSystem::deliverInput(std::vector<Frame>& frames, const flecs::world& worl
       continue;  // a handler of another window deleted it
     }
     frame.input->pointer.update(frame.root, frame.pointer);
+    frame.input->touch.contextAnswered(frame.input->pointer.contextHandled());
     if (frame.window != nullptr && !frame.window->isFocused()) {
       frame.input->focus.windowLostKeyboard();
     }
@@ -484,10 +485,13 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
     detail::WindowInput& input = *frame.input;
     if (input.pickedRoot != frame.root) {
       input.pickedRoot = frame.root;
-      input.textPicker = std::make_shared<const TextInputPicker>(
-          [root = frame.root](glm::vec2 at) { return detail::textInputAt(root, at); });
+      input.fingerSpent = std::make_shared<bool>(false);
+      input.textPicker = std::make_shared<const TextInputPicker>([root = frame.root, spent = input.fingerSpent](glm::vec2 at) {
+        return *spent ? TextInputKind::None : detail::textInputAt(root, at);
+      });
       frame.window->setTextInputPicker(input.textPicker);
     }
+    *input.fingerSpent = input.touch.spent();
     const flecs::entity focused = input.focus.focused();
     const bool alive = focused.id() != 0 && focused.is_alive();
     for (const InputEvent& event : frame.events) {

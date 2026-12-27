@@ -22,6 +22,7 @@ patch version (0.2.1) does not.
   An `IWindow` of your own can do the same by `setPasswordInput` and `setTextInputPicker`.
 - **Two fingers** zoom and pan what takes the wheel (`TakesWheel`, `WheelTurned`), as a touchpad's pinch does. A
   program with windows of its own passes the second finger on by `HostInput::setSecondFinger`.
+- **A long press** of a finger opens the context menu; without one it drags, as before.
 - **The web:** `plum_program` makes a program a page, with PLUM's own HTML or yours (`WEB_PAGE`). Remove your
   own `SUFFIX`, WebGL and `--shell-file` settings.
 - **`FocusMovesToNextRow`** (`plum/ecs/focus.hpp`): a tag for the container of `bindEach`, a list or a table:

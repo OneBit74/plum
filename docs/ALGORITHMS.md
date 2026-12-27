@@ -803,7 +803,9 @@ in the same commit (see `CLAUDE.md`).
   container's own coordinates, decides by its larger axis: the entity's own drag
   (`detail::FingerDrags`), else the first container that can still move that way, else the
   first that scrolls along that axis at all (at its end: the swipe does nothing), else a
-  drag. Undecided for 0.35 s: a drag. The presses held back are delivered at the place the
+  drag. Undecided for 0.35 s, or pressed and not moved: a frame sends a context
+  request, whose answer decides in the same frame between doing nothing more and, from the next
+  one on, a drag. The presses held back are delivered at the place the
   finger came down. Scrolling adds each frame's movement to the offset, without easing.
   On release the speed is that over the last 0.1 s (samples once a frame, also of a resting
   finger); the glide loses it exponentially (rate 3/s) and moves by its exact integral,
