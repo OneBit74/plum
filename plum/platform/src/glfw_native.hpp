@@ -21,6 +21,16 @@ void glfwShow(GLFWwindow* window);
 /// Wayland: the monitor the window is on; else null (its place tells).
 GLFWmonitor* glfwWaylandMonitor(GLFWwindow* window);
 
+/// Wayland: whether the compositor says that nobody sees the window (minimized, covered, on
+/// another workspace). Some say so seconds late, some never. False elsewhere.
+bool glfwWaylandSuspended(GLFWwindow* window);
+
+/// Wayland: asks for an event when it is time for another picture after the one presented next,
+/// and whether that is still to come: for a window nobody sees it does not. Elsewhere nothing,
+/// and false: presenting waits for the screen there.
+void glfwAskForNextFrame(GLFWwindow* window);
+bool glfwNextFramePending(GLFWwindow* window);
+
 /// Lives in its own translation unit: glfw3native.h pulls in Xlib.h, whose macros
 /// (None, Bool, Status, ...) break Fruit's headers.
 NativeWindowHandle glfwNativeHandle(GLFWwindow* window);
@@ -49,8 +59,8 @@ std::optional<float> glfwWindowScale(GLFWwindow* window);
 
 /// Whether nothing of the window is on screen as far as the window system knows (macOS
 /// occlusion state: hidden, fully covered, on another Space, or just opened and not
-/// composited yet). bgfx's Metal backend draws such frames into a texture that is never
-/// presented. False where the platform does not tell.
+/// composited yet; Wayland: suspended). bgfx's Metal backend draws such frames into a texture
+/// that is never presented. False where the platform does not tell.
 bool glfwOccluded(GLFWwindow* window);
 
 /// The OS's own full screen for a window where there is one (macOS: a Space of its own,

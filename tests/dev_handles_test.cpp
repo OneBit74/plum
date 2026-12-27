@@ -622,6 +622,68 @@ TEST_F(HandleTest, HandlesWorkOutsideSelectModeAndWindowsHaveNone) {
   EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Move));
 }
 
+TEST_F(HandleTest, ThePointerShowsWhatAHandleDoesOnATurnedEntity) {
+  // An eighth of a turn: what resizes sideways goes down to the right on screen. Flat and
+  // stretched, a corner is still a corner.
+  const flecs::entity box = spawn(root, Transform2D{.position = {400, 300}, .rotation = kPi / 4.0F, .scale = {3, 1}},
+                                  BoxVisual{.size = {60, 60}}, Interactive{}, PointerCursor{PointerShape::Hand});
+  selectAndShow(box);
+  const auto shapeAt = [&](glm::vec2 at, KeyModifiers modifiers = {}) {
+    frame({}, {.position = at, .inside = true, .modifiers = modifiers});
+    return ui.pointerShape();
+  };
+  EXPECT_EQ(shapeAt(handle(dev::Handle::Right)), PointerShape::ResizeDownRight);
+  EXPECT_EQ(shapeAt(handle(dev::Handle::Top)), PointerShape::ResizeDownLeft);
+  EXPECT_EQ(shapeAt(handle(dev::Handle::BottomRight)), PointerShape::ResizeVertical);
+  EXPECT_EQ(shapeAt(handle(dev::Handle::TopRight)), PointerShape::ResizeHorizontal);
+  EXPECT_EQ(shapeAt(handle(dev::Handle::Rotate)), PointerShape::Crosshair);
+  EXPECT_EQ(shapeAt(handle(dev::Handle::Pivot)), PointerShape::Move);
+  const glm::vec2 inside = handle(dev::Handle::Move) + turned({40, 0}, kPi / 4.0F);
+  EXPECT_EQ(shapeAt(inside), PointerShape::Move);
+  // In its upright bounds, but not on it: select mode has the arrow.
+  EXPECT_EQ(shapeAt(handle(dev::Handle::Move) + glm::vec2{60, -60}), PointerShape::Arrow);
+
+  // A drag keeps its shape wherever the pointer goes.
+  const glm::vec2 right = handle(dev::Handle::Right);
+  frame({}, {.position = right, .primaryDown = true, .inside = true});
+  frame({}, {.position = {5, 5}, .primaryDown = true, .inside = true});
+  EXPECT_EQ(ui.pointerShape(), PointerShape::ResizeDownRight);
+  frame({press(Key::Escape)}, {.position = {5, 5}, .primaryDown = true, .inside = true});
+  frame({}, {.position = {5, 5}, .inside = true});
+  EXPECT_EQ(ui.pointerShape(), PointerShape::Arrow);
+
+  // Outside select mode the entity is the application's again, the handles around it are not.
+  dev::setSelectMode(ui, false);
+  frame();
+  EXPECT_EQ(shapeAt(inside), PointerShape::Hand);
+  EXPECT_EQ(shapeAt(handle(dev::Handle::Rotate)), PointerShape::Crosshair);
+  EXPECT_EQ(shapeAt({5, 5}), PointerShape::Arrow);
+  // What the application holds keeps its shape across them.
+  frame({}, {.position = inside, .primaryDown = true, .inside = true});
+  frame({}, {.position = handle(dev::Handle::Rotate), .primaryDown = true, .inside = true});
+  EXPECT_EQ(ui.pointerShape(), PointerShape::Hand);
+  frame({}, {.position = {5, 5}, .inside = true});
+  dev::setEnabled(ui, false);
+  frame();
+  EXPECT_EQ(shapeAt({5, 5}), PointerShape::Arrow);
+}
+
+TEST_F(HandleTest, ThePointerShowsWhichAxesAResizeChanges) {
+  const flecs::entity row = spawn(root, Transform2D{.position = {200, 200}}, LayoutContainer{.align = LayoutAlign::Start},
+                                  LayoutItem{SizeRule::fixed(300), SizeRule::fixed(200)});
+  const flecs::entity box = spawn(row, BoxVisual{}, LayoutItem{SizeRule::fixed(100), SizeRule::grow()});
+  selectAndShow(box);
+  const auto shapeAt = [&](dev::Handle which, KeyModifiers modifiers = {}) {
+    frame({}, {.position = handle(which), .inside = true, .modifiers = modifiers});
+    return ui.pointerShape();
+  };
+  EXPECT_EQ(shapeAt(dev::Handle::Right), PointerShape::ResizeHorizontal);
+  EXPECT_EQ(shapeAt(dev::Handle::BottomRight), PointerShape::ResizeHorizontal) << "its height grows by itself";
+  EXPECT_EQ(shapeAt(dev::Handle::Bottom), PointerShape::NotAllowed) << "hollow";
+  EXPECT_EQ(shapeAt(dev::Handle::Bottom, {.alt = true}), PointerShape::ResizeVertical) << "Alt scales";
+  EXPECT_EQ(shapeAt(dev::Handle::BottomRight, {.alt = true}), PointerShape::ResizeDownRight);
+}
+
 TEST_F(HandleTest, TheHoverOutlineLeavesTheHandlesAlone) {
   const flecs::entity back = spawn(root, Transform2D{.position = {200, 200}}, BoxVisual{.size = {300, 300}});
   const flecs::entity box = spawn(back, Transform2D{}, BoxVisual{.size = {40, 40}});

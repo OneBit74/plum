@@ -264,9 +264,17 @@ class IWindow {
   virtual bool takeContentLost() = 0;
   [[nodiscard]] virtual bool shouldClose() const = 0;
   /// Whether anything of the window can be seen: false while it is minimized (or has no
-  /// drawable area) and, in a browser, while the page is hidden (another tab, a
+  /// drawable area), on Wayland while the compositor says that nobody sees it (covered, on
+  /// another workspace) and, in a browser, while the page is hidden (another tab, a
   /// minimized browser). The Application skips frames then.
   [[nodiscard]] virtual bool isVisible() const = 0;
+  /// The renderer calls it just before it presents a picture into the window.
+  virtual void beforePresent() {}
+  /// Whether it is time for the program's next frame. False on Wayland from presenting until the
+  /// screen has taken the picture, of any window: presenting does not wait for the screen there,
+  /// as that never ends for a window nobody sees. Always true where presenting waits. It
+  /// may stay false for ever, so wait for it with a limit (Application does), in waitEvents().
+  [[nodiscard]] virtual bool readyForFrame() const { return true; }
   /// Whether the window has the keyboard focus (in a browser: always true).
   [[nodiscard]] virtual bool isFocused() const = 0;
   /// Sleeps until a window-system event arrives (e.g. the window is restored) or
@@ -377,6 +385,8 @@ class IWindowSystem {
   /// Whether any window can be seen / has the keyboard focus.
   [[nodiscard]] virtual bool anyVisible() const = 0;
   [[nodiscard]] virtual bool anyFocused() const = 0;
+  /// See IWindow::readyForFrame(), which says the same.
+  [[nodiscard]] virtual bool readyForFrame() const { return true; }
   /// The cursor in screen coordinates (where it is, over a window or not).
   [[nodiscard]] virtual glm::vec2 cursorScreenPosition() const = 0;
   /// The displays (empty where the platform does not tell: a browser). The primary one is

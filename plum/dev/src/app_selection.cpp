@@ -32,6 +32,7 @@ void AppSelection::setSelectMode(bool on) {
 PointerState AppSelection::takePointer(flecs::entity windowRoot, const PointerState& pointer, PointerUse& use) {
   use.position = pointer.position;
   use.inside = pointer.inside;
+  use.modifiers = pointer.modifiers;
   for (const PointerButtonEvent& change : buttonTransitions(pointer, use.wasDown)) {
     if (!change.down) {
       if (drag_ && dragWindow_ == windowRoot.id()) {
@@ -40,11 +41,7 @@ PointerState AppSelection::takePointer(flecs::entity windowRoot, const PointerSt
       }
       continue;
     }
-    const Handle handle = handles_ && selectionWindow_ == windowRoot ? handles_->hit(change.position) : Handle::None;
-    // The move area and the pivot lie inside the entity: outside select mode they are
-    // the application's.
-    const bool inside = handle == Handle::Move || handle == Handle::Pivot;
-    if (handle != Handle::None && (!inside || selectMode_) && !drag_) {
+    if (const Handle handle = handleAt(windowRoot, change.position); handle != Handle::None && !drag_) {
       use.devHolds = true;
       drag_.emplace(*handles_, handle, change.position, pointer.modifiers);
       dragWindow_ = windowRoot.id();
@@ -78,17 +75,42 @@ void AppSelection::endDrag(flecs::entity windowRoot) {
   }
 }
 
+// The handle of the selection that a press at `point` in the window whose scene is
+// `windowRoot` would drag. The move area and the pivot lie inside the entity: outside select
+// mode they are the application's.
+Handle AppSelection::handleAt(flecs::entity windowRoot, glm::vec2 point) const {
+  const Handle handle = handles_ && selectionWindow_ == windowRoot ? handles_->hit(point) : Handle::None;
+  return (handle == Handle::Move || handle == Handle::Pivot) && !selectMode_ ? Handle::None : handle;
+}
+
+std::optional<PointerShape> AppSelection::pointerShape(flecs::entity windowRoot) const {
+  if (drag_ && dragWindow_ == windowRoot.id()) {
+    return drag_->pointerShape();
+  }
+  const auto native = natives_.find(windowRoot.id());
+  if (native == natives_.end() && windowRoot != state_.appRoot) {
+    return std::nullopt;  // the scene of a texture
+  }
+  const PointerUse& use = native != natives_.end() ? native->second : main_;
+  const bool kept = selectMode_ || use.devHolds;
+  if (!use.inside || (use.wasDown && !kept)) {
+    return std::nullopt;  // elsewhere, or the application's press is held
+  }
+  const Handle handle = use.wasDown ? Handle::None : handleAt(windowRoot, use.position);
+  if (handle != Handle::None) {
+    return handles_->pointerShape(handle, use.modifiers.alt);
+  }
+  return kept ? std::optional{PointerShape::Arrow} : std::nullopt;
+}
+
 // Whether `point` in the window whose scene is `windowRoot` is on a handle of the
 // selection (the hover outline leaves the handles alone), or a drag goes on.
 bool AppSelection::onHandle(flecs::entity windowRoot, glm::vec2 point) const {
   if (drag_) {
     return true;
   }
-  if (!handles_ || selectionWindow_ != windowRoot) {
-    return false;
-  }
-  const Handle handle = handles_->hit(point);
-  return handle != Handle::None && handle != Handle::Move && (handle != Handle::Pivot || selectMode_);
+  const Handle handle = handleAt(windowRoot, point);
+  return handle != Handle::None && handle != Handle::Move;
 }
 
 // The entity under the pointer in select mode, outlined: in the main window or the

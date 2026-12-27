@@ -20,7 +20,7 @@
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include <X11/Xatom.h>
 // Not from glfw3native.h, which would ask for Wayland's headers. Weak: null where GLFW was
-// built without Wayland or without nix/glfw-wayland-owner.patch.
+// built without Wayland or without nix/glfw-wayland-owner.patch and -suspended.patch.
 struct wl_display;
 struct wl_surface;
 extern "C" {
@@ -28,6 +28,9 @@ extern "C" {
 [[gnu::weak]] wl_surface* glfwGetWaylandWindow(GLFWwindow* window);
 [[gnu::weak]] void glfwSetWaylandOwner(GLFWwindow* window, wl_surface* owner);
 [[gnu::weak]] GLFWmonitor* glfwGetWaylandWindowMonitor(GLFWwindow* window);
+[[gnu::weak]] int glfwGetWaylandWindowSuspended(GLFWwindow* window);
+[[gnu::weak]] void glfwRequestWaylandFrame(GLFWwindow* window);
+[[gnu::weak]] int glfwGetWaylandFramePending(GLFWwindow* window);
 }
 #endif
 #if defined(__APPLE__)
@@ -68,6 +71,35 @@ GLFWmonitor* glfwWaylandMonitor(GLFWwindow* window) {
   return nullptr;
 }
 
+bool glfwWaylandSuspended(GLFWwindow* window) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  return glfwOnWayland() && glfwGetWaylandWindowSuspended != nullptr &&
+         glfwGetWaylandWindowSuspended(window) == GLFW_TRUE;
+#else
+  (void)window;
+  return false;
+#endif
+}
+
+void glfwAskForNextFrame(GLFWwindow* window) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  if (glfwOnWayland() && glfwRequestWaylandFrame != nullptr) {
+    glfwRequestWaylandFrame(window);
+  }
+#else
+  (void)window;
+#endif
+}
+
+bool glfwNextFramePending(GLFWwindow* window) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  return glfwOnWayland() && glfwGetWaylandFramePending != nullptr && glfwGetWaylandFramePending(window) == GLFW_TRUE;
+#else
+  (void)window;
+  return false;
+#endif
+}
+
 NativeWindowHandle glfwNativeHandle(GLFWwindow* window) {
   NativeWindowHandle handle;
 #if defined(__EMSCRIPTEN__)
@@ -102,8 +134,7 @@ bool glfwOccluded(GLFWwindow* window) {
       reinterpret_cast<State>(objc_msgSend)(glfwGetCocoaWindow(window), sel_registerName("occlusionState"));
   return (state & kNSWindowOcclusionStateVisible) == 0;
 #else
-  (void)window;
-  return false;
+  return glfwWaylandSuspended(window);
 #endif
 }
 

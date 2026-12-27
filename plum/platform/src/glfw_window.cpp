@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
@@ -272,6 +273,7 @@ class GlfwWindowSystem final : public IWindowSystem {
   [[nodiscard]] bool hadInput() const override;
   [[nodiscard]] bool anyVisible() const override;
   [[nodiscard]] bool anyFocused() const override;
+  [[nodiscard]] bool readyForFrame() const override;
   [[nodiscard]] glm::vec2 cursorScreenPosition() const override;
   [[nodiscard]] std::vector<Monitor> monitors() const override;
   void setModalLoopFrame(std::function<void()> frame) override {
@@ -286,6 +288,8 @@ class GlfwWindowSystem final : public IWindowSystem {
   }
 
   [[nodiscard]] std::uint64_t monitorChanges() const override { return monitorChanges_; }
+
+  void presenting() { pendingAtPresent_ = pendingFrames(); }
 
   void add(GlfwWindow* window) { windows_.push_back(window); }
   void remove(GlfwWindow* window);
@@ -313,6 +317,7 @@ class GlfwWindowSystem final : public IWindowSystem {
   void handOverAll();
   void monitorsChanged();
   [[nodiscard]] bool gamepadsMoved() const;  // since the last handOverAll()
+  [[nodiscard]] std::ptrdiff_t pendingFrames() const;  // windows whose picture the screen has not taken yet
 
   // GLFW's monitor callback has no user pointer. One system at a time, as GLFW itself.
   static inline GlfwWindowSystem* listening_{nullptr};
@@ -325,6 +330,7 @@ class GlfwWindowSystem final : public IWindowSystem {
   detail::FileDialogs* dialogs_{nullptr};
   void* trackingTimer_{nullptr};      // see setModalLoopFrame()
   std::uint64_t monitorChanges_{0};
+  std::ptrdiff_t pendingAtPresent_{0};  // pendingFrames() at the last present
   std::vector<Gamepad> seenGamepads_;  // at the last handOverAll(), dead zones applied
 };
 
@@ -507,7 +513,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   void handOver(std::span<const Gamepad> gamepads) {
 #if !defined(__EMSCRIPTEN__)
     // Frames drawn while the window was not on screen (just opened, covered, on another
-    // Space) never reached it: once it shows again its content counts as lost, so the
+    // Space or workspace) never reached it: once it shows again its content counts as lost, so the
     // renderer presents it whole.
     const bool occluded = detail::glfwOccluded(window_);
     if (occluded_ && !occluded) {
@@ -550,9 +556,17 @@ class GlfwWindow final : public IWindow, public IClipboard {
 #else
     const FramebufferSize size = framebufferSize();
     return glfwGetWindowAttrib(window_, GLFW_ICONIFIED) == GLFW_FALSE &&
-           glfwGetWindowAttrib(window_, GLFW_VISIBLE) == GLFW_TRUE && size.width > 0 && size.height > 0;
+           glfwGetWindowAttrib(window_, GLFW_VISIBLE) == GLFW_TRUE && size.width > 0 && size.height > 0 &&
+           !detail::glfwWaylandSuspended(window_);
 #endif
   }
+
+  void beforePresent() override {
+    detail::glfwAskForNextFrame(window_);
+    system_->presenting();
+  }
+  [[nodiscard]] bool readyForFrame() const override { return system_->readyForFrame(); }
+  [[nodiscard]] bool framePending() const { return detail::glfwNextFramePending(window_); }
 
   [[nodiscard]] bool isFocused() const override {
 #if defined(__EMSCRIPTEN__)
@@ -1001,7 +1015,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   bool closeAsked_{false};  // requestClose() since the last poll
   bool contentLost_{true};  // refresh, resize, restore since takeContentLost(); nothing shown yet
   PointerShape shape_{PointerShape::Arrow};
-  [[maybe_unused]] bool occluded_{true};  // not on screen at the last poll (macOS occlusion state)
+  [[maybe_unused]] bool occluded_{true};  // not on screen at the last poll, see glfwOccluded()
   std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> middle_;
   std::vector<PointerButtonEvent> buttons_;
@@ -1077,6 +1091,14 @@ bool GlfwWindowSystem::anyVisible() const {
 }
 bool GlfwWindowSystem::anyFocused() const {
   return std::ranges::any_of(windows_, [](const GlfwWindow* w) { return w->isFocused(); });
+}
+std::ptrdiff_t GlfwWindowSystem::pendingFrames() const {
+  return std::ranges::count_if(windows_, [](const GlfwWindow* w) { return w->framePending(); });
+}
+// One answer is enough: windows nobody sees get none, and must not hold up the others.
+bool GlfwWindowSystem::readyForFrame() const {
+  const std::ptrdiff_t pending = pendingFrames();
+  return pending == 0 || pending < pendingAtPresent_;
 }
 std::vector<Monitor> GlfwWindowSystem::monitors() const {
   std::vector<Monitor> found;

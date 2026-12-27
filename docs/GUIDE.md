@@ -663,7 +663,7 @@ What is recorded:
 - **Rendering:** `Renderer::endFrame` with `uploadChangedFonts`, `DrawList::build`
   (`DrawList sort`, `DrawList vertices and footprints`), `submitFrame` → `computeDamage`
   (`mergeRects`), `submitClear`, `submitDrawList`, `present`, and `bgfx::frame` (bgfx
-  renders there, including the wait for vsync). Messages mark resizes, a new canvas and
+  renders there, including the wait for vsync; on Wayland the wait is `Waiting for the screen` in the loop). Messages mark resizes, a new canvas and
   font textures recreated larger.
 - **Plots:** `Draw calls`, `Quads`, `Redrawn %`, `GPU ms`, `Font upload bytes`,
   `Atlas pages`, `Layout roots`, `Layout roots laid out`, `Scene entities`; the sandbox adds
@@ -905,7 +905,8 @@ without). It is new and off by default:
 | Windows have no place | Only the compositor knows and decides where windows are. A `position` (`WindowConfig`, `NativeWindow`) is ignored, no place is saved (one saved under X11 stays saved; sizes, maximized and full screen are kept as always), and nothing is moved back onto a screen: that is the compositor's job. |
 | Tear-off tabs | A torn-off tab gets its window, where the compositor puts it. It cannot be dragged back into another window: no window knows which other one is under the pointer. Inside one window dragging and docking work as everywhere. |
 | Not there | Input methods (dead keys work); `floating` windows above all others; a parent window for the system's file dialogs. |
-| Hidden windows | Wayland does not tell when a window is minimized or covered. A program that draws then may stand still until it can be seen again (the driver waits for the screen). Do not draw into a window hidden with `setVisible(false)`. |
+| Hidden windows | A program goes on while a window is minimized, covered or on another workspace. When the compositor says that nobody sees a window, `isVisible()` is false, and with none left to see the program [pauses](#the-frame-loop); some compositors say so seconds late, some never, and until then it draws at most 20 frames a second. Do not draw into a window hidden with `setVisible(false)`. |
+| A loop of your own | Presenting does not wait for the screen (no vsync): that would stop the program while nobody sees the window. `Application::run` waits instead. A loop of your own does it with `readyForFrame()` and `waitEvents()`, and with a limit, or it draws as fast as it can. |
 
 `IWindowSystem::placesWindows()` tells a program whether to offer things that need places. Points
 in screen coordinates (`TabDetachRequested::screenPosition`, `toScreen(entity, point)`) then only
@@ -917,7 +918,7 @@ mean something within the window they come from.
 `endFrame`. **While the window cannot be seen it pauses:** a minimized desktop window, or
 a hidden browser page (another tab, a minimized browser), gets no frames, and the desktop
 loop sleeps in `IWindow::waitEvents()` until something happens instead of spinning
-(`IWindow::isVisible()`, `Application::skippedFrames()`). Wall-clock time keeps running,
+(`IWindow::isVisible()`; on [Wayland](#wayland) also covered windows and those on another workspace, `Application::skippedFrames()`). Wall-clock time keeps running,
 but **`Application::seconds()`**, the application's clock, does not: it counts seconds since
 the `Application` was made without the time paused (in a browser also any stretch of more
 than `kBrowserPauseSeconds`, 0.5 s, without animation frames, as in a background tab).
@@ -1029,7 +1030,9 @@ asks for to keep its CPU line current):
 The desktop loop also limits the frame rate (`setMaxFrameRate(focused, unfocused)`,
 default 120 and 30 frames per second): vsync alone does not hold it, since macOS, for one,
 stops applying vsync to windows in the background, and the loop would draw hundreds of
-frames a second there. `drawnFrames()`, `idleFrames()` and `skippedFrames()` count what
+frames a second there. On [Wayland](#wayland) presenting does not wait for the screen; the loop
+does, until the screen has taken the last picture (`IWindow::readyForFrame()`), for at most
+`kFrameWaitSeconds` (0.05 s) after a frame. `drawnFrames()`, `idleFrames()` and `skippedFrames()` count what
 the loop did.
 
 A drawn frame does not always reach the GPU: with partial redraws (see "Rendering"), a frame
@@ -6462,7 +6465,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
     upper or lower edge to put it before or after it, also under another parent.
   - *Right click* a row (it is selected) for a menu: **Add child** (Empty, Box, Text, Row,
-    Column, Button: the last child, then selected), **Duplicate**, **Copy**, **Cut**,
+    Column, Button, and in submenus **Controls**: checkbox, switch, radio buttons, slider,
+    number field, text field, dropdown, color picker, progress bar; **Containers**: scroll
+    area, tabs and a split pane, these two with two pages or panes to start with; the last
+    child, then selected), **Duplicate**, **Copy**, **Cut**,
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
     is selected); **Add instance** (of a template), **Make template**, **Make variant** and
@@ -6470,6 +6476,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     Alt+arrows (up and down among the siblings, left out of the parent, right into the sibling before it).
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
+  - Lists and tables are not in the menu: their rows come from your code.
   - Copies are made by `cloneSubtree` (see [Copying an entity with its
     subtree](#copying-an-entity-with-its-subtree)): they have no event handlers. A
     deleted entity is kept, disabled (`flecs::Disabled`), under `plum-dev-deleted` outside
@@ -6588,7 +6595,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     drag selects what is there, the next one steps up). Entities a `LayoutContainer`
     places cannot be moved (layout writes their position; make one `Floating` to move it).
     Windows (the application's root, native windows) are outlined only.
-  While a handle is dragged a label beside the pointer says what comes of it: the position,
+  The pointer's shape says what a handle does: arrows the way it resizes or scales (turned
+  with the entity), a cross on the round handle, the move shape on the area and the pivot, and
+  "not allowed" on a hollow handle. While a handle is dragged a label beside the pointer says what comes of it: the position,
   the angle in degrees, the size layout gives it, or the scale in percent. **Escape**
   cancels the drag: everything is as before it, without an undo step, and the application
   sees nothing of that Escape.
@@ -6709,8 +6718,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select
-    the template's entities, and the handles change the template (at the release of the
-    drag). It is as large as its content (a root that grows has no container to fill
+    the template's entities, and the handles change the template: all its instances
+    follow while you drag, Escape puts them back, and the drag is one undo step. It is as large as its content (a root that grows has no container to fill
     here), and each template is fitted anew. It lives in the application's world, outside its scene, so the application's own
     queries can meet it (`BehaviorsOff` on its parent, `plum-dev-preview`); its behaviors
     do not run, and `Persist`, `NativeWindow` and `Modal` are taken off it.

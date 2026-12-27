@@ -1,0 +1,60 @@
+sway 1.12, for tools/wayland-test.sh only: tells windows that nobody sees them (xdg_toplevel's
+state suspended), as GNOME and KDE do. sway takes xdg_wm_base 5, which has no such state,
+and never calls wlroots' function for it. It says so at once; others wait some seconds.
+
+--- a/sway/desktop/transaction.c
++++ b/sway/desktop/transaction.c
+@@ -3,6 +3,7 @@
+ #include <string.h>
+ #include <time.h>
+ #include <wlr/types/wlr_buffer.h>
++#include <wlr/types/wlr_xdg_shell.h>
+ #include "sway/config.h"
+ #include "sway/scene_descriptor.h"
+ #include "sway/desktop/idle_inhibit_v1.h"
+@@ -13,6 +14,7 @@
+ #include "sway/server.h"
+ #include "sway/tree/container.h"
+ #include "sway/tree/node.h"
++#include "sway/tree/root.h"
+ #include "sway/tree/view.h"
+ #include "sway/tree/workspace.h"
+ #include "list.h"
+@@ -753,6 +755,18 @@
+ 
+ static void transaction_commit_pending(void);
+ 
++static void send_suspended(struct sway_container *con, void *data) {
++	if (!con->view || con->view->type != SWAY_VIEW_XDG_SHELL || !con->view->surface) {
++		return;
++	}
++	struct wlr_xdg_toplevel *toplevel = con->view->wlr_xdg_toplevel;
++	const bool suspended = !view_is_visible(con->view);
++	if (toplevel->base->client->shell->version >= XDG_TOPLEVEL_STATE_SUSPENDED_SINCE_VERSION &&
++			toplevel->scheduled.suspended != suspended) {
++		wlr_xdg_toplevel_set_suspended(toplevel, suspended);
++	}
++}
++
+ static void transaction_progress(void) {
+ 	if (!server.queued_transaction) {
+ 		return;
+@@ -762,6 +776,7 @@
+ 	}
+ 	transaction_apply(server.queued_transaction);
+ 	arrange_root(root);
++	root_for_each_container(send_suspended, NULL);
+ 	cursor_rebase_all();
+ 	transaction_destroy(server.queued_transaction);
+ 	server.queued_transaction = NULL;
+--- a/sway/server.c
++++ b/sway/server.c
+@@ -74,7 +74,7 @@
+ #include <wlr/types/wlr_drm_lease_v1.h>
+ #endif
+ 
+-#define SWAY_XDG_SHELL_VERSION 5
++#define SWAY_XDG_SHELL_VERSION 6
+ #define SWAY_LAYER_SHELL_VERSION 5
+ #define SWAY_FOREIGN_TOPLEVEL_LIST_VERSION 1
+ #define SWAY_PRESENTATION_VERSION 2

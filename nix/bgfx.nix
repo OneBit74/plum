@@ -22,6 +22,7 @@
   bxSrc,
   bimgSrc,
   bgfxSrc,
+  version,
   # Build the OpenGL ES 3.0 backend instead of desktop GL/Vulkan (bgfx can only have one
   # of GL or GLES). On Linux it runs through EGL, and its shader variant (ESSL) is what
   # WebGL2 uses, so this variant tests the web path on the desktop.
@@ -30,7 +31,7 @@
 
 stdenv.mkDerivation {
   pname = if gles then "bgfx-gles" else "bgfx";
-  version = "unstable-${bgfxSrc.lastModifiedDate or "pinned"}";
+  version = "unstable-${version}";
   inherit src;
 
   nativeBuildInputs = [

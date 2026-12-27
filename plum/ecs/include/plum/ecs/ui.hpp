@@ -117,6 +117,10 @@ class DevHooks {
                                                    std::span<const InputEvent> events) {
     return events;
   }
+  /// In UiSystem::update, for each window that is not behind a modal one: the pointer's shape
+  /// where the pointer is on something of the dev tools (or they keep it); nullopt: the
+  /// application's.
+  [[nodiscard]] virtual std::optional<PointerShape> pointerShape(flecs::entity /*window*/) const { return std::nullopt; }
   /// At the end of UiSystem::draw (the main window's surface is current again).
   virtual void afterDraw(UiSystem& ui, flecs::entity root, IRenderer& renderer) = 0;
 };
@@ -298,7 +302,7 @@ class UiSystem {
   static bool endInput(std::vector<Frame>& frames);
   static void placeFollowers(const flecs::world& world);
   static void updateTextInput(std::vector<Frame>& frames);
-  static void updatePointerShape(std::vector<Frame>& frames);
+  void updatePointerShape(std::vector<Frame>& frames) const;
   [[nodiscard]] bool accessConnected() const;
   void sendAccessTrees(flecs::entity root, IRenderer& renderer);
   void saveSettings(const flecs::world& world, double seconds);

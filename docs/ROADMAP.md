@@ -77,8 +77,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
       - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 with real drivers and a compositor (the `linux` lane has software ones; needs hardware).
-      - `P2` Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`): trying it on GNOME and KDE with a GPU: title bars (libdecor), moving between monitors of different scales, owner windows, clipboard, dropped files, key repeat (needs hardware); then whether it becomes the default there.
-      - `P2` Native Wayland: a minimized or covered window can stop the program, as presenting waits for the compositor (Mesa's FIFO). GLFW does not tell that a window is suspended (`xdg_toplevel` has the state).
+      - `P2` Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`): trying it on GNOME and KDE with a GPU: title bars (libdecor), moving between monitors of different scales, owner windows, clipboard, dropped files, key repeat, minimized and covered windows (the program goes on, pauses once the compositor says so, comes back with its current picture) and smooth animation at the monitor's rate (needs hardware); then whether it becomes the default there.
       - `P3` Native Wayland: input methods (`zwp_text_input_v3`; GLFW has none).
       - `P3` Native Wayland: dragging a torn-off tab into another window (`xdg_toplevel_drag_v1`, or as a drag and drop of the system's).
       - `P3` Native Wayland: the parent of file dialogs (`xdg_foreign`).
@@ -140,7 +139,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Deleting a template leaves its instances as plain entities, and leaves its file.
       - `P3` A template change in code needs `templateChanged` (no automatic detection, for its cost on every `set`).
       - `P3` The preview lives in the application's world, where the application's own queries see it.
-      - `P2` The other instances follow a handle dragged in the preview only at its release.
+      - `P2` What a widget adds to its own entity in an instance (`Interactive`, `Themed`, a slider's `BoxVisual`, a `LayoutContainer`, a pane's `LayoutItem`) is listed among the instance's changes, though nobody made it: "Revert all" takes it away, "Apply all" puts it into the template (`changesOf` cannot tell who added a component).
       - `P3` Entities a scene instance lacks or has more than its template are not marked in the entity tree (the detail panel lists them).
       - `P3` Deleting an entity of a template and undoing it makes new copies in the instances (their handlers and own values there are gone).
       - `P3` Two entities added to an instance that refer to each other cannot be applied to the template (neither can go first).
@@ -168,7 +167,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Deleted entities stay in the world (disabled) until it ends, also when their undo step is dropped.
       - `P3` A subtree holding a native window can be moved or deleted (only the window itself is refused).
       - `P3` Copy and paste stay in the Inspector (not the system clipboard, not between runs).
-      - `P1` "Add child" offers six kinds and instances of templates, but no widgets such as Slider or Tabs.
+      - `P3` "Add child" offers no lists and tables (their rows come from code; it would have to make some up).
       - `P3` No browser-test step for structure editing.
       - `P3` A text field's typed text as a field (it lives in `TextEditor`).
       - `P3` Arrays as rows instead of JSON.
@@ -194,7 +193,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Texts that are not laid out are picked by their lines, with start alignment for right-to-left text approximated.
       - `P3` A skewed world transform (non-uniform scale under a turn) is outlined without its skew, and a skewed parent makes a turn follow the pointer only approximately.
       - `P3` Chrome keeps Ctrl+Shift+C for its own developer tools.
-      - `P2` The pointer shape does not change over handles (the arrow; their hits are the Inspector's own, not `PointerCursor`).
       - `P3` A laid-out entity turns about its origin only (layout owns its position, so its pivot cannot move), and Alt-scaling it scales about its origin (layout places it, so the opposite corner cannot stay).
       - `P3` Turning an in-page window makes its keep-in-view move it (its upright bounds grow).
       - `P3` An entity sized by its visual (`BoxVisual::size`, no `LayoutRect`; images excepted) can only be scaled, not resized.

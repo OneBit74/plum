@@ -92,6 +92,10 @@ class Application {
   /// a window without focus is drawn at most 30 times a second.
   static constexpr double kMaxFrameRate = 120.0;
   static constexpr double kMaxUnfocusedFrameRate = 30.0;
+  /// How long after a frame the desktop loop waits at most for the screen to take it, where
+  /// presenting does not (Wayland, IWindow::readyForFrame): a window nobody sees gets no more
+  /// than 20 frames a second, even before the compositor says that it is hidden.
+  static constexpr double kFrameWaitSeconds = 0.05;
   /// In a browser, a gap this long between animation frames counts as a pause (browsers
   /// stop calling a hidden page; the desktop loop sees the window's visibility instead).
   static constexpr double kBrowserPauseSeconds = 0.5;
@@ -109,6 +113,7 @@ class Application {
   void poll();
   void wait(double seconds);
   [[nodiscard]] bool visible() const;
+  [[nodiscard]] bool readyForFrame() const;
   [[nodiscard]] bool hadInput() const;
   [[nodiscard]] bool focused() const;
 

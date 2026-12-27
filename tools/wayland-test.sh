@@ -29,8 +29,8 @@ stop() {
 trap stop EXIT
 
 # Tiled windows do not have the size they ask for, floating ones do. The places are those that
-# tests/gpu/window_content_test.cpp reads; no window covers another whole, which would then
-# wait for its next frame for ever. "wayland owned" and "wayland free" have no rule: sway decides.
+# tests/gpu/window_content_test.cpp reads; no window covers another whole, which could then not
+# be read. "wayland owned" and "wayland free" have no rule: sway decides.
 cat >"$work/sway.conf" <<'EOF'
 xwayland disable
 output * mode 1600x1000 scale 1
@@ -39,6 +39,7 @@ default_floating_border none
 for_window [title="^(wayland main|partial redraw test|path render test|texture surface test|linear blending test|material test)$"] floating enable
 for_window [title="^main$"] floating enable, move absolute position 40 60
 for_window [title="^(tool|wayland tool|material test 2)$"] floating enable, move absolute position 640 60
+for_window [title="^wayland elsewhere$"] floating enable, move container to workspace elsewhere
 EOF
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
 WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \

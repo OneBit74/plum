@@ -89,7 +89,12 @@ class Callbacks final : public bgfx::CallbackI {
 // so with kept frames (no bgfx::frame() while nothing changes) the last changed frame was
 // never shown: an on-demand window stayed empty after opening and each click showed the
 // previous click's result until something else drew.
-constexpr std::uint32_t kResetFlags = BGFX_RESET_VSYNC | BGFX_RESET_FLIP_AFTER_RENDER;
+// No VSYNC on Wayland: a window nobody sees (minimized, covered, on another workspace) gets no
+// more frames from the compositor, and presenting into it would wait for one for ever. The
+// Application waits for the screen instead (IWindow::readyForFrame).
+constexpr std::uint32_t resetFlags(NativeWindowKind kind) {
+  return BGFX_RESET_FLIP_AFTER_RENDER | (kind == NativeWindowKind::Wayland ? BGFX_RESET_NONE : BGFX_RESET_VSYNC);
+}
 constexpr std::uint32_t kClearColor = 0x1e1e2eff;  // RGBA
 
 // Material 0 is the solid-color box (and stroke pieces); font N draws with material
@@ -490,7 +495,7 @@ class BgfxRenderer : public IRenderer {
         bgfx::SwapChain swapChain;
         swapChain.width = static_cast<std::uint32_t>(size.width);
         swapChain.height = static_cast<std::uint32_t>(size.height);
-        bgfx::reset(kResetFlags, &swapChain);
+        bgfx::reset(resetFlags(surface.window->nativeHandle().kind), &swapChain);
       } else if (surface.kind == SurfaceKind::Window) {
         bgfx::updateSwapChain(surface.swapChain, swapChainOf(*surface.window, size));
       }
@@ -753,6 +758,9 @@ class BgfxRenderer : public IRenderer {
         pipelines_->updateClips(surface.clips, surface.drawList.clipTexels());
         pipelines_->useClips(&surface.clips);
         submitFrame(surface);
+        if (surface.window != nullptr) {
+          surface.window->beforePresent();
+        }
       }
     }
     pipelines_->useClips(nullptr);
@@ -776,7 +784,7 @@ class BgfxRenderer : public IRenderer {
     screenshotRequests_.clear();
     finishSurfaces();
     {
-      // Single-threaded bgfx renders here; it includes waiting for vsync.
+      // Single-threaded bgfx renders here; it includes waiting for vsync (not on Wayland).
       PLUM_ZONE_SCOPED_N("bgfx::frame");
       bgfx::frame();
     }
@@ -1424,7 +1432,7 @@ class WindowRenderer final : public BgfxRenderer {
     init.callback = &bgfx_.callbacks;
     init.type = named != bgfx::RendererType::Count ? named : kPreferredRenderer;
     init.fallback = named == bgfx::RendererType::Count;
-    init.reset = kResetFlags;
+    init.reset = resetFlags(handle.kind);
     // For all windows: a program's are of one kind.
     init.platformData.type = handle.kind == NativeWindowKind::Wayland ? bgfx::NativeWindowHandleType::Wayland
                                                                       : bgfx::NativeWindowHandleType::Default;

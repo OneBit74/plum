@@ -27,6 +27,7 @@
 #include "ascii.hpp"
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
+#include "pointer_shape.hpp"
 #include "snap.hpp"
 #include "stacking.hpp"
 #include "plum/render/affine2d.hpp"
@@ -298,10 +299,7 @@ void registerInteractionComponents(const flecs::world& world) {
   }
 }
 
-namespace {
-
-// A Resize shape as it looks on an entity placed by `world`: the nearest of the four.
-PointerShape turned(PointerShape shape, const glm::mat3& world) {
+PointerShape detail::turnedShape(PointerShape shape, const glm::mat3& world) {
   glm::vec2 along{0.0F};
   switch (shape) {
     case PointerShape::ResizeHorizontal:
@@ -329,13 +327,11 @@ PointerShape turned(PointerShape shape, const glm::mat3& world) {
   return kByEighths.at(static_cast<std::size_t>((eighths + 8) % 4));  // both ends of a line are one direction
 }
 
-}  // namespace
-
 PointerShape pointerShapeOf(flecs::entity entity) {
   for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
     if (const PointerCursor* cursor = e.try_get<PointerCursor>()) {
       const WorldTransform2D* placement = e.try_get<WorldTransform2D>();
-      return placement != nullptr ? turned(cursor->shape, placement->matrix) : cursor->shape;
+      return placement != nullptr ? detail::turnedShape(cursor->shape, placement->matrix) : cursor->shape;
     }
     if (e.has<TextField>()) {
       return PointerShape::Text;
