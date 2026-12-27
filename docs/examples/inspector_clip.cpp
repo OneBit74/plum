@@ -626,8 +626,6 @@ void play(Film& film, flecs::world& world, UiSystem& ui, const std::vector<flecs
 
   film.caption("Save: the change is in your source file");
   film.look({.center = {590, 380}, .width = 1130}, 1.0F);
-  film.click(inspectorButton(ui, "Edit template"), 0.7F);
-  film.wait(0.4F);
   film.click(inspectorButton(ui, "Save"), 0.7F);
   film.wait(0.2F);
   const std::vector<std::string> lines = linesOf(readText(file));
