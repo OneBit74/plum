@@ -142,9 +142,10 @@ void forEachWidget(const flecs::world& world, SetUp&& setUp, Update&& update) {
   for (const flecs::entity e : entities) {
     if (!e.has<Ready>()) {
       PLUM_ZONE_SCOPED_N("Set up widget");
-      const NoteGiven note{e, world.component<Widget>()};  // the first update belongs to it
-      setUp(e);
-      update(e);
+      noteWhatGives(e, world.component<Widget>(), [&] {
+        setUp(e);
+        update(e);  // the first update belongs to it
+      });
       continue;
     }
     update(e);

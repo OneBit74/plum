@@ -126,7 +126,7 @@ void setTextInput(GLFWwindow* window, const std::optional<TextInputArea>& area);
 #if defined(__EMSCRIPTEN__)
 /// See IWindow::setPasswordInput() and setTextInputPicker().
 void setPasswordInput(const std::optional<TextInputArea>& area);
-void setTextInputPicker(std::weak_ptr<const TextInputPicker> picker);
+void setTextInputPicker(const std::weak_ptr<const TextInputPicker>& picker);
 #endif
 /// See IWindow::cancelComposition().
 void cancelComposition(GLFWwindow* window);

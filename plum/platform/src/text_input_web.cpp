@@ -423,9 +423,9 @@ void setPasswordInput(const std::optional<TextInputArea>& area) {
   const TextInputArea at = area.value_or(TextInputArea{});
   plum_text_input_set(area.has_value(), true, at.position.x, at.position.y, at.size.y);
 }
-void setTextInputPicker(std::weak_ptr<const TextInputPicker> picker) {
+void setTextInputPicker(const std::weak_ptr<const TextInputPicker>& picker) {
   if (textPicker.expired()) {
-    textPicker = std::move(picker);
+    textPicker = picker;
   }
 }
 void cancelComposition(GLFWwindow* /*window*/) { plum_text_input_cancel(); }

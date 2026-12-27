@@ -71,9 +71,9 @@ void openNarrowBar(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {420.0F, 260.0F}, .width = SizeRule::fixed(190.0F), .layer = 3, .title = "Narrow menu bar"});
   window.set<Anchor>({"NarrowMenu"});
   window.set_name("narrow menu bar");
-  const auto menu = [](const char* name, std::vector<std::string> items) {
+  const auto menu = [](const char* name, const std::vector<std::string>& items) {
     MenuItem made{.label = name};
-    for (std::string& item : items) {
+    for (const std::string& item : items) {
       made.submenu.push_back({.label = item, .id = item});
     }
     return made;

@@ -332,8 +332,7 @@ void updateSplitPane(flecs::entity split) {
   for (const int i : shown) {
     const flecs::entity pane = panes[static_cast<std::size_t>(i)];
     if (!pane.has<ClipsOverflow>()) {
-      const NoteGiven note{pane};
-      pane.add<ClipsOverflow>();
+      noteWhatGives(pane, 0, [&] { pane.add<ClipsOverflow>(); });
     }
     LayoutItem item = pane.has<LayoutItem>() ? pane.get<LayoutItem>() : LayoutItem{};
     const LayoutItem before = item;
@@ -346,10 +345,7 @@ void updateSplitPane(flecs::entity split) {
       item.minSize[1 - axis] = LayoutItem{}.minSize[1 - axis];
     }
     if (!pane.has<LayoutItem>() || !(item == before)) {
-      {
-        const NoteGiven note{pane};
-        pane.set<LayoutItem>(item);
-      }
+      noteWhatGives(pane, 0, [&] { pane.set<LayoutItem>(item); });
       noteKept(pane, pane.world().component<LayoutItem>(), {"width", "height", "minSize", "shrink"});
       markLayoutDirty(pane);  // its own kept sizes too, not only the split's
     }

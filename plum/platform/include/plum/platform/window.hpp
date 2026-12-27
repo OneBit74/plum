@@ -323,7 +323,7 @@ class IWindow {
   /// Asked in the moment a finger lifts, between two updates: a phone's browser shows its keyboard
   /// only for what gets the focus then. UiSystem sets it once and keeps it alive. A window has
   /// one: while that lives, others are ignored.
-  virtual void setTextInputPicker(std::weak_ptr<const TextInputPicker> /*picker*/) {}
+  virtual void setTextInputPicker(const std::weak_ptr<const TextInputPicker>& /*picker*/) {}
   /// Drops the text being composed, without any event: whoever showed it has dealt with it.
   virtual void cancelComposition() {}
 

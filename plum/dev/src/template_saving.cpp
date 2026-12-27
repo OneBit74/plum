@@ -36,10 +36,12 @@ SaveReport saveAndReport(flecs::entity templ, bool force) {
     } else if (!std::ranges::contains(withoutFile, from)) {
       withoutFile.push_back(from);
       const std::string name = templateLabel(from);
-      text += from.has<TemplateSource>()
-                  ? "\nThe files of " + name + " are not followed: add the Part there"
-                  : "\n" + name + " has no file that could keep a part name: add the Part in the code that makes it, or save " +
-                        name + " first";
+      if (from.has<TemplateSource>()) {
+        text.append("\nThe files of ").append(name).append(" are not followed: add the Part there");
+      } else {
+        text.append("\n").append(name).append(" has no file that could keep a part name: add the Part in the code that makes it, or save ");
+        text.append(name).append(" first");
+      }
     }
   }
   if (!result.commentsLeft.empty()) {

@@ -131,9 +131,9 @@ class FakeWindow final : public plum::IWindow {
   void focus() override { ++focused; }
   void setTextInput(const std::optional<plum::TextInputArea>& area) override { textInput = area; }
   void setPasswordInput(const std::optional<plum::TextInputArea>& area) override { passwordInput = area; }
-  void setTextInputPicker(std::weak_ptr<const plum::TextInputPicker> asked) override {
+  void setTextInputPicker(const std::weak_ptr<const plum::TextInputPicker>& asked) override {
     if (picker.expired()) {
-      picker = std::move(asked);
+      picker = asked;
     }
   }
   void cancelComposition() override { ++cancelled; }

@@ -43,21 +43,25 @@ struct NotesGivenOn {
   bool (*counts)(flecs::entity component){nullptr};
 };
 
-/// Notes on construction what `entity` has, and on destruction what it has more: what the
-/// widget code in between gave it. Does nothing for entities that are not noted for. `by`:
-/// see Given.
-class NoteGiven {
- public:
-  explicit NoteGiven(flecs::entity entity, flecs::entity_t by = 0);
-  ~NoteGiven();
-  NoteGiven(const NoteGiven&) = delete;
-  NoteGiven& operator=(const NoteGiven&) = delete;
+/// Whether it is noted what widgets give `entity`.
+[[nodiscard]] bool isNotedFor(flecs::entity entity);
+/// The components `entity` has, as their ids ascend.
+[[nodiscard]] std::vector<flecs::entity_t> componentsOf(flecs::entity entity);
+/// Notes what `entity` has beyond `before`.
+void noteGivenSince(flecs::entity entity, flecs::entity_t by, const std::vector<flecs::entity_t>& before);
 
- private:
-  flecs::entity entity_;  // invalid: not noted for
-  flecs::entity_t by_;
-  std::vector<flecs::entity_t> before_;
-};
+/// Runs `give`, widget code, and notes what it gave `entity`. For entities that are not noted
+/// for it only runs it. `by`: see Given.
+template <typename Give>
+void noteWhatGives(flecs::entity entity, flecs::entity_t by, Give&& give) {
+  if (!isNotedFor(entity)) {
+    std::forward<Give>(give)();
+    return;
+  }
+  const std::vector<flecs::entity_t> before = componentsOf(entity);
+  std::forward<Give>(give)();
+  noteGivenSince(entity, by, before);
+}
 
 /// For an observer of the component `by`, whose changes come later: notes that it gives
 /// `entity` the component `component` with `value`. An instance is not known as one yet when

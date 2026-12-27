@@ -126,8 +126,7 @@ void updateWidgets(const flecs::world& world, const IRenderer& renderer) {
     });
   });
   for (const auto& [container, child] : newItems) {
-    const NoteGiven note{child};
-    setUpReorderItem(container, child, container.get<ReorderableChildren>().kind);
+    noteWhatGives(child, 0, [&] { setUpReorderItem(container, child, container.get<ReorderableChildren>().kind); });
   }
   const auto none = [](flecs::entity) {};
   forEachWidget<ResizeHandle, HandleReady>(world, setUpHandle, none);  // placed below

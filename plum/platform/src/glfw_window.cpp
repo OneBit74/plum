@@ -754,8 +754,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
   }
 #if defined(__EMSCRIPTEN__)  // a canvas pixel is a logical one
   void setPasswordInput(const std::optional<TextInputArea>& area) override { detail::setPasswordInput(area); }
-  void setTextInputPicker(std::weak_ptr<const TextInputPicker> picker) override {
-    detail::setTextInputPicker(std::move(picker));
+  void setTextInputPicker(const std::weak_ptr<const TextInputPicker>& picker) override {
+    detail::setTextInputPicker(picker);
   }
 #endif
   void cancelComposition() override { detail::cancelComposition(window_); }

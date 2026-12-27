@@ -11,11 +11,6 @@
 namespace plum::detail {
 namespace {
 
-bool isNotedFor(flecs::entity entity) {
-  const NotesGivenOn* on = entity.world().try_get<NotesGivenOn>();
-  return on != nullptr && on->component != 0 && entity.has(on->component);
-}
-
 // A copy of a component's value that outlives the world's knowledge of its type: components
 // go in no certain order when a world ends.
 std::shared_ptr<void> copyOf(const ecs_type_info_t& type, const void* value) {
@@ -35,16 +30,6 @@ std::shared_ptr<void> copyOf(const ecs_type_info_t& type, const void* value) {
           }};
 }
 
-std::vector<flecs::entity_t> componentsOf(flecs::entity entity) {
-  std::vector<flecs::entity_t> components;
-  entity.each([&](flecs::id id) {
-    if (!id.is_pair()) {
-      components.push_back(id.raw_id());
-    }
-  });
-  return components;  // ascending, as flecs keeps them
-}
-
 GivenByWidgets givenTo(flecs::entity entity) {
   const GivenByWidgets* now = entity.try_get<GivenByWidgets>();
   return now != nullptr ? *now : GivenByWidgets{};
@@ -57,32 +42,40 @@ const GivenByWidgets::Given* GivenByWidgets::find(flecs::entity_t component) con
   return at != given.end() ? &*at : nullptr;
 }
 
-NoteGiven::NoteGiven(flecs::entity entity, flecs::entity_t by) : by_(by) {
-  if (isNotedFor(entity)) {
-    entity_ = entity;
-    before_ = componentsOf(entity);
-  }
+bool isNotedFor(flecs::entity entity) {
+  const NotesGivenOn* on = entity.world().try_get<NotesGivenOn>();
+  return on != nullptr && on->component != 0 && entity.has(on->component);
 }
 
-NoteGiven::~NoteGiven() {
-  if (!entity_.is_valid() || !entity_.is_alive()) {
+std::vector<flecs::entity_t> componentsOf(flecs::entity entity) {
+  std::vector<flecs::entity_t> components;
+  entity.each([&](flecs::id id) {
+    if (!id.is_pair()) {
+      components.push_back(id.raw_id());
+    }
+  });
+  return components;  // ascending, as flecs keeps them
+}
+
+void noteGivenSince(flecs::entity entity, flecs::entity_t by, const std::vector<flecs::entity_t>& before) {
+  if (!entity.is_alive()) {
     return;
   }
-  const auto counts = entity_.world().get<NotesGivenOn>().counts;
-  GivenByWidgets noted = givenTo(entity_);
+  const auto counts = entity.world().get<NotesGivenOn>().counts;
+  GivenByWidgets noted = givenTo(entity);
   const std::size_t known = noted.given.size();
-  for (const flecs::entity_t component : componentsOf(entity_)) {
-    const flecs::entity kind{entity_.world(), component};
-    if (std::ranges::contains(before_, component) || noted.find(component) != nullptr ||
+  for (const flecs::entity_t component : componentsOf(entity)) {
+    const flecs::entity kind{entity.world(), component};
+    if (std::ranges::contains(before, component) || noted.find(component) != nullptr ||
         !counts(kind)) {
       continue;
     }
-    const ecs_type_info_t* type = ecs_get_type_info(entity_.world(), component);
-    const void* value = type != nullptr && type->size > 0 ? ecs_get_id(entity_.world(), entity_, component) : nullptr;
-    noted.given.push_back({.component = component, .added = true, .by = by_, .value = value != nullptr ? copyOf(*type, value) : nullptr});
+    const ecs_type_info_t* type = ecs_get_type_info(entity.world(), component);
+    const void* value = type != nullptr && type->size > 0 ? ecs_get_id(entity.world(), entity, component) : nullptr;
+    noted.given.push_back({.component = component, .added = true, .by = by, .value = value != nullptr ? copyOf(*type, value) : nullptr});
   }
   if (noted.given.size() != known) {
-    entity_.set<GivenByWidgets>(std::move(noted));
+    entity.set<GivenByWidgets>(std::move(noted));
   }
 }
 
