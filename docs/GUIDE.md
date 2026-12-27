@@ -196,13 +196,17 @@ nix develop .#windows --command bash -c 'cmake --preset windows && cmake --build
 cmake --install build/windows --prefix ~/plum-windows   # bin/sandbox.exe with bin/assets/
 ```
 
-Builds 64-bit Windows programs on Linux or macOS with llvm-mingw (clang and libc++; Windows
+Builds x86_64 Windows programs on Linux or macOS with llvm-mingw (clang and libc++; Windows
 10 or later). The dependencies are built from their pinned sources like the web build's, into
 `build/windows/cross-dependencies/prefix`. The programs need no DLLs beyond Windows' own:
 copy `build/windows/sandbox/sandbox.exe` with the `assets/` directory next to it (or the
 installed `bin/`) to a Windows PC. They open no console window; started from a terminal, they
 print there (see `plum_program` in [Packages of your own program](#packages-of-your-own-program)).
 
+- **Windows on ARM:** the preset `windows-arm64` (shell `.#windows-arm64`) makes ARM64 programs in the
+  same way, in `build/windows-arm64`. They have not run on a PC with a window yet. `tools/windows-arm64.sh build`
+  builds and packs them and checks that each needs only Windows' own DLLs. Wine runs x86_64 programs
+  only here, so there is no `ctest` preset; a release's tests run on a hosted ARM machine.
 - **Rendering** uses Vulkan. Where that does not start, it uses Direct3D 11, which Windows can
   also do in software ([experimental](#what-stays-compatible)), and then OpenGL 4.3.
   `PLUM_BGFX_RENDERER=direct3d11` picks Direct3D by name.
@@ -300,6 +304,7 @@ with `add_subdirectory` or `FetchContent` links the same targets. A program that
   Windows itself or elsewhere, with the same llvm-mingw release (inside `nix develop .#windows` it is
   set):
   `cmake -DCMAKE_TOOLCHAIN_FILE=<prefix>/lib/cmake/Plum/toolchains/windows-x86_64.cmake -DPLUM_LLVM_MINGW=<llvm-mingw> ...`.
+  The package for Windows on ARM (`build/windows-arm64`) has `windows-arm64.cmake` instead.
 - The macOS SDK (preset `macos-sdk` inside `nix develop .#macos-sdk`, then `cpack` in
   `build/macos-sdk`) contains its dependencies too. It is built with the compiler of Xcode 26.4 or
   newer (Apple's clang 21; `DEVELOPER_DIR` names another Xcode than the selected one), and a
@@ -427,7 +432,7 @@ plum_package(my_app
 | Built with | Packages |
 |---|---|
 | the portable Linux package and toolchain | `my-app-0.1.0-linux-x86_64.tar.gz`, `my-app_0.1.0_amd64.deb` |
-| the Windows package and toolchain | `my-app-0.1.0-windows-x86_64.zip` |
+| the Windows package and toolchain | `my-app-0.1.0-windows-x86_64.zip`, or `-arm64.zip` |
 | the macOS SDK | `my-app-0.1.0-macos-arm64.dmg` (`CONSOLE`: `.tar.gz`) |
 | anything else | none: such a program needs the libraries of the machine that built it |
 
@@ -597,7 +602,7 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
 - `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` lane, and `macos-sdk`: the unit tests and
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
-  Windows one also on Windows) and drafts a GitHub release with them, their checksums and the
+  Windows ones also on Windows; the unit tests of the ARM64 one only there) and drafts a GitHub release with them, their checksums and the
   changelog's section. The tag, `version.hpp`, the changelog, the PLUM that the two templates'
   `flake.nix` name and the version in the README's links must agree: change them in the release's commit. A person publishes the
   draft. Started by hand, it only builds.

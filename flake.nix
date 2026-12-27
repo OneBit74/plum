@@ -292,6 +292,18 @@
           PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
           PLUM_ACCESSKIT_DIR = "${accesskit-c-for "${{ amd64 = "x86_64"; arm64 = "aarch64"; }.${debianArch}}-unknown-linux-gnu"}";
         });
+        # Windows programs, for one of Rust's names of a processor's Windows.
+        windowsShell = target: more: pkgs.mkShellNoCC (crossSources // {
+          packages = with pkgs; [
+            cmake
+            ninja
+            ccache
+          ];
+          PLUM_LLVM_MINGW = "${llvm-mingw}";
+          PLUM_GLFW_SRC = "${pkgs.srcOnly pkgs.glfw}";
+          PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
+          PLUM_ACCESSKIT_DIR = "${accesskit-c-for target}";
+        } // more);
       in
       lib.recursiveUpdate {
         packages.default = plum;
@@ -302,6 +314,7 @@
         packages.bgfx-gles = bgfx-gles;
         packages.accesskit-c = accesskit-c;
         packages.accesskit-c-windows = accesskit-c-for "x86_64-pc-windows-gnullvm";
+        packages.accesskit-c-windows-arm64 = accesskit-c-for "aarch64-pc-windows-gnullvm";
         packages.accesskit-c-linux-portable = accesskit-c-for "x86_64-unknown-linux-gnu";
         packages.accesskit-c-linux-portable-arm64 = accesskit-c-for "aarch64-unknown-linux-gnu";
         packages.hook-tools = hook-tools;
@@ -370,18 +383,9 @@
         };
         # Windows x86_64, "windows" CMake preset. The tests run in Wine; on macOS an
         # Intel one in Rosetta (staging: the variant the binary cache has).
-        devShells.windows = pkgs.mkShellNoCC (crossSources // {
-          packages = with pkgs; [
-            cmake
-            ninja
-            ccache
-          ];
-          PLUM_LLVM_MINGW = "${llvm-mingw}";
-          PLUM_GLFW_SRC = "${pkgs.srcOnly pkgs.glfw}";
-          PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
-          PLUM_ACCESSKIT_DIR = "${accesskit-c-for "x86_64-pc-windows-gnullvm"}";
-          PLUM_WINE = "${wine}/bin/wine";
-        });
+        devShells.windows = windowsShell "x86_64-pc-windows-gnullvm" { PLUM_WINE = "${wine}/bin/wine"; };
+        # Windows on ARM, "windows-arm64". No Wine here runs ARM64 programs.
+        devShells.windows-arm64 = windowsShell "aarch64-pc-windows-gnullvm" { };
       }))
     ))
     // {

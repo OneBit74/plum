@@ -125,6 +125,9 @@ Studio's compiler does not fit. In PowerShell:
     cmake --build --preset debug
     .\build\debug\my_app.exe
 
+On a PC with an ARM processor (Windows on ARM; SDKs newer than 0.2.0) take the SDK `windows-arm64`,
+`llvm-mingw-20260616-ucrt-aarch64.zip` and the toolchain file `windows-arm64.cmake` instead.
+
 `assets/` is copied next to `my_app.exe`, which opens no console window and carries the icon.
 
 CMake remembers the options, so later only the last two commands are needed. The SDK has no

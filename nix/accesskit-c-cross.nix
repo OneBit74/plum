@@ -24,6 +24,7 @@ let
   # https://static.rust-lang.org/dist/rust-std-<version>-<target>.tar.xz.sha256
   stdHashes = {
     x86_64-pc-windows-gnullvm = "8ddc26705e13c46530c898524b0d2657b7d416a25e8d9ffe369a97b23a619bf6";
+    aarch64-pc-windows-gnullvm = "cf14a1b1fb7f32b90369d91f97fa157fe1ca43edb64235df951006baab677a95";
     x86_64-unknown-linux-gnu = "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958";
     aarch64-unknown-linux-gnu = "e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52";
   };

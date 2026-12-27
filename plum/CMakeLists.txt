@@ -87,7 +87,15 @@ if(PLUM_INSTALL)
     DESTINATION ${PLUM_CMAKE_DIR})
   if(WIN32)
     # For projects using the package, on Windows and elsewhere.
-    install(FILES ${PROJECT_SOURCE_DIR}/cmake/toolchains/windows-x86_64.cmake DESTINATION ${PLUM_CMAKE_DIR}/toolchains)
+    # Only the one for the processor these libraries are for.
+    set(processor x86_64)
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "ARM64")
+      set(processor arm64)
+    endif()
+    install(FILES
+      ${PROJECT_SOURCE_DIR}/cmake/toolchains/windows-${processor}.cmake
+      ${PROJECT_SOURCE_DIR}/cmake/toolchains/windows-llvm-mingw.cmake
+      DESTINATION ${PLUM_CMAKE_DIR}/toolchains)
   endif()
   # What plum_add_shaders() puts around a program's shaders.
   set(shader_dir ${CMAKE_CURRENT_SOURCE_DIR}/render/shaders)
