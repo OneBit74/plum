@@ -54,6 +54,9 @@ void Application::wait(double seconds) {
   system_ != nullptr ? system_->waitEvents(seconds) : window_->waitEvents(seconds);
 }
 bool Application::visible() const { return system_ != nullptr ? system_->anyVisible() : window_->isVisible(); }
+bool Application::readyForFrame() const {
+  return system_ != nullptr ? system_->readyForFrame() : window_->readyForFrame();
+}
 bool Application::hadInput() const { return system_ != nullptr ? system_->hadInput() : window_->hadInput(); }
 bool Application::focused() const { return system_ != nullptr ? system_->anyFocused() : window_->isFocused(); }
 
@@ -157,6 +160,17 @@ void Application::run(const FrameCallback& onFrame) {
       poll();
       ++skippedFrames_;
       continue;
+    }
+    // Where presenting does not wait for the screen: until it has taken the last picture. Input
+    // does not end this, as it does not end waiting for vsync. Before the limit's wait, which
+    // the screen's answer would end.
+    while (!readyForFrame()) {
+      const double wait = lastFrameAt_ + kFrameWaitSeconds - now();
+      if (wait <= 0.0) {
+        break;  // nobody sees the window, or the screen is slow
+      }
+      PLUM_ZONE_SCOPED_N("Waiting for the screen");
+      this->wait(wait);
     }
     // Frame rate limit: not sooner than 1/limit after the last frame (input wakes it).
     const double limit = focused() ? maxFrameRate_ : maxUnfocusedFrameRate_;

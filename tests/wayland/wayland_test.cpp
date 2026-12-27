@@ -8,24 +8,31 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <GLFW/glfw3.h>
 #include <fruit/fruit.h>
 
+#include "plum/app/application.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
+#include "window_pixels.hpp"
 
 namespace {
 
 using namespace plum;
+using testing_support::windowPixels;
 
 using Injector = fruit::Injector<IRenderer, IWindow, IWindowSystem>;
 
@@ -80,6 +87,41 @@ std::string windowField(std::string_view title, std::string_view field, bool bef
   return value;
 }
 
+// Ends the program when it is not gone after `seconds`: a program that waits for a window
+// nobody sees waits for ever.
+class Watchdog {
+ public:
+  explicit Watchdog(int seconds)
+      : thread_([this, seconds] {
+          std::unique_lock lock{mutex_};
+          if (!done_.wait_for(lock, std::chrono::seconds{seconds}, [this] { return over_; })) {
+            std::fprintf(stderr, "[  FAILED  ] the program stands still: it waits for a window that is not shown\n");
+            std::_Exit(1);
+          }
+        }) {}
+  Watchdog(const Watchdog&) = delete;
+  Watchdog& operator=(const Watchdog&) = delete;
+  ~Watchdog() {
+    {
+      const std::scoped_lock lock{mutex_};
+      over_ = true;
+    }
+    done_.notify_one();
+    thread_.join();
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable done_;
+  bool over_{false};
+  std::thread thread_;
+};
+
+// What sway does with the window of this title.
+void tell(std::string_view title, std::string_view command) {
+  swaymsg("'[title=\"^" + std::string{title} + "$\"] " + std::string{command} + "'");
+}
+
 std::vector<std::string>& glfwErrors() {
   static std::vector<std::string> errors;
   return errors;
@@ -124,6 +166,31 @@ class WaylandTest : public ::testing::Test {
       renderer->drawBox({.center = {step_, 80}, .size = {20, 100}, .color = {0, 0, 1, 1}});
     }
     renderer->endFrame();
+  }
+  // A frame with the whole main window in one color, and the other one in another.
+  void colorFrame(glm::vec3 mainColor, glm::vec3 toolColor) {
+    system->waitEvents(0.005);
+    system->pollEvents();
+    renderer->beginFrame(main->framebufferSize(), main->contentScale());
+    renderer->drawBox({.center = {240, 160}, .size = {500, 340}, .color = {mainColor, 1}});
+    if (tool != nullptr) {
+      renderer->beginSurface(toolSurface, tool->framebufferSize(), tool->contentScale());
+      renderer->drawBox({.center = {100, 80}, .size = {220, 180}, .color = {toolColor, 1}});
+    }
+    renderer->endFrame();
+  }
+  // Whether the compositor shows this color in the middle of the window, soon.
+  static bool shows(const IWindow& window, glm::ivec2 place, glm::ivec3 color) {
+    for (int i = 0; i < 100; ++i) {
+      if (const std::optional<Screenshot> shot = windowPixels(window, place)) {
+        const std::size_t at = ((std::size_t{shot->height / 2} * shot->width) + (shot->width / 2)) * 4;
+        if (glm::ivec3{shot->rgba[at], shot->rgba[at + 1], shot->rgba[at + 2]} == color) {
+          return true;
+        }
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    return false;
   }
   template <typename F>
   bool framesUntil(const F& done) {
@@ -249,6 +316,168 @@ TEST_F(WaylandTest, FullScreenAndBack) {
   EXPECT_TRUE(framesUntil([&] { return main->framebufferSize() == FramebufferSize{480, 320}; }))
       << main->framebufferSize().width;
   EXPECT_FALSE(main->isFullscreen());
+}
+
+constexpr glm::ivec2 kMainPlace{40, 60};
+constexpr glm::ivec2 kToolPlace{640, 60};  // the script's rule for "wayland tool"
+constexpr glm::vec3 kRed{1, 0, 0};
+constexpr glm::vec3 kGreen{0, 1, 0};
+constexpr glm::vec3 kBlue{0, 0, 1};
+
+// A window on another workspace is not shown, as a minimized or a covered one: the compositor
+// asks for no more pictures of it.
+TEST_F(WaylandTest, AHiddenWindowDoesNotStopTheProgram) {
+  const Watchdog watchdog{60};
+  EXPECT_TRUE(framesUntil([] { return !windowField("wayland main", "app_id", false).empty(); }));
+  tell("wayland main", "move container to workspace elsewhere");
+  for (int i = 0; i < 60; ++i) {
+    colorFrame(i % 2 == 0 ? kRed : kBlue, kBlue);
+  }
+  colorFrame(kGreen, kBlue);
+  tell("wayland main", "move container to workspace 1");
+  tell("wayland main", "move absolute position 40 60");
+  for (int i = 0; i < 5; ++i) {
+    colorFrame(kGreen, kBlue);
+  }
+  EXPECT_TRUE(shows(*main, kMainPlace, {0, 255, 0}));
+}
+
+TEST_F(WaylandTest, AHiddenWindowDoesNotStopTheOthers) {
+  const Watchdog watchdog{60};
+  openTool({.title = "wayland tool", .width = 200, .height = 160});
+  EXPECT_TRUE(framesUntil([] { return !windowField("wayland tool", "app_id", false).empty(); }));
+  for (const bool hideMain : {true, false}) {
+    const std::string hidden = hideMain ? "wayland main" : "wayland tool";
+    tell(hidden, "move container to workspace elsewhere");
+    for (int i = 0; i < 60; ++i) {
+      colorFrame(i % 2 == 0 ? kRed : kBlue, i % 2 == 0 ? kBlue : kRed);
+    }
+    colorFrame(kGreen, kRed);
+    if (hideMain) {
+      EXPECT_TRUE(shows(*tool, kToolPlace, {255, 0, 0}));
+    }
+    tell(hidden, "move container to workspace 1");
+    tell("wayland main", "move absolute position 40 60");
+    tell("wayland tool", "move absolute position 640 60");
+    for (int i = 0; i < 5; ++i) {
+      colorFrame(kGreen, kRed);
+    }
+    EXPECT_TRUE(shows(*main, kMainPlace, {0, 255, 0})) << hidden;
+    EXPECT_TRUE(shows(*tool, kToolPlace, {255, 0, 0})) << hidden;
+  }
+}
+
+// The script's rule puts it on another workspace when it first shows something.
+TEST_F(WaylandTest, AWindowMayOpenWhereNobodySeesIt) {
+  const Watchdog watchdog{60};
+  EXPECT_TRUE(framesUntil([] { return !windowField("wayland main", "app_id", false).empty(); }));
+  openTool({.title = "wayland elsewhere", .width = 200, .height = 160});
+  for (int i = 0; i < 60; ++i) {
+    frame();
+  }
+  EXPECT_FALSE(windowField("wayland elsewhere", "app_id", false).empty());
+  EXPECT_TRUE(framesUntil([&] { return !tool->isVisible(); }));
+  EXPECT_TRUE(main->isVisible());
+}
+
+// GLFW asks for title bars through libdecor, or itself where that is missing.
+class WaylandShellTest : public WaylandTest, public ::testing::WithParamInterface<bool> {
+ protected:
+  void SetUp() override {
+    glfwInitHint(GLFW_WAYLAND_LIBDECOR, GetParam() ? GLFW_WAYLAND_PREFER_LIBDECOR : GLFW_WAYLAND_DISABLE_LIBDECOR);
+    WaylandTest::SetUp();
+  }
+  void TearDown() override {
+    WaylandTest::TearDown();
+    glfwInitHint(GLFW_WAYLAND_LIBDECOR, GLFW_WAYLAND_PREFER_LIBDECOR);
+  }
+};
+INSTANTIATE_TEST_SUITE_P(Shells, WaylandShellTest, ::testing::Bool(),
+                         [](const auto& shell) { return shell.param ? "Libdecor" : "XdgShell"; });
+
+TEST_P(WaylandShellTest, ASuspendedWindowIsNotVisible) {
+  const Watchdog watchdog{60};
+  openTool({.title = "wayland tool", .width = 200, .height = 160});
+  EXPECT_TRUE(framesUntil([] { return !windowField("wayland tool", "app_id", false).empty(); }));
+  EXPECT_TRUE(main->isVisible());
+  tell("wayland main", "move container to workspace elsewhere");
+  EXPECT_TRUE(framesUntil([&] { return !main->isVisible(); }));
+  EXPECT_TRUE(tool->isVisible());
+  EXPECT_TRUE(system->anyVisible());
+  tell("wayland tool", "move container to workspace elsewhere");
+  EXPECT_TRUE(framesUntil([&] { return !system->anyVisible(); }));
+  tell("wayland main", "move container to workspace 1");
+  EXPECT_TRUE(framesUntil([&] { return main->isVisible(); }));
+  EXPECT_FALSE(tool->isVisible());
+}
+
+// Nothing changes in the program meanwhile: the window comes back with what it showed.
+TEST_P(WaylandShellTest, ASuspendedProgramRestsUntilItIsSeenAgain) {
+  const Watchdog watchdog{60};
+  using Clock = std::chrono::steady_clock;
+  constexpr std::chrono::milliseconds kHidden{1500};
+  Application app{main, renderer};
+  app.setWindowSystem(system);
+  int frames = 0;
+  Clock::time_point last;
+  Clock::duration longest{0};
+  std::jthread showAgain;
+  app.run([&](IRenderer& target) {
+    const Clock::time_point now = Clock::now();
+    if (frames > 0) {
+      longest = std::max(longest, now - last);
+    }
+    last = now;
+    ++frames;
+    const bool back = longest > kHidden / 2;
+    target.drawBox({.center = {240, 160}, .size = {500, 340}, .color = {back ? kGreen : kRed, 1}});
+    if (frames == 20) {
+      tell("wayland main", "move container to workspace elsewhere");
+      showAgain = std::jthread([&] {
+        std::this_thread::sleep_for(kHidden);
+        tell("wayland main", "move container to workspace 1");
+        tell("wayland main", "move absolute position 40 60");
+      });
+    }
+    if (back && longest != Clock::duration::max()) {
+      longest = Clock::duration::max();
+      main->requestClose();
+    }
+  });
+  EXPECT_GT(app.skippedFrames(), 0U);
+  EXPECT_LT(app.skippedFrames(), 40U);  // asleep, not spinning
+  EXPECT_TRUE(shows(*main, kMainPlace, {0, 255, 0}));
+}
+
+// Presenting does not wait for the screen, so the Application does: sway's has 60 Hz.
+TEST_F(WaylandTest, TheScreenPacesTheProgram) {
+  const Watchdog watchdog{60};
+  openTool({.title = "wayland tool", .width = 200, .height = 160});
+  EXPECT_TRUE(framesUntil([] { return !windowField("wayland tool", "app_id", false).empty(); }));
+  for (const bool hideTool : {false, true}) {
+    if (hideTool) {
+      tell("wayland tool", "move container to workspace elsewhere");
+    }
+    Application app{main, renderer};
+    app.setWindowSystem(system);
+    app.setMaxFrameRate(0.0, 0.0);
+    bool asked = false;
+    int frames = 0;
+    app.run([&](IRenderer& target) {
+      ++frames;
+      const float x = static_cast<float>(frames % 200);
+      target.drawBox({.center = {x, 60}, .size = {40, 80}, .color = {1, 0, 0, 1}});
+      target.beginSurface(toolSurface, tool->framebufferSize(), tool->contentScale());
+      target.drawBox({.center = {x, 80}, .size = {20, 100}, .color = {0, 0, 1, 1}});
+      if (app.seconds() > 2.0 && !std::exchange(asked, true)) {
+        main->requestClose();
+      }
+    });
+    EXPECT_TRUE(main->takeCloseRequest());
+    std::printf("[ pace     ] %d frames in %.2f s\n", frames, app.seconds());
+    EXPECT_LT(frames, 140) << "the tool is hidden: " << hideTool;
+    EXPECT_GT(frames, 70) << "the tool is hidden: " << hideTool;
+  }
 }
 
 std::string messageOfStart() {

@@ -40,6 +40,9 @@ patch version (0.2.1) does not.
     there is for template groups folds away, and Save stands out while there is something to save;
   - says which number of a vector is which, and shows the keys in the trees' menu;
   - puts the handles around a small entity, not onto it.
+- **Native Wayland** (experimental): a minimized or covered window, or one on another workspace, no longer
+  stops the program, which pauses when no window can be seen. Presenting does not wait for the screen there,
+  `Application::run` does; a loop of your own waits with `IWindow::readyForFrame()`.
 
 ## 0.2.0 (2026-12-26)
 

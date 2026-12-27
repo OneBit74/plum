@@ -1,0 +1,43 @@
+bgfx (commit 61b4c8b), Wayland: presenting without vsync waits for nobody and does not tear.
+The renderer turns vsync off there, as presenting with it waits for ever once nobody sees the
+window. Two things were left:
+
+- OpenGL: the swap chain of a further window swaps twice when it is made, before bgfx sets its
+  swap interval. With EGL's default, 1, the second waits until the first was shown: for ever, for
+  a window that opens on another workspace.
+- Vulkan: without vsync bgfx takes "immediate" before "mailbox". On Wayland Mesa has the former
+  where the compositor allows tearing.
+
+Test: WaylandTest.AWindowMayOpenWhereNobodySeesIt (tools/wayland-test.sh), on OpenGL. Tearing
+shows on a real screen only. Check on every bgfx upgrade that both places are as they were.
+
+--- a/src/glcontext_egl.cpp
++++ b/src/glcontext_egl.cpp
+@@ -231,6 +231,13 @@
+ 			BX_ASSERT(NULL != m_context, "Create swap chain failed: %x", eglGetError() );
+ 
+ 			makeCurrent();
++#	if BX_PLATFORM_LINUX
++			if (g_platformData.type == NativeWindowHandleType::Wayland)
++			{
++				// Else the second swap waits until the compositor has shown the first.
++				eglSwapInterval(m_display, 0);
++			}
++#	endif
+ 			GL_CHECK(glClearColor(0.0f, 0.0f, 0.0f, 0.0f) );
+ 			GL_CHECK(glClear(GL_COLOR_BUFFER_BIT) );
+ 			swapBuffers();
+--- a/src/renderer_vk.cpp
++++ b/src/renderer_vk.cpp
+@@ -11731,8 +11731,10 @@
+ 			{
+ 				const PresentMode& pm = s_presentMode[ii];
+ 
++				// On Wayland mailbox does not wait either, and does not tear.
+ 				if (pm.mode  == presentModes[jj]
+-				&&  pm.vsync == _vsync)
++				&&  pm.vsync == _vsync
++				&& (pm.mode  != VK_PRESENT_MODE_IMMEDIATE_KHR || g_platformData.type != NativeWindowHandleType::Wayland) )
+ 				{
+ 					idx = ii;
+ 					break;

@@ -112,6 +112,16 @@
           inherit stdenv;
           src = flecsSrc;
         };
+        # On Linux bgfx plus two changes for Wayland (nix/bgfx-wayland-present.patch); elsewhere as it is.
+        bgfxSrc =
+          if isLinux then
+            pkgs.applyPatches {
+              name = "bgfx-src";
+              src = bgfx-src;
+              patches = [ ./nix/bgfx-wayland-present.patch ];
+            }
+          else
+            bgfx-src;
         bgfx = pkgs.callPackage ./nix/bgfx.nix {
           inherit stdenv;
           libx11 = xlib;
@@ -119,7 +129,8 @@
           src = bgfx-cmake;
           bxSrc = bx-src;
           bimgSrc = bimg-src;
-          bgfxSrc = bgfx-src;
+          inherit bgfxSrc;
+          version = bgfx-src.lastModifiedDate or "pinned";
         };
         accesskit-c = pkgs.callPackage ./nix/accesskit-c.nix { src = accesskit-c-src; };
         # For the cross builds (Windows, portable Linux).
@@ -133,6 +144,7 @@
           ./nix/glfw-x11-preedit.patch
           ./nix/glfw-wayland-owner.patch
           ./nix/glfw-wayland-closed-window.patch
+          ./nix/glfw-wayland-suspended.patch
         ];
         glfw =
           if isLinux then
@@ -294,9 +306,11 @@
         packages.accesskit-c-linux-portable-arm64 = accesskit-c-for "aarch64-unknown-linux-gnu";
         packages.hook-tools = hook-tools;
         # The compositor of tools/wayland-test.sh (Linux only). As in nixpkgs, but its warnings are
-        # no errors: sway 1.12 does not know all values of the newer libinput's enumerations.
+        # no errors: sway 1.12 does not know all values of the newer libinput's enumerations. The
+        # patch makes it tell windows that nobody sees them, as other compositors do.
         packages.${if isLinux then "sway" else null} = pkgs.sway-unwrapped.overrideAttrs (old: {
           mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Dwerror=false" ];
+          patches = (old.patches or [ ]) ++ [ ./nix/sway-suspended.patch ];
         });
         checks.default = plum;
 

@@ -1,14 +1,14 @@
 {
  "about": "What a program made with PLUM contains from others. tools/notices.sh reads this and writes the texts, lock.json and the tables of THIRD_PARTY.md; cmake/PlumNotices.cmake picks what a program needs.",
  "components": [
-  {"group": "Libraries", "name": "bgfx, bx, bimg", "license": "BSD-2-Clause", "texts": ["bgfx-bx-bimg.txt"], "archives": ["bgfx", "bx", "bimg", "bimg_decode"]},
+  {"group": "Libraries", "name": "bgfx (Linux: with `nix/bgfx-wayland-present.patch`), bx, bimg", "license": "BSD-2-Clause", "texts": ["bgfx-bx-bimg.txt"], "archives": ["bgfx", "bx", "bimg", "bimg_decode"]},
   {"group": "Libraries", "name": "flecs (with `nix/flecs-type-name-buffer.patch`)", "license": "MIT", "texts": ["flecs.txt"], "archives": ["flecs_static"]},
   {"group": "Libraries", "name": "Fruit, Copyright 2014 Google Inc. (with `nix/fruit-holder-move.patch`)", "license": "Apache-2.0", "texts": ["Apache-2.0.txt"], "archives": ["fruit"]},
   {"group": "Libraries", "name": "glm", "license": "MIT", "texts": ["glm.txt"]},
   {"group": "Libraries", "name": "FreeType", "license": "FreeType License (its other choice is the GPL)", "texts": ["freetype-FTL.txt"], "archives": ["freetype"]},
   {"group": "Libraries", "name": "HarfBuzz, with ucdn and fasthash in it", "license": "Old MIT, ISC, MIT", "texts": ["harfbuzz.txt"], "archives": ["harfbuzz"]},
   {"group": "Libraries", "name": "libunibreak", "license": "Zlib", "texts": ["libunibreak.txt"], "archives": ["unibreak"]},
-  {"group": "Libraries", "name": "GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`, `nix/glfw-x11-preedit.patch`, `nix/glfw-wayland-owner.patch` and `nix/glfw-wayland-closed-window.patch`), with SDL's gamepad list in it", "license": "Zlib", "texts": ["glfw.txt"], "platforms": ["macos", "linux", "windows"], "archives": ["glfw3"]},
+  {"group": "Libraries", "name": "GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`, `nix/glfw-x11-preedit.patch`, `nix/glfw-wayland-owner.patch`, `nix/glfw-wayland-closed-window.patch` and `nix/glfw-wayland-suspended.patch`), with SDL's gamepad list in it", "license": "Zlib", "texts": ["glfw.txt"], "platforms": ["macos", "linux", "windows"], "archives": ["glfw3"]},
   {"group": "Libraries", "name": "AccessKit (accesskit-c, with `nix/accesskit-size-of-set.patch`; Windows: also a change to the windows crate, `nix/accesskit-c-cross.nix`)", "license": "MIT (or Apache-2.0), parts BSD-3-Clause from Chromium", "texts": ["accesskit-MIT.txt", "accesskit-chromium.txt", "accesskit-AUTHORS.txt"], "platforms": ["macos", "linux", "windows"], "option": "accesskit", "archives": ["accesskit"]},
   {"group": "Libraries", "name": "Tracy", "license": "BSD-3-Clause", "texts": ["tracy.txt"], "platforms": ["macos", "linux", "windows"], "option": "profiling"},
   {"group": "Libraries", "name": "Slug shader code, ported in `plum/render/shaders/fs_text.sc`. Slug shader code Copyright 2017 by Eric Lengyel.", "license": "MIT", "texts": ["Slug-LICENSE-MIT.txt"]},

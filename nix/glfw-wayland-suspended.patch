@@ -1,0 +1,239 @@
+GLFW 3.4, Wayland: whether anybody sees a window, and when it is time for its next picture.
+GLFW takes version 1 of xdg_wm_base, which does not know the state "suspended" (version 6;
+libdecor 0.2.5 passes it on), and has nothing for frame callbacks. New in glfw3native.h,
+for plum/platform/src/glfw_native.cpp: glfwGetWaylandWindowSuspended, glfwRequestWaylandFrame
+and glfwGetWaylandFramePending. Presenting does not wait for the screen on Wayland, as that
+never ends for a window nobody sees; the frame callbacks pace the program instead.
+
+Version 4 and 5 added events that a listener has to have: configure_bounds and wm_capabilities.
+
+Test: WaylandShellTest.*, WaylandTest.TheScreenPacesTheProgram (tools/wayland-test.sh).
+
+--- a/include/GLFW/glfw3native.h
++++ b/include/GLFW/glfw3native.h
+@@ -556,6 +556,20 @@
+ /* The monitor the window is on (of several the one it came to last), or NULL. */
+ GLFWAPI GLFWmonitor* glfwGetWaylandWindowMonitor(GLFWwindow* window);
+ 
++/* PLUM's patch (nix/glfw-wayland-suspended.patch).
++ *
++ * Whether the compositor says that nobody sees the window (xdg_toplevel's state suspended:
++ * minimized, covered, on another workspace). Not before glfwRequestWaylandFrame was called
++ * for its first picture: until it has one, nobody can see it.
++ */
++GLFWAPI int glfwGetWaylandWindowSuspended(GLFWwindow* window);
++/* Asks the compositor to say when it is time for another picture after the one presented next.
++ * Its answer is an event. Nothing while an earlier answer is still to come.
++ */
++GLFWAPI void glfwRequestWaylandFrame(GLFWwindow* window);
++/* Whether that answer is still to come. For a window nobody sees it does not. */
++GLFWAPI int glfwGetWaylandFramePending(GLFWwindow* window);
++
+ /*! @brief Returns the `struct wl_output*` of the specified monitor.
+  *
+  *  @return The `struct wl_output*` of the specified monitor, or `NULL` if an
+--- a/src/wl_init.c
++++ b/src/wl_init.c
+@@ -151,7 +151,8 @@
+     else if (strcmp(interface, "xdg_wm_base") == 0)
+     {
+         _glfw.wl.wmBase =
+-            wl_registry_bind(registry, name, &xdg_wm_base_interface, 1);
++            wl_registry_bind(registry, name, &xdg_wm_base_interface,
++                             _glfw_min(6, version));
+         xdg_wm_base_add_listener(_glfw.wl.wmBase, &wmBaseListener, NULL);
+     }
+     else if (strcmp(interface, "zxdg_decoration_manager_v1") == 0)
+--- a/src/wl_platform.h
++++ b/src/wl_platform.h
+@@ -229,7 +229,8 @@
+ 	LIBDECOR_WINDOW_STATE_TILED_LEFT = 8,
+ 	LIBDECOR_WINDOW_STATE_TILED_RIGHT = 16,
+ 	LIBDECOR_WINDOW_STATE_TILED_TOP = 32,
+-	LIBDECOR_WINDOW_STATE_TILED_BOTTOM = 64
++	LIBDECOR_WINDOW_STATE_TILED_BOTTOM = 64,
++	LIBDECOR_WINDOW_STATE_SUSPENDED = 128
+ };
+ 
+ enum libdecor_capabilities
+@@ -371,6 +372,7 @@
+         GLFWbool                iconified;
+         GLFWbool                activated;
+         GLFWbool                fullscreen;
++        GLFWbool                suspended;
+     } pending;
+ 
+     struct {
+@@ -391,6 +393,13 @@
+ 
+     // The window this one is a child of (PLUM's patch, see glfw3native.h)
+     _GLFWwindow*                owner;
++
++    // Whether nobody sees the window, whether glfwRequestWaylandFrame was
++    // called since it was shown, and the answer to that still to come
++    // (PLUM's patch, see glfw3native.h)
++    GLFWbool                    suspended;
++    GLFWbool                    presented;
++    struct wl_callback*         frameCallback;
+ 
+     // We need to track the monitors the window spans on to calculate the
+     // optimal scaling factor.
+--- a/src/wl_window.c
++++ b/src/wl_window.c
+@@ -595,6 +595,7 @@
+     window->wl.pending.activated  = GLFW_FALSE;
+     window->wl.pending.maximized  = GLFW_FALSE;
+     window->wl.pending.fullscreen = GLFW_FALSE;
++    window->wl.pending.suspended  = GLFW_FALSE;
+ 
+     wl_array_for_each(state, states)
+     {
+@@ -611,6 +612,9 @@
+             case XDG_TOPLEVEL_STATE_ACTIVATED:
+                 window->wl.pending.activated = GLFW_TRUE;
+                 break;
++            case XDG_TOPLEVEL_STATE_SUSPENDED:
++                window->wl.pending.suspended = GLFW_TRUE;
++                break;
+         }
+     }
+ 
+@@ -642,10 +646,27 @@
+     _glfwInputWindowCloseRequest(window);
+ }
+ 
++// Sent since version 4 and 5, suspended came with 6
++
++static void xdgToplevelHandleConfigureBounds(void* userData,
++                                             struct xdg_toplevel* toplevel,
++                                             int32_t width,
++                                             int32_t height)
++{
++}
++
++static void xdgToplevelHandleWmCapabilities(void* userData,
++                                            struct xdg_toplevel* toplevel,
++                                            struct wl_array* capabilities)
++{
++}
++
+ static const struct xdg_toplevel_listener xdgToplevelListener =
+ {
+     xdgToplevelHandleConfigure,
+-    xdgToplevelHandleClose
++    xdgToplevelHandleClose,
++    xdgToplevelHandleConfigureBounds,
++    xdgToplevelHandleWmCapabilities
+ };
+ 
+ static void xdgSurfaceHandleConfigure(void* userData,
+@@ -673,6 +694,7 @@
+     }
+ 
+     window->wl.fullscreen = window->wl.pending.fullscreen;
++    window->wl.suspended = window->wl.pending.suspended;
+ 
+     int width  = window->wl.pending.width;
+     int height = window->wl.pending.height;
+@@ -730,6 +752,7 @@
+         fullscreen = (windowState & LIBDECOR_WINDOW_STATE_FULLSCREEN) != 0;
+         activated = (windowState & LIBDECOR_WINDOW_STATE_ACTIVE) != 0;
+         maximized = (windowState & LIBDECOR_WINDOW_STATE_MAXIMIZED) != 0;
++        window->wl.suspended = (windowState & LIBDECOR_WINDOW_STATE_SUSPENDED) != 0;
+     }
+     else
+     {
+@@ -1029,8 +1052,31 @@
+     return createXdgShellObjects(window);
+ }
+ 
++static void frameHandleDone(void* userData,
++                            struct wl_callback* callback,
++                            uint32_t time)
++{
++    _GLFWwindow* window = userData;
++
++    wl_callback_destroy(window->wl.frameCallback);
++    window->wl.frameCallback = NULL;
++}
++
++static const struct wl_callback_listener frameListener =
++{
++    frameHandleDone
++};
++
+ static void destroyShellObjects(_GLFWwindow* window)
+ {
++    // A window that is gone from the screen gets no answer any more
++    if (window->wl.frameCallback)
++        wl_callback_destroy(window->wl.frameCallback);
++
++    window->wl.frameCallback = NULL;
++    window->wl.suspended = GLFW_FALSE;
++    window->wl.presented = GLFW_FALSE;
++
+     destroyFallbackDecorations(window);
+ 
+     if (window->wl.libdecor.frame)
+@@ -3387,6 +3433,61 @@
+ 
+     return wl_output_get_user_data(
+         window->wl.outputScales[window->wl.outputScaleCount - 1].output);
++}
++
++GLFWAPI int glfwGetWaylandWindowSuspended(GLFWwindow* handle)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT_OR_RETURN(GLFW_FALSE);
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_WAYLAND)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE,
++                        "Wayland: Platform not initialized");
++        return GLFW_FALSE;
++    }
++
++    // One that shows nothing yet may be suspended because of that
++    return window->wl.suspended && window->wl.presented;
++}
++
++GLFWAPI void glfwRequestWaylandFrame(GLFWwindow* handle)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT();
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_WAYLAND)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE,
++                        "Wayland: Platform not initialized");
++        return;
++    }
++
++    if (!window->wl.visible)
++        return;
++
++    window->wl.presented = GLFW_TRUE;
++
++    if (window->wl.frameCallback)
++        return;
++
++    window->wl.frameCallback = wl_surface_frame(window->wl.surface);
++    wl_callback_add_listener(window->wl.frameCallback, &frameListener, window);
++}
++
++GLFWAPI int glfwGetWaylandFramePending(GLFWwindow* handle)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT_OR_RETURN(GLFW_FALSE);
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_WAYLAND)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE,
++                        "Wayland: Platform not initialized");
++        return GLFW_FALSE;
++    }
++
++    return window->wl.frameCallback != NULL;
+ }
+ 
+ #endif // _GLFW_WAYLAND

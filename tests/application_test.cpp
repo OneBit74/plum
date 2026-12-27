@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
+#include <algorithm>
 #include <functional>
+#include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <optional>
@@ -132,6 +135,54 @@ TEST(ApplicationTest, KeepsDrawingWhileTheOsRunsAnEventLoopOfItsOwn) {
     EXPECT_EQ(frames, 6);
   }
   EXPECT_FALSE(system.frame);  // the Application removed it
+}
+
+// Windows whose presenting does not wait for the screen, as on Wayland: it takes a picture
+// `screenSeconds` after a frame began, and input wakes the loop every `inputSeconds`.
+class UnpacedWindowSystem final : public plum::IWindowSystem {
+ public:
+  [[nodiscard]] bool supportsWindows() const override { return true; }
+  [[nodiscard]] std::unique_ptr<plum::IWindow> createWindow(const plum::WindowConfig&) override { return {}; }
+  void pollEvents() override {}
+  void waitEvents(double seconds) override {
+    EXPECT_GT(seconds, 0.0);
+    const double screen = presentedAt + screenSeconds - now;  // its answer is an event too
+    now += std::min({seconds, inputSeconds, screen > 0.0 ? screen : seconds});
+  }
+  [[nodiscard]] bool hadInput() const override { return true; }
+  [[nodiscard]] bool anyVisible() const override { return true; }
+  [[nodiscard]] bool anyFocused() const override { return true; }
+  [[nodiscard]] bool readyForFrame() const override { return now >= presentedAt + screenSeconds; }
+  [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
+
+  double now{100.0};
+  double presentedAt{0.0};
+  double screenSeconds{0.0};
+  double inputSeconds{0.003};
+};
+
+TEST(ApplicationTest, WaitsForTheScreenWherePresentingDoesNot) {
+  // A screen of 50 Hz; one that never takes the picture, as nobody sees the window: at most
+  // kFrameWaitSeconds. The frame rate limit still counts.
+  for (const auto& [screen, limit, expected] : {std::tuple{0.02, 0.0, 0.02}, std::tuple{1e9, 0.0, plum::Application::kFrameWaitSeconds},
+                                                std::tuple{0.02, 25.0, 0.04}}) {
+    NiceMock<MockWindow> window;
+    NiceMock<MockRenderer> renderer;
+    UnpacedWindowSystem system;
+    system.screenSeconds = screen;
+    system.inputSeconds = limit > 0.0 ? 1.0 : system.inputSeconds;  // input wakes the limit's wait
+    std::vector<double> frames;
+    ON_CALL(window, shouldClose()).WillByDefault([&] { return frames.size() >= 5; });
+    ON_CALL(renderer, endFrame()).WillByDefault([&] { system.presentedAt = system.now; });
+    plum::Application app{&window, &renderer};
+    app.setClock([&] { return system.now; });
+    app.setWindowSystem(&system);
+    app.setMaxFrameRate(limit, limit);
+    app.run([&](plum::IRenderer&) { frames.push_back(system.now); });
+    for (std::size_t i = 1; i < frames.size(); ++i) {
+      EXPECT_NEAR(frames[i] - frames[i - 1], expected, 0.0002) << "screen " << screen << ", limit " << limit;
+    }
+  }
 }
 
 TEST(ApplicationTest, PausesWhileTheWindowIsNotVisible) {

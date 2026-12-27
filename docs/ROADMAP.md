@@ -77,8 +77,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
       - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 with real drivers and a compositor (the `linux` lane has software ones; needs hardware).
-      - `P2` Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`): trying it on GNOME and KDE with a GPU: title bars (libdecor), moving between monitors of different scales, owner windows, clipboard, dropped files, key repeat (needs hardware); then whether it becomes the default there.
-      - `P2` Native Wayland: a minimized or covered window can stop the program, as presenting waits for the compositor (Mesa's FIFO). GLFW does not tell that a window is suspended (`xdg_toplevel` has the state).
+      - `P2` Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`): trying it on GNOME and KDE with a GPU: title bars (libdecor), moving between monitors of different scales, owner windows, clipboard, dropped files, key repeat, minimized and covered windows (the program goes on, pauses once the compositor says so, comes back with its current picture) and smooth animation at the monitor's rate (needs hardware); then whether it becomes the default there.
       - `P3` Native Wayland: input methods (`zwp_text_input_v3`; GLFW has none).
       - `P3` Native Wayland: dragging a torn-off tab into another window (`xdg_toplevel_drag_v1`, or as a drag and drop of the system's).
       - `P3` Native Wayland: the parent of file dialogs (`xdg_foreign`).

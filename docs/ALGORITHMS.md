@@ -386,6 +386,10 @@ in the same commit (see `CLAUDE.md`).
   deadline (one value in the `FrameDemand` singleton, then `Application::nextFrameAt_`);
   the loop sleeps in `waitEvents` until input or that deadline. A fixed number of settle
   frames (3) follow input. A frame-rate cap (120 focused, 30 unfocused) backs up vsync.
+- **Pacing without vsync** (Wayland; `glfw_window.cpp`). Before presenting, the renderer asks
+  for a `wl_surface` frame callback, at most one per window at a time; the loop begins the next
+  frame when fewer callbacks are out than at the last present, or none. One answer is enough: a
+  window nobody sees gets none and must not hold up the others. With no answer at all, 50 ms.
 - **Frames inside the OS's event loops** (macOS: AppKit tracks a held title-bar button or a
   live resize in a loop of its own, in `NSEventTrackingRunLoopMode`, inside our
   `glfwPollEvents`). A `CFRunLoopTimer` (1/60 s) added only to that run-loop mode hands

@@ -307,8 +307,9 @@ endif()
 
 # Windows on Wayland, in a compositor tools/wayland-test.sh starts (the `linux` lane).
 if(PLUM_BUILD_GPU_TESTS AND UNIX AND NOT APPLE)
-  add_executable(plum_wayland_tests wayland/wayland_test.cpp)
-  target_link_libraries(plum_wayland_tests PRIVATE plum_platform plum_render glfw GTest::gtest_main)
+  add_executable(plum_wayland_tests wayland/wayland_test.cpp gpu/window_pixels_x11.cpp gpu/window_pixels_wayland.cpp)
+  target_include_directories(plum_wayland_tests PRIVATE gpu)
+  target_link_libraries(plum_wayland_tests PRIVATE plum_app plum_platform plum_render glfw X11 GTest::gtest_main)
   plum_target_defaults(plum_wayland_tests)
 endif()
 

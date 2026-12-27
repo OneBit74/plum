@@ -19,14 +19,14 @@ FreeType's licence asks for a credit in the program's documentation:
 
 | What | Licence used | Text | Where |
 |---|---|---|---|
-| bgfx, bx, bimg | BSD-2-Clause | `bgfx-bx-bimg.txt` | everywhere |
+| bgfx (Linux: with `nix/bgfx-wayland-present.patch`), bx, bimg | BSD-2-Clause | `bgfx-bx-bimg.txt` | everywhere |
 | flecs (with `nix/flecs-type-name-buffer.patch`) | MIT | `flecs.txt` | everywhere |
 | Fruit, Copyright 2014 Google Inc. (with `nix/fruit-holder-move.patch`) | Apache-2.0 | `Apache-2.0.txt` | everywhere |
 | glm | MIT | `glm.txt` | everywhere |
 | FreeType | FreeType License (its other choice is the GPL) | `freetype-FTL.txt` | everywhere |
 | HarfBuzz, with ucdn and fasthash in it | Old MIT, ISC, MIT | `harfbuzz.txt` | everywhere |
 | libunibreak | Zlib | `libunibreak.txt` | everywhere |
-| GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`, `nix/glfw-x11-preedit.patch`, `nix/glfw-wayland-owner.patch` and `nix/glfw-wayland-closed-window.patch`), with SDL's gamepad list in it | Zlib | `glfw.txt` | desktop |
+| GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`, `nix/glfw-x11-preedit.patch`, `nix/glfw-wayland-owner.patch`, `nix/glfw-wayland-closed-window.patch` and `nix/glfw-wayland-suspended.patch`), with SDL's gamepad list in it | Zlib | `glfw.txt` | desktop |
 | AccessKit (accesskit-c, with `nix/accesskit-size-of-set.patch`; Windows: also a change to the windows crate, `nix/accesskit-c-cross.nix`) | MIT (or Apache-2.0), parts BSD-3-Clause from Chromium | `accesskit-MIT.txt`, `accesskit-chromium.txt`, `accesskit-AUTHORS.txt` | desktop; builds with `PLUM_ACCESSKIT` |
 | Tracy | BSD-3-Clause | `tracy.txt` | desktop; only builds with `PLUM_ENABLE_PROFILING` |
 | Slug shader code, ported in `plum/render/shaders/fs_text.sc`. Slug shader code Copyright 2017 by Eric Lengyel. | MIT | `Slug-LICENSE-MIT.txt` | everywhere |
