@@ -344,7 +344,9 @@ A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a 
 counter's look and a font. For a library of widgets it is `widget-template/`.
 `nix flake init -t github:OneBit74/plum/release` copies it into a new project, which uses
 PLUM's latest release: the branch `release` is moved when one is published, while the templates on
-`main` may already need the next. Its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
+`main` may already need the next. (0.2.0's templates still name PLUM's `main`; for the release
+itself write `github:OneBit74/plum/v0.2.0` in the new project's `flake.nix`.) Its `README.md`
+explains the rest. The test `package_consumer` builds it against the installed package too, and
 `tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
 
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
