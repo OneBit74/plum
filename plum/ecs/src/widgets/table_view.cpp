@@ -17,7 +17,9 @@
 #include "entity_tree_walk.hpp"
 #include "list_rows.hpp"
 #include "persist_kinds.hpp"
+#include "table_cells.hpp"
 #include "table_columns.hpp"
+#include "table_editing.hpp"
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
 
@@ -54,11 +56,6 @@ struct TableRowsPart {};
 // In the latter, before the rows: as wide as all columns, so that a table without rows scrolls
 // sideways as far as its header.
 struct TableStrut {};
-// A row's cell, and the text in it when the table made that.
-struct TableCellPart {
-  int column{0};
-  flecs::entity text{};
-};
 // The header of a column.
 struct TableHeaderCell {
   int column{0};
@@ -109,6 +106,8 @@ struct TableData {
   flecs::entity frozenEdge{};
   float sideways{0.0F};  // how far header and rows are both scrolled
   int stop{0};           // the column whose header Tab goes to
+  bool cellCursor{false};
+  int cursorColumn{0};  // what the cells were last told
 };
 struct TableState {
   std::shared_ptr<TableData> data;
@@ -116,14 +115,6 @@ struct TableState {
   flecs::entity rows{};
   flecs::entity strut{};
 };
-
-flecs::entity tableOf(flecs::entity part) {
-  flecs::entity e = part;
-  while (alive(e) && !e.has<TableView>()) {
-    e = e.parent();
-  }
-  return e;
-}
 
 float textSizeOf(flecs::entity table) {
   const TableView* view = alive(table) ? table.try_get<TableView>() : nullptr;
@@ -732,6 +723,25 @@ void showFrozenEdge(flecs::entity table, TableData& data) {
   data.frozenEdge.ensure<BoxVisual>().size = {kFrozenEdge, std::max(rect->size.y - padding.y - padding.w, 0.0F)};
 }
 
+// Tells the cells of the cell cursor, after a change of columns (`anew`) or of its column.
+void updateCursor(flecs::entity table, TableData& data, bool anew) {
+  const TableView& view = table.get<TableView>();
+  if (!view.cellCursor && !data.cellCursor) {
+    return;
+  }
+  const int column = cursorColumn(view);
+  const bool turnedOn = std::exchange(data.cellCursor, view.cellCursor) != view.cellCursor;
+  const bool moved = std::exchange(data.cursorColumn, column) != column;
+  if (!anew && !turnedOn && !moved) {
+    return;
+  }
+  const flecs::entity stop = listTabStop(table);
+  dressCells(table, listRowsOf(table), stop);
+  if (moved && !turnedOn && stop.is_valid()) {
+    scrollIntoView(focusOfRow(table, stop));
+  }
+}
+
 // The dividers are as high as the header, which layout decides.
 void fitDividers(const TableData& data) {
   for (const flecs::entity cell : data.headers) {
@@ -904,9 +914,11 @@ bool selectableTable(flecs::entity table) {
   return view != nullptr && view->selection.mode != SelectionMode::None;
 }
 
+bool gridTable(flecs::entity table) { return selectableTable(table) || hasCellCursor(table); }
+
 std::optional<AccessDescription> describeTable(flecs::entity table, AccessBuild& /*build*/) {
   const TableView& view = table.get<TableView>();
-  AccessDescription d = accessGroup(table, selectableTable(table) ? AccessRole::Grid : AccessRole::Table);
+  AccessDescription d = accessGroup(table, gridTable(table) ? AccessRole::Grid : AccessRole::Table);
   d.node.multiselectable = view.selection.mode == SelectionMode::Multiple;
   d.node.rowCount = static_cast<int>(listItemCount(table)) + 1;  // the header's too
   d.node.columnCount = static_cast<int>(view.columns.size());
@@ -932,6 +944,8 @@ int columnIndexOf(flecs::entity table, int column) {
 // What a reader can ask a header for (AccessCustomAction::id).
 constexpr int kMoveLeft = 1;
 constexpr int kMoveRight = 2;
+// ... and a cell.
+constexpr int kEdit = 1;
 
 std::optional<AccessDescription> describeHeaderCell(flecs::entity cell, AccessBuild& /*build*/) {
   const flecs::entity table = tableOf(cell);
@@ -1010,13 +1024,49 @@ std::optional<AccessDescription> describeTableRow(flecs::entity row, AccessBuild
   return d;
 }
 
+// With a cell cursor a reader stands on a cell and not on its row: it says what else the row would.
 std::optional<AccessDescription> describeCell(flecs::entity cell, AccessBuild& /*build*/) {
+  const flecs::entity table = tableOf(cell);
+  const int column = cell.get<TableCellPart>().column;
   const bool controls = holdsControls(cell);
-  AccessDescription d = accessLeaf(cell, selectableTable(tableOf(cell)) ? AccessRole::GridCell : AccessRole::Cell,
+  AccessDescription d = accessLeaf(cell, gridTable(table) ? AccessRole::GridCell : AccessRole::Cell,
                                    controls ? std::string{} : firstText(cell));
   d.leaf = !controls;
-  d.node.columnIndex = columnIndexOf(tableOf(cell), cell.get<TableCellPart>().column);
+  d.node.columnIndex = columnIndexOf(table, column);
+  const flecs::entity row = cell.parent();
+  if (hasCellCursor(table) && isTableRow(row)) {
+    if (const TableColumn* own = itemAt(table.get<TableView>().columns, column); own != nullptr && controls) {
+      d.node.name = own->title;
+    }
+    d.node.rowIndex = static_cast<int>(row.get<ListRow>().index) + 2;
+    if (selectableTable(table)) {
+      d.node.selected = row.has<RowSelected>();
+    }
+    d.node.actions.push_back(AccessAction::Click);
+  }
+  if (isEditable(cell) && !controls) {
+    d.node.customActions.push_back({.id = kEdit, .name = "Edit"});
+    d.node.keyShortcuts = "F2";
+  }
   return d;
+}
+
+// A click on a cell goes to its row, which asks the cursor where the focus goes.
+bool actOnCell(flecs::entity cell, const AccessActionRequest& request) {
+  const flecs::entity table = tableOf(cell);
+  if (request.action == AccessAction::Custom && request.custom == kEdit && isEditable(cell) && isTableRow(cell.parent())) {
+    editTableCell(table, cell.parent().get<ListRow>().key, cell.get<TableCellPart>().column);
+    return true;
+  }
+  if (request.action == AccessAction::Click && hasCellCursor(table) && isTableRow(cell.parent())) {
+    const std::optional<TableCell> before = tableCursor(table);
+    table.ensure<TableView>().cursorColumn = cell.get<TableCellPart>().column;
+    table.modified<TableView>();
+    if (const auto [key, index] = cell.parent().get<ListRow>(); before && before->key == key) {
+      tellCursor(table, before, index);  // else the click does
+    }
+  }
+  return false;
 }
 
 }  // namespace
@@ -1068,7 +1118,8 @@ void registerTableView(const flecs::world& world) {
   world.component<TableHeaderPart>();
   world.component<TableRowsPart>();
   world.component<TableStrut>();
-  world.component<TableCellPart>();
+  registerTableCells(world);
+  registerTableEditing(world);
   world.component<TableHeaderCell>();
   world.component<TableDivider>();
   world.component<TableDividerLine>();
@@ -1079,7 +1130,7 @@ void registerTableView(const flecs::world& world) {
   addAccessKind(world, {.matches = isAccessKind<TableHeaderCell>, .describe = describeHeaderCell, .act = actOnHeaderCell});
   addAccessKind(world, {.matches = isAccessKind<TableRowsPart>, .describe = describeRowsPart});
   addAccessKind(world, {.matches = isTableRow, .describe = describeTableRow});
-  addAccessKind(world, {.matches = isAccessKind<TableCellPart>, .describe = describeCell});
+  addAccessKind(world, {.matches = isAccessKind<TableCellPart>, .describe = describeCell, .act = actOnCell});
 }
 
 void setUpTableView(flecs::entity table) {
@@ -1099,7 +1150,7 @@ void setUpTableView(flecs::entity table) {
   makeParts(table);
 }
 
-void updateTableView(flecs::entity table) {
+void updateTableView(flecs::entity table, const IRenderer& renderer) {
   if (!hasParts(table)) {
     makeParts(table);
   }
@@ -1133,6 +1184,7 @@ void updateTableView(flecs::entity table) {
       fitCells(row, data);
     }
   }
+  updateCursor(table, data, changed);  // (updateListRows() told new rows)
   fitDividers(data);
   if (scrollTogether(parts, data) || changed || rebuilt) {
     freezeColumns(table, parts, data, changed || rebuilt);
@@ -1140,6 +1192,7 @@ void updateTableView(flecs::entity table) {
   showFrozenEdge(table, data);
   showDropLine(table, parts, data);
   placeHeaderStop(data);
+  updateEditing(table, renderer);
 }
 
 }  // namespace detail

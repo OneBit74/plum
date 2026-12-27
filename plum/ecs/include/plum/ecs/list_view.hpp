@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
@@ -87,6 +89,14 @@ class ListItems : public Binding {
   virtual bool writeBack() = 0;
   /// The keys of all items; rows follow the list as it is now from here on.
   virtual std::vector<std::uint64_t> takeKeys() = 0;
+  /// The keys as takeKeys() gives them, without that.
+  [[nodiscard]] virtual std::vector<std::uint64_t> keysNow() const = 0;
+  /// The key of the item a row shows, as it is in the row; nullopt: no row of these items.
+  [[nodiscard]] virtual std::optional<std::uint64_t> keyOf(flecs::entity row) const = 0;
+  /// Runs `change`, which changes the State of a row's item, and writes it into the list, also
+  /// when that has changed since the rows followed it. The item's key after that; nullopt: the item
+  /// is gone and nothing ran.
+  virtual std::optional<std::uint64_t> changeItem(flecs::entity row, const std::function<void()>& change) = 0;
   /// A new row for an item, a child of `parent` (invalid: the application made none).
   virtual flecs::entity makeRow(flecs::entity parent, std::size_t index) = 0;
   /// Brings a row's States up to its item. Whether one changed.
@@ -148,13 +158,53 @@ class StateListItems final : public ListItems {
     return wrote;
   }
 
-  std::vector<std::uint64_t> takeKeys() override {
+  [[nodiscard]] std::vector<std::uint64_t> keysNow() const override {
     const std::vector<T>& items = items_.peek();
     std::vector<std::uint64_t> keys;
     keys.reserve(items.size());
     for (const T& item : items) {
       keys.push_back(itemKey(std::invoke(key_, item)));
     }
+    return keys;
+  }
+
+  [[nodiscard]] std::optional<std::uint64_t> keyOf(flecs::entity entity) const override {
+    const auto at = rows_.find(entity.id());
+    return at != rows_.end() ? std::optional{itemKey(std::invoke(key_, at->second.item.peek()))} : std::nullopt;
+  }
+
+  std::optional<std::uint64_t> changeItem(flecs::entity entity, const std::function<void()>& change) override {
+    const std::optional<std::uint64_t> key = keyOf(entity);
+    if (!key) {
+      return std::nullopt;
+    }
+    if (items_.version() == followed_) {
+      change();
+      writeBack();
+      return keyOf(entity);
+    }
+    // The row is behind the list: it gets its item as that is now, wherever it went.
+    const std::vector<T>& items = items_.peek();
+    const auto found = std::ranges::find_if(items, [&](const T& item) { return itemKey(std::invoke(key_, item)) == *key; });
+    if (found == items.end()) {
+      return std::nullopt;
+    }
+    const auto index = static_cast<std::size_t>(found - items.begin());
+    const State<T> item = rows_.at(entity.id()).item;
+    item.set(*found);
+    const std::uint64_t given = item.version();
+    change();
+    if (item.version() != given && index < items_.peek().size()) {
+      items_.mutate([&](std::vector<T>& v) { v[index] = item.peek(); });
+    }
+    if (const auto at = rows_.find(entity.id()); at != rows_.end()) {
+      at->second.given = item.version();
+    }
+    return itemKey(std::invoke(key_, item.peek()));
+  }
+
+  std::vector<std::uint64_t> takeKeys() override {
+    std::vector<std::uint64_t> keys = keysNow();
     followed_ = items_.version();
     // Rows someone else deleted: what is written to their items now would go to a wrong place.
     std::erase_if(rows_, [this](const auto& row) { return !list_.world().is_alive(row.first); });

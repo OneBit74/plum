@@ -980,6 +980,14 @@ in the same commit (see `CLAUDE.md`).
   one while drawing, and what is tagged `SlidesUnder` uses that. Picking, wheel, focus rings and
   scrolling into view follow the same rule (`childClipStart`). Only scroll containers are asked
   for a `PinnedArea`, only entities inside one for the tag.
+  *Cell cursor* (`widgets/table_cells.cpp`): the list's current item and a column number. When rows,
+  columns or the cursor changed, a pass over the cells there are puts the tags on them that make
+  them focusable, one of them the Tab stop: O(rows in view × columns). An observer of `Focused`
+  climbs from what got the focus to the cell around it, once per change of the focus. Tab's search
+  climbs from each focusable entity to look for `HoldsTabStops`, if the world has any.
+  *Editing* (`widgets/table_editing.cpp`): one cell at a time, by key and column, so rows that come,
+  go and move need no care. Taking a text writes through the row's State; when the list changed since
+  the rows followed it, a linear search finds the item by its key, once per text taken.
 - **Item selection** (`selection.hpp`). Keys, a current item and an anchor. A range is found by
   two linear searches in the items' order; adding a range and select all go through a hash set:
   O(items). The list keeps a sorted copy of the chosen keys, made when they change

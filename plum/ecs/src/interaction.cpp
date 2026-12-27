@@ -686,6 +686,7 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
   endDrag();
   pressed_ = flecs::entity{};
   // Pressing inside a stacking context (a window) brings it to the front.
+  pressPosition_ = at;
   pressTopmost_ = pickTopmost(root, at);
   // A press outside the active modal: blocked; it may ask the modal to close.
   if (const flecs::entity modal = activeModal(root); modal.is_valid() && !alive(pressTopmost_) &&

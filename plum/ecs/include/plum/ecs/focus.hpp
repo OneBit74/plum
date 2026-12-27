@@ -235,7 +235,17 @@ struct NotActivated {};
 /// How much larger than its rectangle a control is for the focus ring, on each side: parts
 /// reach out of it (a slider's knob).
 struct FocusRingMargin {
-  glm::vec2 size{0.0F};
+  glm::vec2 size{0.0F};  // negative: that much inside it
+};
+
+/// Tag on something focusable with controls in it (a table's cell): Tab passes over them until
+/// the focus is on one of them.
+struct HoldsTabStops {};
+
+/// On an Interactive entity that is not Focusable itself: what a press on it focuses, given the
+/// place in window pixels (a table's row: the cell there). Invalid: nothing.
+struct PressFocuses {
+  flecs::entity (*at)(flecs::entity pressed, glm::vec2 point){nullptr};
 };
 }  // namespace detail
 

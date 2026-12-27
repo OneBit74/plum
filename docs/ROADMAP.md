@@ -106,9 +106,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Materials (custom shaders): shaders reloaded while the program runs (now the next build takes them), a second image, and names of their own for the parameters in the Inspector (now `p0` to `p3`).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
-      - `P3` Tables: editing in the cells built in (start, commit, cancel, Tab to the next cell; now a program puts a `TextField` into the cell).
       - `P3` Tables and lists: rows of different heights.
-      - `P3` Tables: a cell cursor for keyboard and screen readers (now the focus goes to rows, and to the controls in their cells by Tab).
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
       - `P3` Per-monitor scale on X11: the scale is read once at start there; native Wayland has it.
    4. *Games:*

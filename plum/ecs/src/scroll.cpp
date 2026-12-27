@@ -618,13 +618,16 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       asked.push_back(e);
     }
   });
+  bool focusRevealed = false;
   for (const flecs::entity e : asked) {
     if (reveal(e)) {
+      focusRevealed = focusRevealed || e == focused;
       e.remove<ScrollIntoView>();
     }
   }
-  // Focus moved: reveal the focused entity in every scroll container around it.
-  if (focusAlive && focused != lastFocused_) {
+  // Focus moved: reveal the focused entity in every scroll container around it. (Not twice: where
+  // it is comes from the last layout, and a container that is not smooth has scrolled since.)
+  if (focusAlive && focused != lastFocused_ && !focusRevealed) {
     (void)reveal(focused);
   }
   lastFocused_ = focusAlive ? focused : flecs::entity{};

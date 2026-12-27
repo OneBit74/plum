@@ -298,6 +298,23 @@ TEST_F(FocusTest, CodeWithoutAFocusManagerCanRequestFocus) {
   EXPECT_FALSE(focus.focused().is_valid());
 }
 
+TEST_F(FocusTest, AHandlerMayAskForTheFocusWithAnEntityFromItsStage) {
+  const flecs::entity a = field({50, 50});
+  const flecs::entity inside = field({150, 50}, a);
+  a.observe<plum::Click>([inside](flecs::entity self, plum::Click&) {
+    self.children([inside](flecs::entity child) {
+      if (child == inside) {
+        plum::requestFocus(child.world(), child);
+      }
+    });
+  });
+  frame({}, true, {50, 50});
+  frame({});
+  frame({});
+  EXPECT_EQ(focus.focused(), inside);
+  EXPECT_TRUE(inside.has<Focused>());
+}
+
 TEST_F(FocusTest, NoFocusRingHidesTheRing) {
   const flecs::entity a = field({50, 50}).add<plum::NoFocusRing>();
   focus.focus(a);

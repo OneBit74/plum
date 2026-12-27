@@ -4746,6 +4746,8 @@ plum::bindTable(table, files, &File::id,
 | `order` | `std::vector<int>` | empty | The columns' numbers in the order they are shown; empty: as in `columns`. |
 | `reorderable` | `bool` | `false` | The user may move columns. |
 | `frozenColumns` | `int` | `0` | How many of the first columns shown stay while the others scroll sideways. |
+| `cellCursor` | `bool` | `false` | The keyboard goes from cell to cell, see below. |
+| `cursorColumn` | `int` | `-1` | The column the cursor is in, by its number (what is no column: the first one shown); its row is `selection.current`. |
 
 | `TableColumn` | Default | Meaning |
 |---|---|---|
@@ -4819,7 +4821,85 @@ plum::bindTable(
 | Shift+Left, Shift+Right | Makes the column 16 pixels narrower or wider. |
 | Alt+Left, Alt+Right | Moves the column one place (`reorderable`; screen readers offer it too). |
 
-Events: the three above, and `ListSelectionChanged` and `ListActivated` on the table.
+**A cell cursor.** With `cellCursor` the focus is on a cell and not on a row, and screen readers
+read that cell. It works with every selection mode; with `None` there is a cursor and nothing to
+select.
+
+| Key on a cell | Effect |
+|---|---|
+| Left, Right | To the cell beside it, as the columns are shown. |
+| Home, End | To the first or last cell of the row (on a Mac also Cmd+Left, Cmd+Right). |
+| Ctrl+Home, Ctrl+End (Cmd on a Mac) | To the first or last cell of the table. |
+| Up, Down, PageUp, PageDown | As in a list, in the same column: they select the row, with Shift extend, with Ctrl only go. |
+| Space, Ctrl+A | Select rows, as in a list. |
+| Enter, F2 | To the first control in the cell (a checkbox, a button). Without one Enter is `ListActivated`. |
+| Escape in a control | Back to its cell. |
+| Tab | Out of the table; in a control to the next one in its cell first. |
+
+This is the grid pattern of the web (ARIA): the table is one Tab stop however many checkboxes it
+has. Without the cursor Tab goes through the controls of all rows in view. An arrow key that the
+control has no use for goes on from its cell, so a checkbox need not be left with Escape.
+
+A press puts the cursor on the cell under the pointer, also when it is a control's. The cursor
+stays with its item and its column when rows are sorted, columns moved or the cell is scrolled out of
+view; when its item goes, it goes to the one in its place. `TableCursorMoved{key, index, column}`
+says that the user moved it, `tableCursor(table)` where it is, and
+`goToTableCell(table, key, column)` puts it, with the focus, on any cell.
+
+**Editing in the cells.** Give `bindTable` an `editable(get, set)` for a column instead of a function
+that gives a text: `get(item)` is that function, `set(item, typed)` puts what the user typed into the
+item, and with it into the list. For a member that is a text and may be any, `editable(&Track::title)`
+does.
+
+<!-- guide-example: table-editing -->
+```cpp
+const plum::State<std::vector<Stock>> shelf{{{1, "Apples", 120}, {2, "Pears", 80}, {3, "Plums", 45}}};
+const flecs::entity table = plum::spawn(
+    root,
+    plum::TableView{.columns = {{.title = "Item"},
+                                {.title = "Count", .width = plum::SizeRule::fixed(90), .align = plum::LayoutJustify::End}},
+                    .selection = {.mode = plum::SelectionMode::Single},
+                    .cellCursor = true},  // the keyboard goes from cell to cell
+    plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(150)},
+    plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
+plum::bindTable(
+    table, shelf, &Stock::id,
+    plum::editable(&Stock::item),  // any text will do
+    plum::editable([](const Stock& s) { return std::to_string(s.count); },
+                   [](Stock& s, const std::string& typed) -> std::string {
+                     const char* end = typed.data() + typed.size();
+                     const auto [rest, failed] = std::from_chars(typed.data(), end, s.count);
+                     return failed == std::errc{} && rest == end ? "" : "A whole number, please";
+                   }));
+```
+
+<img src="images/table-editing.png" width="364" alt="A table with a count being edited">
+<!-- /guide-example -->
+
+`set` may refuse: by returning a `bool` false, or a `std::string` that says why (empty: taken). The
+item then stays as it was, and the cell stays open and shows the reason until the text changes. `set`
+is called when the user is done with the cell, not while they type, and not at all when they changed
+nothing.
+
+| Key, on a cell or in it | Effect |
+|---|---|
+| F2, a double click | Opens the cell, with all of its text selected. Without a cell cursor F2 opens the first editable cell of the row. |
+| Enter on the cursor's cell | The same; `ListActivated` and going to a control stay for the cells that are not editable. Without a cell cursor Enter is always `ListActivated`. |
+| Typing on the cursor's cell | Opens it with what is typed in place of its text. (An input method composes once the cell is open: use F2 or Enter.) |
+| Enter, Shift+Enter in it | Takes the text and goes a row down or up. |
+| Tab, Shift+Tab in it | Takes the text and opens the next or previous editable cell, from the end of a row in the next one. |
+| Escape in it | Leaves the item as it was. |
+
+Going elsewhere, by a click for instance, takes the text too; when it is refused then, the cell stays
+open with the reason, but does not take the focus back. Undo (Ctrl+Z) in an open cell is the field's own.
+
+`TableCellEdited{key, index, column}` says that a cell was edited, after the item has the text. That
+is the place to save, to record an undo step, or to sort anew: the keyboard goes on from the item
+wherever it is then. An open cell stays open while it is scrolled out of view, columns are moved or
+`items` is replaced, as long as its item is in it. `editTableCell(table, key, column)` opens a cell
+from code, of an item just added for instance.
+
+Events: the five above, and `ListSelectionChanged` and `ListActivated` on the table.
 `scrollToItem(table, key)` and `listRow(table, key)` work as for lists;
 `tableCell(table, key, column)` and `tableHeader(table, column)` are the parts (the header
 takes a `Tooltip`). The recipe [A table](#a-table) shows it with sorting.
@@ -4881,6 +4961,8 @@ itself; capture only the other entities the callback changes.
 | `TableSortRequested{sort}` | `TableView` | The user clicked or activated a sortable header. Sort the items and set `TableView::sort`. |
 | `TableColumnResized{column, width}` | `TableView` | The user set the width of a column (`0`: its own again); `TableView::widths` has it. |
 | `TableColumnMoved{column, from, to}` | `TableView` (`reorderable`) | The user moved a column; `TableView::order` has it. `from`, `to`: places as shown. |
+| `TableCursorMoved{key, index, column}` | `TableView` (`cellCursor`) | The user went to another cell; `tableCursor(table)` has it. |
+| `TableCellEdited{key, index, column}` | `TableView` (`editable()`) | The user edited a cell, and its item has the text now. |
 | `TreeItemDragged{key, position, released, cancelled, keys}` | `TreeView` (`dragOut`) | The user drags item `key` (and with it `keys`; the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
 | `TreeMoveRequested{key, target, place, keys}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target`, or asked for it by Alt+arrows or a screen reader (never onto what is moved or into its subtree). `keys`: all items to move, when several are chosen. `moveTreeItem()` and `moveTreeItems()` move them in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |

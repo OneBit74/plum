@@ -3,6 +3,7 @@
 #include "guide_shaders.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cmath>
 #include <cstdio>
@@ -220,6 +221,39 @@ flecs::entity tableColumns(flecs::entity root) {
       plum::scrollIntoView(last);
     }
   });
+  return table;
+}
+
+struct Stock {
+  int id{0};
+  std::string item{};
+  int count{0};
+  friend bool operator==(const Stock&, const Stock&) = default;
+};
+
+flecs::entity tableEditing(flecs::entity root) {
+  // guide:begin table-editing
+  const plum::State<std::vector<Stock>> shelf{{{1, "Apples", 120}, {2, "Pears", 80}, {3, "Plums", 45}}};
+  const flecs::entity table = plum::spawn(
+      root,
+      plum::TableView{.columns = {{.title = "Item"},
+                                  {.title = "Count", .width = plum::SizeRule::fixed(90), .align = plum::LayoutJustify::End}},
+                      .selection = {.mode = plum::SelectionMode::Single},
+                      .cellCursor = true},  // the keyboard goes from cell to cell
+      plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(150)},
+      plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
+  plum::bindTable(
+      table, shelf, &Stock::id,
+      plum::editable(&Stock::item),  // any text will do
+      plum::editable([](const Stock& s) { return std::to_string(s.count); },
+                     [](Stock& s, const std::string& typed) -> std::string {
+                       const char* end = typed.data() + typed.size();
+                       const auto [rest, failed] = std::from_chars(typed.data(), end, s.count);
+                       return failed == std::errc{} && rest == end ? "" : "A whole number, please";
+                     }));
+  // guide:end
+  // For the picture: a count is edited.
+  plum::afterEvents(root.world(), [table] { plum::editTableCell(table, 2, 1); });
   return table;
 }
 
@@ -1294,6 +1328,7 @@ const std::vector<Example>& examples() {
       {.name = "tabs-vertical", .title = "Vertical tabs", .build = verticalTabs},
       {.name = "tabs-editable", .title = "Closable, reorderable tabs", .build = editableTabs},
       {.name = "table-columns", .title = "A table scrolled sideways under its first column", .build = tableColumns},
+      {.name = "table-editing", .title = "A table with a count being edited", .build = tableEditing},
       {.name = "context-menu", .title = "A context menu with a separator and an open submenu", .build = contextMenu},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},

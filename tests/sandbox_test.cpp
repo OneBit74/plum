@@ -874,11 +874,30 @@ TEST_F(SandboxTest, ATableOf10000RowsIsSortedResizedAndSelectedIn) {
   expectReport("table 1 selected, at IMG \\d+$");
   press(Key::Down, {.shift = true}, 2);
   expectReport("table 3 selected, at IMG \\d+$");
+  press(Key::F2);
+  frames(1);
+  type(U"Harbour");
+  press(Key::Tab);
+  expectReport("table column 0 edited: Harbour, \\d+ KB$");
+  frames(1);
+  type(U"many");
+  press(Key::Enter);  // refused
+  frames(1);
+  press(Key::Escape);
+  frames(1);
+  press(Key::Right);
   press(Key::Enter);
-  expectReport("table opened IMG \\d+$");
-  press(Key::Tab);  // the checkbox in the row
+  expectReport("table opened Harbour$");
+  press(Key::End);
+  expectReport("table cursor on column 3 of Harbour$");
+  press(Key::Enter);  // to the checkbox in the cell
+  frames(1);
   press(Key::Space);
-  expectReport("table IMG \\d+ (not )?kept$");
+  expectReport("table Harbour (not )?kept$");
+  press(Key::Escape);
+  frames(1);
+  press(Key::Up);
+  expectReport("table cursor on column 3 of IMG \\d+$");
 }
 
 TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {

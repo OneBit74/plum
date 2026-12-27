@@ -18,6 +18,10 @@ namespace plum::detail {
 /// in; Hidden subtrees left out.
 void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out);
 
+/// Whether Tab stops at a focusable entity while the focus is on `focused` (maybe nothing): it is
+/// not OutOfTabOrder, and in nothing that HoldsTabStops, except where the focus is in there.
+[[nodiscard]] bool isTabStop(flecs::entity entity, flecs::entity focused);
+
 /// The area an entity takes in its own coordinates (top-left x, y, width, height): its laid-out
 /// rect, else its box or image; nullopt without any.
 [[nodiscard]] std::optional<glm::vec4> focusArea(flecs::entity entity);
