@@ -25,6 +25,7 @@
 #include <flecs.h>
 
 #include "plum/core/undo.hpp"
+#include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "asset_browser.hpp"
@@ -141,6 +142,11 @@ class StructureEditor {
   bool apply(const TemplateChange& change);
   /// All of `changes` as one step; returns those that could not be applied.
   std::vector<TemplateChange> apply(const std::vector<TemplateChange>& changes);
+
+  /// Gives entities of templates a part name, as one step: the one that comes with it, else
+  /// one after its text or what it is, which is free in every template that has the entity.
+  /// Those that have a name keep it.
+  void nameParts(const std::vector<UnnamedPart>& parts);
 
   /// Adds a component with its default value; false when the entity has it.
   bool addComponent(flecs::entity entity, flecs::entity component);

@@ -4,6 +4,7 @@
 
 #include "clone_detail.hpp"
 #include "describe.hpp"
+#include "given_by_widget.hpp"
 #include "value_json.hpp"
 
 #include <optional>
@@ -62,7 +63,9 @@ struct Cloner {
       }
       const flecs::entity component = id.entity();
       managed = managed || component.has<MakesParts>();
-      if (id.raw_id() == options->leaveOut || !detail::isCopiedComponent(component)) {
+      // What a widget gave the original its copy has already when its own is set up.
+      if (id.raw_id() == options->leaveOut ||
+          (!detail::isCopiedComponent(component) && component != world.component<detail::GivenByWidgets>())) {
         return;
       }
       const ecs_type_info_t* info = ecs_get_type_info(world, id);

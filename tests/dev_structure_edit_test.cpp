@@ -14,6 +14,7 @@
 
 #include "plum/dev/template_files.hpp"
 #include "plum/dev/inspector_parts.hpp"
+#include "plum/ecs/clone.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/list_view.hpp"
@@ -495,6 +496,62 @@ TEST_F(TemplateSaveTest, TheDetailsSaveTheTemplateTheyChange) {
   EXPECT_FALSE(says("In template Plain, 1 instance, unsaved"));
 }
 
+// A variant's change to an entity without a part name: its base names it, in one step, and
+// both files are written.
+TEST_F(TemplateSaveTest, WhatHasNoPartNameGetsOneAndIsSaved) {
+  const std::string base = "node(\"Base\",\n  // What it says.\n  node(TextVisual{.text = \"Delete file\"}), node(BoxVisual{}))\n";
+  write("base.plum", base);
+  write("loud.plum", "variant(\"Loud\", \"Base\")\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity baseOne = findTemplate(world, "Base");
+  const flecs::entity loud = findTemplate(world, "Loud");
+  const flecs::entity text = shownChildren(loud)[0];
+  ASSERT_TRUE(writeField<TextVisual>(text, "size", "30"));
+  shownChildren(loud)[1].remove<BoxVisual>();
+  chooseInTree(loud);
+  pressButton("Save");
+  EXPECT_TRUE(says(
+      "Not saved, loud.plum would lose:\nchanges to an entity without a Part inside an instance (the template "
+      "'Base' has no part name for it: give it a Part there, and save that too)"))
+      << ::testing::PrintToString(inspectorTexts());
+  EXPECT_EQ(content("base.plum"), base);
+  pressButton("Name parts");
+  EXPECT_TRUE(says("Saved to base.plum\nSaved to loud.plum")) << ::testing::PrintToString(inspectorTexts());
+  EXPECT_EQ(content("base.plum"),
+            "node(\"Base\",\n  // What it says.\n  node(\"deleteFile\", TextVisual{.text = \"Delete file\"}), "
+            "node(\"box\", BoxVisual{}))\n");
+  EXPECT_THAT(content("loud.plum"), ::testing::HasSubstr("with<&TextVisual::size>(\"deleteFile\", 30)"));
+  EXPECT_THAT(content("loud.plum"), ::testing::HasSubstr("without<BoxVisual>(\"box\")"));
+  EXPECT_FALSE(dev::hasUnsavedChanges(baseOne));
+  EXPECT_FALSE(dev::hasUnsavedChanges(loud));
+  // Both names are one step.
+  undo();
+  EXPECT_FALSE(part(baseOne, "deleteFile").is_valid());
+  EXPECT_FALSE(part(baseOne, "box").is_valid());
+  EXPECT_TRUE(dev::hasUnsavedChanges(baseOne));
+  redo();
+  EXPECT_TRUE(part(loud, "deleteFile").is_valid());
+  EXPECT_FALSE(dev::hasUnsavedChanges(baseOne));
+
+  // A base from code keeps no name: it says so, and offers none.
+  const flecs::entity coded = makeTemplate(world, "Coded", LayoutContainer{});
+  spawn(coded, TextVisual{.text = "A"});
+  write("over.plum", "variant(\"Over\", \"Coded\")\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity over = findTemplate(world, "Over");
+  ASSERT_TRUE(over.is_valid());
+  ASSERT_TRUE(writeField<TextVisual>(shownChildren(over)[0], "size", "30"));
+  chooseInTree(over);
+  pressButton("Save");
+  EXPECT_TRUE(says("Coded has no file that could keep a part name: add the Part in the code that makes it"))
+      << ::testing::PrintToString(inspectorTexts());
+  bool offered = false;
+  dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Button& button) {
+    offered = offered || (dev::isShown(e) && button.label.is_alive() && button.label.get<TextVisual>().text == "Name parts");
+  });
+  EXPECT_FALSE(offered);
+}
+
 TEST_F(TemplateSaveTest, AGroupsVersionsAreSavedWithTheNamesOfTheirGroups) {
   write("card.plum", writeTemplate(card).text);
   card.set<TemplateSource>({.directory = path, .file = "card.plum"});
@@ -696,10 +753,14 @@ TEST_F(TemplateEditTest, StructureEditsOfATemplateReachItsInstances) {
 // No widget runs on a template's entities: they get what the program sets, and each instance
 // makes the parts, which are no entities of its own.
 TEST_F(TemplateEditTest, WidgetsAddedToATemplateWorkInItsInstances) {
-  const auto sameEntities = [this] {
-    return std::ranges::none_of(changesOf(one), [](const TemplateChange& change) {
-      return change.kind == TemplateChange::Kind::EntityAdded || change.kind == TemplateChange::Kind::EntityRemoved;
-    });
+  // Not even what the widget gives its own entity: Interactive, Themed, a LayoutContainer.
+  const auto changes = [this] {
+    std::vector<std::string> texts;
+    for (const TemplateChange& change : changesOf(one)) {
+      texts.push_back(std::to_string(static_cast<int>(change.kind)) + " " +
+                      (change.component.is_valid() ? change.component.name().c_str() : "") + "." + change.field);
+    }
+    return texts;
   };
   const std::vector<MenuItem> kinds = dev::treeMenuItems(card, {})[0].submenu;
   for (const int submenu : {kControls, kContainers}) {
@@ -713,13 +774,13 @@ TEST_F(TemplateEditTest, WidgetsAddedToATemplateWorkInItsInstances) {
       made.children([](flecs::entity child) { EXPECT_FALSE(child.has<WidgetPart>()); });
       ASSERT_EQ(shownChildren(one).size(), 3U);
       EXPECT_GT(shownChildren(one)[2].get<LayoutRect>().size.x, 0.0F);
-      EXPECT_TRUE(sameEntities());
+      EXPECT_THAT(changes(), ::testing::IsEmpty());
       EXPECT_THAT(writeTemplate(card).lost, ::testing::IsEmpty());
       undo();
       EXPECT_EQ(shownChildren(one).size(), 2U);
       redo();
       EXPECT_EQ(shownChildren(one).size(), 3U);
-      EXPECT_TRUE(sameEntities());
+      EXPECT_THAT(changes(), ::testing::IsEmpty());
       undo();
     }
   }
@@ -729,6 +790,101 @@ TEST_F(TemplateEditTest, WidgetsAddedToATemplateWorkInItsInstances) {
   ASSERT_EQ(shownChildren(tabs).size(), 2U);
   EXPECT_FALSE(shownChildren(tabs)[0].has<Hidden>());
   EXPECT_TRUE(shownChildren(tabs)[1].has<Hidden>());
+  // The other page: the widget's doing too.
+  shownChildren(one)[2].ensure<Tabs>().selected = 1;
+  shownChildren(one)[2].modified<Tabs>();
+  frame();
+  EXPECT_FALSE(shownChildren(shownChildren(one)[2])[1].has<Hidden>());
+  EXPECT_THAT(changes(), ElementsAre("0 Tabs.selected"));
+}
+
+// "Revert all" and "Apply all" are about what somebody changed, not about what a widget gives
+// the entity it is on.
+TEST_F(TemplateEditTest, WhatAWidgetGivesItsEntityIsNoChange) {
+  const flecs::entity slider = spawn(card, Part{"slider"}, Slider{}, LayoutItem{SizeRule::grow(), SizeRule::fixed(6)});
+  templateChanged(card);
+  frame();
+  frame();
+  const flecs::entity mine = part(one, "slider");
+  ASSERT_TRUE(mine.has<Interactive>());
+  ASSERT_TRUE(mine.has<Themed>());
+  EXPECT_THAT(changesOf(one), ::testing::IsEmpty());
+  // In a copy of the instance, whose slider finds it there already.
+  const flecs::entity copy = cloneSubtree(one, root);
+  frame();
+  frame();
+  ASSERT_TRUE(part(copy, "slider").has<Interactive>());
+  EXPECT_THAT(changesOf(copy), ::testing::IsEmpty());
+
+  // Changed, it is one: applied it is the template's, reverted the widget's again.
+  const Themed given = mine.get<Themed>();
+  ASSERT_TRUE(writeField<Themed>(mine, "box", R"(["Danger"])"));
+  ASSERT_EQ(changesOf(one).size(), 1U);
+  EXPECT_EQ(changesOf(one)[0].kind, TemplateChange::Kind::ComponentAdded);
+  EXPECT_EQ(changesOf(one)[0].component, world.component<Themed>());
+  chooseInTree(one);
+  pressButton("Revert all");
+  EXPECT_EQ(mine.get<Themed>().box, given.box);
+  EXPECT_THAT(changesOf(one), ::testing::IsEmpty());
+  undo();
+  EXPECT_EQ(mine.get<Themed>().box, ThemeColor::Danger);
+  pressButton("Apply all");
+  EXPECT_EQ(slider.get<Themed>().box, ThemeColor::Danger);
+  EXPECT_FALSE(slider.has<Interactive>());
+
+  // Nor does it get into a variant made from the instance.
+  mine.ensure<Slider>().value = 0.7F;
+  mine.modified<Slider>();
+  const flecs::entity variant = makeVariantFrom(one, "Loud");
+  EXPECT_FALSE(part(variant, "slider").has<Interactive>());
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr(R"(with<&Slider::value>("slider", 0.7F))"));
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::Not(::testing::HasSubstr("Interactive")));
+  EXPECT_THAT(changesOf(one), ::testing::IsEmpty());
+}
+
+// A widget somebody added to an instance is one change, reverted with all that came with it.
+TEST_F(TemplateEditTest, AnAddedWidgetIsOneChange) {
+  const flecs::entity bar = part(one, "bar");
+  bar.set<Slider>({});
+  frame();
+  frame();
+  ASSERT_TRUE(bar.has<Interactive>());
+  ASSERT_EQ(changesOf(one).size(), 1U);
+  EXPECT_EQ(changesOf(one)[0].component, world.component<Slider>());
+  chooseInTree(one);
+  pressButton("Revert all");
+  EXPECT_FALSE(bar.has<Slider>());
+  EXPECT_FALSE(bar.has<Interactive>());
+  EXPECT_FALSE(bar.has<Themed>());
+  EXPECT_THAT(changesOf(one), ::testing::IsEmpty());
+  undo();
+  EXPECT_TRUE(bar.has<Interactive>());
+  EXPECT_EQ(changesOf(one).size(), 1U);
+}
+
+// The panes' shares move with the divider: the split's value, not the panes'.
+TEST_F(TemplateEditTest, WhatASplitGivesItsPanesIsNoChange) {
+  const flecs::entity split = spawn(card, Part{"split"}, SplitPane{.ratios = {1, 1}},
+                                    LayoutItem{SizeRule::fixed(200), SizeRule::fixed(80)});
+  spawn(split, Part{"left"}, LayoutContainer{});
+  const flecs::entity right = spawn(split, Part{"right"}, LayoutContainer{}, LayoutItem{.maxSize = {500, 500}});
+  templateChanged(card);
+  frame();
+  frame();
+  EXPECT_THAT(changesOf(one), ::testing::IsEmpty());
+  part(one, "split").ensure<SplitPane>().ratios = {3, 1};
+  part(one, "split").modified<SplitPane>();
+  frame();
+  const auto is = [](const char* component, const char* field) {
+    return ::testing::Truly([=](const TemplateChange& change) {
+      return std::string{change.component.name().c_str()} == component && change.field == field;
+    });
+  };
+  EXPECT_THAT(changesOf(one), ElementsAre(is("SplitPane", "ratios")));
+  // What else a pane's LayoutItem says is somebody's.
+  ASSERT_TRUE(writeField<LayoutItem>(part(one, "right"), "pushToEnd", "true"));
+  EXPECT_THAT(changesOf(one), ElementsAre(is("SplitPane", "ratios"), is("LayoutItem", "pushToEnd")));
+  EXPECT_EQ(right.get<LayoutItem>().width, SizeRule{});
 }
 
 TEST_F(TemplateEditTest, ASelectionBecomesATemplateAndUndoMakesItPlainAgain) {

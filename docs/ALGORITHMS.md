@@ -961,7 +961,8 @@ in the same commit (see `CLAUDE.md`).
 - **Copying a subtree** (`clone.cpp`). Depth first: each entity's ids are copied with
   flecs' copy hooks (`ecs_set_id` with the source's value; tags added), skipping `ChildOf`
   and names, flecs' own components, the engine's internal and event types and computed tags
-  (except `WidgetPart`); children follow in order, without observers and, below an entity
+  (except `WidgetPart`; what widgets gave the original is copied with the note of it, since the
+  copy's widget finds it there); children follow in order, without observers and, below an entity
   with a `MakesParts` component, without its parts. The pairs (source, copy) are recorded.
   Then references are remapped (`redirectEntities` in `value_json.cpp`): each copied
   described component is walked by its description (structs, arrays, lists, optionals), and
@@ -1064,14 +1065,20 @@ in the same commit (see `CLAUDE.md`).
   file; an atom that differs is replaced by the writer's text; between brackets the parts are
   matched and each goes on on its own. Components, fields and the like are matched by key.
   Children and list elements are matched by content, then by part name, then by content
-  without the name (renamed), then as the neighbor behind the last match. The parts between
+  without the name (renamed), then as the neighbor behind the last match. Entities that went
+  to another parent are paired first, over the whole tree and only when nothing else can be
+  meant: by a part name (without one: content) that one entity before and one now has; then,
+  as long as that finds any, those the walk left over on both sides, by content with and
+  without the name. A pair's text is changed at its old place and put at the new one with its
+  comments and the white space before its lines exchanged. The parts between
   brackets are cut into pieces (white space and comments before, the part, its comma,
   comments behind it on the line), so parts can change places, go and come without touching
   the others' comments; a new part is put on a line of its own when its neighbor has one. A
   part that is still exactly as the writer formats it is formatted by the writer again.
   Comparing before with after, not the file with after, keeps what the file says in words the
   writer does not use. The result counts only if a template built from it is written exactly
-  like one built from the writer's text; else the file is compared with the new text directly,
+  like one built from the writer's text, and if with pairs no comment is missing that is not
+  named as lost (else it is done without them); else the file is compared with the new text directly,
   and if that fails too, the file is written anew. Cost: a few parses and three template
   builds per save.
 - **Template sync.** Per marked template: a snapshot (depth first: each entity's parent,
@@ -1120,6 +1127,14 @@ in the same commit (see `CLAUDE.md`).
   `changesOf` walks instance and template together: O(entities x
   fields) JSON, for tools: the Inspector's detail panel does it, and compares the shown
   entity's fields, after an edit and else twice a second, not in every frame.
+- **What widgets give the entities of instances** (`internal/given_by_widget.hpp`). Set-up is
+  the one moment a widget adds components to the entity it is on. For an entity of an instance
+  (the templates name `InstanceOf` in a singleton, the widgets do not know them) the component
+  ids are compared before and after it, and the new ones kept with a copy of their value in
+  `GivenByWidgets` on the entity. `changesOf` leaves out what still has that value. Fields a
+  widget goes on writing (a pane's share, the `Hidden` of tab pages) are noted as such where it
+  writes them, when they change. Cost: a component check per widget made (a text field without a box of its own:
+  one component more, once there are templates); nothing per frame.
 - **Apply to template** (`applyChange`, `ecs/src/template_apply.cpp`). A change of
   `changesOf` is made on the template entity its instance entity points at. Values are copied
   as they are (a `ScratchValue`, no JSON) and their references turned back: the walk that maps

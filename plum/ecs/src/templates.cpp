@@ -30,6 +30,7 @@
 #include "template_apply.hpp"
 #include "template_types.hpp"
 #include "template_versions.hpp"
+#include "given_by_widget.hpp"
 #include "templates_detail.hpp"
 #include "value_json.hpp"
 
@@ -404,14 +405,21 @@ Targets currentTargets(flecs::entity entity, flecs::entity component, std::strin
   return targets;
 }
 
-// Whether layout writes the entity's position: it says nothing about the template.
+// Whether layout writes the entity's position, or did until it was hidden: it says nothing
+// about the template.
 bool laidOut(flecs::entity entity) {
   const flecs::entity parent = entity.parent();
   return !entity.has(flecs::Prefab) && parent.is_valid() && parent.id() != 0 && parent.has<LayoutContainer>() &&
-         isLayoutItem(entity);
+         (isLayoutItem(entity) || (entity.has<Hidden>() && !entity.has<Floating>()));
 }
-bool writtenByLayout(flecs::entity entity, flecs::entity_t component, std::string_view field) {
-  return component == entity.world().component<Transform2D>().id() && field == "position" && laidOut(entity);
+bool keptByWidget(flecs::entity entity, flecs::entity_t component, std::string_view field) {
+  const detail::GivenByWidgets* noted = entity.try_get<detail::GivenByWidgets>();
+  const detail::GivenByWidgets::Given* given = noted != nullptr ? noted->find(component) : nullptr;
+  return given != nullptr && (given->keepsAll || std::ranges::contains(given->keeps, field));
+}
+bool writtenByEngine(flecs::entity entity, flecs::entity_t component, std::string_view field) {
+  return keptByWidget(entity, component, field) ||
+         (component == entity.world().component<Transform2D>().id() && field == "position" && laidOut(entity));
 }
 
 // An image without a size gets its pixel size when it is set, but not in a template (the
@@ -687,7 +695,7 @@ bool hasOwnValue(const flecs::world& world, flecs::entity entity, flecs::entity 
     if (hasOverride(entity, old.id, field.name)) {
       return true;
     }
-    if (writtenByLayout(entity, old.id, field.name) ||
+    if (writtenByEngine(entity, old.id, field.name) ||
         (field.name == "size" && field.json == kNoSize && hasPixelSize(entity, old.id))) {
       return false;
     }
@@ -735,7 +743,7 @@ bool applyComponents(const flecs::world& world, const NodeChange& change, flecs:
       if (oldField != nullptr && *oldField == field) {
         continue;
       }
-      if (hasOverride(entity, component.id, field.name) || writtenByLayout(entity, component.id, field.name)) {
+      if (hasOverride(entity, component.id, field.name) || writtenByEngine(entity, component.id, field.name)) {
         continue;
       }
       if (field.reference) {
@@ -1131,6 +1139,10 @@ void registerTemplateComponents(const flecs::world& world) {
   world.component<OverriddenField>();
   world.component<TemplateOverrides>();
   world.component<TemplateSource>();
+  world.set<detail::NotesGivenOn>({.component = world.component<InstanceOf>(), .counts = [](flecs::entity component) {
+                                     return detail::isCopiedComponent(component) &&
+                                            componentRole(component) != ComponentRole::Computed;
+                                   }});
   world.component<TemplateRegistry>();
   world.component<detail::InTemplateGroups>();
 }
@@ -1307,6 +1319,22 @@ void settleCopies(const Copies& copies, flecs::entity source, bool sourceCounts)
   }
 }
 
+// Takes from `to`, a template's copy of `from`, what a widget gave that and gives every
+// instance anyway; not what the template of `from` has too.
+void leaveOutGiven(flecs::entity from, flecs::entity to) {
+  const detail::GivenByWidgets* noted = from.try_get<detail::GivenByWidgets>();
+  if (noted == nullptr) {
+    return;
+  }
+  for (const auto& given : noted->given) {
+    const flecs::entity component = from.world().entity(given.component);
+    if (detail::isAsGivenByWidget(from, component) && !(nodeOf(from).is_valid() && nodeOf(from).has(component))) {
+      to.remove(component);
+    }
+  }
+  to.remove<detail::GivenByWidgets>();
+}
+
 // `made`'s component C as `base` has it (or none).
 template <class C>
 void takeOver(flecs::entity base, flecs::entity made) {
@@ -1334,6 +1362,7 @@ flecs::entity templateFrom(flecs::entity source, std::string_view name, bool mak
   Copies copies;
   detail::SubtreeCopy options{.prefab = true, .nameRoot = false, .leaveOut = 0, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
                                 copies.emplace_back(from, to);
+                                leaveOutGiven(from, to);
                               }};
   const flecs::entity made = detail::copySubtree(source, scope, options);
   settleCopies(copies, source, variant);
@@ -1442,6 +1471,7 @@ flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity paren
   collect(into);
   detail::SubtreeCopy options{.prefab = false, .nameRoot = false, .leaveOut = 0, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
                                 copies.emplace_back(from, to);
+                                leaveOutGiven(from, to);
                               }};
   const flecs::entity made = detail::copySubtree(source, parent, options);
   settleCopies(copies, source, true);
@@ -1902,7 +1932,7 @@ bool isOverridden(flecs::entity entity, flecs::entity component, std::string_vie
   if (!node.is_valid() || !node.has(component) || !entity.has(component)) {
     return false;
   }
-  if (writtenByLayout(entity, component.id(), field)) {
+  if (writtenByEngine(entity, component.id(), field)) {
     return false;
   }
   if (isReference(component, field)) {
@@ -2053,6 +2083,56 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
   return made;
 }
 
+namespace {
+const detail::GivenByWidgets::Given* givenByWidget(flecs::entity entity, flecs::entity component) {
+  const detail::GivenByWidgets* noted = entity.try_get<detail::GivenByWidgets>();
+  const detail::GivenByWidgets::Given* given = noted != nullptr ? noted->find(component.id()) : nullptr;
+  const bool gone = given != nullptr && given->by != 0 && !entity.has(given->by);
+  return given != nullptr && !gone && (given->added || given->keepsAll) ? given : nullptr;
+}
+}  // namespace
+
+std::vector<flecs::entity> detail::givenBy(flecs::entity entity, flecs::entity widget) {
+  std::vector<flecs::entity> components;
+  if (const GivenByWidgets* noted = entity.try_get<GivenByWidgets>()) {
+    for (const GivenByWidgets::Given& given : noted->given) {
+      if (given.by == widget.id() && entity.has(given.component) &&
+          isAsGivenByWidget(entity, entity.world().entity(given.component))) {
+        components.push_back(entity.world().entity(given.component));
+      }
+    }
+  }
+  return components;
+}
+
+std::optional<std::string> detail::valueGivenByWidget(flecs::entity entity, flecs::entity component) {
+  const GivenByWidgets::Given* given = givenByWidget(entity, component);
+  if (given == nullptr) {
+    return std::nullopt;
+  }
+  return given->value != nullptr ? valueToJson(entity.world(), component, given->value.get()).value_or("") : "";
+}
+
+bool detail::isAsGivenByWidget(flecs::entity entity, flecs::entity component) {
+  const GivenByWidgets::Given* given = givenByWidget(entity, component);
+  if (given == nullptr) {
+    return false;
+  }
+  if (given->keepsAll || given->value == nullptr) {
+    return true;
+  }
+  const flecs::world world = entity.world();
+  const auto* now = static_cast<const char*>(ecs_get_id(world, entity, component));
+  bool same = true;
+  eachMember(component, [&](const ecs_member_t& member) {
+    const auto text = [&](const void* value) {
+      return valueToJson(world, member.type, static_cast<const char*>(value) + member.offset);
+    };
+    same = same && (std::ranges::contains(given->keeps, std::string_view{member.name}) || text(now) == text(given->value.get()));
+  });
+  return same;
+}
+
 std::vector<TemplateChange> changesOf(flecs::entity instance) {
   std::vector<TemplateChange> changes;
   const flecs::entity root = instance.is_valid() && instance.is_alive() ? nodeOf(instance) : flecs::entity{};
@@ -2080,7 +2160,9 @@ std::vector<TemplateChange> changesOf(flecs::entity instance) {
     const flecs::entity node = nodeOf(entity);
     for (const flecs::entity component : authored(entity)) {
       if (!node.has(component)) {
-        changes.push_back({.kind = Kind::ComponentAdded, .entity = entity, .component = component});
+        if (!detail::isAsGivenByWidget(entity, component)) {
+          changes.push_back({.kind = Kind::ComponentAdded, .entity = entity, .component = component});
+        }
         continue;
       }
       if (componentRole(component) != ComponentRole::Editable) {
@@ -2093,7 +2175,7 @@ std::vector<TemplateChange> changesOf(flecs::entity instance) {
       }
     }
     for (const flecs::entity component : authored(node)) {
-      if (!entity.has(component)) {
+      if (!entity.has(component) && !keptByWidget(entity, component, "")) {
         changes.push_back({.kind = Kind::ComponentRemoved, .entity = entity, .component = component});
       }
     }

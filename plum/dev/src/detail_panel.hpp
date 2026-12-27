@@ -23,6 +23,7 @@
 #include "field_editors.hpp"
 #include "panel_parts.hpp"
 #include "selection_trail.hpp"
+#include "template_saving.hpp"
 #include "template_uses_panel.hpp"
 #include "tree_edit.hpp"
 
@@ -115,6 +116,8 @@ class DetailPanel {
   // The template that edits here change, or an instance's changes when they are applied; invalid: none.
   [[nodiscard]] flecs::entity savedTemplate() const;
   void save(bool force);
+  void nameAndSave();
+  void showSaved(const SaveReport& report);
   // The line below the one about the template.
   void notify(const std::string& text, ThemeColor color);
   void revertAll();
@@ -165,6 +168,8 @@ class DetailPanel {
   flecs::entity applyAll_;
   flecs::entity save_;        // the template to its file, while it has unsaved changes
   flecs::entity saveAnyway_;  // ... although the file would lose something
+  flecs::entity nameParts_;   // ... with names for what has none (unnamed_)
+  std::vector<UnnamedPart> unnamed_;
   flecs::entity notice_;      // what could not be applied, what came of saving
   // A top-level field of an editable component: its name's label, its Revert and Apply buttons.
   struct Mark {

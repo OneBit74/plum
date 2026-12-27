@@ -223,6 +223,7 @@ void updateDockSpace(flecs::entity dock) {
   const LayoutContainer container{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch};
   if (const LayoutContainer* now = dock.try_get<LayoutContainer>(); now == nullptr || !(*now == container)) {
     dock.set<LayoutContainer>(container);
+    noteKept(dock, dock.world().component<LayoutContainer>());
     markLayoutDirty(dock);
   }
   // Stacks emptied by moves go (the last one stays).
@@ -238,7 +239,11 @@ void updateDockSpace(flecs::entity dock) {
     if ((child.has<Tabs>() || child.has<SplitPane>()) && !child.has<Floating>()) {
       const LayoutItem* item = child.try_get<LayoutItem>();
       if (item == nullptr || item->width != SizeRule::grow() || item->height != SizeRule::grow()) {
-        child.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
+        {
+          const NoteGiven note{child};
+          child.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
+        }
+        noteKept(child, child.world().component<LayoutItem>(), {"width", "height"});
         markLayoutDirty(child);
       }
     }

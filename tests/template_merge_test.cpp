@@ -326,6 +326,142 @@ TEST_F(TemplateMergeTest, LongLinesAreBroken) {
             replaced(text, "}))", "}),\n  node(\"more\", TextVisual{.text = \"" + std::string(60, 'x') + "\"}))"));
 }
 
+// --- Entities that move to another parent ---
+
+constexpr const char* kPanel = R"(node("Panel",
+  // The head.
+  node("head", LayoutContainer{.gap = 4}, // a row
+    // What it says.
+    node("title", TextVisual{
+      .text = "Title",   // short
+      .size = 14 }),  // on top
+    node("icon", Hidden{})
+  ),
+  node("foot", // empty
+    Interactive{}),
+  node("box")
+))";
+
+TEST_F(TemplateMergeTest, AnEntityTakesItsCommentsToAnotherParent) {
+  EXPECT_EQ(after(kPanel, [](flecs::entity panel) { part(panel, "title").child_of(part(panel, "foot")); }),
+            R"(node("Panel",
+  // The head.
+  node("head", LayoutContainer{.gap = 4}, // a row
+    node("icon", Hidden{})
+  ),
+  node("foot", // empty
+    Interactive{},
+    // What it says.
+    node("title", TextVisual{
+      .text = "Title",   // short
+      .size = 14 })  // on top
+    ),
+  node("box")
+))");
+  EXPECT_THAT(lost, IsEmpty());
+  EXPECT_THAT(left, IsEmpty());
+}
+
+TEST_F(TemplateMergeTest, AMovedEntityIsIndentedAsItsNewPlaceAndMayHaveChanged) {
+  // Up, into a file's place with less white space; into an entity the writer had formatted.
+  EXPECT_EQ(after(kPanel, [](flecs::entity panel) {
+              const flecs::entity title = part(panel, "title");
+              title.child_of(panel);
+              write<TextVisual>(title, "text", "\"New\"");
+            }),
+            R"(node("Panel",
+  // The head.
+  node("head", LayoutContainer{.gap = 4}, // a row
+    node("icon", Hidden{})
+  ),
+  node("foot", // empty
+    Interactive{}),
+  node("box"),
+  // What it says.
+  node("title", TextVisual{
+    .text = "New",   // short
+    .size = 14 })  // on top
+))");
+  EXPECT_THAT(lost, IsEmpty());
+  const std::string boxed = after(replaced(kPanel, "Panel", "Panel2"),
+                                  [](flecs::entity panel) { part(panel, "title").child_of(part(panel, "box")); });
+  EXPECT_THAT(boxed, ::testing::HasSubstr(R"(  node("box",
+    // What it says.
+    node("title", TextVisual{
+      .text = "Title",   // short
+      .size = 14 })  // on top
+  ))"));
+  EXPECT_THAT(lost, IsEmpty());
+}
+
+TEST_F(TemplateMergeTest, EntitiesPutIntoANewOneOrTakenOutOfARemovedOneKeepTheirComments) {
+  EXPECT_THAT(after(kPanel, [](flecs::entity panel) {
+                const flecs::entity wrap = spawn(part(panel, "head"), Part{"wrap"}, BoxVisual{});
+                part(panel, "icon").child_of(wrap);
+                part(panel, "title").child_of(wrap);
+              }),
+              ::testing::HasSubstr(R"(    node("wrap",
+      BoxVisual{},
+      node("icon", Hidden{}),
+      // What it says.
+      node("title", TextVisual{
+        .text = "Title",   // short
+        .size = 14 })  // on top
+    ))"));
+  EXPECT_THAT(lost, IsEmpty());
+  EXPECT_THAT(left, IsEmpty());
+  const std::string freed = after(replaced(kPanel, "Panel", "Panel2"), [](flecs::entity panel) {
+    part(panel, "title").child_of(part(panel, "box"));
+    part(panel, "head").destruct();
+  });
+  EXPECT_THAT(freed, ::testing::HasSubstr("// What it says.\n"));
+  EXPECT_THAT(lost, ElementsAre("// a row"));
+  EXPECT_THAT(left, ElementsAre("// The head."));
+}
+
+TEST_F(TemplateMergeTest, WithoutANameTheContentTellsWhatMoved) {
+  const std::string text = R"(node("Rows",
+  node("one", node("label", TextVisual{.text = "A"} /* a */), node(BoxVisual{.size = {1, 2}} /* mark */)),
+  node("two", node("label", TextVisual{.text = "B"} /* b */)))
+)";
+  EXPECT_EQ(after(text, [](flecs::entity rows) {
+              const flecs::entity one = part(rows, "one");
+              const auto children = ecs_get_ordered_children(rows.world(), one);
+              const flecs::entity label = rows.world().entity(children.ids[0]);
+              const flecs::entity mark = rows.world().entity(children.ids[1]);
+              label.child_of(part(rows, "two"));
+              mark.child_of(rows);
+            }),
+            R"(node("Rows",
+  node("one"),
+  node("two", node("label", TextVisual{.text = "B"} /* b */),
+    node("label", TextVisual{.text = "A"} /* a */)),
+  node(BoxVisual{.size = {1, 2}} /* mark */))
+)");
+  EXPECT_THAT(lost, IsEmpty());
+}
+
+TEST_F(TemplateMergeTest, WhichOneMovedIsNotGuessed) {
+  // Two alike, or a name others have too with other content: nothing says which it was.
+  after(R"(node("Twins", node("one", node(Hidden{} /* a */)), node("two", node(Hidden{} /* b */)), node("box")))",
+        [](flecs::entity twins) {
+          for (const char* const from : {"one", "two"}) {
+            const flecs::entity parent = part(twins, from);
+            twins.world().entity(ecs_get_ordered_children(twins.world(), parent).ids[0]).child_of(part(twins, "box"));
+          }
+        });
+  EXPECT_THAT(lost, ::testing::UnorderedElementsAre("/* a */", "/* b */"));
+  after(R"(node("Labels", node("one", node("label", TextVisual{.text = "A"} /* a */)),
+  node("two", node("label", TextVisual{.text = "B"} /* b */)), node("box")))",
+        [](flecs::entity labels) {
+          const flecs::entity label = part(labels, "one.label").is_valid() ? part(labels, "one.label")
+                                                                           : part(labels, "label");
+          write<TextVisual>(label, "text", "\"C\"");
+          label.child_of(part(labels, "box"));
+        });
+  EXPECT_THAT(lost, ElementsAre("/* a */"));
+}
+
 // Many changes at once, on a file with comments everywhere: whatever the merge does, the
 // result says the same (checked in after()), and no comment disappears unnamed.
 TEST_F(TemplateMergeTest, NoCommentDisappearsUnnamed) {
@@ -345,6 +481,8 @@ TEST_F(TemplateMergeTest, NoCommentDisappearsUnnamed) {
       [](flecs::entity many) { spawn(many, Part{"end"}); },
       [](flecs::entity many) { many.set<TextVisual>({.text = "t"}); },
       [](flecs::entity many) { part(many, "b").remove<Hidden>(); },
+      [](flecs::entity many) { part(many, "a").child_of(part(many, "b")); },
+      [](flecs::entity many) { part(many, "b").child_of(spawn(many, Part{"wrap"}, BoxVisual{})); },
   };
   for (std::size_t i = 0; i < changes.size(); ++i) {
     for (std::size_t k = 0; k < changes.size(); ++k) {
@@ -355,10 +493,14 @@ TEST_F(TemplateMergeTest, NoCommentDisappearsUnnamed) {
           if (which == 1 && !part(many, "a").is_valid()) {
             continue;
           }
-          if ((which == 2 || which == 8) && !part(many, "b").is_valid()) {
+          if (which == 9 && (!part(many, "a").is_valid() || !part(many, "b").is_valid())) {
             continue;
           }
-          if (which == 3 && (!part(many, "a").is_valid() || !part(many, "b").is_valid())) {
+          if ((which == 2 || which == 8 || which == 10) && !part(many, "b").is_valid()) {
+            continue;
+          }
+          if (which == 3 && (!part(many, "a").is_valid() || !part(many, "b").is_valid() ||
+                             part(many, "a").parent() != many || part(many, "b").parent() != many)) {
             continue;
           }
           if (which == 5 && !many.has<BoxVisual>()) {
@@ -367,6 +509,9 @@ TEST_F(TemplateMergeTest, NoCommentDisappearsUnnamed) {
           changes[which](many);
         }
       });
+      if (i == k && i >= 9) {
+        EXPECT_THAT(lost, IsEmpty()) << "only moved";
+      }
       std::string all = merged;
       for (const std::string& comment : lost) {
         all += comment + "\n";

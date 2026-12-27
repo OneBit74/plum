@@ -101,7 +101,11 @@ void showSelected(flecs::entity tabs) {
   const int selected = tabs.get<Tabs>().selected;
   int index = 0;
   for (const flecs::entity page : pagesOf(tabs)) {
-    setShown(page, index++ == selected);
+    const bool shown = index++ == selected;
+    if (shown == page.has<Hidden>()) {
+      setShown(page, shown);
+      noteKept(page, page.world().component<Hidden>());
+    }
   }
 }
 

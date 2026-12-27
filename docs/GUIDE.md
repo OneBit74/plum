@@ -2984,7 +2984,7 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `makeVariant(world, name, base, components...)` | A [variant](#variants-a-template-based-on-another) of the template `base`, with `components` on its root. Invalid when the name is taken or `base` is no template. |
 | `makeVariantFrom(instance, name)` | A variant with what `instance` (an instance's root in the scene) changed, added and removed; the instance becomes its first one, in place, keeping its handlers, state, position and part name. |
 | `baseOf(template)`, `variantsOf(template)` | The template a variant is based on (invalid for others); the direct variants of a template. |
-| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added or removed. For tools: it compares every field. |
+| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added or removed. What a widget gives the entity it is on (a slider's `Interactive`) is none until somebody changes it. For tools: it compares every field. |
 | `applyChange(change)`, `applyChanges(instance)`, `applyProblem(change)` | [Apply to template](#apply-to-template-a-change-becomes-the-templates): passes one change, or all, on to the template; why one cannot be. |
 | `removedParts(entity)`, `restorePart(instance, node)` | The template's children an entity of an instance (or variant) lacks; puts one back in its place. |
 | `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
@@ -3324,7 +3324,9 @@ What a file may hold, so that both ways accept it:
 `writeTemplate` does not keep comments. It lists as lost: components nobody described, event
 handlers, entity names (parts are named by `Part`), references out of the template, and what
 an instance or variant did with entities that have no `Part` to name them by (changed or
-removed one, put something before it) or moved to another place. A variant is written as its
+removed one, put something before it) or moved to another place. For the former
+`TemplateText::unnamed` has the entities, of the template they come from: with a `Part` there
+(and that template saved too) nothing is lost. A variant is written as its
 differences from the base only. Entities that others refer to and that have
 no `Part` get a part name in the file.
 
@@ -3382,15 +3384,17 @@ program built before a change shows it.
 - **The file wins:** it replaces changes made in the application that were not saved
   (`replacedChanges` tells).
 - **Saving replaces only what changed** in the file's text: comments, line breaks, spaces
-  and the way numbers and strings are written stay. A child that moved among its siblings
-  takes the comments above it and behind it on its line along. The new text is read again
+  and the way numbers and strings are written stay. A child that moved, among its siblings
+  or to another parent, takes the comments in it, above it and behind it on its line along
+  (to another parent only when it can be told from the others: by its part name, or by
+  its contents). The new text is read again
   before it is written; if it does not make the same template, the file is written anew
   instead. An unchanged template is not written.
 - Comments beside something that was removed stay in the file; `commentsLeft` lists them (the
   Inspector shows them). When something would be lost (comments inside what was removed, what
   files cannot hold, a change of the file that was not taken yet), `saveTemplate` returns
   `SaveStatus::Refused` with the `reasons` and leaves the file alone; `{.force = true}` saves
-  nevertheless.
+  nevertheless. `TemplateSave::unnamed` has the entities that lack only a `Part`.
 - Call them outside event handlers (or in `afterEvents`). A thread looks at the files every
   `interval` (200 ms) and wakes a sleeping loop through `setUiWakeup`.
 - Without dev tools, on the web, and where the source folder does not exist, nothing is
@@ -6709,7 +6713,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     watched folder). A dot after the name: changed since it was saved, and **Save** stands out
     while that is the selected one. When saving would
     lose something (comments, what files cannot hold) it says what, and **Save anyway**
-    does it. **Save all** writes every template with a dot, but none that would lose
+    does it. When it is a change to an entity without a part name, **Name parts** gives it one
+    (`deleteFile`, `box`: after its text or what it is) in the template it comes from, as one
+    undo step, and saves both. A template made in code has no file to keep the name in: add the
+    `Part` in the code. **Save all** writes every template with a dot, but none that would lose
     something: it names those and why, to be saved one by one. The field below renames the selected template (code that calls
     `findTemplate("Old")` has to follow). **Duplicate** and **Delete** are in the menu and on the keys, as
     for entities; a template is not deleted while another uses it or is a variant of it, and its

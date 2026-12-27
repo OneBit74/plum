@@ -32,6 +32,7 @@
 #include "entity_tree.hpp"
 #include "field_overrides.hpp"
 #include "panel_parts.hpp"
+#include "template_apply.hpp"
 #include "template_saving.hpp"
 
 namespace plum::dev {
@@ -137,6 +138,8 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
   saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
                         Tooltip{.text = "Writes the file although the things named below are lost"});
   saveAnyway_.observe<Click>([this](Click&) { save(true); });
+  nameParts_ = compose(makeButton(buttons, "Name parts", accent), Hidden{}, Tooltip{.text = kNamePartsTip});
+  nameParts_.observe<Click>([this](Click&) { nameAndSave(); });
   notice_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
   notice_.ensure<TextVisual>().wrap = true;
   problems_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
@@ -162,6 +165,7 @@ void DetailPanel::show(flecs::entity entity) {
   built_ = false;
   notify("", ThemeColor::Danger);
   setShown(saveAnyway_, false);
+  setShown(nameParts_, false);
   requestFrame(panel_.world());  // built before the Inspector's next update
 }
 
@@ -330,6 +334,7 @@ void DetailPanel::showOrigin() {
   setShown(save_, unsaved);
   if (!unsaved) {
     setShown(saveAnyway_, false);
+    setShown(nameParts_, false);
   }
   setShown(origin_, !text.empty());
   setText(originText_, text);
@@ -371,10 +376,21 @@ void DetailPanel::save(bool force) {
   if (!templ.is_valid()) {
     return;
   }
-  const SaveReport report = saveAndReport(templ, force);
+  showSaved(saveAndReport(templ, force));
+}
+
+void DetailPanel::nameAndSave() {
+  if (const flecs::entity templ = savedTemplate(); templ.is_valid()) {
+    showSaved(dev::nameAndSave(editor_, templ, unnamed_));
+  }
+}
+
+void DetailPanel::showSaved(const SaveReport& report) {
   const bool done = report.status == SaveStatus::Saved || report.status == SaveStatus::Unchanged;
   notify(report.text, done ? ThemeColor::TextDim : ThemeColor::Danger);
   setShown(saveAnyway_, report.status == SaveStatus::Refused);
+  unnamed_ = report.unnamed;
+  setShown(nameParts_, !unnamed_.empty());
   ++writes_;  // every panel looks again what is unsaved
 }
 
@@ -652,7 +668,8 @@ Foldable DetailPanel::addFoldable(flecs::entity parent, flecs::entity_t key, con
 
 bool DetailPanel::isAddedHere(flecs::entity component) const {
   return componentRole(component) == ComponentRole::Editable && templateOf(target_).is_valid() &&
-         !target_.world().entity(target_.get<InstanceOf>().node).has(component);
+         !target_.world().entity(target_.get<InstanceOf>().node).has(component) &&
+         !detail::isAsGivenByWidget(target_, component);
 }
 
 flecs::entity DetailPanel::addRemoveButton(flecs::entity parent, flecs::entity component) {
@@ -907,8 +924,12 @@ void DetailPanel::buildChanges(bool whole) {
     });
     const Kind kind = row.change.kind;
     const bool added = kind == Kind::ComponentAdded || kind == Kind::EntityAdded;
-    row.button = compose(makeButton(line, kind == Kind::Field ? "Revert" : added ? "Remove" : "Restore", small),
+    const bool given = kind == Kind::ComponentAdded && detail::valueGivenByWidget(row.change.entity, row.change.component);
+    row.button = compose(makeButton(line, kind == Kind::Field || given ? "Revert" : added ? "Remove"
+                                                                                          : "Restore",
+                                    small),
                          Tooltip{.text = kind == Kind::Field ? "Gives it the template's value again"
+                                         : given             ? "Makes it what the widget gives it again"
                                          : added             ? "Takes it away: the template has none"
                                                              : "Brings it back as the template has it"});
     row.button.observe<Click>([this, change = row.change](Click& click) {

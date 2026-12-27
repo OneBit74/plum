@@ -362,7 +362,10 @@ ids, no handles (paths instead of `ImageHandle`/`FontHandle`).
   the entity does not exist yet when the component's value is made. Names are part names
   (`Part`), as code finds them. Every editable engine component is an aggregate described in
   declaration order, as designated initializers need (a test keeps it so). Built 2026-12-22
-  as `plum/ecs/template_file.hpp`; what files cannot hold is in the roadmap.
+  as `plum/ecs/template_file.hpp`; what files cannot hold is in the roadmap. No paths by
+  position for entities without a part name (2026-12-27): they would point at something else
+  once the base is reordered. The base's entity gets a `Part` instead, which the Inspector
+  offers when a save would lose something for want of one.
   Considered: JSON through flecs meta (easy, but compiling it in needs a generator that
   knows the types), XML (fits the tree, but not nested values, lists and optionals; the
   same generator), flecs script (a second language with its own template semantics).

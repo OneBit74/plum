@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Describes the components of plum/ecs's core (see describe.hpp).
 #include "describe.hpp"
+#include "given_by_widget.hpp"
 
 #include <cstdint>
 
@@ -140,7 +141,7 @@ void describeScene(const flecs::world& world) {
   as<ClipsChildren>(world, kEditable).member(&ClipsChildren::size, "size");
   as<Hidden>(world, kEditable);
   as<WidgetPart>(world, kComputed);
-  internal<MakesParts>(world);
+  internal<MakesParts, GivenByWidgets, NotesGivenOn>(world);
   as<Button>(world, kComputed).member(&Button::label, "label");
   as<ThemeRadius>(world, kValue);
   reflectOptional<ThemeRadius>(world);

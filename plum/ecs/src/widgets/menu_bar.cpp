@@ -484,6 +484,7 @@ void placeMenuBars(const flecs::world& world, bool available, std::span<const fl
     const bool placed = std::ranges::contains(chosen, bar);
     if (placed != inSystemMenu(bar)) {
       bar.ensure<MenuBarState>().inSystemMenu = placed;
+      noteKept(bar, bar.world().component<Hidden>());
       if (placed) {
         leaveBar(bar);
         bar.add<Hidden>();

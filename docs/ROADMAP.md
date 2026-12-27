@@ -137,7 +137,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Deleting a template leaves its instances as plain entities, and leaves its file.
       - `P3` A template change in code needs `templateChanged` (no automatic detection, for its cost on every `set`).
       - `P3` The preview lives in the application's world, where the application's own queries see it.
-      - `P2` What a widget adds to its own entity in an instance (`Interactive`, `Themed`, a slider's `BoxVisual`, a `LayoutContainer`, a pane's `LayoutItem`) is listed among the instance's changes, though nobody made it: "Revert all" takes it away, "Apply all" puts it into the template (`changesOf` cannot tell who added a component).
       - `P3` Entities a scene instance lacks or has more than its template are not marked in the entity tree (the detail panel lists them).
       - `P3` Deleting an entity of a template and undoing it makes new copies in the instances (their handlers and own values there are gone).
       - `P3` Two entities added to an instance that refer to each other cannot be applied to the template (neither can go first).
@@ -145,9 +144,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` No hook for a behavior to undo what it did outside its entity when it is detached (handlers elsewhere, posted tasks).
       - `P3` A contract cannot ask for a component on a part (only that the part exists).
    3. *Template files:*
-      - `P2` An entity moved to another parent loses the comments inside it when the template is saved (`saveTemplate` refuses unless forced); moved among its siblings it keeps them.
       - `P3` A template cannot be renamed by its file while the application runs.
-      - `P1` Inherited children moved within an instance or a variant have no words in a file, nor have changes to entities without a part name (both listed as lost).
+      - `P1` Inherited children moved within an instance or a variant have no words in a file (listed as lost).
       - `P3` Fields without a description (callbacks, `PathVisual::path`) compile but do not load, and the writer cannot see them.
    4. *Theme and Assets panels:*
       - `P3` A file that could not be loaded when it was asked for does not show once it is there or repaired (hot reload follows only what was loaded).

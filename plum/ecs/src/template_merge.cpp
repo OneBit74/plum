@@ -6,7 +6,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/templates.hpp"
@@ -85,10 +88,21 @@ class Merger {
     lineBreak_ = newline != std::string_view::npos && newline > 0 && file[newline - 1] == '\r' ? "\r\n" : "\n";
   }
 
-  MergedText merge(const Node& file, const Node& before, const Node& after) {
+  // `moves`: entities are looked for under other parents too.
+  MergedText merge(const Node& file, const Node& before, const Node& after, bool moves) {
+    if (moves) {
+      findPlaces(file, before);
+      pairNames(file, after);
+    }
     MergedText merged;
-    merged.text = std::string{file_.substr(0, file.begin)} + changed(file, before, after) +
-                  std::string{file_.substr(file.end)};
+    do {
+      lost_.clear();
+      left_.clear();
+      gone_.clear();
+      new_.clear();
+      merged.text = std::string{file_.substr(0, file.begin)} + changed(file, before, after) +
+                    std::string{file_.substr(file.end)};
+    } while (moves && pairRest());  // each time with more of them known
     merged.lost = std::move(lost_);
     merged.left = std::move(left_);
     return merged;
@@ -102,7 +116,9 @@ class Merger {
       return std::string{textOf(own)};
     }
     const std::string_view indent = indentAt(file_, own.begin);
-    if (&own != &before && textOf(own) == fitted(before_, before, indent)) {
+    if (&own != &before && textOf(own) == fitted(before_, before, indent) && !takesIn(own, after)) {
+      collectIn(own, gone_, movedTo_);
+      collectIn(after, new_, movedFrom_);
       return fitted(after_, after, indent);  // as the writer formatted it, so again
     }
     if (own.role == Role::Field && !own.parts.empty() && !after.parts.empty()) {
@@ -113,8 +129,9 @@ class Merger {
     }
     if (own.open == 0 || after.open == 0 || own.head != after.head ||
         (own.fixedCount && own.parts.size() != after.parts.size())) {
-      lose(textOf(own));
-      return fitted(after_, after, indent);
+      loseRest(own);
+      collectIn(after, new_, movedFrom_);
+      return fresh(after, indent);
     }
     return parts(own, before.open != 0 && before.head == own.head ? before : own, after);
   }
@@ -137,14 +154,17 @@ class Merger {
     return parts;
   }
 
-  // For each of `now` the index of the one in `old` it was, or kNone.
-  static std::vector<std::size_t> matched(const std::vector<const Node*>& old, const std::vector<const Node*>& now,
-                                          bool byPlace) {
+  // For each of `now` the index of the one in `old` it was, or kNone. `owns`: the file's
+  // parts that `old` are.
+  [[nodiscard]] std::vector<std::size_t> matched(const std::vector<const Node*>& old,
+                                                 const std::vector<const Node*>& owns,
+                                                 const std::vector<const Node*>& now, bool byPlace) const {
     std::vector<std::size_t> from(now.size(), kNone);
     std::vector<bool> taken(old.size(), false);
+    std::vector<bool> known(now.size(), false);  // where it was, here or elsewhere
     const auto pass = [&](const auto& same) {
       for (std::size_t i = 0; i < now.size(); ++i) {
-        for (std::size_t k = 0; k < old.size() && from[i] == kNone; ++k) {
+        for (std::size_t k = 0; k < old.size() && from[i] == kNone && !known[i]; ++k) {
           if (!taken[k] && old[k]->head == now[i]->head && same(*old[k], *now[i])) {
             from[i] = k;
             taken[k] = true;
@@ -158,6 +178,17 @@ class Merger {
       }
       return from;
     }
+    for (std::size_t k = 0; k < owns.size(); ++k) {
+      if (const auto to = movedTo_.find(owns[k]); to != movedTo_.end()) {
+        taken[k] = true;
+        if (const auto here = std::ranges::find(now, to->second); here != now.end()) {
+          from[static_cast<std::size_t>(here - now.begin())] = k;
+        }
+      }
+    }
+    for (std::size_t i = 0; i < now.size(); ++i) {
+      known[i] = movedFrom_.contains(now[i]);
+    }
     pass([](const Node& a, const Node& b) { return a.says == b.says; });
     pass([](const Node& a, const Node& b) { return !a.name.empty() && a.name == b.name; });
     pass([](const Node& a, const Node& b) { return !a.body.empty() && a.body == b.body; });  // renamed
@@ -168,7 +199,7 @@ class Merger {
     for (std::size_t i = 0; i < now.size(); ++i) {
       const std::size_t next = i == 0 ? 0 : from[i - 1] == kNone ? kNone
                                                                  : from[i - 1] + 1;
-      if (from[i] == kNone && next < old.size() && !taken[next] && old[next]->head == now[i]->head &&
+      if (from[i] == kNone && !known[i] && next < old.size() && !taken[next] && old[next]->head == now[i]->head &&
           !there(now, old[next]->name) && !there(old, now[i]->name)) {
         from[i] = next;
         taken[next] = true;
@@ -183,39 +214,47 @@ class Merger {
     const Node* after{nullptr};
   };
 
+  // For each part of the file's `own` what it was in `before`; the part itself when that is
+  // not known.
+  static std::vector<const Node*> basesOf(const Node& own, const Node& before) {
+    std::vector<const Node*> base;
+    const std::vector<const Node*> old = orderedOf(before);
+    // Ordered ones: the file's are those before, one by one.
+    const bool pairs = &before != &own && std::ranges::equal(old, orderedOf(own), {}, &Node::head, &Node::head);
+    std::size_t next = 0;
+    for (const Node& part : own.parts) {
+      const Node* const was = !isOrdered(part) ? withKey(before, part) : pairs ? old[next++]
+                                                                               : nullptr;
+      base.push_back(was != nullptr ? was : &part);
+    }
+    return base;
+  }
+
   // The parts of the result in their order. `base[i]`: what the file's part i was before.
   std::vector<Entry> arrange(const Node& own, const Node& before, const Node& after, std::vector<const Node*>& base) {
-    base.assign(own.parts.size(), nullptr);
+    base = basesOf(own, before);
     std::vector<Entry> result;
     // Parts with a key stay where they are in the file.
     std::vector<bool> kept(own.parts.size(), true);
     std::vector<std::size_t> places;  // of the ordered ones in the file
     for (std::size_t i = 0; i < own.parts.size(); ++i) {
       const Node& part = own.parts[i];
-      base[i] = &part;
       if (isOrdered(part)) {
         places.push_back(i);
         continue;
       }
       const Node* const was = withKey(before, part);
-      base[i] = was != nullptr ? was : &part;
       // Written although the writer would not: it stays, like a field with its default.
       kept[i] = withKey(after, part) != nullptr || was == nullptr || (twoWay_ && part.isDefault);
     }
-    // Ordered ones: the file's are those before, one by one.
-    std::vector<const Node*> old = orderedOf(before);
-    const bool pairs = &before != &own && std::ranges::equal(old, places, [&](const Node* was, std::size_t i) {
-      return was->head == own.parts[i].head;
-    });
-    if (pairs) {
-      for (std::size_t k = 0; k < places.size(); ++k) {
-        base[places[k]] = old[k];
-      }
-    } else {
-      old = orderedOf(own);
+    std::vector<const Node*> old;
+    std::vector<const Node*> owns;
+    for (const std::size_t i : places) {
+      old.push_back(base[i]);
+      owns.push_back(&own.parts[i]);
     }
     const std::vector<const Node*> now = orderedOf(after);
-    const std::vector<std::size_t> from = matched(old, now, own.fixedCount);
+    const std::vector<std::size_t> from = matched(old, owns, now, own.fixedCount);
     std::vector<bool> stays(places.size(), false);
     std::vector<Entry> ordered;  // the file's, in their new order
     for (std::size_t i = 0; i < now.size(); ++i) {
@@ -330,6 +369,24 @@ class Merger {
     return text;
   }
 
+  // The same for text of the file that stood behind the white space `old`.
+  static std::string shifted(std::string_view from, std::string_view old, std::string_view indent) {
+    std::string text;
+    for (std::size_t i = 0; i < from.size(); ++i) {
+      text += from[i];
+      if (from[i] != '\n') {
+        continue;
+      }
+      for (std::size_t k = 0; k < old.size() && i + 1 < from.size() && (from[i + 1] == ' ' || from[i + 1] == '\t'); ++k) {
+        ++i;
+      }
+      if (i + 1 < from.size() && from[i + 1] != '\n' && from[i + 1] != '\r') {
+        text += indent;
+      }
+    }
+    return text;
+  }
+
   void lose(std::string_view text) {
     for (const std::string_view comment : commentsIn(text).all) {
       lost_.emplace_back(comment);
@@ -381,10 +438,23 @@ class Merger {
     return pieces;
   }
 
+  // A new part of the result; one that moved here has its comments beside it.
+  struct Written {
+    std::string above;  // up to the part
+    std::string text;
+    std::string behind;  // its comma comes before them
+  };
+
   // Text built piece by piece: what follows a // comment starts on a new line.
   struct Out {
     std::string text;
     bool inComment{false};
+    void add(const Written& part, bool comma, std::string_view newLine) {
+      add(part.above, true, newLine);
+      add(part.text, false, newLine);
+      add(comma ? "," : "", false, newLine);
+      add(part.behind, true, newLine);
+    }
     void add(std::string_view piece, bool trivia, std::string_view newLine) {
       if (piece.empty()) {
         return;
@@ -418,6 +488,209 @@ class Merger {
     return text;
   }
 
+  // --- Entities under another parent ---
+  // An entity that is gone in one place and new in another is the same one when nothing else
+  // could be meant: then its text moves, with the comments in it and beside it.
+
+  struct Place {
+    const Node* parent{nullptr};
+    std::size_t index{0};
+    const Node* base{nullptr};  // what it was before
+  };
+
+  static bool isEntity(const Node& node) { return node.role == Role::Child && !node.head.starts_with("before "); }
+  template <class F>
+  static void eachEntityIn(const Node& node, const F& each) {
+    for (const Node& part : node.parts) {
+      if (isEntity(part)) {
+        each(part);
+      }
+      eachEntityIn(part, each);
+    }
+  }
+
+  void findPlaces(const Node& own, const Node& before) {
+    const std::vector<const Node*> base = basesOf(own, before);
+    for (std::size_t i = 0; i < own.parts.size(); ++i) {
+      const Node& part = own.parts[i];
+      if (isEntity(part)) {
+        places_[&part] = {.parent = &own, .index = i, .base = base[i]};
+      }
+      findPlaces(part, base[i]->head == part.head ? *base[i] : part);
+    }
+  }
+
+  // Pairs those that have a key (not empty) nobody else has on either side.
+  template <class Key>
+  bool pairBy(const std::vector<const Node*>& old, const std::vector<const Node*>& now, const Key& keyOf) {
+    struct Holders {
+      std::vector<const Node*> old;
+      std::vector<const Node*> now;
+    };
+    std::unordered_map<std::string, Holders> holders;
+    for (const Node* const node : old) {
+      if (std::string key = keyOf(*places_.at(node).base); !key.empty() && !movedTo_.contains(node)) {
+        holders[std::move(key)].old.push_back(node);
+      }
+    }
+    for (const Node* const node : now) {
+      if (std::string key = keyOf(*node); !key.empty() && !movedFrom_.contains(node)) {
+        holders[std::move(key)].now.push_back(node);
+      }
+    }
+    bool found = false;
+    for (const auto& [key, held] : holders) {
+      if (held.old.size() == 1 && held.now.size() == 1) {
+        movedTo_[held.old.front()] = held.now.front();
+        movedFrom_[held.now.front()] = held.old.front();
+        found = true;
+      }
+    }
+    return found;
+  }
+  static std::string withHead(const Node& node, const std::string& what) { return node.head + "\x1D" + what; }
+  static bool hasContent(const Node& node) {
+    return std::ranges::any_of(node.parts, [](const Node& part) { return part.role != Role::Fixed; });
+  }
+
+  // First those whose name (without one: content) is the only one in the whole file, wherever
+  // they are.
+  void pairNames(const Node& file, const Node& after) {
+    std::vector<const Node*> old;
+    std::vector<const Node*> now;
+    eachEntityIn(file, [&](const Node& node) { old.push_back(&node); });
+    eachEntityIn(after, [&](const Node& node) { now.push_back(&node); });
+    pairBy(old, now, [](const Node& node) {
+      return !node.name.empty() ? withHead(node, node.name) : hasContent(node) ? node.says
+                                                                               : std::string{};
+    });
+  }
+  // Then, of what found no partner beside it: the same content, renamed or not. A name others
+  // have too says too little.
+  bool pairRest() {
+    const auto same = [](const Node& node) { return hasContent(node) ? node.says : std::string{}; };
+    const auto renamed = [](const Node& node) { return hasContent(node) ? node.body : std::string{}; };
+    const bool found = pairBy(gone_, new_, same);
+    return pairBy(gone_, new_, renamed) || found;
+  }
+
+  // `node`, when it is an entity, and those in it, without the ones that have a partner.
+  static void collect(const Node& node, std::vector<const Node*>& into,
+                      const std::unordered_map<const Node*, const Node*>& partners) {
+    if (partners.contains(&node)) {
+      return;
+    }
+    if (isEntity(node)) {
+      into.push_back(&node);
+    }
+    collectIn(node, into, partners);
+  }
+  static void collectIn(const Node& node, std::vector<const Node*>& into,
+                        const std::unordered_map<const Node*, const Node*>& partners) {
+    for (const Node& part : node.parts) {
+      collect(part, into, partners);
+    }
+  }
+
+  // The file's entity that `now` was, when its text there is worth keeping: the writer would
+  // not write it so.
+  [[nodiscard]] const Node* keptFor(const Node& now) const {
+    const auto from = movedFrom_.find(&now);
+    if (from == movedFrom_.end()) {
+      return nullptr;
+    }
+    const Node& own = *from->second;
+    const Place& place = places_.at(&own);
+    const Piece piece = cut(*place.parent)[place.index];
+    const bool asWritten = place.base != &own &&
+                           textOf(own) == fitted(before_, *place.base, indentAt(file_, own.begin)) &&
+                           commentsIn(piece.gap).all.empty() && commentsIn(piece.untilComma).all.empty() &&
+                           commentsIn(piece.afterComma).all.empty();
+    return asWritten ? nullptr : &own;
+  }
+  // Whether text from outside of the file's `own` goes into it when it becomes `after`.
+  [[nodiscard]] bool takesIn(const Node& own, const Node& after) const {
+    bool found = false;
+    eachEntityIn(after, [&](const Node& node) {
+      const Node* const from = found ? nullptr : keptFor(node);
+      found = found || (from != nullptr && (from->begin < own.begin || from->end > own.end));
+    });
+    return found;
+  }
+
+  // What goes, without the entities in it that moved.
+  void loseRest(const Node& own) {
+    std::size_t at = own.begin;
+    const auto look = [&](const auto& self, const Node& node) -> void {
+      for (std::size_t i = 0; i < node.parts.size(); ++i) {
+        if (!movedTo_.contains(&node.parts[i])) {
+          self(self, node.parts[i]);
+          continue;
+        }
+        const Piece piece = cut(node)[i];
+        const auto start = static_cast<std::size_t>(piece.gap.data() - file_.data());
+        lose(file_.substr(at, start - at));
+        at = piece.end;
+      }
+    };
+    look(look, own);
+    lose(file_.substr(at, own.end - at));
+    collectIn(own, gone_, movedTo_);
+  }
+
+  // The part `now` of `after` where the file had none, its lines behind `indent`.
+  Written written(const Node& now, std::string_view indent) {
+    const Node* const own = keptFor(now);
+    if (own == nullptr) {
+      return {.above = {}, .text = fresh(now, indent), .behind = {}};
+    }
+    const Place& place = places_.at(own);
+    const Piece piece = cut(*place.parent)[place.index];
+    const std::string_view old = indentAt(file_, own->begin);
+    const std::string newLine = lineBreak_ + std::string{indent};
+    Written result{.above = {}, .text = shifted(changed(*own, *place.base, now), old, indent), .behind = {}};
+    if (const Comments above = commentsIn(piece.gap); !above.all.empty()) {
+      const std::size_t start = piece.gap.find_first_not_of(" \t\r\n");
+      result.above = shifted(piece.gap.substr(start, above.end - start), old, indent) +
+                     (hasNewline(piece.gap.substr(above.end)) ? newLine : " ");
+    }
+    if (piece.comma) {
+      Out behind;
+      for (const std::string_view comment : commentsIn(piece.untilComma).all) {
+        behind.add(" " + std::string{comment}, true, newLine);
+      }
+      behind.add(piece.afterComma, true, newLine);
+      result.behind = shifted(behind.text, old, indent);
+    } else {
+      result.behind = shifted(piece.untilComma, old, indent);
+    }
+    return result;
+  }
+
+  // The writer's text of `node`, but with the file's where an entity in it moved there; one
+  // part per line then.
+  std::string fresh(const Node& node, std::string_view indent) {
+    bool any = false;
+    eachEntityIn(node, [&](const Node& part) { any = any || keptFor(part) != nullptr; });
+    if (!any) {
+      return fitted(after_, node, indent);
+    }
+    const std::string deeper = std::string{indent} + "  ";
+    const std::string newLine = lineBreak_ + deeper;
+    Out out{.text = std::string{after_.substr(node.begin, node.open - node.begin)}};
+    for (std::size_t i = 0; i < node.parts.size(); ++i) {
+      const Node& part = node.parts[i];
+      out.add(part.role != Role::Fixed ? newLine : i > 0 ? " "
+                                                         : "",
+              true, newLine);
+      out.add(written(part, deeper), i + 1 < node.parts.size(), newLine);
+    }
+    out.add(")", false, lineBreak_ + std::string{indent});
+    return std::move(out.text);
+  }
+
+  // --- The parts of the result ---
+
   std::string parts(const Node& own, const Node& before, const Node& after) {
     std::vector<const Node*> base;
     const std::vector<Entry> entries = arrange(own, before, after, base);
@@ -444,7 +717,14 @@ class Merger {
         line = {};
         continue;
       }
-      lose(textOf(own.parts[i]));
+      if (movedTo_.contains(&own.parts[i])) {
+        line = hasNewline(gaps[i]) ? gaps[i] : line;
+        continue;  // with the comments beside it
+      }
+      loseRest(own.parts[i]);
+      if (isEntity(own.parts[i])) {
+        gone_.push_back(&own.parts[i]);
+      }
       const std::string beside = comments(pieces[i], hasNewline(gaps[i]) ? gaps[i].substr(0, gaps[i].find_first_not_of(" \t\r\n")) : deeper);
       pending += beside;
       line = beside.empty() && hasNewline(gaps[i]) ? gaps[i] : line;
@@ -461,10 +741,10 @@ class Merger {
       const bool last = i + 1 == entries.size();
       const bool comma = !last || commaAtEnd;
       if (entry.own == kNone) {
+        collect(*entry.after, new_, movedFrom_);
         const auto [gap, text] = added(own, entries, pieces, i, columnOf(own, out.text));
         out.add(i == 0 && gap.empty() ? first : gap, true, deeper);
-        out.add(text, false, deeper);
-        out.add(comma ? "," : "", false, deeper);
+        out.add(text, comma, deeper);
         continue;
       }
       const Piece& piece = pieces[entry.own];
@@ -515,9 +795,8 @@ class Merger {
 
   // White space and text of the new part `at` of the result: on a line of its own when the
   // part beside it has one, or when it does not fit.
-  std::pair<std::string, std::string> added(const Node& own, const std::vector<Entry>& entries,
-                                            const std::vector<Piece>& pieces, std::size_t at,
-                                            std::size_t column) const {
+  std::pair<std::string, Written> added(const Node& own, const std::vector<Entry>& entries,
+                                        const std::vector<Piece>& pieces, std::size_t at, std::size_t column) {
     const Node& part = *entries[at].after;
     const auto beside = [&]() -> std::size_t {
       const auto usable = [&](const Entry& e) { return e.own != kNone && own.parts[e.own].role != Role::Fixed; };
@@ -535,14 +814,14 @@ class Merger {
     }();
     if (beside != kNone && hasNewline(pieces[beside].gap)) {
       const std::string_view indent = indentAt(file_, own.parts[beside].begin);
-      return {lineBreak_ + std::string{indent}, fitted(after_, part, indent)};
+      return {lineBreak_ + std::string{indent}, written(part, indent)};
     }
     const std::string indent = std::string{indentAt(file_, own.begin)} + "  ";
-    std::string text = fitted(after_, part, indent);
-    if (at > 0 && (hasNewline(text) || column + 2 + text.size() > kWidth)) {
-      return {lineBreak_ + indent, std::move(text)};
+    Written now = written(part, indent);
+    if (at > 0 && (hasNewline(now.text) || !now.above.empty() || column + 2 + now.text.size() > kWidth)) {
+      return {lineBreak_ + indent, std::move(now)};
     }
-    return {at == 0 ? "" : " ", std::move(text)};
+    return {at == 0 ? "" : " ", std::move(now)};
   }
 
   std::string_view file_;
@@ -552,6 +831,11 @@ class Merger {
   std::string lineBreak_;
   std::vector<std::string> lost_;
   std::vector<std::string> left_;
+  std::unordered_map<const Node*, Place> places_;             // of the file's entities
+  std::unordered_map<const Node*, const Node*> movedTo_;      // the file's entities: in `after`
+  std::unordered_map<const Node*, const Node*> movedFrom_;    // the other way round
+  std::vector<const Node*> gone_;                             // the file's entities no text was made of
+  std::vector<const Node*> new_;                              // those of `after` made without the file's
 };
 
 }  // namespace
@@ -571,17 +855,27 @@ std::optional<MergedText> mergeTemplateText(flecs::entity templ, std::string_vie
     return std::nullopt;
   }
   std::optional<MergedText> best;
-  const auto consider = [&](MergedText merged) {
-    if ((!best || merged.lost.size() < best->lost.size()) && textOfFile(templ, merged.text) == wanted) {
-      best = std::move(merged);
+  const std::size_t comments = commentsIn(file).all.size();
+  const auto consider = [&](std::string_view was, const Node& wasNode) {
+    // Without looking for moved entities only if that went wrong.
+    for (const bool moves : {true, false}) {
+      MergedText merged = Merger{file, was, after}.merge(*own, wasNode, *now, moves);
+      if ((moves && commentsIn(merged.text).all.size() + merged.lost.size() < comments) ||
+          textOfFile(templ, merged.text) != wanted) {
+        continue;
+      }
+      if (!best || merged.lost.size() < best->lost.size()) {
+        best = std::move(merged);
+      }
+      return;
     }
   };
   // What changed since they agreed; the file may say the rest in words the writer does not use.
   if (then) {
-    consider(Merger{file, before, after}.merge(*own, *then, *now));
+    consider(before, *then);
   }
   if (!best || !best->lost.empty()) {
-    consider(Merger{file, file, after}.merge(*own, *own, *now));
+    consider(file, *own);
   }
   return best;
 }

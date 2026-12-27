@@ -97,6 +97,7 @@ void setUpSlider(flecs::entity slider) {
   styleCorners(slider, ThemeRadius::Round);
   makeAdjustable(slider);
   slider.set<FocusRingMargin>({}).add<SliderReady>();
+  noteKept(slider, slider.world().component<FocusRingMargin>());  // by placeKnob()
   const DrawOrder order = slider.has<DrawOrder>() ? slider.get<DrawOrder>() : DrawOrder{};
   const flecs::entity knob = slider.world()
                                  .entity()

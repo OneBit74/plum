@@ -56,6 +56,11 @@ patch version (0.2.1) does not.
   run a program with a window there yet.
 - **New projects** come from the branch `release`, which has the latest release's templates:
   `nix flake init -t github:OneBit74/plum/release`.
+- **`changesOf`** (and so **Revert all** and **Apply all** in the Inspector) leaves out what a widget gave its
+  entity by itself.
+- **Saving a variant** that changed an entity without a part name: the Inspector gives it one in the base and
+  saves both (**Name parts**). `TemplateText::unnamed` and `TemplateSave::unnamed` name such entities.
+- **Saving a template** keeps the comments of an entity that moved to another parent.
 - **Native Wayland** (experimental): a minimized or covered window, or one on another workspace, no longer
   stops the program, which pauses when no window can be seen. Presenting does not wait for the screen there,
   `Application::run` does; a loop of your own waits with `IWindow::readyForFrame()`.

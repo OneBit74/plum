@@ -48,6 +48,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
     const flecs::entity made = compose(makeButton(buttons, label, small), Tooltip{.text = tip});
     made.observe<Click>([this, run](Click&) {
       saveAnyway_.add<Hidden>();
+      nameParts_.add<Hidden>();
       say("");
       run();
     });
@@ -72,6 +73,12 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
                         Tooltip{.text = "Writes the file although the things named below are lost"});
   saveAnyway_.observe<Click>([this](Click&) { save(true); });
+  nameParts_ = compose(makeButton(buttons, "Name parts", small), Hidden{}, Tooltip{.text = kNamePartsTip});
+  nameParts_.observe<Click>([this](Click&) {
+    if (current_.is_valid()) {
+      showSaved(nameAndSave(editor_, current_, unnamed_));
+    }
+  });
 
   addGroupRow(small);
 
@@ -142,6 +149,7 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
   const auto button = [&](flecs::entity parent, const char* label, const char* tip, auto run) {
     compose(makeButton(parent, label, style), Tooltip{.text = tip}).template observe<Click>([this, run](Click&) {
       saveAnyway_.add<Hidden>();
+      nameParts_.add<Hidden>();
       say("");
       run();
     });
@@ -488,13 +496,19 @@ void TemplatePanel::saveAll() {
 
 void TemplatePanel::save(bool force) {
   saveAnyway_.add<Hidden>();
+  nameParts_.add<Hidden>();
   if (!current_.is_valid()) {
     say("Select a template to save");
     return;
   }
-  const SaveReport report = saveAndReport(current_, force);
+  showSaved(saveAndReport(current_, force));
+}
+
+void TemplatePanel::showSaved(const SaveReport& report) {
   seenWrites_ = -1;  // look again
   setShown(saveAnyway_, report.status == SaveStatus::Refused);
+  unnamed_ = report.unnamed;
+  setShown(nameParts_, !unnamed_.empty());
   say(report.text);
 }
 
