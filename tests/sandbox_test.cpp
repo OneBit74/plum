@@ -28,6 +28,7 @@
 #include "plum/core/ids.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
+#include "plum/assets/library_assets.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
@@ -61,9 +62,19 @@ fruit::Component<IFontCache, IImageCache> getCaches(IRenderer* renderer, AssetCo
       .install(getImageCacheComponent);
 }
 
+// The sandbox's assets are the source tree's here. What it has from libraries is beside the
+// program on systems that ship it so (Windows, portable Linux programs): the source tree's too.
+void findWordList() {
+  constexpr std::string_view name = "words-thai";
+  if (!std::ranges::contains(libraryAssets(), name, &LibraryAssets::name)) {
+    plum::detail::addLibraryAssets(std::string{name}, std::filesystem::absolute(PLUM_TEST_WORDS_DIR) / "thai");
+  }
+}
+
 class SandboxTest : public ::testing::Test {
  protected:
   void SetUp() override {
+    findWordList();
     ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<SlugFont> f) {
       fonts.push_back(std::move(f));
       return static_cast<FontId>(fonts.size() - 1);

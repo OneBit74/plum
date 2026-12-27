@@ -279,7 +279,7 @@ TEST_F(AssetFilesTest, APartOfATextHasItsOwnFontFile) {
 }
 
 TEST_F(AssetFilesTest, WordListsCountForAllFontsAndLayOutTextsAgain) {
-  const fs::path thai = fs::path{PLUM_TEST_WORDS_DIR} / "thai/thai.words";
+  const fs::path thai = fs::absolute(fs::path{PLUM_TEST_WORDS_DIR}) / "thai/thai.words";  // with a drive in Wine
   const std::string text = "\xE0\xB8\x97\xE0\xB8\xB8\xE0\xB8\x81\xE0\xB8\x84\xE0\xB8\x99";  // "every person", two words
   const FontHandle first = fonts->load("fonts/text.ttf");
   const FontId before = first.id();

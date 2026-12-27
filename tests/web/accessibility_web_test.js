@@ -59,9 +59,9 @@ assert.ok(!taken({altKey: true, shiftKey: true, key: 'ArrowLeft'})); assert.ok(!
 a.apply({focus: 6, nodes: [node(9, 'TreeItem', 'src', [], {focusable: true})]});
 assert.equal(item.attrs['aria-keyshortcuts'], undefined); assert.ok(!taken({altKey: true, key: 'ArrowLeft'}));
 // A text field: the textarea that input methods type into keeps the page's focus and speaks
-// for the field; a password field (no textarea) takes the focus itself.
+// for the field; a password field takes the focus itself, unless the <input> for phones' keyboards has it.
 const field = (value) => node(9, 'TextInput', 'Name', [], {value, placeholder: 'Your name', focusable: true});
-document.input = new El();
+document.input = new El(); document.input.id = 'plum-text-input';
 document.input.focus();
 a.apply({focus: 9, nodes: [field('Ada')]});
 assert.equal(document.activeElement, document.input);
@@ -73,6 +73,11 @@ a.apply({focus: 8, nodes: []});
 assert.equal(document.activeElement, group.children[0]);
 a.apply({focus: 9, nodes: [node(9, 'PasswordInput', 'Password', [], {focusable: true})]});
 assert.equal(document.activeElement, item); assert.deepEqual(a.actions, []);
+document.input.id = 'plum-password-input'; document.input.focus(); a.actions = [];
+a.apply({focus: 9, nodes: [node(9, 'PasswordInput', 'PIN', [], {focusable: true})]});
+assert.equal(document.activeElement, document.input); assert.equal(document.input.attrs['aria-label'], 'PIN');
+document.input.blur(); document.input.id = 'plum-text-input'; a.actions = [];
+a.apply({focus: 9, nodes: [node(9, 'PasswordInput', 'Password', [], {focusable: true})]});
 // Lists and tables: roles, places in a set, row and column numbers, sorting.
 const attrs = (id) => a.nodes.get(id).attrs;
 a.apply({focus: 0, nodes: [node(0, 'Window', '', [5, 20, 30]),

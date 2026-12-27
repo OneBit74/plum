@@ -91,7 +91,8 @@ void colorTrack(flecs::entity track, bool on, bool sliding, float share) {
     themed.box.reset();  // else it wins over the colors
     track.set<Themed>(themed);
   }
-  const Theme& theme = themeOf(track.world());
+  const flecs::world world = track.world();
+  const Theme& theme = themeOf(world);
   const glm::vec4 between = glm::mix(theme[ThemeColor::Border], theme[ThemeColor::Accent], share);
   track.set<InteractiveColors>(InteractiveColors::fromBase(between, theme[ThemeColor::Accent]));
 }
