@@ -5,6 +5,8 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- A surface that changes its scale but not its size in pixels is drawn anew at once; what had not moved in
+  logical pixels stayed as it was before.
 - **Buttons** center their label when they are wider than it; `ButtonStyle::justify` puts it elsewhere.
 - **`recordChange(stack, label, state, change)`** (`plum/core/undo.hpp`): what a function did to a `State` as
   one undoable step.

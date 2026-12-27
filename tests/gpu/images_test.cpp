@@ -83,6 +83,17 @@ TEST_F(ImagesGpuTest, ASlicedImageKeepsItsCorners) {
   }
 }
 
+TEST_F(ImagesGpuTest, AnotherScaleDrawsTheSameQuadsAnew) {
+  spawn(root, Transform2D{.position = {60, 60}}, BoxVisual{.size = {80, 80}, .color = {1, 0, 0, 1}});
+  contentScale = 1.0F;
+  frame();
+  frame();
+  EXPECT_EQ(at(capture(), {95, 95}).r, 255);
+  contentScale = 2.0F;  // in a framebuffer of the same size
+  frame();
+  EXPECT_EQ(at(capture(), {95, 95}).r, 255);
+}
+
 // Files that change under what shows them, with partial redraws and kept frames: what is on
 // the screen must be as if they had been so from the start.
 class ChangedFilesGpuTest : public ImagesGpuTest {

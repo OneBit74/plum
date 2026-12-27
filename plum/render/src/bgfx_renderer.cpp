@@ -477,7 +477,11 @@ class BgfxRenderer : public IRenderer {
     }
     current_ = id;
     Surface& surface = surfaces_[indexOf(id)];
-    surface.contentScale = contentScale > 0.0F ? contentScale : 1.0F;
+    contentScale = contentScale > 0.0F ? contentScale : 1.0F;
+    if (contentScale != surface.contentScale) {
+      surface.previous.clear();  // the same quads (in logical pixels) are elsewhere on the canvas now
+      surface.contentScale = contentScale;
+    }
     size = clamp(size);
     if (const auto most = static_cast<int>(bgfx::getCaps()->limits.maxTextureSize);
         surface.kind == SurfaceKind::Texture && std::max(size.width, size.height) > most) {
