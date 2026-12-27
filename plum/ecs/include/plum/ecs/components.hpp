@@ -160,8 +160,9 @@ struct MaterialVisual {
   ImageHandle image{};
 };
 
-/// Horizontal text alignment. Start and End follow the paragraph's direction: Start is the
-/// left edge for left-to-right text and the right edge for right-to-left text.
+/// Horizontal text alignment. Start and End follow the paragraph's direction (TextDirection,
+/// the same for all lines it wraps to): Start is the left edge for left-to-right text and the
+/// right edge for right-to-left text.
 enum class TextAlign : std::uint8_t { Start, Left, Center, Right, End };
 
 /// Where a line of `lineWidth` starts inside `boxWidth` (pixels) for `align`.
@@ -208,6 +209,10 @@ struct TextVisual {
   /// Laid out (LayoutRect): each line aligned inside the rect; otherwise around the pen
   /// (Center centers on it, Right/End-in-LTR end at it).
   TextAlign align{TextAlign::Start};
+  /// Of every paragraph. Auto: that of its first letter with one. Set it where the text cannot
+  /// tell: a number, a Latin name in a right-to-left UI, a sentence that starts with a word of the
+  /// other direction.
+  TextDirection direction{TextDirection::Auto};
   /// Laid out only: break lines to fit the rect's width (at spaces; overlong words split).
   /// Layout then sizes the text by its wrapped height; its minimum width is its widest word.
   bool wrap{false};

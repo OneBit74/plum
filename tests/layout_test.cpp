@@ -401,6 +401,7 @@ struct DrawnText {
   std::string text;
   glm::vec2 position{};
   std::vector<plum::TextColorRange> colors;
+  plum::TextDirection direction{};
 };
 
 class TextSpansTest : public LayoutTest {
@@ -408,7 +409,7 @@ class TextSpansTest : public LayoutTest {
   void SetUp() override {
     LayoutTest::SetUp();
     ON_CALL(renderer, drawText(_)).WillByDefault([this](const plum::Text& t) {
-      texts.push_back({std::string{t.utf8}, t.position, {t.colors.begin(), t.colors.end()}});
+      texts.push_back({std::string{t.utf8}, t.position, {t.colors.begin(), t.colors.end()}, t.direction});
     });
     ON_CALL(renderer, drawBox(_)).WillByDefault([this](const plum::Box& b) { boxes.push_back(b); });
   }
@@ -540,6 +541,27 @@ TEST_F(TextOffsetTest, FindsTheCharacterOfARightToLeftText) {
   EXPECT_EQ(plum::textOffsetAt(label, {299.0F, 5.0F}), 0U);  // starts at the right edge
   EXPECT_EQ(plum::textOffsetAt(label, {301.0F - width, 5.0F}), 6U);
   EXPECT_EQ(plum::textOffsetAt(label, {299.0F - width, 5.0F}), std::nullopt);
+}
+
+TEST_F(TextOffsetTest, AllLinesOfAParagraphStartOnItsSide) {
+  inter.setFallbacks({cache->load("fonts/NotoSansHebrew-Regular.ttf")});
+  const std::string shalom = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";
+  // The second line has Latin words only, and its full stop stands on the left, at its end.
+  const std::string text = shalom + " Hello Cancel.";
+  const float width = widthOf(shalom + " Hello") + 5.0F;
+  const flecs::entity label = draw({.font = inter, .text = text, .size = 20, .wrap = true}, width);
+  const std::vector<plum::TextArea> second = plum::textAreas(label, 15, text.size());
+  ASSERT_EQ(second.size(), 1U);
+  EXPECT_NEAR(second[0].min.x + second[0].size.x, width, 0.5F);
+  EXPECT_NEAR(plum::textAreas(label, text.size() - 1, text.size()).at(0).min.x, second[0].min.x, 1e-3F);
+  ASSERT_EQ(texts.size(), 2U);
+  EXPECT_EQ(texts[1].direction, plum::TextDirection::RightToLeft);
+  // Given for a text that cannot tell; End is the other side.
+  const flecs::entity number = draw({.font = inter, .text = "12", .size = 20, .direction = plum::TextDirection::RightToLeft}, 300.0F);
+  EXPECT_NEAR(plum::textAreas(number).at(0).min.x, 300.0F - widthOf("12"), 0.5F);
+  const flecs::entity atEnd =
+      draw({.font = inter, .text = "12", .size = 20, .align = plum::TextAlign::End, .direction = plum::TextDirection::RightToLeft}, 300.0F);
+  EXPECT_NEAR(plum::textAreas(atEnd).at(0).min.x, 0.0F, 1e-3F);
 }
 
 TEST_F(TextOffsetTest, AreasCoverAPartOnEachOfItsLines) {

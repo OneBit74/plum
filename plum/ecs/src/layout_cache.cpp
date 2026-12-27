@@ -33,6 +33,7 @@ struct LayoutInputs {
   FontId textFont{kNoFont};
   std::vector<detail::SpanFont> spanFonts;
   std::string textFeatures;
+  TextDirection textDirection{TextDirection::Auto};
   bool wrap{false};
   std::optional<glm::vec2> imageSize;
   std::optional<glm::vec2> pathSize;
@@ -48,6 +49,7 @@ struct LayoutInputs {
   float fieldSize{0.0F};
   FontId fieldFont{kNoFont};
   std::string fieldFeatures;
+  TextDirection fieldDirection{TextDirection::Auto};
   bool multiline{false};
   int rows{0};
   glm::vec2 padding{0.0F};
@@ -88,6 +90,7 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
   if (in.hasText != (text != nullptr) ||
       (text != nullptr && (in.text != text->text || in.textSize != text->size || in.textFont != text->font.id() ||
                            in.textFeatures != text->features || in.wrap != text->wrap ||
+                           in.textDirection != text->direction ||
                            !detail::sameSpanFonts(in.spanFonts, text->spans)))) {
     return false;
   }
@@ -108,6 +111,7 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
          (field == nullptr || (in.placeholder == field->placeholder && in.readOnlyText.has_value() == field->readOnly &&
                                (!field->readOnly || *in.readOnlyText == field->text) && in.fieldSize == sizeIn(*field, themeSize) &&
                                in.fieldFont == field->font.id() && in.fieldFeatures == field->features &&
+                               in.fieldDirection == field->direction &&
                                in.multiline == field->multiline && in.rows == field->rows && in.padding == field->padding));
 }
 
@@ -132,6 +136,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
       }
     }
     in.textFeatures = text->features;
+    in.textDirection = text->direction;
     in.wrap = text->wrap;
   }
   if (image != nullptr) {
@@ -157,6 +162,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
     in.fieldSize = sizeIn(*field, themeSize);
     in.fieldFont = field->font.id();
     in.fieldFeatures = field->features;
+    in.fieldDirection = field->direction;
     in.multiline = field->multiline;
     in.rows = field->rows;
     in.padding = field->padding;

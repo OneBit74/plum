@@ -174,10 +174,8 @@ std::optional<VisualArea> textArea(flecs::entity entity, const FontOf& fontOf, s
   }
   float left = std::numeric_limits<float>::max();
   float right = std::numeric_limits<float>::lowest();
-  for (const TextLine& line : wrapLines(*font, text->text, text->size, 0.0F, text->features, fonts)) {
-    const auto run = font->shape(std::string_view{text->text}.substr(line.start, line.end - line.start), text->features,
-                                 fontsWithin(fonts, line.start, line.end));
-    const float start = alignedLineStart(text->align, run->rtl, 0.0F, line.width);
+  for (const TextLine& line : wrapLines(*font, text->text, text->size, 0.0F, text->features, fonts, text->direction)) {
+    const float start = alignedLineStart(text->align, line.rtl, 0.0F, line.width);
     left = std::min(left, start);
     right = std::max(right, start + line.width);
   }

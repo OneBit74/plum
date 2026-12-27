@@ -571,6 +571,28 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, TextsStartOnTheSideOfTheirDirection) {
+  galleryPage(3, "Text");
+  frame();
+  EXPECT_LE(at("TextRightToLeft", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
+  const auto startOf = [this](std::string_view wanted) {
+    float x = -1.0F;
+    world.each([&](flecs::entity e, const TextVisual& text) {
+      if (text.text == wanted) {
+        x = textAreas(e).at(0).min.x;
+      }
+    });
+    return x;
+  };
+  EXPECT_NEAR(startOf("Start"), 0.0F, 0.01F);
+  EXPECT_GT(startOf("End"), 20.0F);
+  click("TextRightToLeft");
+  expectReport("text direction right to left$");
+  frame();
+  EXPECT_GT(startOf("Start"), 20.0F);
+  EXPECT_NEAR(startOf("End"), 0.0F, 0.01F);
+}
+
 TEST_F(SandboxTest, PathsAreClickedWhereTheyAreDrawn) {
   galleryPage(9, "Paths");
   frame();

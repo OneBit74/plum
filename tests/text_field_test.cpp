@@ -165,6 +165,27 @@ TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
   EXPECT_NEAR(plum::detail::textFieldLineStart(view(), text()), inner - both, 1e-3F);
 }
 
+TEST_F(TextFieldTest, ItsDirectionCanBeGiven) {
+  field.ensure<TextField>().direction = plum::TextDirection::RightToLeft;
+  frame({key(Key::Tab)});
+  frame();
+  const float inner = 120.0F - 16.0F;
+  const plum::LineOrder order{plum::TextDirection::RightToLeft};
+  EXPECT_NEAR(plum::detail::textFieldLineStart(view(), "", order), inner, 1e-3F) << "empty: the caret stands right";
+  type(U"12.");
+  frame();
+  const auto run = font->shape("12.", {}, {}, order);
+  EXPECT_EQ(run->glyphs.front().cluster, 2U) << "the full stop at the end, on the left";
+  // A click at the right edge is before the first character, one on the left behind the last.
+  const float left = inner - (run->width * 16.0F);
+  frame({}, {108.0F + inner - 1.0F, 110.0F}, /*down=*/true);
+  frame({}, {108.0F + inner - 1.0F, 110.0F}, /*down=*/false);
+  EXPECT_EQ(state().editor.caret(), run->offsetAt(run->width - (1.0F / 16.0F)));
+  frame({}, {108.0F + left + 0.5F, 110.0F}, /*down=*/true);
+  frame({}, {108.0F + left + 0.5F, 110.0F}, /*down=*/false);
+  EXPECT_EQ(state().editor.caret(), 3U);
+}
+
 TEST_F(TextFieldTest, UnusedShortcutsAndEscapeBubbleButTypingDoesNot) {
   std::vector<std::string> atRoot;
   root.observe<plum::KeyInput>([&](plum::KeyInput& input) {

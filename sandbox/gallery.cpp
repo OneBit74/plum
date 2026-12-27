@@ -388,12 +388,15 @@ void openAbout(flecs::entity root);
 // font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
+  std::vector<flecs::entity> directed;  // what the checkbox "RTL" below turns around
   for (const auto& [name, align] : {std::pair{"Start", TextAlign::Start}, std::pair{"Center", TextAlign::Center},
                                     std::pair{"End", TextAlign::End}}) {
     const flecs::entity box = spawn(p,
                                     LayoutContainer{.padding = {6, 3, 6, 3}},
                                     surface(ThemeColor::Field, ThemeRadius::Control));
-    makeLabel(box, name, kTextSize).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().align = align;
+    const flecs::entity label = makeLabel(box, name, kTextSize);
+    label.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().align = align;
+    directed.push_back(label);
   }
   spawn(p,
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
@@ -430,6 +433,7 @@ void textPage(flecs::entity tabs) {
   };
   const flecs::entity styledLabel = makeLabel(narrow, styled, kTextSize);
   compose(styledLabel, Anchor{"StyledText"}, Interactive{});
+  directed.push_back(styledLabel);
   TextVisual& parts = styledLabel.ensure<TextVisual>();
   parts.wrap = true;
   parts.spans = {part("colored", ThemeColor::Accent, false), part("underlined", std::nullopt, true),
@@ -484,12 +488,21 @@ void textPage(flecs::entity tabs) {
   // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
   // right-to-left line, so Start is the right edge.
   const flecs::entity fonts = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
-  const flecs::entity otf = makeLabel(fonts, "Inter .otf (fontPath)", kTextSize);
+  const flecs::entity otf = makeLabel(fonts, "Inter .otf", kTextSize);
   otf.ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
   otf.modified<TextVisual>();  // loads it
   const flecs::entity hebrew = makeLabel(fonts, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize);
   hebrew.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().fontPath = "fonts/NotoSansHebrew-Regular.ttf";
   hebrew.modified<TextVisual>();
+  // The direction of paragraphs, given instead of taken from their letters: Start is the right edge
+  // then, and full stops stand on the left.
+  spawn(fonts, Checkbox{.label = "RTL", .textSize = kTextSize}, Anchor{"TextRightToLeft"})
+      .observe<Toggled>([directed](Toggled& toggled) {
+        for (const flecs::entity label : directed) {
+          label.ensure<TextVisual>().direction = toggled.on ? TextDirection::RightToLeft : TextDirection::Auto;
+        }
+        report("text direction %s", toggled.on ? "right to left" : "by its letters");
+      });
   // Where the links are once the page shows (for the browser test).
   tabs.observe<SelectionChanged>([p](flecs::entity self, SelectionChanged& changed) {
     if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Text") {

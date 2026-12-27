@@ -77,6 +77,7 @@ void describeScene(const flecs::world& world) {
   as<ThemeColor>(world, kValue);
   reflectOptional<ThemeColor>(world);
   as<TextAlign>(world, kValue);
+  as<TextDirection>(world, kValue);
   as<TextSpan>(world, kValue)
       .member(&TextSpan::begin, "begin")
       .member(&TextSpan::end, "end")
@@ -93,6 +94,7 @@ void describeScene(const flecs::world& world) {
       .member(&TextVisual::color, "color")
       .member(&TextVisual::features, "features")
       .member(&TextVisual::align, "align")
+      .member(&TextVisual::direction, "direction")
       .member(&TextVisual::wrap, "wrap")
       .member(&TextVisual::spans, "spans");
   as<ColorStop>(world, kValue).member(&ColorStop::offset, "offset").member(&ColorStop::color, "color");
@@ -309,6 +311,7 @@ void describeFocusAndText(const flecs::world& world) {
       .member(&TextField::scrollbarColor, "scrollbarColor")
       .member(&TextField::features, "features")
       .member(&TextField::align, "align")
+      .member(&TextField::direction, "direction")
       .member(&TextField::maxLength, "maxLength")
       .member(&TextField::password, "password")
       .member(&TextField::readOnly, "readOnly")

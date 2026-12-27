@@ -167,8 +167,13 @@ in the same commit (see `CLAUDE.md`).
   The cache key gets the ranges with each font's *identity*, a number never used twice and new
   after `reload()`; runs do not own the fonts, which could otherwise keep each other alive.
 - **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
-  and script, rules P2/P3, W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing runs per line).
-  Not implemented: explicit embeddings and isolates, W4–W6, L3/L4.
+  and script, rules P2/P3 (or a given direction), W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing
+  runs per line). Not implemented: explicit embeddings and isolates, W4–W6, L3/L4. Levels belong to
+  the paragraph: its `ShapedRun` keeps them, if any is not 0, and each line it wraps to takes its
+  part of them (`TextLine::levels`), since lines are shaped as strings of their own for drawing. There
+  only L1 and L2 run again (`SlugFont::shape` with a `LineOrder`). In the cache key an order stands
+  before the features, behind a byte they cannot start with; texts without one (`Auto`, and all lines
+  of paragraphs that run left to right only) have the keys they would have without the feature.
 - **Line breaking** (`line_break.cpp`). When a line is shaped, libunibreak applies the
   Unicode line breaking algorithm (UAX #14, Unicode 15 data, strict: small kana do not start a
   line) to its code points. The result is stored in the `ShapedRun` as *pieces* no break falls

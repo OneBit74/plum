@@ -126,7 +126,15 @@ namespace textFilters {
 struct TextLine {
   std::size_t start{};
   std::size_t end{};
-  float width{};  // pixels
+  float width{};    // pixels
+  bool rtl{false};  // its paragraph's direction, also where the line has other words only
+  /// How it is ordered when it is shaped on its own, as it is for drawing: see order().
+  TextDirection direction{TextDirection::Auto};
+  std::vector<std::uint8_t> levels{};  // empty in left-to-right paragraphs and unwrapped lines
+  /// What SlugFont::shape(), layoutText(), caretX() and offsetAtX() take for the line's text,
+  /// also without the spaces at its end. Valid as long as the line.
+  [[nodiscard]] LineOrder order() const { return {.direction = direction, .levels = levels}; }
+  friend bool operator==(const TextLine&, const TextLine&) = default;
 };
 
 /// Splits text into visual lines: at '\n', and (if maxWidth > 0) where the next word would
@@ -136,15 +144,19 @@ struct TextLine {
 /// shows. Spaces at a line's end stay on it, also past maxWidth. A word wider than maxWidth
 /// on its own is split between characters. Widths come from the shaped text, and the places
 /// are kept with it: wrapping cached text only adds up its words. `fonts`: parts in other fonts,
-/// in bytes of `text` (see SlugFont::shape). Always returns at least one line.
+/// in bytes of `text` (see SlugFont::shape). `direction`: of every paragraph in it; the lines
+/// of one keep its direction and the order its characters have in it (TextLine::order()).
+/// Always returns at least one line.
 [[nodiscard]] std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text,
                                               float pixelsPerEm, float maxWidth,
                                               std::string_view features = {},
-                                              std::span<const FontRange> fonts = {});
+                                              std::span<const FontRange> fonts = {},
+                                              TextDirection direction = TextDirection::Auto);
 
 /// The smallest maxWidth (pixels) at which wrapLines() splits no word: its widest one.
 [[nodiscard]] float narrowestWrap(SlugFont& font, std::string_view text, float pixelsPerEm,
-                                  std::string_view features = {}, std::span<const FontRange> fonts = {});
+                                  std::string_view features = {}, std::span<const FontRange> fonts = {},
+                                  TextDirection direction = TextDirection::Auto);
 
 /// Index of the line showing the caret at `offset` (at a soft wrap: the next line's start).
 [[nodiscard]] std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset);
@@ -152,10 +164,11 @@ struct TextLine {
 /// Horizontal caret position (pixels) of byte offset `offset` in single-line `text`, from
 /// the same shaping as layoutText (inside a ligature the carets are spread over it).
 [[nodiscard]] float caretX(SlugFont& font, std::string_view text, float pixelsPerEm,
-                           std::size_t offset, std::string_view features = {});
+                           std::size_t offset, std::string_view features = {}, LineOrder order = {});
 
 /// The byte offset whose caret position is closest to `x` (pixels from the text start).
 [[nodiscard]] std::size_t offsetAtX(SlugFont& font, std::string_view text,
-                                    float pixelsPerEm, float x, std::string_view features = {});
+                                    float pixelsPerEm, float x, std::string_view features = {},
+                                    LineOrder order = {});
 
 }  // namespace plum

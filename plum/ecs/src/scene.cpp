@@ -428,11 +428,11 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
     // Multi-line placeholders wrap like the text.
     const std::vector<TextLine> hint =
         wrapLines(*slugFont, field.options.placeholder, field.size, field.options.multiline ? field.state.wrapWidth : 0.0F,
-                  field.options.features);
+                  field.options.features, {}, field.options.direction);
     for (std::size_t i = 0; i < hint.size(); ++i) {
       const std::string_view hintLine =
           std::string_view{field.options.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start);
-      renderer.drawText({.font = field.options.font.id(), .utf8 = hintLine, .position = {left + detail::textFieldLineStart(field, hintLine), top + ascent + (static_cast<float>(i) * lineHeight)}, .size = field.size, .color = colors.placeholder, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
+      renderer.drawText({.font = field.options.font.id(), .utf8 = hintLine, .position = {left + detail::textFieldLineStart(field, hintLine, hint[i].order()), top + ascent + (static_cast<float>(i) * lineHeight)}, .size = field.size, .color = colors.placeholder, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features, .direction = hint[i].direction, .levels = hint[i].levels});
     }
   }
   if (const glm::vec4 thumb = detail::textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
@@ -464,14 +464,14 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
       continue;  // scrolled out of view
     }
     const std::string_view content = text.substr(line.start, line.end - line.start);
-    const float lineLeft = left + detail::textFieldLineStart(field, content);
+    const float lineLeft = left + detail::textFieldLineStart(field, content, line.order());
     const bool composing = !field.state.composition.empty();  // it stands where the selection was
     if (focused && !composing && field.state.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
         !(selEnd == line.start && i > 0)) {
       const std::size_t from = std::max(selStart, line.start) - line.start;
       const std::size_t to = std::min(selEnd, line.end) - line.start;
       // One box per visual span: a selection across a direction change has several.
-      const auto run = slugFont->shape(content, field.options.features);
+      const auto run = slugFont->shape(content, field.options.features, {}, line.order());
       std::vector<glm::vec2> spans = run->spans(from, to);
       if (selEnd > line.end) {
         // The selection continues past this line's end: show it at the line's end side.
@@ -491,9 +491,9 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
     }
     if (!content.empty()) {
       colorsWithin(partColors, line.start, line.end, inLine);
-      renderer.drawText({.font = field.options.font.id(), .utf8 = content, .position = {lineLeft, y + ascent}, .size = field.size, .color = colors.text, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features, .colors = inLine});
+      renderer.drawText({.font = field.options.font.id(), .utf8 = content, .position = {lineLeft, y + ascent}, .size = field.size, .color = colors.text, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features, .colors = inLine, .direction = line.direction, .levels = line.levels});
       if (!parts.empty()) {
-        underlineSpans(parts, field.size, partColors, colors.text, *slugFont->shape(content, field.options.features), line.start, content.size(), {lineLeft, y + ascent},
+        underlineSpans(parts, field.size, partColors, colors.text, *slugFont->shape(content, field.options.features, {}, line.order()), line.start, content.size(), {lineLeft, y + ascent},
                        {.layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id},
                        renderer);
       }
@@ -511,7 +511,7 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
         if (from >= to) {
           return;
         }
-        for (const glm::vec2 span : slugFont->shape(content, field.options.features)->spans(from - line.start, to - line.start)) {
+        for (const glm::vec2 span : slugFont->shape(content, field.options.features, {}, line.order())->spans(from - line.start, to - line.start)) {
           renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under + (thickness * 0.5F)},
                             .size = {(span.y - span.x) * field.size, thickness},
                             .color = colors.text,
@@ -534,8 +534,8 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
     const TextLine& line = lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
     const std::string_view caretLine = text.substr(line.start, line.end - line.start);
-    const float x = std::round((left + detail::textFieldLineStart(field, caretLine) +
-                                caretX(*slugFont, caretLine, field.size, caret - line.start, field.options.features)) *
+    const float x = std::round((left + detail::textFieldLineStart(field, caretLine, line.order()) +
+                                caretX(*slugFont, caretLine, field.size, caret - line.start, field.options.features, line.order())) *
                                scale) /
                     scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
@@ -601,6 +601,9 @@ struct PlacedLine {
   std::string_view visible;
   std::shared_ptr<const ShapedRun> run;
   glm::vec2 pen{0.0F};
+  // Its order in the paragraph (TextLine), for drawing it.
+  TextDirection direction{TextDirection::Auto};
+  std::vector<std::uint8_t> levels{};
 };
 
 // The lines of `text` as they are drawn; what is under the pointer is found with the same.
@@ -610,12 +613,12 @@ std::vector<PlacedLine> placeLines(const TextVisual& text, SlugFont& font, std::
   const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;
   const float top = rect != nullptr ? metrics.ascender * text.size : 0.0F;
   std::vector<PlacedLine> placed;
-  for (const TextLine& line : wrapLines(font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features, fonts)) {
+  for (TextLine& line : wrapLines(font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features, fonts, text.direction)) {
     const std::string_view visible = withoutTrailingSpaces(std::string_view{text.text}.substr(line.start, line.end - line.start));
-    auto run = font.shape(visible, text.features, fontsWithin(fonts, line.start, line.start + visible.size()));
-    const glm::vec2 pen{alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size),
+    auto run = font.shape(visible, text.features, fontsWithin(fonts, line.start, line.start + visible.size()), line.order());
+    const glm::vec2 pen{alignedLineStart(text.align, line.rtl, boxWidth, run->width * text.size),
                         top + (static_cast<float>(placed.size()) * lineHeight)};
-    placed.push_back({line.start, visible, std::move(run), pen});
+    placed.push_back({line.start, visible, std::move(run), pen, line.direction, std::move(line.levels)});
   }
   return placed;
 }
@@ -628,9 +631,7 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
   if (font == nullptr) {
     // No font data to wrap or align with: hand the text over as it is (the renderer
     // decides what to do with an unknown font).
-    renderer.drawText({.font = text.font.id(), .utf8 = text.text, .position = {0.0F, 0.0F},
-                       .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack,
-                       .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features});
+    renderer.drawText({.font = text.font.id(), .utf8 = text.text, .position = {0.0F, 0.0F}, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .direction = text.direction});
     return;
   }
   if (rect != nullptr && clip.rect) {
@@ -658,7 +659,7 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
         fontsInLine.push_back({.begin = static_cast<std::uint32_t>(from - line.start), .end = static_cast<std::uint32_t>(to - line.start), .font = span.font.id()});
       }
     }
-    renderer.drawText({.font = text.font.id(), .utf8 = line.visible, .position = line.pen, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .colors = inLine, .fonts = fontsInLine});
+    renderer.drawText({.font = text.font.id(), .utf8 = line.visible, .position = line.pen, .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features, .colors = inLine, .fonts = fontsInLine, .direction = line.direction, .levels = line.levels});
     if (!text.spans.empty()) {
       underlineSpans(text.spans, text.size, colors, color, *line.run, line.start, line.visible.size(), line.pen,
                      {.layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id},

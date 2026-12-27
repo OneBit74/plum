@@ -528,14 +528,25 @@ void SlugFont::resetShapeCacheStats() {
 bool SlugFont::ensureGlyphs(std::string_view utf8) { return ensureGlyphs(decodeUtf8(utf8)); }
 
 std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::string_view features,
-                                                 std::span<const FontRange> ranges) {
+                                                 std::span<const FontRange> ranges, LineOrder order) {
   Impl& impl = *impl_;
-  // Key: the ranges if any (behind a byte no features start with), the features, a separator
-  // that cannot occur in either, then the text.
+  // Key: the order and the ranges if any (each behind a byte no features start with), the
+  // features, a separator that cannot occur in either, then the text.
   std::string key;
+  const auto add = [&key](std::uint64_t value) { key.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
+  if (order.direction != TextDirection::Auto) {
+    key += '\x02';
+    key += static_cast<char>(order.direction);
+    if (!order.levels.empty()) {
+      const auto characters = static_cast<std::size_t>(
+          std::ranges::count_if(utf8, [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U; }));
+      order.levels = order.levels.first(std::min(characters, order.levels.size()));
+    }
+    add(order.levels.size());
+    key.append(order.levels.begin(), order.levels.end());
+  }
   if (!ranges.empty()) {
     key += '\x01';
-    const auto add = [&key](std::uint64_t value) { key.append(reinterpret_cast<const char*>(&value), sizeof(value)); };
     add(ranges.size());
     for (const FontRange& range : ranges) {
       add((std::uint64_t{range.begin} << 32U) | range.end);
@@ -592,8 +603,15 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
     return glyphFont(static_cast<std::uint8_t>(font), ranges)->hasGlyph(c);
   });
   // Bidi: direction runs (right-to-left words, numbers inside them...).
-  bool rtlParagraph = false;
-  std::vector<Item> items = splitItems(codepoints, fontOf, Shaper::bidiLevels(codepoints, rtlParagraph));
+  bool rtlParagraph = order.direction == TextDirection::RightToLeft;
+  std::vector<std::uint8_t> levels;
+  if (order.direction != TextDirection::Auto && !codepoints.empty() && order.levels.size() == codepoints.size()) {
+    levels.assign(order.levels.begin(), order.levels.end());
+    Shaper::resetTrailingSpaces(codepoints, rtlParagraph, levels);
+  } else {
+    levels = Shaper::bidiLevels(codepoints, order.direction, rtlParagraph);
+  }
+  std::vector<Item> items = splitItems(codepoints, fontOf, levels);
   toVisualOrder(items);
 
   auto run = std::make_shared<ShapedRun>();
@@ -610,6 +628,10 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   }
   run->rtl = rtlParagraph;
   run->computeCarets(utf8);
+  // One per character, also where the UTF-8 is malformed (there may be none then).
+  if (levels.size() + 1 == run->boundaries.size() && std::ranges::any_of(levels, [](std::uint8_t level) { return level != 0; })) {
+    run->levels = std::move(levels);
+  }
   run->computePieces(utf8, hyphen);
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
     PLUM_MESSAGE_L("text: shaped-run cache full, cleared");

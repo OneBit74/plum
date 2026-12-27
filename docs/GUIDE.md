@@ -1580,6 +1580,7 @@ baseline sits below the rect's top-left corner. Holds its font alive.
 | `color` | color | white | Replaced by `Themed::text` when set. |
 | `features` | `std::string` | empty | OpenType features, comma-separated: `"tnum"` (equal-width digits), `"-calt"` (no contextual alternates), `"ss01"`... |
 | `align` | `TextAlign` | `Start` | `Start`, `Left`, `Center`, `Right`, `End`. `Start`/`End` follow the paragraph direction, so right-to-left text aligns right by default. Places each line inside the `LayoutRect`, or around the pen when not laid out. |
+| `direction` | `TextDirection` | `Auto` | Of its paragraphs: `Auto` (their first letter's), `LeftToRight` or `RightToLeft`; see [Paragraph direction](#paragraph-direction). |
 | `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width, [where the text allows it](#line-breaking). Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
 | `spans` | `std::vector<TextSpan>` | empty | Parts with their own color, underline or font, see below. |
 
@@ -2496,6 +2497,7 @@ by `rows` lines, never the typed text (a read-only field fits its text). `text` 
 | `scrollbarColor` | `optional<vec4>` | unset | Multi-line scrollbar thumb; unset: theme `Scrollbar`. |
 | `features` | `std::string` | empty | OpenType features for text and placeholder, as in `TextVisual`. |
 | `align` | `TextAlign` | `Start` | Line alignment inside the field, as in `TextVisual` (right-to-left text starts at the right edge). Lines wider than the field start at the left and scroll. |
+| `direction` | `TextDirection` | `Auto` | Of its paragraphs and the placeholder, as in `TextVisual`. An empty right-to-left field has its caret at the right edge. |
 | `maxLength` | `size_t` | `0` | At most this many characters (code points); pastes are cut to fit. `0`: no limit. |
 | `accepts` | `std::function<bool(char32_t)>` | empty (all) | Filter for typed and pasted characters; others are dropped. Presets: `plum::textFilters::digits`, `decimal`, `hexDigits`. |
 | `password` | `bool` | `false` | One bullet per character; copy and cut are refused. Forces single-line. |
@@ -6323,15 +6325,23 @@ next build.
   take HarfBuzz feature strings, comma separated: `"tnum"` (tabular digits: numbers that
   change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),
   `"ss01"`, `"cv05=2"`; measuring, layout and editing use them too.
-- **Right-to-left text (bidi):** each line is ordered for display by the implicit part of
-  the Unicode Bidirectional Algorithm: a line starting with Hebrew or Arabic runs right to
-  left, Latin words and numbers inside it keep their order, and right-to-left words inside
+- **Right-to-left text (bidi):** each paragraph (up to its `\n`) is ordered for display by the
+  implicit part of the Unicode Bidirectional Algorithm: one starting with Hebrew or Arabic runs
+  right to left, Latin words and numbers inside it keep their order, and right-to-left words inside
   left-to-right text are reversed in place. Carets sit on a character's leading edge
   (right edge in right-to-left runs), clicks pick the nearest caret, and selections across
   direction changes are drawn as several boxes (`ShapedRun::spans`). Arrow keys move
   logically (through the text order), as in most editors. Not supported: explicit
-  direction controls (RLE, LRI and friends), a forced paragraph direction, and
-  right-aligning right-to-left paragraphs (text starts at the left like all text).
+  direction controls (RLE, LRI and friends).
+- <a id="paragraph-direction"></a>**Paragraph direction:** with `TextDirection::Auto` a paragraph has the
+  direction of its first letter that has one; `LeftToRight` and `RightToLeft` set it for all
+  paragraphs of a text (`TextVisual::direction`, `TextField::direction`, `Text::direction`).
+  It orders the parts of a line (in `RightToLeft`, "Save." shows its full stop on the left) and tells
+  `TextAlign::Start` and `End` their sides: `Start` is the right edge of a right-to-left
+  paragraph. Set it where the text cannot tell, such as numbers, Latin names and mixed sentences in
+  a Hebrew or Arabic UI. All lines a paragraph wraps to have its direction, also one with Latin words
+  only. If you draw the lines of `wrapLines` yourself, pass each line's `order()` on (`Text::direction`
+  and `levels` take `TextLine::direction` and `levels`), or it is ordered as a paragraph of its own.
 - <a id="line-breaking"></a>**Line breaking:** wrapped text (`TextVisual::wrap`, multi-line
   fields, `wrapLines`) breaks by Unicode's rules (UAX #14), whatever the font: behind spaces,
   hyphens and slashes, and between Chinese, Japanese and Korean characters, but not before
