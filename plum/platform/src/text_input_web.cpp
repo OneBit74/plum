@@ -373,7 +373,7 @@ EM_JS(void, plum_text_input_set, (bool on, bool password, float x, float y, floa
     return;
   }
   if (!on) {
-    if (state.on && password !== (state.element === state.password)) {
+    if (state.on && Boolean(password) !== (state.element === state.password)) {  // it arrives as a number
       return;  // the other kind is on already
     }
     if (state.on && state.touch) {
