@@ -33,6 +33,7 @@ ViewInteraction::ViewInteraction(InspectorState& state, const AppSelection& app,
 
 void ViewInteraction::open(flecs::entity page, float textSize, const PinButton& pin) {
   view_ = std::make_unique<RenderView>(page, textSize, pin);
+  view_->panel().set<PointerCursor>({});
   view_->panel().observe<PointerHeld>([this](PointerHeld& held) { onPointer(held); });
   view_->panel().observe<WheelTurned>([this](WheelTurned& wheel) { onWheel(wheel); });
   view_->panel().observe<KeyInput>([this](KeyInput& input) { onKey(input); });
@@ -155,6 +156,7 @@ void ViewInteraction::updateMiddlePan(const PointerState& pointer) {
   if (!view_) {
     return;
   }
+  modifiers_ = pointer.modifiers;
   if (!pointer.middleDown || drag_) {
     middlePan_.reset();
   } else if (middlePan_) {
@@ -184,16 +186,17 @@ void ViewInteraction::onWheel(const WheelTurned& wheel) {
 // the application's windows (not over a handle, not while the view is pressed).
 void ViewInteraction::updateHover(flecs::entity dropTarget, const IRenderer& renderer) {
   flecs::entity target;
+  Handle handle = Handle::None;
   const std::optional<glm::mat3> view = transform();
   const PointerPosition* pointer = world_.try_get<PointerPosition>();
   if (view && pointer != nullptr && pointer->inside && view_->panel().has<Hovered>() && !held_ &&
       !drag_ && !middlePan_) {
-    const Handle handle =
-        handles_.target().is_valid() ? handles_.hit(pointer->position) : Handle::None;
+    handle = handles_.hit(pointer->position);
     if (handle == Handle::None || handle == Handle::Move) {
       target = pickVisual(view_->root(), transformPoint(glm::inverse(*view), pointer->position), &renderer);
     }
   }
+  showPointerShape(handle);
   if (dropTarget.is_valid()) {
     target = dropTarget.is_alive() ? dropTarget : flecs::entity{};  // where a dragged file would go
   }
@@ -204,6 +207,17 @@ void ViewInteraction::updateHover(flecs::entity dropTarget, const IRenderer& ren
     hover_.show(target, view_->area(), renderer, *view);
   } else {
     hover_.hide();
+  }
+}
+
+// The panel's shape: the dragged handle's, else that of the one `under` the pointer.
+void ViewInteraction::showPointerShape(Handle under) {
+  const PointerShape shape = drag_                   ? drag_->pointerShape()
+                             : under != Handle::None ? handles_.pointerShape(under, modifiers_.alt)
+                                                     : PointerShape::Arrow;
+  if (view_->panel().get<PointerCursor>().shape != shape) {
+    view_->panel().set<PointerCursor>({shape});
+    requestFrame(world_);  // the next update shows it
   }
 }
 

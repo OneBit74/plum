@@ -6543,7 +6543,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     drag selects what is there, the next one steps up). Entities a `LayoutContainer`
     places cannot be moved (layout writes their position; make one `Floating` to move it).
     Windows (the application's root, native windows) are outlined only.
-  While a handle is dragged a label beside the pointer says what comes of it: the position,
+  The pointer's shape says what a handle does: arrows the way it resizes or scales (turned
+  with the entity), a cross on the round handle, the move shape on the area and the pivot, and
+  "not allowed" on a hollow handle. While a handle is dragged a label beside the pointer says what comes of it: the position,
   the angle in degrees, the size layout gives it, or the scale in percent. **Escape**
   cancels the drag: everything is as before it, without an undo step, and the application
   sees nothing of that Escape.

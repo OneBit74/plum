@@ -86,7 +86,7 @@ class Inspector final : public DevHooks {
   //
   // Then select mode (and Alt+click) in the main window, where the pointer is not the
   // Inspector's: see AppSelection::takePointer().
-  UiInput beforeUpdate(UiSystem& ui, flecs::entity root, const UiInput& frameInput) override {
+  UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity root, const UiInput& frameInput) override {
     UiInput input = frameInput;
     input.events = withoutCancel(root, input.events, app_.mainPointer().events);
     if (pressed(input.events)) {
@@ -99,11 +99,7 @@ class Inspector final : public DevHooks {
     bool toInspector = false;
     UiInput application = shareInPage(input, toInspector);
     if (state_.window.is_valid() && !toInspector) {
-      const bool inside = application.pointer.inside;
       application.pointer = app_.takePointer(root, application.pointer, app_.mainPointer());
-      if (inside && !application.pointer.inside) {
-        showArrow(input.window != nullptr ? input.window : ui.mainWindow());
-      }
     } else {
       app_.mainPointer().wasDown = input.pointer.primaryDown;
       app_.mainPointer().inside = false;
@@ -124,23 +120,18 @@ class Inspector final : public DevHooks {
   }
 
   // The application's native windows: select mode and Alt+click there too.
-  PointerState windowPointer(UiSystem& ui, flecs::entity window, const PointerState& pointer) override {
+  PointerState windowPointer(UiSystem& /*ui*/, flecs::entity window, const PointerState& pointer) override {
     if (!state_.window.is_valid()) {
       app_.forgetNatives();
       return pointer;
     }
-    PointerState taken = app_.takePointer(window, pointer, app_.nativePointer(window));
-    if (pointer.inside && !taken.inside) {
-      showArrow(ui.nativeWindow(window));
-    }
-    return taken;
+    return app_.takePointer(window, pointer, app_.nativePointer(window));
   }
 
-  // The application no longer sees the pointer, so it leaves the shape as it was.
-  static void showArrow(IWindow* window) {
-    if (window != nullptr) {
-      window->setPointerShape(PointerShape::Arrow);
-    }
+  // On a handle of the selection, in select mode and outside it, and wherever the application
+  // does not see the pointer (it would leave the shape as it was).
+  [[nodiscard]] std::optional<PointerShape> pointerShape(flecs::entity window) const override {
+    return state_.window.is_valid() ? app_.pointerShape(window) : std::nullopt;
   }
 
   // The in-page Inspector's share of the page's input (see beforeUpdate); the rest is the

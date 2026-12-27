@@ -448,8 +448,17 @@ void UiSystem::placeFollowers(const flecs::world& world) {
 // Input methods: on in each window while what has its focus takes text (no password field),
 // with the caret's place for their candidate lists. A composition whose field already took
 // what was shown (the user pressed the mouse or went elsewhere) is dropped.
-void UiSystem::updatePointerShape(std::vector<Frame>& frames) {
+void UiSystem::updatePointerShape(std::vector<Frame>& frames) const {
   for (Frame& frame : frames) {
+#if PLUM_DEV_TOOLS
+    if (const auto shape = dev_ != nullptr && !frame.blocked ? dev_->pointerShape(frame.root) : std::nullopt) {
+      frame.input->shape = *shape;
+      if (frame.window != nullptr) {
+        frame.window->setPointerShape(*shape);
+      }
+      continue;
+    }
+#endif
     // Outside it is somebody else's: another UiSystem (an in-page Inspector) may share the window.
     if (!frame.pointer.inside && !frame.blocked) {
       continue;

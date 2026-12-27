@@ -18,6 +18,7 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
+#include "pointer_shape.hpp"
 #include "value_json.hpp"
 
 namespace plum::dev {
@@ -338,6 +339,37 @@ Handle SelectionOverlay::hit(glm::vec2 point) const {
     }
   }
   return Handle::None;
+}
+
+PointerShape SelectionOverlay::pointerShape(Handle handle, bool scales) const {
+  if (handle == Handle::Move || handle == Handle::Pivot) {
+    return PointerShape::Move;
+  }
+  if (handle == Handle::Rotate) {
+    return PointerShape::Crosshair;  // no system has a shape for turning
+  }
+  if (!isSizeHandle(handle)) {
+    return PointerShape::Arrow;
+  }
+  const glm::vec2 fraction = fractionOf(handle);
+  glm::bvec2 along{fraction.x != 0.5F, fraction.y != 0.5F};
+  if (rules_.resize && !scales) {
+    along = {along.x && rules_.resizable.x, along.y && rules_.resizable.y};
+  }
+  if (!along.x && !along.y) {
+    return PointerShape::NotAllowed;  // drawn hollow
+  }
+  const PointerShape shape = !along.y                   ? PointerShape::ResizeHorizontal
+                             : !along.x                 ? PointerShape::ResizeVertical
+                             : fraction.x == fraction.y ? PointerShape::ResizeDownRight
+                                                        : PointerShape::ResizeDownLeft;
+  // Turned and mirrored as the target is, but not stretched: a corner stays a corner.
+  glm::mat3 axes{1.0F};
+  for (int axis = 0; axis < 2; ++axis) {
+    const glm::vec2 side{world_[axis]};
+    axes[axis] = glm::vec3{side / glm::length(side), 0.0F};  // invertible (show()): no length is 0
+  }
+  return detail::turnedShape(shape, axes);
 }
 
 std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {

@@ -46,7 +46,7 @@ class ViewInteraction {
   /// What the view shows as the selection.
   [[nodiscard]] flecs::entity shown() const { return shown_; }
 
-  /// The middle button held over the view pans it, from wherever the focus is. No widget
+  /// The pointer of the view's window: the middle button held over the view pans it, from wherever the focus is. No widget
   /// gets that button, so `pointer` is the one of the window that shows the view.
   void updateMiddlePan(const PointerState& pointer);
   [[nodiscard]] bool middlePanning() const { return middlePan_.has_value(); }
@@ -65,7 +65,7 @@ class ViewInteraction {
   /// What a drag has made of the selection so far, beside the pointer.
   void showReadout(const IRenderer& renderer);
   /// Outlines what is under the pointer, or `dropTarget` when valid (where a dragged file
-  /// would go).
+  /// would go), and gives the pointer the shape for the handle it is on.
   void updateHover(flecs::entity dropTarget, const IRenderer& renderer);
   /// The view and the overlays over it; the surface that shows it is current.
   void draw(IRenderer& renderer) const;
@@ -80,6 +80,7 @@ class ViewInteraction {
   void pan(glm::vec2& last, glm::vec2 now);
   void endDrag();
   void showPinned(UiSystem& ui);
+  void showPointerShape(Handle under);
   void selectAt(glm::vec2 at, const glm::mat3& view);
   /// From the application's window pixels to the Inspector window's.
   [[nodiscard]] std::optional<glm::mat3> transform() const { return view_ ? view_->transform() : std::nullopt; }
@@ -100,6 +101,7 @@ class ViewInteraction {
   std::optional<glm::vec2> spacePan_;   // panning by such a drag: where the pointer was last
   std::optional<glm::vec2> middlePan_;  // ... by the middle button
   bool middleWasDown_{false};
+  KeyModifiers modifiers_{};  // held now
   std::unique_ptr<RenderView> view_;  // last: its panel's handlers use the rest
 };
 

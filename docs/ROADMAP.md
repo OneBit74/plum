@@ -197,7 +197,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Texts that are not laid out are picked by their lines, with start alignment for right-to-left text approximated.
       - `P3` A skewed world transform (non-uniform scale under a turn) is outlined without its skew, and a skewed parent makes a turn follow the pointer only approximately.
       - `P3` Chrome keeps Ctrl+Shift+C for its own developer tools.
-      - `P2` The pointer shape does not change over handles (the arrow; their hits are the Inspector's own, not `PointerCursor`).
       - `P3` A laid-out entity turns about its origin only (layout owns its position, so its pivot cannot move), and Alt-scaling it scales about its origin (layout places it, so the opposite corner cannot stay).
       - `P3` Turning an in-page window makes its keep-in-view move it (its upright bounds grow).
       - `P3` An entity sized by its visual (`BoxVisual::size`, no `LayoutRect`; images excepted) can only be scaled, not resized.

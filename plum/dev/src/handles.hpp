@@ -22,6 +22,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/platform/input.hpp"
+#include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
 
 namespace plum::dev {
@@ -71,6 +72,9 @@ class SelectionOverlay {
   /// The handle under `point` (in the pixels the overlay is drawn in): the small
   /// handles first, then the move area (only where the target may be moved).
   [[nodiscard]] Handle hit(glm::vec2 point) const;
+  /// The pointer's shape on `handle`, as the handle lies on screen: arrows the way it resizes
+  /// or scales (`scales`: Alt is held, or the drag scales), NotAllowed where it changes nothing.
+  [[nodiscard]] PointerShape pointerShape(Handle handle, bool scales) const;
   /// A shown handle's center in window coordinates (Move: the area's center).
   [[nodiscard]] std::optional<glm::vec2> position(Handle handle) const;
 
@@ -141,6 +145,8 @@ class HandleDrag {
   /// What the drag has made of the target so far, once laid out: its position, its angle in
   /// degrees, its size, or its scale in percent. Empty before a drag starts and for the pivot.
   [[nodiscard]] std::string readout() const;
+  /// The pointer's shape during the drag, wherever the pointer is.
+  [[nodiscard]] PointerShape pointerShape() const { return overlay_->pointerShape(handle_, mode_ == Mode::Scale); }
   /// Where the pointer was last.
   [[nodiscard]] glm::vec2 point() const { return point_; }
 
