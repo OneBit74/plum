@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MPL-2.0
+# When a person publishes a release (not when it is tagged or drafted), moves the branch `release`
+# to its tag: the source of the project templates, `nix flake init -t github:OneBit74/plum/release`.
+#
+# GitHub refuses a push with this token when the tag's workflow files are on no other branch, as when
+# `main` changed them between the tag and publishing. Then someone who may push runs the script by hand.
+name: Release branch
+
+on:
+  release:
+    types: [released]  # published, and no pre-release
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-branch
+
+jobs:
+  move:
+    name: move `release` to the tag
+    if: ${{ github.repository == 'OneBit74/plum' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Move it (tools/release-branch.sh)
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: tools/release-branch.sh "$TAG"

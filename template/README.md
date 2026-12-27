@@ -17,7 +17,7 @@ file, what it does is code.
 
 ## Getting started
 
-Copy this directory (or, from an empty directory, `nix flake init -t github:OneBit74/plum`),
+Copy this directory (or, from an empty directory, `nix flake init -t github:OneBit74/plum/release`),
 then:
 
     git init && git add .                  # flakes only see files git knows

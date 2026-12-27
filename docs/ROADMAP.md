@@ -206,7 +206,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). 4, then 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, and 5, the README, the files for contributors and their CI, are done).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
       - `P1` The binary cache: on each system, on a clean machine, a new project's `nix develop` must compile nothing of PLUM's.
-      - `P2` The templates name a release, but `nix flake init` copies them from `main`: before a template needs something newer than the last release, new projects need another source (a branch that follows releases, say).
+      - `P1` The branch `release`, which README, guide and lesson 2 name, does not exist yet (owner, before pushing them): `git push origin e2880ef9beb3686b6e7548908015f3942cbaf6a1:refs/heads/release`. Not the tag `v0.2.0`: the templates in it still use PLUM's `main`; this commit has the same release's with the version named. From 0.3 on `release-branch.yml` moves it.
    6. *The step itself:*
       - `P1` The hosted jobs for a pull request from a fork (never run; all others have passed).
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.

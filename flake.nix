@@ -389,12 +389,12 @@
       }))
     ))
     // {
-      # `nix flake init -t github:OneBit74/plum` copies template/ into a new project.
+      # `nix flake init -t github:OneBit74/plum/release` copies template/ into a new project.
       templates.default = {
         path = ./template;
         description = "A new application using the PLUM engine (CMake, nix flake, main.cpp)";
       };
-      # `nix flake init -t github:OneBit74/plum#widgets`: widget-template/.
+      # `nix flake init -t github:OneBit74/plum/release#widgets`: widget-template/.
       templates.widgets = {
         path = ./widget-template;
         description = "A new library of widgets for programs using the PLUM engine";

@@ -339,8 +339,9 @@ A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a 
 (PLUM as a flake input), CMake presets, a `main.cpp` (window, a counter's
 [behavior](#behaviors), F12 for the Inspector), a [template file](#template-files) for the
 counter's look and a font. For a library of widgets it is `widget-template/`.
-`nix flake init -t github:OneBit74/plum` copies it into a new project, which uses
-PLUM's latest release; its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
+`nix flake init -t github:OneBit74/plum/release` copies it into a new project, which uses
+PLUM's latest release: the branch `release` is moved when one is published, while the templates on
+`main` may already need the next. Its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
 `tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
 
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
@@ -606,6 +607,8 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   changelog's section. The tag, `version.hpp`, the changelog, the PLUM that the two templates'
   `flake.nix` name and the version in the README's links must agree: change them in the release's commit. A person publishes the
   draft. Started by hand, it only builds.
+- `release-branch.yml`: when a release is published, moves the branch `release` to its tag, from
+  which `nix flake init` copies the templates (`tools/release-branch.sh <tag>`, also by hand).
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
   whole repository), and for release tags, and never while the repository is private, as anyone can
@@ -6271,7 +6274,7 @@ Widgets that several programs use, or that you want to give to others, go into a
 own. `widget-template/` is one to start from, with a widget, a gallery to try it in and a test:
 
 ```sh
-nix flake init -t github:OneBit74/plum#widgets
+nix flake init -t github:OneBit74/plum/release#widgets
 ```
 
 A program takes such a library **as source** and compiles it itself: with `FetchContent`, a git submodule or

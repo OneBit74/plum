@@ -92,7 +92,7 @@ PLUM needs a very recent compiler: GCC 16 or clang 22. [Nix](https://nixos.org/d
 libraries, on Linux and macOS. In an empty directory:
 
 ```sh
-nix flake init -t github:OneBit74/plum
+nix flake init -t github:OneBit74/plum/release
 git init && git add .
 mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev
 cmake --preset debug && cmake --build --preset debug
@@ -104,7 +104,7 @@ compiled from its [binary cache](template/README.md#plums-binary-cache). Without
 the [template's README](template/README.md).
 
 To write widgets that other programs can use, start from [`widget-template/`](widget-template/README.md)
-(`nix flake init -t github:OneBit74/plum#widgets`). Libraries by others: [docs/WIDGETS.md](docs/WIDGETS.md).
+(`nix flake init -t github:OneBit74/plum/release#widgets`). Libraries by others: [docs/WIDGETS.md](docs/WIDGETS.md).
 
 To look around first, run the demo with every feature: `nix run github:OneBit74/plum`. Without
 the binary cache this first builds PLUM, which takes a while.

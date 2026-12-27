@@ -32,6 +32,8 @@ for tag in $versions; do
     mkdir -p "$source.new"
     git archive "refs/tags/$tag" | tar -x -C "$source.new"
     sed -i.bak "s|OneBit74/plum/blob/main/|OneBit74/plum/blob/$tag/|g" "$source.new/tutorial/tutorial.cpp" "$source.new/tutorial/web/shell.html"
+    # 0.2.0's lesson copied the project template from `main`, which may need a newer PLUM by now.
+    sed -i.bak "s|init -t github:OneBit74/plum\$|&/release|" "$source.new/tutorial/lessons/02-first-window.md"
     # A repository of its own: this one ignores the folder, and flakes only see files git knows.
     git -C "$source.new" init -q
     git -C "$source.new" add -A
