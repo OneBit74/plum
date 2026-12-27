@@ -69,6 +69,20 @@ TEST(TableColumnsTest, TheOrderShownForgivesWhatItDoesNotKnow) {
   EXPECT_THAT(detail::columnPlaces(std::vector{2, 0, 1}), ElementsAre(1, 2, 0));
 }
 
+TEST(TableColumnsTest, FrozenColumnsLeaveTheOthersRoomToScroll) {
+  const std::vector shown{1, 0, 2};
+  const std::vector<float> widths{100, 60, 200};
+  using Frozen = detail::FrozenColumns;
+  EXPECT_EQ(detail::frozenColumns(shown, widths, 0, 300), Frozen{});
+  EXPECT_EQ(detail::frozenColumns(shown, widths, 1, 300), (Frozen{1, 60}));
+  EXPECT_EQ(detail::frozenColumns(shown, widths, 2, 300), (Frozen{2, 160}));
+  EXPECT_EQ(detail::frozenColumns(shown, widths, 2, 230), (Frozen{1, 60})) << "80 pixels are left";
+  EXPECT_EQ(detail::frozenColumns(shown, widths, 9, 300), (Frozen{2, 160}));
+  EXPECT_EQ(detail::frozenColumns(shown, widths, 1, 120), (Frozen{1, 60})) << "half of a narrow table";
+  EXPECT_EQ(detail::frozenColumns(shown, widths, 1, 100), Frozen{});
+  EXPECT_EQ(detail::frozenColumns({}, {}, 2, 300), Frozen{});
+}
+
 // --- The widget ---
 
 struct File {
@@ -609,6 +623,154 @@ TEST_F(TableViewTest, TheOrderComesBackAfterARestartByTheColumnsKeys) {
   EXPECT_FALSE(store.get<std::vector<std::string>>("files/order").has_value());
 }
 
+// --- Frozen columns ---
+
+class FrozenColumnsTest : public TableViewTest {
+ protected:
+  // 500 pixels in a table of 300: Name 100, Shared 200 (a checkbox at its left), Size 200.
+  static TableView wide(int frozen) {
+    return {.columns = {{.title = "Name", .width = SizeRule::fixed(100), .sortable = true},
+                        {.title = "Size", .width = SizeRule::fixed(200), .sortable = true},
+                        {.title = "Shared", .width = SizeRule::fixed(200), .sortable = true}},
+            .order = {0, 2, 1},
+            .reorderable = true,
+            .frozenColumns = frozen};
+  }
+  float left(int column) { return inTable(tableHeader(table, column)).x; }
+  flecs::entity box(int id) {
+    flecs::entity found;
+    cell(id, 2).children([&](flecs::entity child) { found = child.has<Checkbox>() ? child : found; });
+    return found;
+  }
+  void settle() {
+    for (int i = 0; i < 40; ++i) {
+      step();
+    }
+  }
+  void freeze(int count) {
+    table.ensure<TableView>().frozenColumns = count;
+    table.modified<TableView>();
+    step();
+  }
+};
+
+TEST_F(FrozenColumnsTest, TheyStayWhileTheOthersScrollSideways) {
+  makeTable(wide(1));
+  const int parts = childCount();
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().content.x, 500.0F) << "as without them";
+  scrollTo({60, 40.0F * kRow});
+  EXPECT_FLOAT_EQ(left(0), 0.0F) << "in the same frame";
+  EXPECT_FLOAT_EQ(left(2), 40.0F);
+  EXPECT_FLOAT_EQ(left(1), 240.0F);
+  expectFilled("scrolled both ways");
+  EXPECT_EQ(childCount(), parts + 1) << "a line where they end";
+  scrollTo({60, 400.0F * kRow});
+  expectFilled("rows made since");
+  // Another number of them, by the order shown, and none.
+  scrollTo({160, 0});
+  freeze(2);
+  EXPECT_FLOAT_EQ(left(2), -60.0F) << "Name and Shared would leave nothing to scroll in";
+  table.ensure<TableView>().widths = {0, 0, 60};
+  freeze(2);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 60.0F);
+  EXPECT_FLOAT_EQ(left(0), 0.0F);
+  EXPECT_FLOAT_EQ(left(2), 100.0F);
+  EXPECT_FLOAT_EQ(left(1), 100.0F);
+  expectFilled("two of them");
+  freeze(0);
+  EXPECT_FLOAT_EQ(left(0), -60.0F);
+  expectFilled("none");
+  EXPECT_EQ(childCount(), parts);
+  int left = 0;
+  world.each([&](flecs::entity e, const detail::PartLayout& part) { left += part.pinned > 0 || e.has<ListRow>() ? 1 : 0; });
+  world.each([&](const detail::PinnedArea&) { ++left; });
+  EXPECT_EQ(left + world.count<detail::SlidesUnder>(), 0) << "nothing stays behind";
+}
+
+TEST_F(FrozenColumnsTest, WhatIsUnderThemIsNeitherDrawnNorHitAlsoInATurnedTable) {
+  for (const Transform2D& placement : {Transform2D{.position = {50, 50}}, Transform2D{.position = {400, 100}, .rotation = 0.7F, .scale = {1.5F, 1.5F}}}) {
+    makeTable(wide(1), placement);
+    scrollTo({30, 0});
+    const glm::vec2 at = inTable(box(1), box(1).get<LayoutRect>().size * 0.5F);
+    ASSERT_LT(at.x, 100.0F);
+    ASSERT_GT(at.x, 70.0F);
+    EXPECT_EQ(pickVisual(root, fromTable(at)), cell(1, 0)) << "the frozen cell, not what slid there";
+    clickAt(fromTable(at));
+    EXPECT_FALSE(files.peek()[1].shared);
+    clickAt(fromTable({90, 8}));
+    EXPECT_THAT(sorts, ElementsAre(Pair(0, false))) << "nor its header";
+    sorts.clear();
+    clickAt(fromTable({110, 8}));
+    EXPECT_THAT(sorts, ElementsAre(Pair(2, false))) << "beside them it is there";
+    sorts.clear();
+    scrollTo({0, 0});
+    clickAt(center(box(1)));
+    EXPECT_TRUE(files.peek()[1].shared);
+    files.mutate([](std::vector<File>& v) { v[1].shared = false; });
+    table.destruct();
+  }
+}
+
+TEST_F(FrozenColumnsTest, TheOthersAreCutOffWhereTheFrozenOnesEnd) {
+  makeTable(wide(1));
+  std::vector<std::pair<std::string, float>> texts;  // and where their clip begins
+  ON_CALL(renderer, drawText(::testing::_)).WillByDefault([&](const Text& text) {
+    if (text.clip && (text.utf8 == "File 1" || text.utf8 == "Yes" || text.utf8 == "37")) {
+      texts.emplace_back(std::string{text.utf8}, text.clip->min.x);
+    }
+  });
+  spawn(cell(1, 2), TextVisual{.text = "Yes"});
+  scrollTo({180, 0});  // Shared begins at -80, Size at 120
+  ui.draw(root, renderer);
+  EXPECT_THAT(texts, ::testing::UnorderedElementsAre(Pair("File 1", 50.0F), Pair("Yes", 150.0F), Pair("37", 170.0F)));
+  EXPECT_FLOAT_EQ(visibleClip(tableHeader(table, 2))->min.x, 150.0F) << "a focus ring's";
+  EXPECT_FLOAT_EQ(visibleClip(tableHeader(table, 0))->min.x, 50.0F);
+}
+
+TEST_F(FrozenColumnsTest, WhatGetsTheFocusComesOutFromUnderThem) {
+  makeTable(wide(1));
+  body().ensure<ScrollContainer>().smooth = false;
+  scrollTo({150, 0});
+  requestFocus(world, box(1));
+  settle();
+  EXPECT_NEAR(inTable(box(1)).x, 100.0F, 0.5F);
+  scrollTo({150, 0});
+  requestFocus(world, tableHeader(table, 0));
+  settle();
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 150.0F) << "a frozen one is in view";
+  key(Key::Right);
+  settle();
+  EXPECT_FLOAT_EQ(left(2), 100.0F) << "a header, too";
+  scrollTo({0, 0});
+  requestFocus(world, tableHeader(table, 1));
+  step();
+  requestFocus(world, tableHeader(table, 0));  // while it still scrolls there
+  settle();
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 200.0F);
+}
+
+TEST_F(FrozenColumnsTest, HeadersAreDraggedInAndOutOfThem) {
+  makeTable(wide(1));
+  scrollTo({160, 0});  // Shared -60..140, Size 140..300
+  drag(fromTable({200, 8}), fromTable({60, 8}));
+  EXPECT_THAT(moved, ElementsAre(std::array{1, 2, 1})) << "after Name; Shared is under it and does not count";
+  settle();
+  EXPECT_THAT(shown(), ElementsAre(0, 1, 2));
+  EXPECT_FLOAT_EQ(left(1), 100.0F) << "it came out from under Name";
+  scrollTo({160, 0});
+  drag(fromTable({250, 8}), fromTable({20, 8}));
+  EXPECT_THAT(moved.back(), ElementsAre(2, 2, 0));
+  settle();
+  scrollTo({0, 0});
+  EXPECT_THAT(shown(), ElementsAre(2, 0, 1));
+  scrollTo({50, 0});
+  EXPECT_FLOAT_EQ(left(2), 0.0F) << "now that one stays";
+  EXPECT_FLOAT_EQ(left(0), 150.0F);
+  drag(fromTable({20, 8}), fromTable({210, 8}));  // past the middle of Name
+  EXPECT_THAT(shown(), ElementsAre(0, 2, 1));
+  EXPECT_FLOAT_EQ(left(0), 0.0F);
+}
+
 // --- Sorting ---
 
 TEST_F(TableViewTest, AHeaderAsksForSortingAndTheApplicationDecides) {
@@ -761,8 +923,9 @@ TEST_F(TableViewTest, HandlersMayDeleteTheTable) {
 }
 
 TEST_F(TableViewTest, AnIdleTableMakesAndWritesNothing) {
-  makeTable(SelectionMode::Multiple);
-  clickAt(center(cell(1, 0)));
+  makeTable(TableView{.columns = threeColumns(), .selection = {.mode = SelectionMode::Multiple}, .widths = {200, 200}, .order = {2, 1}, .reorderable = true, .frozenColumns = 1});
+  scrollTo({50, 0});
+  clickAt(center(cell(1, 2)));
   step();
   const int before = made;
   int written = 0;
@@ -790,6 +953,9 @@ TEST_F(TableViewTest, ItIsDescribedForTools) {
   step();
   EXPECT_THAT(shown(), ElementsAre(1, 0, 2));
   EXPECT_TRUE(tableHeader(table, 0).has<Draggable>());
+  EXPECT_TRUE(writeField<TableView>(table, "frozenColumns", "1"));
+  step();
+  EXPECT_FLOAT_EQ(body().get<detail::PinnedArea>().width, 90.0F);
 }
 
 // --- Screen readers ---

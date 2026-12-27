@@ -141,6 +141,16 @@ struct TakesScrollKeys {
 /// widget.
 struct FollowsScroll {};
 
+/// On a scroll container with items that stay at its left edge (PartLayout::pinned, of itself or
+/// its rows): the width they take. What is tagged SlidesUnder in it shows, and can be hit, only
+/// beside that, and is scrolled into view there.
+struct PinnedArea {
+  float width{0.0F};
+};
+/// Tag on what scrolls beside the pinned items of a PinnedArea: an item of the container or of a
+/// row in it, with nothing that clips between.
+struct SlidesUnder {};
+
 /// Scrolls a container by `steps` of its wheelStep (x > 0: right, y > 0: down), smoothly where
 /// it does. Returns whether it could go that way.
 bool scrollBySteps(flecs::entity container, glm::vec2 steps);

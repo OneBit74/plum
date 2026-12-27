@@ -57,8 +57,9 @@ bool axisEnabled(const ScrollContainer& scroll, int axis) {
 // drawing and picking: every clipping container on the way down must contain the point,
 // tested in its own coordinates (turned containers and rounded corners exactly), so a
 // container scrolled out of its parent's view, or a point beside a turned list, finds none.
-void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::entity>& out) {
-  if (entity.has<Hidden>()) {
+// `covered`: the point is on what is pinned in the container around (PinnedArea).
+void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::entity>& out, bool covered = false) {
+  if (entity.has<Hidden>() || (covered && detail::slidesUnder(entity))) {
     return;
   }
   const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
@@ -69,8 +70,10 @@ void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::enti
     if (entity.has<ScrollContainer>()) {
       out.push_back(entity);
     }
+    covered = entity.has<detail::PinnedArea>() &&
+              !detail::containerClip(world->matrix, detail::childClipStart(entity, true), *size).contains(point);
   }
-  entity.children([&](flecs::entity child) { containersAt(child, point, out); });
+  entity.children([&](flecs::entity child) { containersAt(child, point, out, covered); });
 }
 
 // Scroll containers around `entity` (itself included), innermost first.
@@ -153,21 +156,22 @@ void scrollChain(const std::vector<flecs::entity>& chain, glm::vec2 delta, bool 
   }
 }
 
-// How far `lo`..`hi` (container-local, current offset applied) is from being in view.
-glm::vec2 revealDelta(const ScrollContainer& scroll, const ScrollState& state, glm::vec2 lo, glm::vec2 hi) {
+// How far `lo`..`hi` (container-local, current offset applied) is from being in view, which begins
+// at `start` (after what is pinned).
+glm::vec2 revealDelta(const ScrollContainer& scroll, const ScrollState& state, glm::vec2 lo, glm::vec2 hi, glm::vec2 start) {
   glm::vec2 delta{0.0F};
   for (int axis = 0; axis < 2; ++axis) {
     if (!axisEnabled(scroll, axis)) {
       continue;
     }
-    if (lo[axis] < 0.0F && hi[axis] >= state.viewport[axis] - 0.5F) {
+    if (lo[axis] < start[axis] && hi[axis] >= state.viewport[axis] - 0.5F) {
       continue;  // larger than the view and filling it: no other part is better (as in CSS)
     }
-    if (lo[axis] < 0.0F) {
-      delta[axis] = lo[axis];
+    if (lo[axis] < start[axis]) {
+      delta[axis] = lo[axis] - start[axis];
     } else if (hi[axis] > state.viewport[axis]) {
       // Bring the far edge in, but never push the near edge out.
-      delta[axis] = std::min(hi[axis] - state.viewport[axis], lo[axis]);
+      delta[axis] = std::min(hi[axis] - state.viewport[axis], lo[axis] - start[axis]);
     }
   }
   return delta;
@@ -218,6 +222,8 @@ void registerScrollComponents(const flecs::world& world) {
   world.component<detail::FingerDrags>();
   world.component<detail::TakesScrollKeys>();
   world.component<detail::FollowsScroll>();
+  world.component<detail::PinnedArea>();
+  world.component<detail::SlidesUnder>();
   world.component<ScrollbarTrack>();
   // Every scroll container gets its two scrollbar tracks as children; layout places them.
   world.observer().with<ScrollContainer>().event(flecs::OnAdd).each([](flecs::entity container) {
@@ -351,13 +357,15 @@ void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll
 
 std::optional<ClipRect> visibleClip(flecs::entity entity) {
   std::optional<ClipRect> clip;
+  bool sliding = detail::slidesUnder(entity);
   for (flecs::entity e = entity.parent(); e.is_valid(); e = e.parent()) {
     const WorldTransform2D* world = e.try_get<WorldTransform2D>();
     const std::optional<glm::vec2> size = detail::childClipSize(e);
     if (size && world != nullptr) {
-      const ClipRect bounds = transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
+      const ClipRect bounds = transformedBounds(world->matrix, detail::childClipStart(e, sliding), *size);
       clip = clip ? intersect(*clip, bounds) : bounds;
     }
+    sliding = detail::slidesUnder(e) || (sliding && !size);
   }
   return clip;
 }
@@ -580,18 +588,25 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     if (rect == nullptr || world == nullptr) {
       return false;
     }
+    bool sliding = detail::slidesUnder(entity);
     for (flecs::entity e = entity.parent(); e.is_valid(); e = e.parent()) {
       const WorldTransform2D* containerWorld = e.try_get<WorldTransform2D>();
       if (!e.has<ScrollContainer>() || containerWorld == nullptr) {
+        sliding = sliding || detail::slidesUnder(e);
         continue;
       }
       const ClipRect local = transformedBounds(glm::inverse(containerWorld->matrix) * world->matrix,
                                                glm::vec2{0.0F}, rect->size);
       const ScrollContainer& scroll = e.get<ScrollContainer>();
       ScrollState& state = e.ensure<ScrollState>();
-      scrollTo(scroll, state, state.destination() + revealDelta(scroll, state, local.min - (state.destination() - state.offset), local.max - (state.destination() - state.offset)),
-               timed);
+      const glm::vec2 ahead = state.destination() - state.offset;
+      glm::vec2 delta = revealDelta(scroll, state, local.min - ahead, local.max - ahead, detail::childClipStart(e, sliding));
+      if (!sliding && e.has<detail::PinnedArea>()) {
+        delta.x = 0.0F;  // what is pinned is in view, and rows are as wide as all of it
+      }
+      scrollTo(scroll, state, state.destination() + delta, timed);
       e.modified<ScrollState>();
+      sliding = false;
     }
     return true;
   };

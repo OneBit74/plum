@@ -711,9 +711,13 @@ class SubtreePass {
   float step_{1.0F};
 };
 
-void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::SceneClip& clip,
+void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::SceneClip& around,
                    IRenderer& renderer, detail::StackScope scope, const SubtreePass* pass = nullptr) {
-  if (entity.has<Hidden>() || clip.empty()) {
+  if (entity.has<Hidden>()) {
+    return;
+  }
+  const detail::SceneClip& clip = around.beside != nullptr && detail::slidesUnder(entity) ? *around.beside : around;
+  if (clip.empty()) {
     return;
   }
   const WorldTransform2D* placed = entity.try_get<WorldTransform2D>();
@@ -823,9 +827,14 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   // scroll container then draws its bars. Rotated or rounded ones clip exactly (their
   // shape), the others to their rect.
   detail::SceneClip childClip = clip;
+  detail::SceneClip beside;
   const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
   if (const std::optional<glm::vec2> clipSize = detail::childClipSize(entity)) {
     childClip = detail::clipInside(clip, detail::containerClip(world, glm::vec2{0.0F}, *clipSize, radii), renderer);
+    if (scroll != nullptr && entity.has<detail::PinnedArea>()) {
+      beside = detail::clipInside(childClip, detail::containerClip(world, detail::childClipStart(entity, true), *clipSize), renderer);
+      childClip.beside = &beside;
+    }
   }
   entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope, pass); });
   if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {

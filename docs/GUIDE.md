@@ -4666,6 +4666,7 @@ plum::bindTable(table, files, &File::id,
 | `widths` | `std::vector<float>` | empty | The widths the user gave columns; `0` or missing: the column's own. |
 | `order` | `std::vector<int>` | empty | The columns' numbers in the order they are shown; empty: as in `columns`. |
 | `reorderable` | `bool` | `false` | The user may move columns. |
+| `frozenColumns` | `int` | `0` | How many of the first columns shown stay while the others scroll sideways. |
 
 | `TableColumn` | Default | Meaning |
 |---|---|---|
@@ -4696,6 +4697,39 @@ not count.
 
 With `Persist` widths and order come back at the next start, by the columns' keys, and so does
 where the table was scrolled to.
+
+**Frozen columns.** The first `frozenColumns` columns *as shown* stay at the left, header
+included, and the others go under them; a line marks the edge while something is there. A column
+the user drags in front of them is frozen instead of the one it pushes out. What gets the focus
+under a frozen column is scrolled out from there. The others always keep room to scroll in, 80
+pixels or half of a narrower table: frozen columns that would take it scroll along until the
+table is wide enough.
+
+<!-- guide-example: table-columns -->
+```cpp
+const plum::State<std::vector<City>> cities{{{"Lisbon", "Portugal", 546, -1200},
+                                             {"Prague", "Czechia", 1357, 870},
+                                             {"Tallinn", "Estonia", 461, 1219},
+                                             {"Valencia", "Spain", 808, -138}}};
+const flecs::entity table = plum::spawn(
+    root,
+    plum::TableView{.columns = {{.title = "City", .width = plum::SizeRule::fixed(90)},
+                                {.title = "Country", .width = plum::SizeRule::fixed(110)},
+                                {.title = "Thousands", .width = plum::SizeRule::fixed(100), .align = plum::LayoutJustify::End},
+                                {.title = "Founded", .width = plum::SizeRule::fixed(100), .align = plum::LayoutJustify::End}},
+                    .selection = {.mode = plum::SelectionMode::Single, .keys = {plum::itemKey("Prague")}},
+                    .reorderable = true,   // drag a header, or Alt+Left and Alt+Right in it
+                    .frozenColumns = 1},   // the city stays while the rest scrolls sideways
+    plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(150)},
+    plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
+plum::bindTable(
+    table, cities, &City::name, &City::name, &City::country,
+    [](const City& c) { return std::to_string(c.people); },
+    [](const City& c) { return std::to_string(c.founded); });
+```
+
+<img src="images/table-columns.png" width="364" alt="A table scrolled sideways under its first column">
+<!-- /guide-example -->
 
 **Keyboard.** The header is one Tab stop, the rows are the next (with a selection):
 

@@ -915,7 +915,7 @@ in the same commit (see `CLAUDE.md`).
   (its content width also without rows). Cells have a fixed width that is their minimum too, so
   no content can move a column. Since growing columns follow the room, the total would be a
   preferred size that follows the size given; the two parts report the columns' minimums instead
-  (`detail::PreferredWidth`, read when layout measures). Each step then makes the header follow
+  (`detail::PartLayout`, read when layout measures). Each step then makes the header follow
   the rows' horizontal offset, or the rows the header's when only that moved (a focus reveal).
   An idle step costs a comparison of the columns and what an idle list costs.
   *Order*: `shownColumns` makes a permutation of `TableView::order` (what is no column or
@@ -925,6 +925,15 @@ in the same commit (see `CLAUDE.md`).
   and screen readers need nothing else. A row is sorted when its cells are not in order (a new
   one, or after a move). A dragged header goes after the others whose middle the pointer has
   passed, in the header's own coordinates; its own column keeps its room meanwhile.
+  *Frozen columns*: their cells are the first of the header and of each row, and layout places
+  the first `PartLayout::pinned` items of such a container further right by what is scrolled (a
+  flag read with the preferred width while measuring; arranging others looks nothing up). A
+  sideways scroll therefore lays out the rows there are once more, one of rows only does not.
+  The other cells are cut off where the frozen ones end rather than covered by them: the scroll
+  container's `PinnedArea` gives one more clip for the whole table, handed down beside the usual
+  one while drawing, and what is tagged `SlidesUnder` uses that. Picking, wheel, focus rings and
+  scrolling into view follow the same rule (`childClipStart`). Only scroll containers are asked
+  for a `PinnedArea`, only entities inside one for the tag.
 - **Item selection** (`selection.hpp`). Keys, a current item and an anchor. A range is found by
   two linear searches in the items' order; adding a range and select all go through a hash set:
   O(items). The list keeps a sorted copy of the chosen keys, made when they change

@@ -39,6 +39,21 @@ std::vector<int> columnPlaces(std::span<const int> shown) {
   return places;
 }
 
+FrozenColumns frozenColumns(std::span<const int> shown, std::span<const float> widths, int wanted, float room) {
+  constexpr float kLeftToScroll = 80.0F;  // or half of a narrower table
+  const float most = room - std::min(kLeftToScroll, room * 0.5F);
+  FrozenColumns frozen;
+  for (const int column : shown) {
+    const float width = widths[static_cast<std::size_t>(column)];
+    if (frozen.count >= wanted || frozen.width + width > most) {
+      break;
+    }
+    ++frozen.count;
+    frozen.width += width;
+  }
+  return frozen;
+}
+
 std::vector<float> tableColumnWidths(std::span<const TableColumn> columns, std::span<const float> byUser, float room) {
   std::vector<float> widths(columns.size());
   std::vector<std::size_t> growing;

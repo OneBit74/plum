@@ -42,6 +42,7 @@ constexpr float kClickWobble = 3.0F;   // pixels the pointer may move in a click
 constexpr float kDefaultHeight = 200.0F;
 constexpr float kGrabBefore = 5.0F;  // a divider's grab area before and after the column's edge
 constexpr float kGrabAfter = 4.0F;
+constexpr float kFrozenEdge = 2.0F;  // the line after the frozen columns
 constexpr float kDropLine = 2.0F;  // where a dragged column would go
 constexpr float kDropZ = 2001.0F;  // above the dragged header (kDraggedZBoost)
 constexpr glm::vec4 kHeaderPadding{8.0F, 5.0F, 8.0F, 5.0F};
@@ -93,6 +94,7 @@ struct TableData {
   std::vector<int> order;
   TableSort sort;
   bool reorderable{false};
+  int freeze{0};  // TableView::frozenColumns
   float textSize{0.0F};
   glm::vec4 arrowColor{0.0F};
   float room{-1.0F};
@@ -102,6 +104,9 @@ struct TableData {
   std::vector<flecs::entity> headers;
   std::optional<ColumnDrag> drag;
   flecs::entity dropLine{};  // while a drag would move the column
+  FrozenColumns frozen;       // those that stay now
+  bool pinned{false};         // something in the table was told so
+  flecs::entity frozenEdge{};
   float sideways{0.0F};  // how far header and rows are both scrolled
   int stop{0};           // the column whose header Tab goes to
 };
@@ -217,7 +222,7 @@ void moveColumn(flecs::entity table, int column, int to) {
 
 // Where a column shown at `place` begins, in the header's coordinates.
 float columnLeft(const TableData& data, int place) {
-  float left = -data.sideways;
+  float left = place < data.frozen.count ? 0.0F : -data.sideways;
   for (int p = 0; p < place; ++p) {
     left += data.widths[static_cast<std::size_t>(data.shown[static_cast<std::size_t>(p)])];
   }
@@ -225,10 +230,12 @@ float columnLeft(const TableData& data, int place) {
 }
 
 // The place the dragged column goes to when it is let go with the pointer at `x` in the header's
-// coordinates: after the others whose middle is before it.
+// coordinates: after the others whose middle is before it. Those that slid under the frozen ones
+// do not count while it is over these.
 int placeAt(const TableData& data, int column, float x) {
   int to = 0;
-  for (int place = 0; std::cmp_less(place, data.shown.size()); ++place) {
+  const auto count = static_cast<int>(x < data.frozen.width ? static_cast<std::size_t>(data.frozen.count) : data.shown.size());
+  for (int place = 0; place < count; ++place) {
     const int other = data.shown[static_cast<std::size_t>(place)];
     if (other != column && columnLeft(data, place) + (data.widths[static_cast<std::size_t>(other)] * 0.5F) < x) {
       ++to;
@@ -278,6 +285,9 @@ void endDrag(flecs::entity cell, const DragEnd& end) {
   }
   if (to) {
     moveColumn(tableOf(cell), cell.get<TableHeaderCell>().column, *to);
+    if (data->frozen.count > 0) {
+      scrollIntoView(cell);  // dropped beside the frozen ones it may be under them
+    }
   }
 }
 
@@ -407,19 +417,22 @@ void makeParts(flecs::entity table) {
         part.destruct();
       }
     }
-    if (const flecs::entity line = table.get<TableState>().data->dropLine; alive(line)) {
-      line.destruct();
+    const std::shared_ptr<TableData> before = table.get<TableState>().data;
+    for (const flecs::entity line : {before->dropLine, before->frozenEdge}) {
+      if (alive(line)) {
+        line.destruct();
+      }
     }
   }
   TableState state{.data = std::make_shared<TableData>()};
   const LayoutContainer row{.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch};
   state.header = spawn(table, WidgetPart{}, TableHeaderPart{}, row, LayoutItem{.width = SizeRule::grow()},
-                       PreferredWidth{}, FollowsScroll{},
+                       PartLayout{.preferredWidth = 0.0F}, FollowsScroll{},
                        ScrollContainer{.vertical = false, .horizontal = true, .showScrollbars = false}, surface(ThemeColor::Raised));
   state.header.observe<KeyInput>([](flecs::entity self, KeyInput& input) { onHeaderKey(self, input); });
   state.rows = spawn(table, WidgetPart{}, TableRowsPart{},
                      LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
-                     LayoutItem{SizeRule::grow(), SizeRule::grow()}, PreferredWidth{}, ScrollContainer{.horizontal = true});
+                     LayoutItem{SizeRule::grow(), SizeRule::grow()}, PartLayout{.preferredWidth = 0.0F}, ScrollContainer{.horizontal = true});
   state.strut = spawn(state.rows, WidgetPart{}, TableStrut{}, LayoutItem{SizeRule::fixed(0.0F), SizeRule::fixed(0.0F)});
   setUpListRows(table, state.rows);
   table.set<TableState>(state);
@@ -507,7 +520,7 @@ bool followView(flecs::entity table, TableData& data) {
   const float textSize = textSizeOf(table);
   const glm::vec4 arrowColor = themeOf(table.world())[ThemeColor::TextDim];
   if (view.columns == data.columns && view.widths == data.byUser && view.order == data.order && view.sort == data.sort &&
-      view.reorderable == data.reorderable && textSize == data.textSize && arrowColor == data.arrowColor && data.headers.size() == view.columns.size() &&
+      view.reorderable == data.reorderable && view.frozenColumns == data.freeze && textSize == data.textSize && arrowColor == data.arrowColor && data.headers.size() == view.columns.size() &&
       std::ranges::all_of(data.headers, wholeHeaderCell)) {
     return false;
   }
@@ -518,6 +531,7 @@ bool followView(flecs::entity table, TableData& data) {
   data.places = columnPlaces(data.shown);
   data.sort = view.sort;
   data.reorderable = view.reorderable;
+  data.freeze = view.frozenColumns;
   data.textSize = textSize;
   data.arrowColor = arrowColor;
   return true;
@@ -589,8 +603,8 @@ void orderHeader(flecs::entity header, const TableData& data) {
 }
 
 void setPreferredWidth(flecs::entity part, float width) {
-  if (part.get<PreferredWidth>().pixels != width) {
-    part.set<PreferredWidth>({width});
+  if (part.get<PartLayout>().preferredWidth != width) {
+    part.ensure<PartLayout>().preferredWidth = width;
     markLayoutDirty(part);
   }
 }
@@ -639,6 +653,85 @@ void fitCells(flecs::entity row, const TableData& data) {
   }
 }
 
+// --- Frozen columns ---
+//
+// Their cells are the first of the header and of each row, and layout keeps those in place
+// (PartLayout::pinned). The others are cut off where the frozen ones end (PinnedArea) and not
+// covered by them: so a row's tint and whatever is behind the table show through as elsewhere.
+
+// The first `count` items of the header or a row stay; 0: none (any more).
+void pinItems(flecs::entity row, int count, float sideways) {
+  const PartLayout* now = row.try_get<PartLayout>();
+  PartLayout wanted = now != nullptr ? *now : PartLayout{};
+  wanted.pinned = count;
+  wanted.scrolled = count > 0 ? sideways : 0.0F;
+  if (now != nullptr ? *now == wanted : wanted == PartLayout{}) {
+    return;
+  }
+  if (wanted == PartLayout{}) {
+    row.remove<PartLayout>();
+  } else {
+    row.set<PartLayout>(wanted);
+  }
+  markLayoutDirty(row);
+}
+
+void setPinnedArea(flecs::entity part, const FrozenColumns& frozen) {
+  if (frozen.count == 0) {
+    part.remove<PinnedArea>();
+  } else {
+    part.set<PinnedArea>({frozen.width});
+  }
+}
+
+// After a change of columns, widths or rows (`cells`: which of them slide), or of how far they are
+// scrolled sideways.
+void freezeColumns(flecs::entity table, const TableState& parts, TableData& data, bool cells) {
+  const bool any = data.frozen.count > 0;
+  if (!any && !data.pinned) {
+    return;
+  }
+  data.pinned = any;
+  const flecs::id_t slides = table.world().id<SlidesUnder>();
+  if (cells) {
+    setPinnedArea(parts.header, data.frozen);
+    setPinnedArea(parts.rows, data.frozen);
+    for (std::size_t c = 0; c < data.headers.size(); ++c) {
+      setTag(data.headers[c], slides, any && data.places[c] >= data.frozen.count);
+    }
+  }
+  pinItems(parts.header, data.frozen.count, data.sideways);
+  for (const flecs::entity row : listRowsOf(table)) {
+    if (cells) {
+      for (const flecs::entity cell : childrenOf(row)) {
+        if (cell.has<TableCellPart>()) {
+          setTag(cell, slides, any && placeInRow(data, cell) >= data.frozen.count);
+        }
+      }
+    }
+    pinItems(row, data.frozen.count, data.sideways);
+  }
+}
+
+// A line where the frozen columns end, while others are under them.
+void showFrozenEdge(flecs::entity table, TableData& data) {
+  const LayoutRect* rect = table.try_get<LayoutRect>();
+  if (data.frozen.count == 0 || data.sideways <= 0.0F || rect == nullptr) {
+    if (alive(data.frozenEdge)) {
+      data.frozenEdge.destruct();
+    }
+    data.frozenEdge = {};
+    return;
+  }
+  if (!alive(data.frozenEdge)) {
+    data.frozenEdge = spawn(table, WidgetPart{}, floatingAt({0, 0}), BoxVisual{.pivot = {0, 0}}, Themed{.box = ThemeColor::Border},
+                            orderAbove(table, 1.0F));
+  }
+  const glm::vec4 padding = table.get<LayoutContainer>().padding;
+  data.frozenEdge.ensure<Transform2D>().position = {padding.x + data.frozen.width - kFrozenEdge, padding.y};
+  data.frozenEdge.ensure<BoxVisual>().size = {kFrozenEdge, std::max(rect->size.y - padding.y - padding.w, 0.0F)};
+}
+
 // The dividers are as high as the header, which layout decides.
 void fitDividers(const TableData& data) {
   for (const flecs::entity cell : data.headers) {
@@ -659,18 +752,19 @@ void fitDividers(const TableData& data) {
 
 // Header and rows scroll sideways as one: whichever moved (the rows by the wheel, their
 // scrollbar and the keys, the header when the focus goes to a title out of view) takes the
-// other along.
-void scrollTogether(const TableState& parts, TableData& data) {
+// other along. Whether they moved.
+bool scrollTogether(const TableState& parts, TableData& data) {
   ScrollState& header = parts.header.ensure<ScrollState>();
   ScrollState& rows = parts.rows.ensure<ScrollState>();
   const bool byHeader = header.offset.x != data.sideways && rows.offset.x == data.sideways;
   ScrollState& to = byHeader ? rows : header;
-  data.sideways = byHeader ? header.offset.x : rows.offset.x;
+  const float before = std::exchange(data.sideways, byHeader ? header.offset.x : rows.offset.x);
   if (to.offset.x != data.sideways) {
     to.offset.x = to.target.x = data.sideways;
     to.animating = to.animating && byHeader;  // the rows may be on their way up or down
     markLayoutDirty(byHeader ? parts.rows : parts.header);
   }
+  return data.sideways != before;
 }
 
 // A line over the whole table where the dragged column would go.
@@ -693,9 +787,11 @@ void showDropLine(flecs::entity table, const TableState& parts, TableData& data)
   }
   // Before the column that is there now, or after it when the dragged one comes from before it.
   const bool after = *to > data.places[static_cast<std::size_t>(data.drag->column)];
-  const float edge = columnLeft(data, after ? *to + 1 : *to) - (kDropLine * 0.5F);
+  const float width = data.widths[static_cast<std::size_t>(data.shown[static_cast<std::size_t>(*to)])];
+  const float edge = columnLeft(data, *to) + (after ? width : 0.0F) - (kDropLine * 0.5F);
+  const float first = *to < data.frozen.count ? 0.0F : data.frozen.width;
   const glm::vec4 padding = table.get<LayoutContainer>().padding;
-  data.dropLine.ensure<Transform2D>().position = {padding.x + std::clamp(edge, 0.0F, std::max(data.room - kDropLine, 0.0F)), padding.y};
+  data.dropLine.ensure<Transform2D>().position = {padding.x + std::clamp(edge, first, std::max(data.room - kDropLine, first)), padding.y};
   data.dropLine.ensure<BoxVisual>().size = {kDropLine, std::max(rect->size.y - padding.y - padding.w, 0.0F)};
 }
 
@@ -1023,6 +1119,10 @@ void updateTableView(flecs::entity table) {
       placeColumns(parts, data);
       changed = true;
     }
+    if (const FrozenColumns frozen = frozenColumns(data.shown, data.widths, data.freeze, room); frozen != data.frozen) {
+      data.frozen = frozen;
+      changed = true;
+    }
   }
   const bool rebuilt = updateListRows(table, table.get<TableView>().rowHeight);
   if (!alive(table) || !hasParts(table)) {
@@ -1034,7 +1134,10 @@ void updateTableView(flecs::entity table) {
     }
   }
   fitDividers(data);
-  scrollTogether(parts, data);
+  if (scrollTogether(parts, data) || changed || rebuilt) {
+    freezeColumns(table, parts, data, changed || rebuilt);
+  }
+  showFrozenEdge(table, data);
   showDropLine(table, parts, data);
   placeHeaderStop(data);
 }

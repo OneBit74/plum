@@ -215,7 +215,8 @@ void describeWidgets(const flecs::world& world) {
       .member(&TableView::textSize, "textSize")
       .member(&TableView::widths, "widths")
       .member(&TableView::order, "order")
-      .member(&TableView::reorderable, "reorderable");
+      .member(&TableView::reorderable, "reorderable")
+      .member(&TableView::frozenColumns, "frozenColumns");
   as<ResizeHandle>(world, kEditable)
       .member(&ResizeHandle::target, "target")
       .member(&ResizeHandle::horizontal, "horizontal")

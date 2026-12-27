@@ -65,7 +65,8 @@ struct TableSort {
 /// With `reorderable` the user moves a column by dragging its header, or with Alt+Left and
 /// Alt+Right in the header (Escape ends a drag without a move). That changes `order` only: a
 /// column's number, in `sort`, `widths`, the events, tableHeader(), tableCell() and the functions
-/// of bindTable(), is always its place in `columns`.
+/// of bindTable(), is always its place in `columns`. With `frozenColumns` the first columns shown,
+/// whichever they are then, stay in view while the others scroll sideways.
 struct TableView {
   std::vector<TableColumn> columns{};
   ItemSelection selection{};  // by itemKey(); a new current item set from code is scrolled into view
@@ -81,6 +82,9 @@ struct TableView {
   /// `columns`. Kept by Persist.
   std::vector<int> order{};
   bool reorderable{false};  // the user may move columns
+  /// How many of the first columns shown stay at the left while the others scroll sideways. Fewer
+  /// do in a table so narrow that hardly anything would be left for the others.
+  int frozenColumns{0};
 };
 
 /// Emitted on a TableView when the user asks to sort by a column (its header clicked or

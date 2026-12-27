@@ -42,6 +42,7 @@ struct LayoutNode {
   std::array<MeasuredSizes, 2> measured;
   std::uint64_t layout{0};  // the layout that measured pass 0
   bool wraps{false};        // wrapping text or a wrapping container in the subtree
+  bool pins{false};         // it has pinned items (PartLayout)
   bool transient{false};    // a font was missing in the subtree: good for this layout only
   // Pass 0's arrange (only where something wraps; writes no components).
   bool trialArranged{false};

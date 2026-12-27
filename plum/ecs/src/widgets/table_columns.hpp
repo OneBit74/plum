@@ -29,4 +29,16 @@ namespace plum::detail {
 /// ... and the other way round: the place of each column.
 [[nodiscard]] std::vector<int> columnPlaces(std::span<const int> shown);
 
+/// The columns that stay while the others scroll: how many of the first ones shown, and how wide
+/// they are together.
+struct FrozenColumns {
+  int count{0};
+  float width{0.0F};
+
+  friend bool operator==(const FrozenColumns&, const FrozenColumns&) = default;
+};
+/// As many of the `wanted` as leave the others some of the room to scroll in: a wide one would
+/// put them out of reach.
+[[nodiscard]] FrozenColumns frozenColumns(std::span<const int> shown, std::span<const float> widths, int wanted, float room);
+
 }  // namespace plum::detail

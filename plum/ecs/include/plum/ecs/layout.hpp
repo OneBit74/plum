@@ -115,10 +115,17 @@ struct LayoutRect {
 struct Floating {};
 
 namespace detail {
-/// On a widget's part that scrolls sideways: the width it asks for, instead of its content's
-/// (which the widget made as wide as the room it got). Mark layout dirty when it changes.
-struct PreferredWidth {
-  float pixels{0.0F};
+/// On a widget's part: what layout does otherwise in it. Mark layout dirty when it changes.
+struct PartLayout {
+  /// The width a part that scrolls sideways asks for, instead of its content's (which the widget
+  /// made as wide as the room it got); negative: its content's.
+  float preferredWidth{-1.0F};
+  /// The first `pinned` items of a row or column stay where they are although it, or what is in
+  /// it, is scrolled by `scrolled` pixels to the left: they are placed that much further right.
+  int pinned{0};
+  float scrolled{0.0F};
+
+  friend bool operator==(const PartLayout&, const PartLayout&) = default;
 };
 /// On the panes of a SplitPane, which may get less room than their content needs: then what is in
 /// them is clipped to them, as by ClipsChildren. With enough room focus rings and shadows may

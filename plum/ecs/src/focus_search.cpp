@@ -65,12 +65,14 @@ std::optional<float> distanceTo(const ClipRect& from, const ClipRect& to, FocusD
 // Whether something of `bounds` shows, as far as what clips `entity` below `scope` and not
 // `from` says: controls scrolled away in another list are not next to anything.
 bool shows(flecs::entity entity, ClipRect bounds, flecs::entity scope, flecs::entity from) {
+  bool sliding = slidesUnder(entity);
   for (flecs::entity e = entity.parent(); alive(e) && e != scope; e = e.parent()) {
     const std::optional<glm::vec2> size = childClipSize(e);
     const WorldTransform2D* world = e.try_get<WorldTransform2D>();
     if (size && world != nullptr && !isWithin(from, e)) {
-      bounds = intersect(bounds, transformedBounds(world->matrix, glm::vec2{0.0F}, *size));
+      bounds = intersect(bounds, transformedBounds(world->matrix, childClipStart(e, sliding), *size));
     }
+    sliding = slidesUnder(e) || (sliding && !size);
   }
   return !bounds.empty();
 }

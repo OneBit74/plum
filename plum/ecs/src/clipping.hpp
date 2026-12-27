@@ -9,6 +9,7 @@
 #include <flecs.h>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/render/affine2d.hpp"
@@ -53,6 +54,9 @@ struct ContainerClip {
 struct SceneClip {
   std::optional<ClipRect> rect;
   ClipId id{kNoClipId};
+  // Inside a scroll container with a PinnedArea: the clip of what slides under it. (On the stack
+  // of the container's own step.)
+  const SceneClip* beside{nullptr};
 
   [[nodiscard]] bool empty() const { return rect && rect->empty(); }
 };
@@ -65,6 +69,17 @@ struct SceneClip {
     clip.id = renderer.addClip({.rect = *clip.rect, .shape = inner.shape, .parent = outer.id});
   }
   return clip;
+}
+
+// Whether what is pinned in the scroll container around it covers the entity. A dragged one is
+// over it.
+[[nodiscard]] inline bool slidesUnder(flecs::entity entity) { return entity.has<SlidesUnder>() && !entity.has<BeingDragged>(); }
+
+// Where the rectangle of childClipSize() begins for something in the entity; `sliding`: it, or
+// something around it in there, slidesUnder().
+[[nodiscard]] inline glm::vec2 childClipStart(flecs::entity entity, bool sliding) {
+  const PinnedArea* pinned = sliding ? entity.try_get<PinnedArea>() : nullptr;
+  return {pinned != nullptr ? pinned->width : 0.0F, 0.0F};
 }
 
 // The size of the rectangle (from the entity's origin) its subtree is clipped to: a scroll

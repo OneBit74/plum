@@ -104,8 +104,10 @@ class Layouter {
     MeasuredSizes& sizes = node.measured[pass_];
     glm::vec2 content = contentSize(entity, node, sizes);
     sizes.content = content;
-    if (const detail::PreferredWidth* preferred = entity.try_get<detail::PreferredWidth>()) {
-      content.x = preferred->pixels;
+    node.pins = false;
+    if (const detail::PartLayout* part = entity.try_get<detail::PartLayout>()) {
+      content.x = part->preferredWidth >= 0.0F ? part->preferredWidth : content.x;
+      node.pins = part->pinned > 0;
     }
     glm::vec2 minimum = sizes.autoMinimum;
     glm::vec2 maximum{std::numeric_limits<float>::infinity()};
@@ -233,8 +235,21 @@ class Layouter {
     if (!container.columns.empty()) {
       arrangeGrid(sizesOf(node), container, items, inner, scrollShift);
     } else {
-      arrangeLines(node, container, items, inner, scrollShift);
+      arrangeLines(node, container, items, inner, node.pins ? withPins(entity, scrollShift) : ItemShift{.all = scrollShift});
     }
+  }
+
+  // What the items of a row or column are shifted by: scrolled content, but for the pinned first
+  // ones (PartLayout).
+  struct ItemShift {
+    glm::vec2 all{0.0F};
+    glm::vec2 pinned{0.0F};
+    std::size_t pins{0};
+    [[nodiscard]] glm::vec2 of(std::size_t item) const { return item < pins ? pinned : all; }
+  };
+  [[nodiscard]] ItemShift withPins(flecs::entity entity, glm::vec2 scrollShift) const {
+    const detail::PartLayout& part = entity.get<detail::PartLayout>();
+    return {.all = scrollShift, .pinned = scrollShift - snap({part.scrolled, 0.0F}), .pins = static_cast<std::size_t>(part.pinned)};
   }
 
   // Scroll containers: remembers content and viewport and keeps the offset in range. Returns
@@ -263,6 +278,7 @@ class Layouter {
   // The items of one line (a slice of the container's), with their rules and the sizes they
   // get.
   struct LineItems {
+    std::size_t first;  // of the container's items
     std::span<const flecs::entity> items;
     std::span<const LayoutItem> rules;
     std::span<glm::vec2> sizes;
@@ -270,7 +286,7 @@ class Layouter {
 
   // A row or a column: one line of items, or several with wrapping.
   void arrangeLines(LayoutNode& node, const LayoutContainer& container, const std::vector<flecs::entity>& items,
-                    glm::vec2 inner, glm::vec2 scrollShift) {
+                    glm::vec2 inner, const ItemShift& shift) {
     const int along = mainAxis(container);
     if (container.wrap && trial_) {
       assignTrial(node.trialMain, inner[along]);  // where the second measure breaks lines
@@ -305,17 +321,18 @@ class Layouter {
     float linePosition = 0.0F;  // across, from the first line
     for (const Line& line : lines) {
       const std::size_t count = line.end - line.begin;
-      const LineItems slice{.items = std::span{items}.subspan(line.begin, count),
+      const LineItems slice{.first = line.begin,
+                            .items = std::span{items}.subspan(line.begin, count),
                             .rules = std::span{rules}.subspan(line.begin, count),
                             .sizes = std::span{sizes}.subspan(line.begin, count)};
-      linePosition += arrangeLine(container, slice, inner, linePosition, scrollShift) + container.gap;
+      linePosition += arrangeLine(container, slice, inner, linePosition, shift) + container.gap;
     }
   }
 
   // Sizes and places the items of a line that starts at `linePosition` across; returns the
   // line's size across.
   float arrangeLine(const LayoutContainer& container, const LineItems& line, glm::vec2 inner, float linePosition,
-                    glm::vec2 scrollShift) {
+                    const ItemShift& shift) {
     const int along = mainAxis(container);
     const int across = 1 - along;
     const std::size_t count = line.items.size();
@@ -349,7 +366,7 @@ class Layouter {
       glm::vec2 topLeft{container.padding.x, container.padding.y};
       topLeft[along] += position;
       topLeft[across] += linePosition + offset;
-      place(item, snap(topLeft) - scrollShift);
+      place(item, snap(topLeft) - shift.of(line.first + i));
       arrange(item, itemSize);
       position += itemSize[along] + spread.between;
     }
@@ -870,7 +887,7 @@ void registerLayoutComponents(const flecs::world& world) {
   world.component<LayoutItem>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutContainer>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutRect>();
-  world.component<detail::PreferredWidth>();
+  world.component<detail::PartLayout>();
   world.component<detail::ClipsOverflow>();
   detail::registerLayoutCache(world);
 }

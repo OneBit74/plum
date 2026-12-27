@@ -337,8 +337,9 @@ void sortPhotos(std::vector<Photo>& photos, TableSort sort) {
 
 // Table: 10000 rows under a header. A click on a title sorts (the last column cannot be sorted
 // by), dragging one moves its column (or Alt+Left and Alt+Right), dragging the line after one
-// resizes, a double click on it gives the width back; rows are selected in as in a list. Widths
-// and order are kept between runs.
+// resizes, a double click on it gives the width back; the first column stays while the others
+// scroll sideways (Shift+wheel); rows are selected in as in a list. Widths and order are kept
+// between runs.
 void tablePage(flecs::entity page) {
   const State<std::vector<Photo>> photos{photoRoll()};
   const flecs::entity table =
@@ -349,7 +350,8 @@ void tablePage(flecs::entity page) {
                                   {.title = "Keep", .width = SizeRule::fixed(48), .resizable = false, .align = LayoutJustify::Center}},
                       .selection = {.mode = SelectionMode::Multiple},
                       .textSize = 13.0F,
-                      .reorderable = true},
+                      .reorderable = true,
+                      .frozenColumns = 1},
             LayoutItem{SizeRule::grow(), SizeRule::fixed(180)},
             surface(ThemeColor::Field, ThemeRadius::Control),
             Persist{"widgets/photos"},

@@ -184,6 +184,45 @@ flecs::entity editableTabs(flecs::entity root) {
   return window;
 }
 
+struct City {
+  std::string name{};
+  std::string country{};
+  int people{0};  // thousands
+  int founded{0};
+  friend bool operator==(const City&, const City&) = default;
+};
+
+flecs::entity tableColumns(flecs::entity root) {
+  // guide:begin table-columns
+  const plum::State<std::vector<City>> cities{{{"Lisbon", "Portugal", 546, -1200},
+                                               {"Prague", "Czechia", 1357, 870},
+                                               {"Tallinn", "Estonia", 461, 1219},
+                                               {"Valencia", "Spain", 808, -138}}};
+  const flecs::entity table = plum::spawn(
+      root,
+      plum::TableView{.columns = {{.title = "City", .width = plum::SizeRule::fixed(90)},
+                                  {.title = "Country", .width = plum::SizeRule::fixed(110)},
+                                  {.title = "Thousands", .width = plum::SizeRule::fixed(100), .align = plum::LayoutJustify::End},
+                                  {.title = "Founded", .width = plum::SizeRule::fixed(100), .align = plum::LayoutJustify::End}},
+                      .selection = {.mode = plum::SelectionMode::Single, .keys = {plum::itemKey("Prague")}},
+                      .reorderable = true,   // drag a header, or Alt+Left and Alt+Right in it
+                      .frozenColumns = 1},   // the city stays while the rest scrolls sideways
+      plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(150)},
+      plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
+  plum::bindTable(
+      table, cities, &City::name, &City::name, &City::country,
+      [](const City& c) { return std::to_string(c.people); },
+      [](const City& c) { return std::to_string(c.founded); });
+  // guide:end
+  // For the picture: scrolled to the right.
+  plum::afterEvents(root.world(), [table] {
+    if (const flecs::entity last = plum::tableHeader(table, 3); last.is_valid()) {
+      plum::scrollIntoView(last);
+    }
+  });
+  return table;
+}
+
 flecs::entity contextMenu(flecs::entity root) {
   const flecs::world world = root.world();
   // guide:begin context-menu
@@ -1224,6 +1263,7 @@ const std::vector<Example>& examples() {
       {.name = "tabs-number-progress", .title = "Tabs, a number field and a progress bar", .build = tabsNumbersProgress},
       {.name = "tabs-vertical", .title = "Vertical tabs", .build = verticalTabs},
       {.name = "tabs-editable", .title = "Closable, reorderable tabs", .build = editableTabs},
+      {.name = "table-columns", .title = "A table scrolled sideways under its first column", .build = tableColumns},
       {.name = "context-menu", .title = "A context menu with a separator and an open submenu", .build = contextMenu},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},
