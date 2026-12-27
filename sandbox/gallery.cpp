@@ -105,8 +105,9 @@ void scrollingPage(flecs::entity tabs) {
 
   // A pad whose wheel is its own (TakesWheel): the wheel pans what it shows, Ctrl+wheel
   // (Cmd+wheel on a Mac, a pinch in a browser) zooms it about the pointer, as maps and
-  // canvases do. The page around it does not scroll while the pointer is over it.
-  hint(p, "Pad: wheel pans, Ctrl/Cmd+wheel zooms.");
+  // canvases do. The page around it does not scroll while the pointer is over it. By these
+  // amounts, 1.25 times and 48 pixels a step, it stays under two fingers.
+  hint(p, "Pad: wheel or two fingers pan, Ctrl/Cmd+wheel or a pinch zooms.");
   const flecs::entity pad = spawn(p, LayoutItem{SizeRule::grow(), SizeRule::fixed(64)},
                                   surface(ThemeColor::Field, ThemeRadius::Control), ClipsChildren{}, Interactive{},
                                   TakesWheel{}, Anchor{"GalleryZoomPad"});
@@ -129,7 +130,7 @@ void scrollingPage(flecs::entity tabs) {
       placed.position = wheel.local - (under * scale);
       report("zoom pad %.0f%%", static_cast<double>(scale * 100.0F));
     } else {
-      placed.position += wheel.steps * 24.0F;
+      placed.position += wheel.steps * 48.0F;
       report("zoom pad panned");
     }
     content.set<Transform2D>(placed);

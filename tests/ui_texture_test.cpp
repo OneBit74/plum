@@ -250,6 +250,24 @@ TEST_F(UiTextureTest, TheWheelScrollsInsideTheTexture) {
   EXPECT_GT(list.get<ScrollState>().offset.y, 0.0F);
 }
 
+TEST_F(UiTextureTest, TwoFingersReachACanvasInTheTexture) {
+  const flecs::entity canvas = spawn(screen, LayoutItem{SizeRule::fixed(80), SizeRule::fixed(40)}, BoxVisual{}, Interactive{}, TakesWheel{});
+  shown = spawn(root, Transform2D{.position = {100, 50}}, ShowsUiTexture{screen}, Interactive{}, TakesWheel{});
+  float zoomed = 0.0F;
+  canvas.observe<WheelTurned>([&zoomed](WheelTurned& wheel) { zoomed += wheel.modifiers.control ? wheel.steps.y : 0.0F; });
+  frame();
+  const auto two = [&](float apart) {
+    PointerState fingers = at(transformPoint(canvas.get<WorldTransform2D>().matrix, {40.0F - apart, 20}), true);
+    fingers.touch = true;
+    fingers.secondFinger = transformPoint(canvas.get<WorldTransform2D>().matrix, {40.0F + apart, 20});
+    frame(fingers);
+  };
+  two(10);
+  two(20);
+  two(30);
+  EXPECT_GT(zoomed, 0.5F);
+}
+
 // The texture on a mesh of the program's: a quarter turn, twice as large, around (300, 300).
 TEST_F(UiTextureTest, TheProgramSaysWhereAMeshShowsIt) {
   frame();

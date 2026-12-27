@@ -65,6 +65,7 @@ PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit,
   PointerState on{.position = closest(pointer.position),
                   .inside = pointer.inside && hit(pointer.position).has_value(),
                   .touch = pointer.touch,
+                  .secondFinger = pointer.secondFinger ? std::optional{closest(*pointer.secondFinger)} : std::nullopt,
                   .modifiers = pointer.modifiers};
   bool down = held.down;
   for (const PointerButtonEvent& event : buttonTransitions(pointer, held.windowDown)) {
@@ -83,6 +84,7 @@ PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit,
   on.primaryDown = down;
   if (on.inside) {
     on.wheel = pointer.wheel;
+    on.pinch = pointer.pinch;
     on.middleDown = pointer.middleDown;
   }
   for (const glm::vec2 press : pointer.secondaryPresses) {
@@ -434,7 +436,7 @@ bool UiSystem::endInput(std::vector<Frame>& frames) {
                          !pointer.secondaryPresses.empty() || !pointer.middleEvents.empty() ||
                          !pointer.fileDrops.empty();
     frame.input->primaryWasDown = frame.blocked ? frame.rawDown : pointer.primaryDown;
-    inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F};
+    inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F} || pointer.pinch != 0.0F;
   }
   return inputRan;
 }
@@ -636,7 +638,15 @@ PointerState UiSystem::pointerOn(flecs::entity shown, const PointerState& pointe
     return pickTopmost(root, point) == shown ? pointOnTexture(shown, point) : std::nullopt;
   };
   const auto closest = [&](glm::vec2 point) { return pointOnTexture(shown, point).value_or(*position); };
-  return carriedOver(pointer, {.windowDown = inputOf(shown).primaryWasDown, .down = shown.has<Pressed>()}, hit, closest);
+  const detail::WindowInput& input = inputOf(shown);
+  if (pointer.touch) {
+    // What the window made of the finger (a pinch presses nothing) is not what the texture will.
+    const ShowsUiTexture* shows = shown.try_get<ShowsUiTexture>();
+    const detail::UiTextureHost::Texture* texture = shows != nullptr ? textures_->find(shows->texture) : nullptr;
+    const bool down = texture != nullptr && texture->input->touch.down();
+    return carriedOver(pointer, {.windowDown = input.touch.down(), .down = down}, hit, closest);
+  }
+  return carriedOver(pointer, {.windowDown = input.primaryWasDown, .down = shown.has<Pressed>()}, hit, closest);
 }
 
 PointerState UiSystem::pointerOnMesh(flecs::entity texture, const PointerState& pointer,
@@ -648,7 +658,9 @@ PointerState UiSystem::pointerOnMesh(flecs::entity texture, const PointerState& 
   // Off the mesh there is no position: a drag that leaves it stays where it was last.
   glm::vec2 last = made->current.pointer.position;
   const auto closest = [&](glm::vec2 point) { return last = find(point).value_or(last); };
-  return carriedOver(pointer, {.windowDown = main_.primaryWasDown, .down = made->input->primaryWasDown}, find, closest);
+  const Held held = pointer.touch ? Held{.windowDown = main_.touch.down(), .down = made->input->touch.down()}
+                                  : Held{.windowDown = main_.primaryWasDown, .down = made->input->primaryWasDown};
+  return carriedOver(pointer, held, find, closest);
 }
 
 bool UiSystem::wantsPointer(flecs::entity root, const PointerState& pointer) const {

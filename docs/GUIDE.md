@@ -150,7 +150,8 @@ Fingers work without any code of the page's: a tap clicks, a swipe scrolls
 ([what scrolls a container](#what-scrolls-a-container)). A tap on a text field opens the phone's
 keyboard, and it closes when the field loses the focus; the canvas keeps its size and moves up as far as the caret
 needs it. In a page that shows the program in a frame (`<iframe>`) the browser alone keeps the field in view.
-Gestures of two fingers are not supported. Of a wheel, one notch is one step (`ScrollContainer::wheelStep`); a
+Two fingers zoom and pan a [canvas](#what-scrolls-a-container); the page itself is never zoomed by
+fingers on the program. Of a wheel, one notch is one step (`ScrollContainer::wheelStep`); a
 touchpad scrolls by the pixels the browser reports.
 
 The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
@@ -1176,7 +1177,8 @@ paused, if the UI should stop too.
 **Input.** `HostInput` (`platform/host_input.hpp`) collects what the program's event handlers
 tell it, in logical pixels: `movePointer`, `leavePointer`, `primaryButton(down)`,
 `middleButton(down)`, `secondaryPress()`, `wheel(steps)`, `dropFiles`, `setModifiers`,
-`setTouch(true)` when the pointer is a finger (it then scrolls) and `cancelPrimary()` when the system takes it away,
+`setTouch(true)` when the pointer is a finger (it then scrolls), `setSecondFinger(position)` while a second one is
+down (unset: it lifted) and `cancelPrimary()` when the system takes them away, `pinch(steps)` for a zoom gesture that your windows report,
 `key(key, action, place)` (see [keys and keyboard layouts](#keys-and-keyboard-layouts)), `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
 the focus. `nextFrame()` forgets what happened and keeps what is held.
 
@@ -2663,6 +2665,12 @@ In `ScrollInteraction::update`, but for the finger:
   (a `Draggable` in a list, selecting text), and at once on `TracksPointer` and `TakesWheel` entities and a
   scrollbar's thumb. So a press on something that scrolls comes when the finger is lifted (a tap), with the
   release. `TouchInteraction` does this before everything else sees the pointer.
+- **Two fingers** (`PointerState::secondFinger`) turn the wheel at the point between them: a step for 48 px that
+  both move, and with Ctrl a step for 1.25 times the distance that they spread. A `TakesWheel` canvas gets
+  that as `WheelTurned` without code of its own, and stays under the fingers if it zooms by
+  `pow(1.25, steps.y)` and pans by `steps * 48`. Anything else scrolls and does not zoom. When the second
+  finger comes down, what the first one pressed or dragged ends without a click or a drop; when one lifts, the other
+  does nothing more.
 - **Auto-scroll:** while something inside is dragged (`Dragging`) or a text field inside
   is drag-selecting, the pointer near or past an edge scrolls, faster the further out.
 - **Focus:** when focus moves into a container, the focused entity is scrolled into view.

@@ -13,7 +13,7 @@ import os from 'node:os';
 
 import {
   click, doubleClick, down, drag, expectElement, expectLine, fingerTap, finish, frames, key, latestLine,
-  lines, move, noPointer, pause, results, rightClick, send, shiftTab, shoot, sleep, step, tap, type, up, url,
+  lines, move, noPointer, pause, results, rightClick, send, shiftTab, shoot, sleep, step, tap, touch, type, up, url,
   wheel,
 } from './web-page-driver.mjs';
 
@@ -909,7 +909,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   noPointer();
   await step('a tap on a text field opens the keyboard while the finger lifts', async () => {
-    for (const name of ['NameField', 'PINField', 'OK']) {
+    for (const name of ['NameField', 'PINField', 'OK', 'GalleryZoomPad']) {
       const at = await latestLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`);
       named[name] = [+at[1], +at[2]];
     }
@@ -976,7 +976,37 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await fingerTap(...named.NameField);
     if ((await evaluate('focused.join()')) !== 'plum-text-input') throw new Error(`focused: ${await evaluate('focused.join()')}`);
   });
+  await step('two fingers zoom and pan a canvas, and press nothing', async () => {
+    await evaluate('location.hash = "#Scrolling"; 0');
+    await frames();
+    const [x, y] = named.GalleryZoomPad;
+    lines.length = 0;
+    if ((await evaluate('document.activeElement.id')) !== 'plum-text-input') throw new Error('the field lost the focus');
+    await touch('touchStart', [x - 20, y]);
+    await frames();
+    if ((await evaluate('document.activeElement.id')) === 'plum-text-input') throw new Error('a press beside the field leaves the keyboard');
+    await touch('touchStart', [x - 20, y], [x + 20, y]);
+    for (let i = 1; i <= 8; ++i) {
+      await touch('touchMove', [x - 20 - (i * 5), y], [x + 20 + (i * 5), y]);
+      await frames(1);
+    }
+    await frames();
+    const zoomed = lines.filter((line) => /zoom pad \d+%/.test(line)).map((line) => +line.match(/(\d+)%/)[1]);
+    if (zoomed.length < 2 || zoomed.at(-1) <= zoomed[0]) throw new Error(`zoomed to ${zoomed}`);
+    if (lines.some((line) => line.includes('panned'))) throw new Error('spreading the fingers panned');
+    for (let i = 1; i <= 6; ++i) {
+      await touch('touchMove', [x - 60 + (i * 5), y], [x + 60 + (i * 5), y]);
+      await frames(1);
+    }
+    await expectLine(/sandbox: zoom pad panned/, 'both moved');
+    await touch('touchEnd', [x - 30, y]);
+    await touch('touchEnd');
+    await frames();
+    const scale = await evaluate('devicePixelRatio + "/" + innerWidth');
+    if (scale !== '1/1280') throw new Error(`the page zoomed itself: ${scale}`);
+  });
   await step('a password has an element of its own that keeps nothing of it', async () => {
+    await fingerTap(...named.NameField);
     await send('Input.imeSetComposition', { text: 'ok', selectionStart: 2, selectionEnd: 2 });  // left unfinished
     await frames();
     // The frame that sees the finger come down gives the field the focus already.

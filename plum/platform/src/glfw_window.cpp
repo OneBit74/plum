@@ -93,13 +93,32 @@ EM_JS(bool, plum_key_plain, (), { return Module['plumKey'].plain; });
 // clang-format off: it takes the script for C++ and breaks it (=> becomes = >)
 EM_JS(void, plum_watch_pointer, (), {
   if (Module['plumPointer']) return;
-  const seen = Module['plumPointer'] = {touch : false, cancelled : false, x : 0, y : 0};
+  const seen = Module['plumPointer'] = {touch : false, cancelled : false, x : 0, y : 0, first : null, second : null, moved : false};
   const watch = (names, note) => names.forEach((name) => window.addEventListener(name, note, {capture : true, passive : true}));
   watch(['touchstart', 'touchmove', 'touchend', 'touchcancel'], (event) => {
     seen.touch = true;
     seen.cancelled = event.type == 'touchcancel';
+    // GLFW passes one finger on: the first on the canvas, until it leaves. The next one is ours.
+    const canvas = Module['canvas'];
+    if (event.target !== canvas) return;
+    const down = Array.from(event.targetTouches);
+    if (!down.some((touch) => touch.identifier === seen.first)) {
+      seen.first = event.type == 'touchstart' ? down[0].identifier : null;
+    }
+    const other = seen.first === null ? null : down.find((touch) => touch.identifier !== seen.first);
+    if (other) {
+      const box = canvas.getBoundingClientRect();
+      seen.second = [other.clientX - box.left, other.clientY - box.top];
+      seen.moved = true;
+    } else if (seen.second) {
+      seen.second = null;
+      seen.moved = true;
+    }
   });
-  watch(['mousedown', 'mousemove', 'mouseup'], () => { seen.touch = seen.cancelled = false; });
+  watch(['mousedown', 'mousemove', 'mouseup'], () => {
+    seen.touch = seen.cancelled = false;
+    seen.second = null;
+  });
   watch(['wheel'], (event) => {
     const steps = (delta, turned) => {
       if (event.deltaMode == 1) return delta / 3;  // lines
@@ -116,6 +135,19 @@ EM_JS(void, plum_watch_pointer, (), {
 // clang-format on
 EM_JS(bool, plum_pointer_touch, (), { return Module['plumPointer'].touch; });
 EM_JS(bool, plum_pointer_cancelled, (), { return Module['plumPointer'].cancelled; });
+EM_JS(bool, plum_second_finger, (float* x, float* y), {
+  const at = Module['plumPointer'].second;
+  if (!at) return false;
+  HEAPF32[x >> 2] = at[0];
+  HEAPF32[y >> 2] = at[1];
+  return true;
+});
+EM_JS(bool, plum_second_finger_moved, (), {
+  const seen = Module['plumPointer'];
+  const moved = seen.moved;
+  seen.moved = false;
+  return moved;
+});
 EM_JS(double, plum_wheel_x, (), { return Module['plumPointer'].x; });
 EM_JS(double, plum_wheel_y, (), { return Module['plumPointer'].y; });
 
@@ -529,6 +561,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     events_ = std::exchange(pendingEvents_, {});
 #if defined(__EMSCRIPTEN__)
     gamepads_.update(gamepads, plum_page_focused());
+    pendingActivity_ = plum_second_finger_moved() || pendingActivity_;
 #else
     gamepads_.update(gamepads, isFocused());
 #endif
@@ -643,6 +676,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
 #if defined(__EMSCRIPTEN__)
     state.inside = true;  // the JavaScript GLFW port does not track hovering
     state.touch = plum_pointer_touch();
+    if (glm::vec2 second{0.0F}; state.touch && plum_second_finger(&second.x, &second.y)) {
+      state.secondFinger = second * scale;
+    }
 #else
     state.inside = glfwGetWindowAttrib(window_, GLFW_HOVERED) == GLFW_TRUE;
 #endif

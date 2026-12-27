@@ -292,14 +292,17 @@ struct PointerHeld {
 /// lies in between (that one scrolls, as before) or a text field under the pointer can
 /// still scroll. Needs Interactive (or something that makes it pickable).
 struct TakesWheel {};
-/// Emitted on a TakesWheel entity when the wheel turns over it (once per frame).
+/// Emitted on a TakesWheel entity when the wheel turns over it (once per frame). Two fingers on
+/// it do both: moving them turns the wheel by a step for 48 pixels, spreading them turns it
+/// with Ctrl, by a step for 1.25 times the distance, around the point between them. A
+/// canvas that zooms by 1.25 a step and pans by 48 pixels stays under the fingers.
 struct WheelTurned {
   /// Wheel steps as PointerState::wheel: y > 0 away from the user, x > 0 right (Shift+wheel
   /// arrives as x; touchpads give fractions).
   glm::vec2 steps{0.0F};
   glm::vec2 position{0.0F};  // logical window pixels
   glm::vec2 local{0.0F};     // in the entity's local space
-  /// Held at that moment: Ctrl (also a touchpad pinch in browsers) or the platform's
+  /// Held at that moment: Ctrl (also for a pinch: two fingers, or a touchpad in browsers) or the platform's
   /// primary modifier usually zooms.
   KeyModifiers modifiers{};
 };
@@ -379,6 +382,9 @@ class ContextClicks {
 ///   Nothing is pressed then. A finger that stops such a glide does not click.
 /// - It drags like a mouse where nothing scrolls that way, after resting for 0.35 s, and at once
 ///   on what follows the pointer itself: TracksPointer, TakesWheel, a scrollbar's thumb.
+/// - A second finger (PointerState::secondFinger) ends all that without a click; the two zoom
+///   (PointerState::pinch) and pan (its wheel) what is between them. When one lifts, the other does
+///   nothing more.
 /// After it left nothing is hovered. UiSystem::update() applies it before everything else that
 /// takes the pointer.
 class TouchInteraction {
@@ -387,6 +393,8 @@ class TouchInteraction {
   /// pointer for the rest of the frame.
   [[nodiscard]] PointerState filter(flecs::entity root, const PointerState& pointer, double seconds);
 
+  /// Whether the primary button (or the finger) was down in the last update, whatever became of it.
+  [[nodiscard]] bool down() const { return rawDown_; }
   /// Whether a finger scrolls now, or what it scrolled still glides.
   [[nodiscard]] bool scrolling() const { return finger_ == Finger::Scrolls || glider_.id() != 0; }
 
@@ -396,6 +404,8 @@ class TouchInteraction {
     Undecided,  // it may be a tap
     Drags,
     Scrolls,
+    Pinches,  // with a second one
+    Spent,    // nothing more until it lifts
   };
   struct Sample {
     glm::vec2 position;
@@ -405,6 +415,7 @@ class TouchInteraction {
   void decide(glm::vec2 at);
   void follow(glm::vec2 at, double seconds);
   void letGo(double seconds);
+  void pinch(PointerState& out, glm::vec2 a, glm::vec2 b);
   void glide(flecs::entity root, double seconds);
 
   bool rawDown_{false};  // the unfiltered button, for buttonTransitions()
@@ -417,7 +428,11 @@ class TouchInteraction {
   bool dragsY_{false};
   std::vector<flecs::entity> scrollers_;   // around its start, innermost first
   flecs::entity target_;                   // the one it scrolls
-  glm::vec2 last_{0.0F};
+  glm::vec2 last_{0.0F};                   // where it scrolled or dragged to
+  float apart_{0.0F};                      // two fingers: how far, and the point between them, as of
+  glm::vec2 middle_{0.0F};                 // what they did so far
+  bool zooms_{false};
+  bool pans_{false};
   std::vector<Sample> samples_;            // for its speed
   flecs::entity glider_;                   // what goes on by itself, at `velocity_` px/s
   glm::vec2 velocity_{0.0F};

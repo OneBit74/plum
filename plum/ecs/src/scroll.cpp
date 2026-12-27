@@ -463,18 +463,27 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   }
 
   // Wheel: innermost container under the pointer that can still move that way.
+  const bool turned = pointer.wheel != glm::vec2{0.0F};
   const flecs::entity underPointer =
-      pointer.inside && pointer.wheel != glm::vec2{0.0F} ? pick(root, pointer.position) : flecs::entity{};
+      pointer.inside && (turned || pointer.pinch != 0.0F) ? pick(root, pointer.position) : flecs::entity{};
   const std::optional<detail::FieldView> fieldUnder =
       alive(underPointer) ? detail::viewField(underPointer) : std::nullopt;
-  const bool fieldTakesWheel = fieldUnder && detail::textFieldCanScroll(*fieldUnder, -pointer.wheel.y);
+  const bool fieldTakesWheel = fieldUnder && !pointer.secondFinger && detail::textFieldCanScroll(*fieldUnder, -pointer.wheel.y);
   const flecs::entity wheelTaker =
       alive(underPointer) && !fieldTakesWheel ? detail::takesWheelAt(root, pointer.position) : flecs::entity{};
   if (wheelTaker.is_valid()) {
     const glm::vec2 local = detail::toLocal(wheelTaker, pointer.position).value_or(pointer.position);
-    wheelTaker.emit<WheelTurned>(
-        {.steps = pointer.wheel, .position = pointer.position, .local = local, .modifiers = pointer.modifiers});
-  } else if (pointer.inside && pointer.wheel != glm::vec2{0.0F} && !fieldTakesWheel) {
+    if (turned) {
+      wheelTaker.emit<WheelTurned>(
+          {.steps = pointer.wheel, .position = pointer.position, .local = local, .modifiers = pointer.modifiers});
+    }
+    if (pointer.pinch != 0.0F && alive(wheelTaker)) {
+      KeyModifiers zooming = pointer.modifiers;
+      zooming.control = true;
+      wheelTaker.emit<WheelTurned>(
+          {.steps = {0.0F, pointer.pinch}, .position = pointer.position, .local = local, .modifiers = zooming});
+    }
+  } else if (pointer.inside && turned && !fieldTakesWheel) {
     for (const flecs::entity e : detail::scrollersAt(root, pointer.position)) {
       const ScrollContainer& scroll = e.get<ScrollContainer>();
       ScrollState& state = e.ensure<ScrollState>();

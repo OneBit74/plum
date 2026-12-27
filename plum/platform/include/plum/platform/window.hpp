@@ -157,10 +157,17 @@ struct PointerState {
   /// The pointer is a finger (web): the primary button is down while it touches, and `position`
   /// stays where it left. UiSystem makes taps, drags and scrolling of it (TouchInteraction).
   bool touch{false};
+  /// Where a second finger touches while the first one is down (web). UiSystem makes `pinch` and
+  /// `wheel` of what the two do; the first one's press ends as cancelled.
+  std::optional<glm::vec2> secondFinger{};
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
   /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.
   /// Shift+wheel arrives as x.
   glm::vec2 wheel{0.0F};
+  /// Zooming by two fingers during the last pollEvents(), in wheel steps: > 0 apart, by 1.25
+  /// times as far a step. A canvas under them gets it as WheelTurned with Ctrl; nothing else
+  /// takes it.
+  float pinch{0.0F};
   /// Where the primary button went down, if it went down during the last pollEvents().
   /// `position` is sampled once per frame, so a fast press-and-move has already left the
   /// pressed spot by then; picking a press uses this instead (see pressPoint()).

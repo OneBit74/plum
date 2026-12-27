@@ -808,6 +808,10 @@ in the same commit (see `CLAUDE.md`).
   On release the speed is that over the last 0.1 s (samples once a frame, also of a resting
   finger); the glide loses it exponentially (rate 3/s) and moves by its exact integral,
   v (1 - exp(-3 dt)) / 3, so its length does not depend on the frame rate.
+  A second finger ends whatever the first did (its press as cancelled). From then on the state is the
+  distance of the two and the point between them; each has to change by 8 px before it counts, so panning
+  alone does not zoom. A frame's zoom is log(distance / last distance) / log(1.25) wheel steps, so the steps of a
+  gesture add up to its whole ratio whatever the frame rate; its pan is the middle's movement / 48.
 - **Containers under the pointer** (`containersAt`, for the wheel and scroll keys). A walk
   down the scene that enters a clipping entity (scroll container or `ClipsChildren`) only
   when its exact clip contains the point (its rect and rounded corners through its world

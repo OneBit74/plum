@@ -510,7 +510,8 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
   if (pointer.inside || position.window == 0 || position.window == root.id() || !position.inside) {
     position = {pointer.position, pointer.inside, root.id()};
   }
-  const flecs::entity target = pointer.inside ? pick(root, pointer.position) : flecs::entity{};
+  // Two fingers point at nothing.
+  const flecs::entity target = pointer.inside && !pointer.secondFinger ? pick(root, pointer.position) : flecs::entity{};
 
   if (target != hovered_) {
     if (alive(hovered_)) {
