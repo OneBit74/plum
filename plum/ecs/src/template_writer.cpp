@@ -374,8 +374,12 @@ class Writer {
   // What `entity`, part of the instance `scope`, has that its template does not give it.
   void instanceItems(flecs::entity scope, flecs::entity entity, Doc& doc, Removed& removed) {
     const flecs::entity node = nodeOf(entity);
-    const std::optional<std::string> path = pathInto(scope, entity);
-    Doc here{.head = call("at", path.value_or("")), .items = {}, .tail = ")", .continued = true};
+    // Looked up when something is written about it: of most entities of an instance nothing is.
+    std::optional<std::optional<std::string>> found;
+    const auto path = [&]() -> const std::optional<std::string>& {
+      return found ? *found : found.emplace(pathInto(scope, entity));
+    };
+    Doc here{.head = {}, .items = {}, .tail = ")", .continued = true};
     Doc& additions = entity == scope ? doc : here;
     std::vector<Doc> fields;
     const std::vector<flecs::entity> components = componentsOf(entity);
@@ -398,7 +402,7 @@ class Writer {
           }
           return;
         }
-        Doc with{.head = "with<&" + cppName(component) + "::" + member.name + ">(" + literal(path.value_or("")) + ", "};
+        Doc with{.head = "with<&" + cppName(component) + "::" + member.name + ">(" + literal(path().value_or("")) + ", "};
         Doc written = valueOf(world_.entity(member.type), static_cast<const char*>(value) + member.offset, false);
         written.head = with.head + written.head;
         written.tail += ")";
@@ -409,9 +413,9 @@ class Writer {
       if (std::ranges::contains(components, component)) {
         continue;
       }
-      if (path) {
+      if (path()) {
         removed.components.push_back(
-            {.head = "without<" + cppName(component) + ">(" + literal(*path) + ")"});
+            {.head = "without<" + cppName(component) + ">(" + literal(*path()) + ")"});
       } else {
         lose("that " + label(entity) + " of an instance has no " + cppName(component) + withoutPath(scope, entity));
       }
@@ -440,11 +444,12 @@ class Writer {
     std::ranges::move(added, std::back_inserter(additions.items));
     checkChildren(scope, entity, inherited, removed);
 
-    if (!path && (!fields.empty() || !here.items.empty())) {
+    if ((!fields.empty() || !here.items.empty()) && !path()) {
       lose("changes to " + label(entity) + " inside an instance" + withoutPath(scope, entity));
     } else {
       std::ranges::move(fields, std::back_inserter(doc.items));
       if (!here.items.empty()) {
+        here.head = call("at", *path());
         doc.items.push_back(std::move(here));
       }
     }
