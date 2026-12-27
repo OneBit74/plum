@@ -1445,7 +1445,7 @@ TEST_F(CellEditingTest, TheItemsMayChangeWhileACellIsEdited) {
   });
   key(Key::Enter);
   EXPECT_EQ(file(1), (File{.id = 1, .name = "New", .size = 555}));
-  EXPECT_EQ(std::ranges::count(files.peek(), "New", &File::name), 1);
+  EXPECT_EQ(std::ranges::count(files.peek(), std::string{"New"}, &File::name), 1);
   // Its item goes: so does the editing.
   goToTableCell(table, 5, 0);
   step();
@@ -1457,7 +1457,7 @@ TEST_F(CellEditingTest, TheItemsMayChangeWhileACellIsEdited) {
   step();
   EXPECT_FALSE(field().is_valid());
   EXPECT_EQ(focused(), cell(4, 0)) << "the one in its place";
-  EXPECT_EQ(std::ranges::count(files.peek(), "Lost", &File::name), 0);
+  EXPECT_EQ(std::ranges::count(files.peek(), std::string{"Lost"}, &File::name), 0);
 }
 
 TEST_F(CellEditingTest, ItLastsWhileScrolledAwayAndWhileColumnsMove) {

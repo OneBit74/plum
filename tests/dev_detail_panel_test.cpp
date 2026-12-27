@@ -684,7 +684,7 @@ TEST_F(SeveralDetailsTest, ComponentsAreAddedToAndRemovedFromAll) {
   show();
   const flecs::entity add = findInInspector<Dropdown>(ui, [](const Dropdown& d) { return d.placeholder == "Add component"; });
   const std::vector<std::string>& names = add.get<Dropdown>().options;
-  const auto themed = std::ranges::find(names, "Themed");
+  const auto themed = std::ranges::find(names, std::string{"Themed"});
   ASSERT_NE(themed, names.end()) << "one of them has none";
   inInspector(ui, [add, index = static_cast<int>(themed - names.begin())] { add.emit<SelectionChanged>({index}); });
   frame();
