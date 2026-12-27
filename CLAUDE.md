@@ -129,9 +129,12 @@ While iterating, only the tests concerned
 show the problem: code for one platform, a GCC-only error, the web page. In a worktree the
 profile is the main checkout's (`<main checkout>/.nix-profiles/dev`).
 
-A failure is a finding: look for
-the cause, do not just run it again. Hosted CI is not part of verifying work at the moment
-(owner, 2026-12-22): no need to watch or wait for its runs.
+Hosted CI (GitHub Actions) is part of verifying work (owner, 2026-12-27): after a push to `main`,
+watch its runs for that commit in the background until they end, and report how they went. The
+push itself needs only the local check.
+
+A failure, here or there, is a finding: look for the cause, do not just run it again. When GitHub
+had no machine for a job ("not acquired by Runner"), nothing was tested: say so and run it again.
 
 The pre-commit hook checks staged lines (clang-format, shellcheck, whitespace; guide, same
 section). Fix what it reports; do not reformat lines a change does not touch.
