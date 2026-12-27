@@ -39,6 +39,7 @@ rules='
 ^plum/.*/src/[a-z_]+_cocoa\.cpp$                           tidy asan
 ^tests/check_[a-z0-9_]+\.cmake$                            linux asan windows portable
 ^tools/(check|lane-files)\.sh$                              -
+^tools/tidy\.py$                                            tidy
 ^\.(githooks|github)/                                      -
 '
 
