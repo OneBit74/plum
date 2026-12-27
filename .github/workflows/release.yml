@@ -69,7 +69,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.preset }}
+          name: package-${{ matrix.preset }}
           path: |
             build/${{ matrix.preset }}/packages/*.tar.gz
             build/${{ matrix.preset }}/packages/*.deb
@@ -95,31 +95,79 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: windows
+          name: package-windows
           path: build/windows/packages/*.zip
           if-no-files-found: error
 
+  # No Wine here runs ARM64 programs: the tests are built here and run on an ARM machine (windows-pc).
+  windows-arm64:
+    name: Windows ARM64, built
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      - name: Build and pack (tools/windows-arm64.sh)
+        run: tools/windows-arm64.sh build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-windows-arm64
+          path: build/windows-arm64/packages/*.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tests-windows-arm64
+          path: build/windows-arm64/plum-tests.tar.gz
+          if-no-files-found: error
+
   windows-pc:
-    name: Windows SDK on Windows
-    needs: windows
-    runs-on: windows-latest
+    name: Windows SDK on Windows (${{ matrix.processor }})
+    needs: [windows, windows-arm64]
+    strategy:
+      fail-fast: false
+      matrix:
+        # llvm-mingw's archive for such a PC, with its checksum: of the version that built the SDK
+        # (nix/llvm-mingw.nix).
+        include:
+          - processor: x86_64
+            runner: windows-latest
+            package: package-windows
+            mingw: x86_64
+            checksum: b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35
+          - processor: arm64
+            runner: windows-11-arm
+            package: package-windows-arm64
+            mingw: aarch64
+            checksum: 312593669435bd0bfc1a43ac3fba23c8b27e0610bade88b2738e5a01702a99ba
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
+      # The unit tests compare files of the repository with texts that have no carriage returns.
+      - name: Files as they are in git
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
-          name: windows
+          name: ${{ matrix.package }}
           path: packages
 
-      # As the template's README says. The version and checksum belong to the one that built the
-      # SDK (nix/llvm-mingw.nix).
+      # As the template's README says.
       - name: Unpack the SDK and llvm-mingw
         shell: bash
+        env:
+          MINGW: ${{ matrix.mingw }}
+          CHECKSUM: ${{ matrix.checksum }}
         run: |
           version="$(sed -n 's/^  version = "\([0-9]*\)".*/\1/p' nix/llvm-mingw.nix)"
-          curl -sSfL -o mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$version/llvm-mingw-$version-ucrt-x86_64.zip"
-          echo "b9b68a4d276e16fa25802aaba458e4638f64b3884c290aaccdc2d87083b6ca35 *mingw.zip" | sha256sum -c -
+          curl -sSfL -o mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$version/llvm-mingw-$version-ucrt-$MINGW.zip"
+          echo "$CHECKSUM *mingw.zip" | sha256sum -c -
           mkdir sdk mingw
           (cd sdk && 7z x -y ../packages/plum-sdk-*.zip >/dev/null && mv plum-* plum)
           (cd mingw && 7z x -y ../mingw.zip >/dev/null && mv llvm-mingw-* llvm-mingw)
@@ -128,13 +176,27 @@ jobs:
       # need a graphics driver, which the runner lacks.
       - name: Build projects against it
         shell: bash
+        env:
+          PROCESSOR: ${{ matrix.processor }}
         run: |
           cmake -S tests/package -B build/package -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$PWD/sdk/plum/lib/cmake/Plum/toolchains/windows-x86_64.cmake" \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/sdk/plum/lib/cmake/Plum/toolchains/windows-$PROCESSOR.cmake" \
             -DPLUM_LLVM_MINGW="$PWD/mingw/llvm-mingw" -DPLUM_SOURCE_DIR="$PWD" -DPACKAGE_CHECK_SHADERS=OFF
           cmake --build build/package
           build/package/package_check.exe assets/fonts/Inter-Regular.ttf
           build/package/core_check.exe
+
+      # The x86_64 ones have run in Wine.
+      - uses: actions/download-artifact@v8
+        if: matrix.processor == 'arm64'
+        with:
+          name: tests-windows-arm64
+          path: tests-windows-arm64
+
+      - name: Unit tests (tools/windows-arm64.sh)
+        if: matrix.processor == 'arm64'
+        shell: bash
+        run: tools/windows-arm64.sh test tests-windows-arm64/plum-tests.tar.gz
 
   macos:
     name: macOS SDK
@@ -151,7 +213,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: macos
+          name: package-macos
           path: build/macos-sdk/packages/*.tar.gz
           if-no-files-found: error
 
@@ -168,6 +230,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: package-*  # not the tests for the ARM machine
           path: packages
           merge-multiple: true
 

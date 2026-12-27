@@ -18,7 +18,7 @@ It has one widget, a row of stars to rate something with; replace it with your o
 
 From an empty directory:
 
-    nix flake init -t github:OneBit74/plum#widgets
+    nix flake init -t github:OneBit74/plum/release#widgets
     git init && git add .                  # flakes only see files git knows
     mkdir -p .nix-profiles
     nix develop --profile .nix-profiles/dev   # a shell with the compiler and every dependency

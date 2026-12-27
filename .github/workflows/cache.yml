@@ -8,6 +8,9 @@
 # the cache is full, but never a pinned path or what it refers to. Started by hand on `main` with a
 # release's tag it does this for that one: gh workflow run cache.yml -f release=v0.2.0
 #
+# After a release's packages are there, new-project.yml looks on clean machines whether a new
+# project finds all of them.
+#
 # Never runs for a private repository: anyone can read the cache. The secret CACHIX_AUTH_TOKEN
 # (may write to this one cache) is given to the uploading and pinning steps only.
 name: Binary cache
@@ -76,3 +79,11 @@ jobs:
             nix run --inputs-from . nixpkgs#cachix -- pin plum "$RELEASE-${{ matrix.system }}-$name" \
               "$(readlink -f "$RUNNER_TEMP/cache/$name")" --keep-forever
           done
+
+  new-project:
+    name: new project
+    needs: upload
+    if: github.ref_type == 'tag' || inputs.release != ''
+    uses: ./.github/workflows/new-project.yml
+    with:
+      plum: github:OneBit74/plum/${{ inputs.release || github.ref_name }}

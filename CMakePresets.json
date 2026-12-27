@@ -82,6 +82,12 @@
       }
     },
     {
+      "name": "windows-arm64",
+      "inherits": "windows",
+      "displayName": "Windows ARM64, cross-compiled with llvm-mingw; use `nix develop .#windows-arm64`",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/windows-arm64.cmake"
+    },
+    {
       "name": "linux-portable",
       "inherits": "base",
       "displayName": "Linux x86_64 for Debian 12 and newer distributions; use `nix develop .#linux-portable`",
@@ -144,6 +150,10 @@
       "configurePreset": "windows"
     },
     {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64"
+    },
+    {
       "name": "linux-portable",
       "configurePreset": "linux-portable"
     },
@@ -172,6 +182,10 @@
     {
       "name": "windows",
       "configurePreset": "windows"
+    },
+    {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64"
     }
   ],
   "testPresets": [

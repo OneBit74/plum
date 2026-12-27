@@ -80,6 +80,7 @@ and native Wayland are experimental.
 | macOS (Apple Silicon) | Developed here every day; all tests pass, also on the GPU |
 | Linux (x86_64, ARM) | All tests pass, with the GPU in software; little used on real desktops so far |
 | Windows (x86_64) | Built on other systems; the tests pass in Wine, but nobody has run it on a real PC yet |
+| Windows (ARM64) | Built on other systems; nobody has run it yet |
 | Browser (WebGL 2) | Works in Chrome, Firefox and Safari, also on a phone |
 
 If you try PLUM on one of the less used systems, a [report](../../issues/new/choose) helps, also when
@@ -91,7 +92,7 @@ PLUM needs a very recent compiler: GCC 16 or clang 22. [Nix](https://nixos.org/d
 libraries, on Linux and macOS. In an empty directory:
 
 ```sh
-nix flake init -t github:OneBit74/plum
+nix flake init -t github:OneBit74/plum/release
 git init && git add .
 mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev
 cmake --preset debug && cmake --build --preset debug
@@ -103,7 +104,7 @@ compiled from its [binary cache](template/README.md#plums-binary-cache). Without
 the [template's README](template/README.md).
 
 To write widgets that other programs can use, start from [`widget-template/`](widget-template/README.md)
-(`nix flake init -t github:OneBit74/plum#widgets`). Libraries by others: [docs/WIDGETS.md](docs/WIDGETS.md).
+(`nix flake init -t github:OneBit74/plum/release#widgets`). Libraries by others: [docs/WIDGETS.md](docs/WIDGETS.md).
 
 To look around first, run the demo with every feature: `nix run github:OneBit74/plum`. Without
 the binary cache this first builds PLUM, which takes a while.

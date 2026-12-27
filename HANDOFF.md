@@ -8,7 +8,7 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 
 - One UI system for **both desktop applications and games** (owner, 2026-12-17): people should learn one tool, not two. Features one side needs go into the shared engine, not a fork (see roadmap item 3).
 - Long-term targets: Linux, Windows, macOS, x86, ARM, WebGL (this is why bgfx was chosen).
-- First target was Linux x86_64 with GCC 16; macOS (Apple Silicon) and the web build work too; Windows x86_64 is cross-compiled.
+- First target was Linux x86_64 with GCC 16; macOS (Apple Silicon) and the web build work too; Windows (x86_64, ARM64) is cross-compiled.
 
 ## Chosen stack (decided by the owner, do not swap without asking)
 
@@ -59,7 +59,7 @@ Architecture decisions to preserve:
 
 `tools/check.sh` checks a commit in every lane on the Mac (native, clang-tidy on changed files, Linux in a VM, web, Windows, portable Linux programs in Debian, sanitizers, project template) and records what passed; `tools/check.sh --install-hook` makes `git push` to `main` ask for it and `git commit` check the format of staged lines (guide, "Checking a commit").
 
-Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). After changing the engine's shaders run `tools/d3d-shaders.sh` (Direct3D versions in git, compiled in Wine; the test `d3d_shaders` asks for it). `nix develop .#linux-portable` (or `-arm64`) + the preset of the same name (Linux programs and packages for Debian 12 and newer). `tools/serve-web.sh` builds and serves the web sandbox.
+Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). `nix develop .#windows-arm64` + preset `windows-arm64` (the same for Windows on ARM; its tests run on a hosted ARM machine only, `tools/windows-arm64.sh`). After changing the engine's shaders run `tools/d3d-shaders.sh` (Direct3D versions in git, compiled in Wine; the test `d3d_shaders` asks for it). `nix develop .#linux-portable` (or `-arm64`) + the preset of the same name (Linux programs and packages for Debian 12 and newer). `tools/serve-web.sh` builds and serves the web sandbox.
 
 Pitfalls found so far:
 
@@ -95,6 +95,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - The Inspector's clip in the README (2026-12-26): whether GitHub plays it shows only once the branch `media` is published (`tools/inspector-clip.sh --publish`) and the README pushed.
 - Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
+- Windows on ARM (2026-12-27): built here, never started: the programs are ARM64 and import Windows' own DLLs only, and `tests/package` builds against the package. Its unit tests and the SDK are for `release.yml` to try on a hosted ARM machine, which has not run yet. A window on such a PC: nobody (roadmap 2.7).
+- `release-branch.yml` and `new-project.yml` (2026-12-27) have not run on GitHub; their scripts were tried here.
 - Direct3D 11 on Windows (after Vulkan, before OpenGL; `PLUM_BGFX_RENDERER=direct3d11`) has not run anywhere: Wine on the Mac cannot start it. The shaders compile and their stages fit together; the rest is read from bgfx's source.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - Screen readers on Windows (Narrator, NVDA, JAWS) and Linux (Orca): never heard; only test clients asked, in Wine and in a VM (roadmap 3.1).

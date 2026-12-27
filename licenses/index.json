@@ -207,7 +207,7 @@
  },
  "handwritten": ["Slug-LICENSE-MIT.txt", "MIT-0.txt"],
  "crates": {
-  "targets": {"macos": ["aarch64-apple-darwin"], "linux": ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"], "windows": ["x86_64-pc-windows-gnullvm"]},
+  "targets": {"macos": ["aarch64-apple-darwin"], "linux": ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"], "windows": ["x86_64-pc-windows-gnullvm", "aarch64-pc-windows-gnullvm"]},
   "licenses": ["MIT", "Zlib", "MIT OR Apache-2.0", "Apache-2.0 OR MIT", "MIT/Apache-2.0", "Apache-2.0/MIT", "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT", "(MIT OR Apache-2.0) AND Unicode-DFS-2016", "0BSD OR MIT OR Apache-2.0", "MIT OR Zlib OR Apache-2.0", "Unlicense OR MIT"],
   "from_repository": {"accesskit": ["LICENSE-MIT", "LICENSE.chromium", "AUTHORS"], "objc": ["LICENSE.txt"], "objc2-encode": ["LICENSE.md", "LICENSE.txt@4fc083f1c6d6784577e38b0ee8dbd344481e2fd2"]},
   "only_names_the_mit_licence": ["siphasher"]

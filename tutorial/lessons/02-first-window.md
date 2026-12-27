@@ -40,12 +40,13 @@ directory and fetch it:
 ```sh
 mkdir my_app
 cd my_app
-nix flake init -t github:OneBit74/plum
+nix flake init -t github:OneBit74/plum/release
 git init
 git add .
 ```
 
-The last two lines matter: Nix only sees files that Git knows about.
+`release` is a branch of PLUM's repository that always has the latest release. The last two lines
+matter: Nix only sees files that Git knows about.
 
 Now enter the project's **dev shell**, a terminal that has the compiler and all libraries. The first
 time, this takes a while.

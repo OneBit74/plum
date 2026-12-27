@@ -17,7 +17,7 @@ file, what it does is code.
 
 ## Getting started
 
-Copy this directory (or, from an empty directory, `nix flake init -t github:OneBit74/plum`),
+Copy this directory (or, from an empty directory, `nix flake init -t github:OneBit74/plum/release`),
 then:
 
     git init && git add .                  # flakes only see files git knows
@@ -124,6 +124,9 @@ Studio's compiler does not fit. In PowerShell:
     cmake --preset debug "-DCMAKE_TOOLCHAIN_FILE=C:/plum/lib/cmake/Plum/toolchains/windows-x86_64.cmake" "-DPLUM_LLVM_MINGW=C:/llvm-mingw"
     cmake --build --preset debug
     .\build\debug\my_app.exe
+
+On a PC with an ARM processor (Windows on ARM; SDKs newer than 0.2.0) take the SDK `windows-arm64`,
+`llvm-mingw-20260616-ucrt-aarch64.zip` and the toolchain file `windows-arm64.cmake` instead.
 
 `assets/` is copied next to `my_app.exe`, which opens no console window and carries the icon.
 

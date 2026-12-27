@@ -80,7 +80,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Native Wayland: the parent of file dialogs (`xdg_foreign`).
       - `P3` Portable Linux programs: native Wayland. GLFW and bgfx load its libraries at run time, but building them needs `wayland-scanner` and the headers in the toolchain, and a check on a system without Wayland.
       - `P2` The web build on a phone's GPU (medium precision; `PLUM_WEB_GPU=1` covers this machine's; needs hardware).
-      - `P2` Windows on ARM (owner, 2026-12-26: portability is PLUM's main selling point). First the x86_64 sandbox on an ARM PC, where Windows emulates it (never tried; needs hardware). Then an ARM64 build: llvm-mingw has the target; it needs a toolchain file and preset, the libraries and AccessKit for ARM64, an SDK in `release.yml`, and a machine for the tests (Wine runs the x86_64 ones; perhaps a hosted ARM runner).
+      - `P2` Windows on ARM (owner, 2026-12-26: portability is PLUM's main selling point), on an ARM PC: the ARM64 sandbox and the GPU tests there (`-DPLUM_BUILD_GPU_TESTS=ON`), on Vulkan and Direct3D 11, and the x86_64 sandbox, which Windows emulates (needs hardware). The build, the SDK and the tests without a window exist, see "Platform and web".
+      - `P2` Windows on ARM: `release.yml`'s jobs for it have not run on GitHub yet (`gh workflow run release.yml` after the next push).
       - `P3` Windows: a native build there (MSVC or clang-cl).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
       - `P3` macOS bundles: signing with a Developer ID and notarizing were never tried for real (`plum_sign_mac_app`; needs a paid Apple account).
@@ -198,8 +199,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). 4, then 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, and 5, the README, the files for contributors and their CI, are done).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
-      - `P1` The binary cache: on each system, on a clean machine, a new project's `nix develop` must compile nothing of PLUM's.
-      - `P2` The templates name a release, but `nix flake init` copies them from `main`: before a template needs something newer than the last release, new projects need another source (a branch that follows releases, say).
+      - `P1` The binary cache: `new-project.yml` has to run on GitHub once (`gh workflow run new-project.yml`, once the branch `release` is there). It looks on a clean machine of each system whether a new project's `nix develop` would compile anything.
+      - `P1` The branch `release`, which README, guide and lesson 2 name, does not exist yet (owner, before pushing them): `git push origin e2880ef9beb3686b6e7548908015f3942cbaf6a1:refs/heads/release`. Not the tag `v0.2.0`: the templates in it still use PLUM's `main`; this commit has the same release's with the version named. From 0.3 on `release-branch.yml` moves it.
    6. *The step itself:*
       - `P1` The hosted jobs for a pull request from a fork (never run; all others have passed).
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.

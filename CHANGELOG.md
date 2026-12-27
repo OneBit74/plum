@@ -52,6 +52,10 @@ patch version (0.2.1) does not.
   - adds widgets with **Add child**: controls such as a slider or a dropdown, a scroll area, tabs, a split pane;
   - shows by the pointer's shape what a handle does;
   - lets all instances of a template follow while a handle is dragged in its preview.
+- **Windows on ARM:** PLUM builds for it (preset `windows-arm64`), and releases have an SDK for it. No one has
+  run a program with a window there yet.
+- **New projects** come from the branch `release`, which has the latest release's templates:
+  `nix flake init -t github:OneBit74/plum/release`.
 - **Native Wayland** (experimental): a minimized or covered window, or one on another workspace, no longer
   stops the program, which pauses when no window can be seen. Presenting does not wait for the screen there,
   `Application::run` does; a loop of your own waits with `IWindow::readyForFrame()`.

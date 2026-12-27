@@ -196,13 +196,17 @@ nix develop .#windows --command bash -c 'cmake --preset windows && cmake --build
 cmake --install build/windows --prefix ~/plum-windows   # bin/sandbox.exe with bin/assets/
 ```
 
-Builds 64-bit Windows programs on Linux or macOS with llvm-mingw (clang and libc++; Windows
+Builds x86_64 Windows programs on Linux or macOS with llvm-mingw (clang and libc++; Windows
 10 or later). The dependencies are built from their pinned sources like the web build's, into
 `build/windows/cross-dependencies/prefix`. The programs need no DLLs beyond Windows' own:
 copy `build/windows/sandbox/sandbox.exe` with the `assets/` directory next to it (or the
 installed `bin/`) to a Windows PC. They open no console window; started from a terminal, they
 print there (see `plum_program` in [Packages of your own program](#packages-of-your-own-program)).
 
+- **Windows on ARM:** the preset `windows-arm64` (shell `.#windows-arm64`) makes ARM64 programs in the
+  same way, in `build/windows-arm64`. They have not run on a PC with a window yet. `tools/windows-arm64.sh build`
+  builds and packs them and checks that each needs only Windows' own DLLs. Wine runs x86_64 programs
+  only here, so there is no `ctest` preset; a release's tests run on a hosted ARM machine.
 - **Rendering** uses Vulkan. Where that does not start, it uses Direct3D 11, which Windows can
   also do in software ([experimental](#what-stays-compatible)), and then OpenGL 4.3.
   `PLUM_BGFX_RENDERER=direct3d11` picks Direct3D by name.
@@ -300,6 +304,7 @@ with `add_subdirectory` or `FetchContent` links the same targets. A program that
   Windows itself or elsewhere, with the same llvm-mingw release (inside `nix develop .#windows` it is
   set):
   `cmake -DCMAKE_TOOLCHAIN_FILE=<prefix>/lib/cmake/Plum/toolchains/windows-x86_64.cmake -DPLUM_LLVM_MINGW=<llvm-mingw> ...`.
+  The package for Windows on ARM (`build/windows-arm64`) has `windows-arm64.cmake` instead.
 - The macOS SDK (preset `macos-sdk` inside `nix develop .#macos-sdk`, then `cpack` in
   `build/macos-sdk`) contains its dependencies too. It is built with the compiler of Xcode 26.4 or
   newer (Apple's clang 21; `DEVELOPER_DIR` names another Xcode than the selected one), and a
@@ -334,8 +339,9 @@ A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a 
 (PLUM as a flake input), CMake presets, a `main.cpp` (window, a counter's
 [behavior](#behaviors), F12 for the Inspector), a [template file](#template-files) for the
 counter's look and a font. For a library of widgets it is `widget-template/`.
-`nix flake init -t github:OneBit74/plum` copies it into a new project, which uses
-PLUM's latest release; its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
+`nix flake init -t github:OneBit74/plum/release` copies it into a new project, which uses
+PLUM's latest release: the branch `release` is moved when one is published, while the templates on
+`main` may already need the next. Its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
 `tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
 
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
@@ -427,7 +433,7 @@ plum_package(my_app
 | Built with | Packages |
 |---|---|
 | the portable Linux package and toolchain | `my-app-0.1.0-linux-x86_64.tar.gz`, `my-app_0.1.0_amd64.deb` |
-| the Windows package and toolchain | `my-app-0.1.0-windows-x86_64.zip` |
+| the Windows package and toolchain | `my-app-0.1.0-windows-x86_64.zip`, or `-arm64.zip` |
 | the macOS SDK | `my-app-0.1.0-macos-arm64.dmg` (`CONSOLE`: `.tar.gz`) |
 | anything else | none: such a program needs the libraries of the machine that built it |
 
@@ -597,10 +603,12 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
 - `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` lane, and `macos-sdk`: the unit tests and
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
-  Windows one also on Windows) and drafts a GitHub release with them, their checksums and the
+  Windows ones also on Windows; the unit tests of the ARM64 one only there) and drafts a GitHub release with them, their checksums and the
   changelog's section. The tag, `version.hpp`, the changelog, the PLUM that the two templates'
   `flake.nix` name and the version in the README's links must agree: change them in the release's commit. A person publishes the
   draft. Started by hand, it only builds.
+- `release-branch.yml`: when a release is published, moves the branch `release` to its tag, from
+  which `nix flake init` copies the templates (`tools/release-branch.sh <tag>`, also by hand).
 - `cache.yml`: builds and tests the packages for all three systems and uploads them to the binary
   cache. Only for pushes to `main`, also when just Markdown changed (the packages are built from the
   whole repository), and for release tags, and never while the repository is private, as anyone can
@@ -609,6 +617,10 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   lists the pins.
   `tools/cache-paths.sh <directory>` builds the same without uploading. The repository's secret
   `CACHIX_AUTH_TOKEN` may write to the cache.
+- `new-project.yml`: after `cache.yml` has filled the cache for a release, and by hand: makes a project
+  from the template on a clean machine of each system and fails when `nix develop` would build more
+  there than the project's own shell (`tools/new-project-check.sh`; a dry run, which tries the other
+  systems from any one).
 
 Pull requests from forks run the same jobs, without secrets and with a token that can only read.
 In a private repository (a private fork, say) runs use the account's Actions minutes; there the
@@ -6365,7 +6377,7 @@ Widgets that several programs use, or that you want to give to others, go into a
 own. `widget-template/` is one to start from, with a widget, a gallery to try it in and a test:
 
 ```sh
-nix flake init -t github:OneBit74/plum#widgets
+nix flake init -t github:OneBit74/plum/release#widgets
 ```
 
 A program takes such a library **as source** and compiles it itself: with `FetchContent`, a git submodule or

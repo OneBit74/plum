@@ -14,7 +14,7 @@
 }:
 
 let
-  version = "20260616"; # LLVM 22.1.8; with its Windows archive's checksum in .github/workflows/release.yml
+  version = "20260616"; # LLVM 22.1.8; with the checksums of its Windows archives in .github/workflows/release.yml
   archives = {
     aarch64-darwin = {
       host = "macos-universal";
