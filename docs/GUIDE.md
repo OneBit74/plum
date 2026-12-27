@@ -4718,6 +4718,8 @@ plum::bindTable(table, files, &File::id,
 | `order` | `std::vector<int>` | empty | The columns' numbers in the order they are shown; empty: as in `columns`. |
 | `reorderable` | `bool` | `false` | The user may move columns. |
 | `frozenColumns` | `int` | `0` | How many of the first columns shown stay while the others scroll sideways. |
+| `cellCursor` | `bool` | `false` | The keyboard goes from cell to cell, see below. |
+| `cursorColumn` | `int` | `-1` | The column the cursor is in, by its number (what is no column: the first one shown); its row is `selection.current`. |
 
 | `TableColumn` | Default | Meaning |
 |---|---|---|
@@ -4791,7 +4793,32 @@ plum::bindTable(
 | Shift+Left, Shift+Right | Makes the column 16 pixels narrower or wider. |
 | Alt+Left, Alt+Right | Moves the column one place (`reorderable`; screen readers offer it too). |
 
-Events: the three above, and `ListSelectionChanged` and `ListActivated` on the table.
+**A cell cursor.** With `cellCursor` the focus is on a cell and not on a row, and screen readers
+read that cell. It works with every selection mode; with `None` there is a cursor and nothing to
+select.
+
+| Key on a cell | Effect |
+|---|---|
+| Left, Right | To the cell beside it, as the columns are shown. |
+| Home, End | To the first or last cell of the row (on a Mac also Cmd+Left, Cmd+Right). |
+| Ctrl+Home, Ctrl+End (Cmd on a Mac) | To the first or last cell of the table. |
+| Up, Down, PageUp, PageDown | As in a list, in the same column: they select the row, with Shift extend, with Ctrl only go. |
+| Space, Ctrl+A | Select rows, as in a list. |
+| Enter, F2 | To the first control in the cell (a checkbox, a button). Without one Enter is `ListActivated`. |
+| Escape in a control | Back to its cell. |
+| Tab | Out of the table; in a control to the next one in its cell first. |
+
+This is the grid pattern of the web (ARIA): the table is one Tab stop however many checkboxes it
+has. Without the cursor Tab goes through the controls of all rows in view. An arrow key that the
+control has no use for goes on from its cell, so a checkbox need not be left with Escape.
+
+A press puts the cursor on the cell under the pointer, also when it is a control's. The cursor
+stays with its item and its column when rows are sorted, columns moved or the cell is scrolled out of
+view; when its item goes, it goes to the one in its place. `TableCursorMoved{key, index, column}`
+says that the user moved it, `tableCursor(table)` where it is, and
+`goToTableCell(table, key, column)` puts it, with the focus, on any cell.
+
+Events: the four above, and `ListSelectionChanged` and `ListActivated` on the table.
 `scrollToItem(table, key)` and `listRow(table, key)` work as for lists;
 `tableCell(table, key, column)` and `tableHeader(table, column)` are the parts (the header
 takes a `Tooltip`). The recipe [A table](#a-table) shows it with sorting.
@@ -4853,6 +4880,7 @@ itself; capture only the other entities the callback changes.
 | `TableSortRequested{sort}` | `TableView` | The user clicked or activated a sortable header. Sort the items and set `TableView::sort`. |
 | `TableColumnResized{column, width}` | `TableView` | The user set the width of a column (`0`: its own again); `TableView::widths` has it. |
 | `TableColumnMoved{column, from, to}` | `TableView` (`reorderable`) | The user moved a column; `TableView::order` has it. `from`, `to`: places as shown. |
+| `TableCursorMoved{key, index, column}` | `TableView` (`cellCursor`) | The user went to another cell; `tableCursor(table)` has it. |
 | `TreeItemDragged{key, position, released, cancelled, keys}` | `TreeView` (`dragOut`) | The user drags item `key` (and with it `keys`; the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
 | `TreeMoveRequested{key, target, place, keys}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target`, or asked for it by Alt+arrows or a screen reader (never onto what is moved or into its subtree). `keys`: all items to move, when several are chosen. `moveTreeItem()` and `moveTreeItems()` move them in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |

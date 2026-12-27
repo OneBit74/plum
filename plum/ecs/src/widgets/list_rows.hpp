@@ -5,9 +5,11 @@
 // for what is in view (virtual_rows.hpp), selected by pointer and keyboard as the ItemSelection
 // of the widget's component says, with one Tab stop. The `widget` is the entity with that
 // component; its rows are its own children (a list) or those of a part of it, the `container`
-// (a table, whose header stands beside them).
+// (a table, whose header stands beside them). In a table with a cell cursor (table_cells.hpp) a cell
+// of a row takes the focus in the row's place.
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include <flecs.h>
@@ -27,11 +29,16 @@ void setUpListRows(flecs::entity widget, flecs::entity container);
 /// then there may be new rows.
 bool updateListRows(flecs::entity widget, float rowHeight);
 
+/// Makes an item the current one, scrolls it into view and gives its row the focus.
+void goToItem(flecs::entity widget, std::uint64_t key);
+
 /// Typing in a list whose items have a text: goes to the next item that starts with it.
 void goToTyped(flecs::entity list, TextInput& input);
 
 /// The rows there are now, in order.
 [[nodiscard]] std::vector<flecs::entity> listRowsOf(flecs::entity widget);
+/// The row Tab stops at; invalid: none, as nothing can be gone to with the keys.
+[[nodiscard]] flecs::entity listTabStop(flecs::entity widget);
 /// How many items the widget shows, those without a row included.
 [[nodiscard]] std::size_t listItemCount(flecs::entity widget);
 

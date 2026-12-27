@@ -845,6 +845,315 @@ TEST_F(TableViewTest, WhatACellWritesGoesIntoTheItemsAndItsClicksAreItsOwn) {
   EXPECT_FALSE(box.get<Checkbox>().checked);
 }
 
+TEST_F(TableViewTest, AFieldInASelectedRowKeepsTheFocusOfAClick) {
+  table = spawn(root, Transform2D{.position = {50, 50}}, LayoutItem{SizeRule::fixed(300), SizeRule::fixed(200)},
+                TableView{.columns = {{.title = "Name"}}, .selection = {.mode = SelectionMode::Single}, .rowHeight = 30});
+  bindTable(table, files, &File::id, [](flecs::entity in, const State<File>&) { spawn(in, LayoutItem{SizeRule::fixed(80), SizeRule::fixed(24)}, TextField{}); });
+  step();
+  step();
+  flecs::entity field;
+  cell(1, 0).children([&](flecs::entity child) { field = child.has<TextField>() ? child : field; });
+  clickAt(center(field));
+  EXPECT_EQ(focused(), field);
+  EXPECT_THAT(selected(), ElementsAre(1));
+}
+
+// --- The cell cursor ---
+
+class CellCursorTest : public TableViewTest {
+ protected:
+  void makeCells(SelectionMode mode = SelectionMode::Multiple, Transform2D placement = {.position = {50, 50}}) {
+    makeTable(TableView{.columns = threeColumns(), .selection = {.mode = mode}, .cellCursor = true}, placement);
+    table.observe<TableCursorMoved>([this](TableCursorMoved& e) { visited.push_back({static_cast<int>(e.key), static_cast<int>(e.index), e.column}); });
+    body().ensure<ScrollContainer>().smooth = false;
+  }
+  flecs::entity box(int id) {
+    flecs::entity found;
+    cell(id, 2).children([&](flecs::entity child) { found = child.has<Checkbox>() ? child : found; });
+    return found;
+  }
+  // The focusable entities Tab goes through from the header on, until it is there again.
+  std::vector<flecs::entity> tabStops() {
+    ui.focus().focus({});
+    std::vector<flecs::entity> stops;
+    for (;;) {
+      press(Key::Tab);
+      if (!stops.empty() && focused() == stops.front()) {
+        return stops;
+      }
+      stops.push_back(focused());
+    }
+  }
+  void setTag(bool handedOn) { handedOn ? table.add<FocusMovesToNextRow>() : table.remove<FocusMovesToNextRow>(); }
+  std::vector<std::array<int, 3>> visited;  // key, index, column
+};
+
+TEST_F(CellCursorTest, ArrowsGoByCellAndRowsAreSelectedInAsBefore) {
+  makeCells();
+  clickAt(center(cell(1, 1)));
+  EXPECT_EQ(focused(), cell(1, 1));
+  EXPECT_THAT(selected(), ElementsAre(1));
+  key(Key::Left);
+  EXPECT_EQ(focused(), cell(1, 0));
+  key(Key::Left);
+  EXPECT_EQ(focused(), cell(1, 0));
+  key(Key::End);
+  EXPECT_EQ(focused(), cell(1, 2));
+  key(Key::Down, kShift);
+  EXPECT_EQ(focused(), cell(2, 2));
+  EXPECT_THAT(selected(), ElementsAre(1, 2));
+  key(Key::Down, {.control = true});
+  EXPECT_THAT(selected(), ElementsAre(1, 2));
+  key(Key::Home);
+  EXPECT_EQ(focused(), cell(3, 0));
+  key(Key::Space);
+  EXPECT_THAT(selected(), ElementsAre(1, 2, 3));
+  key(Key::Enter);
+  EXPECT_THAT(activated, ElementsAre(3)) << "no control in the cell";
+  EXPECT_THAT(visited, ElementsAre(std::array{1, 1, 1}, std::array{1, 1, 0}, std::array{1, 1, 2}, std::array{2, 2, 2},
+                                   std::array{3, 3, 2}, std::array{3, 3, 0}));
+  EXPECT_EQ(tableCursor(table), (TableCell{3, 0}));
+}
+
+TEST_F(CellCursorTest, PagesAndEndsKeepTheColumnOrGoToTheCorners) {
+  makeCells();
+  clickAt(center(cell(0, 1)));
+  key(Key::PageDown);
+  EXPECT_EQ(focused(), cell(4, 1));
+  key(Key::End, {.control = true});
+  EXPECT_EQ(focused(), cell(kCount - 1, 2));
+  EXPECT_THAT(selected(), ElementsAre(kCount - 1));
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.y, (kCount * kRow) - kBody);
+  key(Key::PageUp);
+  EXPECT_EQ(focused(), cell(kCount - 5, 2));
+  key(Key::Home, {.shift = true, .control = true});
+  EXPECT_EQ(focused(), cell(0, 0));
+  EXPECT_EQ(selected().size(), static_cast<std::size_t>(kCount - 4));
+  // On a Mac Cmd with the arrows, as in lists and texts.
+  setShortcutStyle(world, ShortcutStyle::Mac);
+  key(Key::Right, {.super = true});
+  EXPECT_EQ(focused(), cell(0, 2));
+  key(Key::Down, {.super = true});
+  EXPECT_EQ(focused(), cell(kCount - 1, 2));
+  key(Key::Home, {.super = true});
+  EXPECT_EQ(focused(), cell(0, 0));
+}
+
+TEST_F(CellCursorTest, SeveralKeysInAFrameAddUp) {
+  makeCells();
+  clickAt(center(cell(0, 0)));
+  const auto down = [](Key k) { return KeyEvent{.key = k, .action = KeyAction::Press}; };
+  step({}, {down(Key::Right), down(Key::Down), down(Key::Right), down(Key::Down)});
+  step();
+  EXPECT_EQ(focused(), cell(2, 2));
+}
+
+TEST_F(CellCursorTest, ItGoesByTheColumnsAsShownAndFollowsAMove) {
+  makeTable(TableView{.columns = threeColumns(), .selection = {.mode = SelectionMode::Single}, .order = {2, 0, 1}, .reorderable = true, .cellCursor = true});
+  press(Key::Tab);
+  press(Key::Tab);
+  EXPECT_EQ(focused(), cell(0, 2)) << "the first shown";
+  key(Key::Right);
+  EXPECT_EQ(focused(), cell(0, 0));
+  table.ensure<TableView>().order = {0, 1, 2};
+  table.modified<TableView>();
+  step();
+  EXPECT_EQ(focused(), cell(0, 0));
+  key(Key::Right);
+  EXPECT_EQ(focused(), cell(0, 1));
+  // Its column goes: the first one has it, and the focus.
+  key(Key::Right);
+  table.ensure<TableView>().columns.pop_back();
+  table.modified<TableView>();
+  step();
+  step();
+  EXPECT_EQ(focused(), cell(0, 0));
+}
+
+TEST_F(CellCursorTest, TheTableIsOneTabStopAndEnterGoesToTheControlInACell) {
+  makeCells();
+  const flecs::entity before = makeButton(root, "before").set<Transform2D>({.position = {500, 0}});
+  const flecs::entity after = makeButton(root, "after").set<Transform2D>({.position = {500, 300}});
+  placeBefore(before, table);
+  clickAt(center(cell(2, 0)));
+  EXPECT_THAT(tabStops(), ElementsAre(before, tableHeader(table, 0), cell(2, 0), after));
+  clickAt(center(cell(2, 2)) + glm::vec2{14, 0});
+  ASSERT_EQ(focused(), cell(2, 2));
+  key(Key::Enter);
+  EXPECT_EQ(focused(), box(2));
+  EXPECT_THAT(activated, IsEmpty());
+  press(Key::Space);
+  EXPECT_TRUE(files.peek()[2].shared);
+  EXPECT_THAT(selected(), ElementsAre(2));
+  key(Key::Escape);
+  EXPECT_EQ(focused(), cell(2, 2));
+  key(Key::F2);
+  EXPECT_EQ(focused(), box(2));
+  key(Key::Down);
+  EXPECT_EQ(focused(), cell(3, 2)) << "a key the control has no use for goes on";
+  key(Key::Enter);
+  press(Key::Tab);
+  EXPECT_EQ(focused(), after);
+  press(Key::Tab, kShift);
+  EXPECT_EQ(focused(), cell(3, 2));
+}
+
+TEST_F(CellCursorTest, APressPutsItThereAlsoInATurnedAndScaledTable) {
+  makeCells(SelectionMode::Multiple, {.position = {400, 50}, .rotation = 0.7F, .scale = {1.5F, 1.5F}});
+  // Beside the text of the cell, and on a control.
+  clickAt(transformPoint(cell(3, 1).get<WorldTransform2D>().matrix, {4, 10}));
+  EXPECT_EQ(focused(), cell(3, 1));
+  EXPECT_THAT(selected(), ElementsAre(3));
+  clickAt(center(box(1)));
+  EXPECT_EQ(focused(), box(1));
+  EXPECT_TRUE(files.peek()[1].shared);
+  EXPECT_THAT(selected(), ElementsAre(3)) << "the control's click";
+  EXPECT_EQ(tableCursor(table), (TableCell{1, 2}));
+  clickAt(center(cell(4, 0)), kShift);
+  EXPECT_THAT(selected(), ElementsAre(3, 4));
+}
+
+TEST_F(CellCursorTest, WithoutASelectionItGoesWhereItIsToldAndSelectsNothing) {
+  makeCells(SelectionMode::None);
+  EXPECT_FALSE(tableCursor(table).has_value());
+  clickAt(center(cell(1, 1)));
+  key(Key::Down);
+  key(Key::Space);
+  EXPECT_EQ(focused(), cell(2, 1));
+  EXPECT_THAT(selected(), IsEmpty());
+  EXPECT_THAT(changes, IsEmpty());
+  key(Key::Enter);
+  EXPECT_THAT(activated, ElementsAre(2));
+  visited.clear();
+  goToTableCell(table, 700, 0);
+  for (int i = 0; i < 3; ++i) {
+    step();
+  }
+  EXPECT_EQ(focused(), cell(700, 0));
+  EXPECT_THAT(visited, IsEmpty()) << "events are for what the user did";
+  const float top = inTable(cell(700, 0)).y;
+  EXPECT_GE(top, 0.0F);
+  EXPECT_LE(top, 200.0F);
+}
+
+TEST_F(CellCursorTest, ItStaysWithItsItemAndGoesOnFromAGoneOne) {
+  makeCells();
+  clickAt(center(cell(2, 1)));
+  const flecs::entity at = focused();
+  files.mutate([](std::vector<File>& v) { std::ranges::reverse(v); });
+  step();
+  EXPECT_EQ(focused(), at);
+  EXPECT_EQ(cell(2, 1), at);
+  key(Key::Up);
+  EXPECT_EQ(focused(), cell(3, 1));
+  for (const bool handedOn : {false, true}) {
+    setTag(handedOn);
+    const int gone = static_cast<int>(tableCursor(table)->key);
+    files.mutate([gone](std::vector<File>& v) { std::erase_if(v, [gone](const File& f) { return f.id == gone; }); });
+    step();
+    step();
+    EXPECT_EQ(focused(), cell(gone - 1, 1)) << "the one in its place";
+  }
+  // The focus on the control in the cell of a row that goes.
+  key(Key::Right);
+  key(Key::Enter);
+  const int gone = static_cast<int>(tableCursor(table)->key);
+  ASSERT_EQ(focused(), box(gone));
+  files.mutate([gone](std::vector<File>& v) { std::erase_if(v, [gone](const File& f) { return f.id == gone; }); });
+  step();
+  step();
+  EXPECT_EQ(focused(), box(gone - 1));
+}
+
+TEST_F(CellCursorTest, TheFocusedCellStaysWhileItIsScrolledAwayAndIsScrolledBackSideways) {
+  makeTable(TableView{.columns = threeColumns(), .selection = {.mode = SelectionMode::Single}, .widths = {140, 200, 200}, .frozenColumns = 1, .cellCursor = true});
+  body().ensure<ScrollContainer>().smooth = false;
+  clickAt(center(cell(1, 1)));
+  const flecs::entity at = focused();
+  scrollTo({0, 4000});
+  EXPECT_EQ(focused(), at);
+  EXPECT_TRUE(at.is_alive());
+  key(Key::Right);
+  step();
+  EXPECT_EQ(focused(), cell(1, 2));
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.y, 20.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 200.0F) << "wider than what is left beside the frozen one: its start shows";
+  key(Key::Left);
+  step();
+  EXPECT_NEAR(inTable(cell(1, 1)).x, 140.0F, 0.01F) << "beside the frozen column, not under it";
+}
+
+TEST_F(CellCursorTest, ItCanBeTurnedOnAndOffWhileInUse) {
+  makeCells();
+  clickAt(center(cell(2, 1)));
+  table.ensure<TableView>().cellCursor = false;
+  table.modified<TableView>();
+  step();
+  step();
+  EXPECT_EQ(focused(), listRow(table, 2));
+  EXPECT_FALSE(cell(2, 1).has<Focusable>());
+  EXPECT_FALSE(cell(2, 1).has<OutOfTabOrder>());
+  key(Key::Right);
+  EXPECT_EQ(focused(), listRow(table, 2));
+  table.ensure<TableView>().cellCursor = true;
+  table.modified<TableView>();
+  step();
+  step();
+  step();
+  EXPECT_EQ(focused(), cell(2, 1));
+}
+
+TEST_F(CellCursorTest, ScreenReadersStandOnCellsWithTheirPlaces) {
+  makeTable(TableView{.columns = threeColumns(), .selection = {.mode = SelectionMode::Multiple, .keys = {1}}, .order = {1, 0, 2}, .cellCursor = true});
+  const auto node = [this](flecs::entity e) {
+    const std::vector<AccessNode> nodes = buildAccessTree(root, 1.0F, {});
+    return *std::ranges::find(nodes, e.id(), &AccessNode::id);
+  };
+  EXPECT_EQ(node(table).role, AccessRole::Grid);
+  const AccessNode size = node(cell(1, 1));
+  EXPECT_EQ(size.role, AccessRole::GridCell);
+  EXPECT_EQ(size.name, "37");
+  EXPECT_EQ(size.rowIndex, 3);
+  EXPECT_EQ(size.columnIndex, 1);
+  EXPECT_EQ(size.selected, true);
+  EXPECT_THAT(size.actions, ::testing::IsSupersetOf({AccessAction::Focus, AccessAction::Click}));
+  EXPECT_EQ(node(cell(2, 0)).selected, false);
+  EXPECT_EQ(node(cell(2, 2)).name, "Shared") << "what holds a control is called by its column";
+  EXPECT_THAT(node(listRow(table, 1)).actions, ::testing::Not(::testing::Contains(AccessAction::Focus)));
+  // A press through a reader selects the row and puts the cursor there.
+  applyAccessActions(root, std::vector<AccessActionRequest>{{.action = AccessAction::Click, .target = cell(3, 0).id()}});
+  step();
+  step();
+  EXPECT_THAT(selected(), ElementsAre(3));
+  EXPECT_EQ(focused(), cell(3, 0));
+  applyAccessActions(root, std::vector<AccessActionRequest>{{.action = AccessAction::Focus, .target = cell(2, 2).id()}});
+  step();
+  step();
+  EXPECT_EQ(tableCursor(table), (TableCell{2, 2}));
+}
+
+TEST_F(CellCursorTest, AnIdleTableDoesNothingAndOneWithoutItHasNoneOfItsParts) {
+  makeCells();
+  clickAt(center(cell(1, 1)));
+  step();
+  int written = 0;
+  world.observer<const LayoutItem>().event(flecs::OnSet).each([&](flecs::entity, const LayoutItem&) { ++written; });
+  world.observer<const TableView>().event(flecs::OnSet).each([&](flecs::entity, const TableView&) { ++written; });
+  world.observer().with<OutOfTabOrder>().event(flecs::OnAdd).each([&](flecs::entity) { ++written; });
+  const std::uint64_t laidOut = world.get<LayoutCacheStats>().laidOut;
+  step();
+  step();
+  EXPECT_EQ(written, 0);
+  EXPECT_EQ(world.get<LayoutCacheStats>().laidOut, laidOut);
+  table.destruct();
+  step();
+  makeTable(SelectionMode::Multiple);
+  clickAt(center(cell(1, 1)));
+  EXPECT_EQ(world.count<detail::HoldsTabStops>(), 0);
+  EXPECT_EQ(world.count<detail::PressFocuses>(), 0);
+  EXPECT_EQ(focused(), listRow(table, 1));
+}
+
 // --- Changes, copies, ends ---
 
 TEST_F(TableViewTest, ColumnsMayChangeWhileItIsShown) {
@@ -956,9 +1265,34 @@ TEST_F(TableViewTest, ItIsDescribedForTools) {
   EXPECT_TRUE(writeField<TableView>(table, "frozenColumns", "1"));
   step();
   EXPECT_FLOAT_EQ(body().get<detail::PinnedArea>().width, 90.0F);
+  EXPECT_TRUE(writeField<TableView>(table, "cellCursor", "true"));
+  EXPECT_TRUE(writeField<TableView>(table, "cursorColumn", "2"));
+  step();
+  EXPECT_TRUE(cell(0, 2).has<Focusable>());
+  EXPECT_FALSE(cell(0, 2).has<OutOfTabOrder>());
 }
 
 // --- Screen readers ---
+
+TEST_F(CellCursorTest, ScreenReadersGetAGridOfCellsAndGoToThem) {
+  makeTable(TableView{.columns = threeColumns(), .selection = {.mode = SelectionMode::Multiple}, .order = {2, 0, 1}, .cellCursor = true});
+  clickAt(center(cell(1, 1)));
+  const std::vector<AccessNode> nodes = buildAccessTree(root, 1.0F, focused());
+  const auto node = [&nodes](flecs::entity e) { return *std::ranges::find(nodes, e.id(), &AccessNode::id); };
+  EXPECT_EQ(node(table).role, AccessRole::Grid);
+  EXPECT_EQ(node(cell(1, 1)).role, AccessRole::GridCell);
+  EXPECT_EQ(node(cell(1, 1)).name, "37");
+  EXPECT_EQ(node(cell(1, 1)).columnIndex, 3) << "as shown";
+  EXPECT_EQ(node(cell(1, 1)).rowIndex, 3) << "after the header";
+  EXPECT_EQ(node(cell(1, 1)).selected, true);
+  EXPECT_EQ(node(cell(2, 1)).selected, false);
+  EXPECT_EQ(node(cell(1, 2)).name, "Shared") << "a cell of controls has its column's name";
+  applyAccessActions(root, std::vector<AccessActionRequest>{{.action = AccessAction::Focus, .target = cell(2, 0).id()}});
+  step();
+  step();
+  EXPECT_EQ(focused(), cell(2, 0));
+  EXPECT_EQ(tableCursor(table), (TableCell{2, 0}));
+}
 
 TEST_F(TableViewTest, ScreenReadersGetTheColumnsAsTheyAreShownAndMoveThem) {
   makeTable(TableView{.columns = threeColumns(), .order = {2, 0, 1}, .reorderable = true});

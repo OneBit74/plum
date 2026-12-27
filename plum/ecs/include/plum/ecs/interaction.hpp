@@ -454,6 +454,8 @@ class PointerInteraction {
   /// The topmost entity under the last press, including a window's blocking area (see
   /// pickTopmost()); pressTarget() is only Interactive entities.
   [[nodiscard]] flecs::entity pressTopmost() const { return pressTopmost_; }
+  /// Where it was, in window pixels.
+  [[nodiscard]] glm::vec2 pressPosition() const { return pressPosition_; }
   /// The Draggable entity being dragged (past its threshold), or an invalid entity.
   [[nodiscard]] flecs::entity dragging() const { return dragActive_ ? dragHandle_ : flecs::entity{}; }
 
@@ -490,6 +492,7 @@ class PointerInteraction {
   flecs::entity middlePressed_;  // what the middle button went down on
   flecs::entity pressTarget_;
   flecs::entity pressTopmost_;
+  glm::vec2 pressPosition_{0.0F};
   bool pressedThisFrame_{false};
   flecs::entity pressed_;
   bool wasDown_{false};

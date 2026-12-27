@@ -122,8 +122,11 @@ void setShortcutStyle(const flecs::world& world, ShortcutStyle style) {
 void requestFocus(const flecs::world& world, flecs::entity target) {
   // The singleton exists from registration on: only its data changes (no structural
   // change while an event is delivered).
-  FocusRequest& request = world.get_world().ensure<FocusRequest>();
-  request = {target, true};
+  const flecs::world real = world.get_world();
+  // What a handler hands in belongs to its stage, which must not be kept: tags added through it
+  // later would never arrive.
+  const flecs::entity kept = target.is_valid() ? flecs::entity{real, target.id()} : flecs::entity{};
+  real.ensure<FocusRequest>() = {kept, true};
 }
 
 std::optional<LocalArrow> localArrow(flecs::entity control, Key key) {
@@ -156,6 +159,8 @@ void registerFocusComponents(const flecs::world& world) {
   world.component<detail::NotActivated>();
   world.component<FocusesParent>();
   world.component<detail::FocusRingMargin>();
+  world.component<detail::HoldsTabStops>();
+  world.component<detail::PressFocuses>();
   world.component<FocusRequest>();
   if (!world.has<FocusRequest>()) {
     world.set<FocusRequest>({});
@@ -248,7 +253,7 @@ bool FocusManager::moveFocus(flecs::entity root, FocusDirection direction) {
 void FocusManager::moveInTabOrder(flecs::entity root, bool backwards) {
   std::vector<flecs::entity> order;
   collectFocusable(root, order);
-  const auto stop = [](flecs::entity e) { return !e.has<OutOfTabOrder>(); };
+  const auto stop = [this](flecs::entity e) { return detail::isTabStop(e, focused_); };
   if (std::ranges::none_of(order, stop)) {
     focus({});
     return;
@@ -304,6 +309,9 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     flecs::entity target = pointer->pressTarget();
     if (alive(target) && target.has<FocusesParent>()) {
       target = target.parent();
+    }
+    if (const auto* focuses = alive(target) ? target.try_get<detail::PressFocuses>() : nullptr) {
+      target = focuses->at(target, pointer->pressPosition());
     }
     focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
   }

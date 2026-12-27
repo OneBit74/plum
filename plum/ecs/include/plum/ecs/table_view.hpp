@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,6 +45,14 @@ struct TableSort {
   friend bool operator==(const TableSort&, const TableSort&) = default;
 };
 
+/// A cell of a table: by its item's key (itemKey()) and its column's number.
+struct TableCell {
+  std::uint64_t key{0};
+  int column{0};
+
+  friend bool operator==(const TableCell&, const TableCell&) = default;
+};
+
 /// A table: one row per item of a State<std::vector<T>> with a cell per column, under a header
 /// that stays while the rows scroll and follows them sideways. Bind its items with
 /// bindTable(). Rows exist only for what is in view, all of one height, and are selected in as
@@ -67,6 +76,13 @@ struct TableSort {
 /// column's number, in `sort`, `widths`, the events, tableHeader(), tableCell() and the functions
 /// of bindTable(), is always its place in `columns`. With `frozenColumns` the first columns shown,
 /// whichever they are then, stay in view while the others scroll sideways.
+///
+/// With `cellCursor` the keyboard goes from cell to cell and the focus is on a cell, not on a row:
+/// Left and Right go to the cells beside it as they are shown, Home and End to the ends of the row,
+/// Ctrl+Home and Ctrl+End to those of the table; the other keys move and select as in a list, in the
+/// same column. The rows are still one Tab stop: Tab passes over the controls in the cells. Enter or
+/// F2 goes from a cell to the control in it, Escape back; arrows the control does not use go on
+/// from its cell.
 struct TableView {
   std::vector<TableColumn> columns{};
   ItemSelection selection{};  // by itemKey(); a new current item set from code is scrolled into view
@@ -85,6 +101,11 @@ struct TableView {
   /// How many of the first columns shown stay at the left while the others scroll sideways. Fewer
   /// do in a table so narrow that hardly anything would be left for the others.
   int frozenColumns{0};
+  /// The keyboard goes from cell to cell. Works without a selection too.
+  bool cellCursor{false};
+  /// The column the cursor is in, by its number; its row is `selection.current`. What is no column
+  /// counts as the first one shown. See tableCursor() and goToTableCell().
+  int cursorColumn{-1};
 };
 
 /// Emitted on a TableView when the user asks to sort by a column (its header clicked or
@@ -106,11 +127,25 @@ struct TableColumnMoved {
   int from{0};
   int to{0};
 };
+/// Emitted on a TableView with a `cellCursor` when the user went to another cell, by a key, a press
+/// or a screen reader; tableCursor() has it. `index`: the item's place in the list.
+struct TableCursorMoved {
+  std::uint64_t key{0};
+  std::size_t index{0};
+  int column{0};
+};
 
 /// The header of a column (for a Tooltip, say); invalid before the table's first update.
 [[nodiscard]] flecs::entity tableHeader(flecs::entity table, int column);
 /// The cell of the (first) item with `key`; invalid while it has no row.
 [[nodiscard]] flecs::entity tableCell(flecs::entity table, std::uint64_t key, int column);
+/// Where the cursor is; nullopt without a `cellCursor`, and until the user or goToTableCell() was in
+/// a row.
+[[nodiscard]] std::optional<TableCell> tableCursor(flecs::entity table);
+/// Puts the cursor on a cell, whether its item has a row now or not, scrolls it into view and gives
+/// it the focus. What is selected stays, and no event comes. Nothing happens without a `cellCursor`.
+/// (Setting `selection.current` and `cursorColumn` moves the cursor and leaves the focus where it is.)
+void goToTableCell(flecs::entity table, std::uint64_t key, int column);
 
 namespace detail {
 

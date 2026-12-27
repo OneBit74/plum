@@ -83,7 +83,7 @@ flecs::entity nearestIn(flecs::entity scope, flecs::entity from, const ClipRect&
   flecs::entity best;
   float shortest = std::numeric_limits<float>::infinity();
   for (const flecs::entity entity : found) {
-    if (entity.has<OutOfTabOrder>() || isWithin(from, entity)) {  // itself or something around it
+    if (!isTabStop(entity, from) || isWithin(from, entity)) {  // itself or something around it
       continue;
     }
     const std::optional<ClipRect> bounds = boundsOf(entity);
@@ -106,6 +106,21 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
     out.push_back(entity);
   }
   entity.children([&](flecs::entity child) { collectFocusable(child, out); });
+}
+
+bool isTabStop(flecs::entity entity, flecs::entity focused) {
+  if (entity.has<OutOfTabOrder>()) {
+    return false;
+  }
+  if (entity.world().count<HoldsTabStops>() == 0) {
+    return true;
+  }
+  for (flecs::entity e = entity.parent(); alive(e); e = e.parent()) {
+    if (e.has<HoldsTabStops>() && (focused == e || !alive(focused) || !isWithin(focused, e))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 std::optional<FocusInRow> focusInRows(flecs::entity container) {
@@ -157,7 +172,7 @@ std::optional<glm::vec4> focusArea(flecs::entity entity) {
 flecs::entity firstVisibleFocusable(flecs::entity top) {
   std::vector<flecs::entity> found;
   collectFocusable(top, found);
-  std::erase_if(found, [](flecs::entity e) { return e.has<OutOfTabOrder>(); });
+  std::erase_if(found, [](flecs::entity e) { return !isTabStop(e, {}); });
   const auto shown = std::ranges::find_if(found, [top](flecs::entity e) {
     const std::optional<ClipRect> bounds = boundsOf(e);
     return bounds && shows(e, *bounds, top, {});

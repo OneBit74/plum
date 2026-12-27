@@ -340,8 +340,8 @@ void sortPhotos(std::vector<Photo>& photos, TableSort sort) {
 // Table: 10000 rows under a header. A click on a title sorts (the last column cannot be sorted
 // by), dragging one moves its column (or Alt+Left and Alt+Right), dragging the line after one
 // resizes, a double click on it gives the width back; the first column stays while the others
-// scroll sideways (Shift+wheel); rows are selected in as in a list. Widths and order are kept
-// between runs.
+// scroll sideways (Shift+wheel); rows are selected in as in a list. The arrow keys go from cell to
+// cell, Enter to the checkbox in one and Escape back. Widths and order are kept between runs.
 void tablePage(flecs::entity page) {
   const State<std::vector<Photo>> photos{photoRoll()};
   const flecs::entity table =
@@ -353,7 +353,8 @@ void tablePage(flecs::entity page) {
                       .selection = {.mode = SelectionMode::Multiple},
                       .textSize = 13.0F,
                       .reorderable = true,
-                      .frozenColumns = 1},
+                      .frozenColumns = 1,
+                      .cellCursor = true},
             LayoutItem{SizeRule::grow(), SizeRule::fixed(180)},
             surface(ThemeColor::Field, ThemeRadius::Control),
             Persist{"widgets/photos"},
@@ -385,6 +386,9 @@ void tablePage(flecs::entity page) {
   });
   table.observe<TableColumnMoved>([](TableColumnMoved& moved) {
     report("table column %d moved from %d to %d", moved.column, moved.from, moved.to);
+  });
+  table.observe<TableCursorMoved>([photos](TableCursorMoved& moved) {
+    report("table cursor on column %d of %s", moved.column, photos.peek()[moved.index].name.c_str());
   });
   table.observe<ListSelectionChanged>([photos, chosen](flecs::entity self, ListSelectionChanged& changed) {
     chosen.set(self.get<TableView>().selection.keys.size());
