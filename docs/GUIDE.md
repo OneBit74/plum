@@ -3479,6 +3479,7 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 | any entity layout does not place (`makeWindow` windows, `Floating` panels, entities whose parent is no `LayoutContainer`) | `key/position` (its `Transform2D` position) | At its first update; a window directly under the main root is kept inside the main window (at least 48 px of it), which may be smaller than last time. |
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. If that has not happened `kScrollWaitSeconds` (2 s) after it started waiting, it scrolls as far as the content goes then (the list is shorter than last time). Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
 | `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). With `rememberClosed` also `key/closed`, the keys of the tabs the user closed: built as usual, they are closed again (see [closed tabs](#closed-tabs)). |
+| `TableView` | `key/widths`, `key/order`: what the user set, by the columns' keys (`TableColumn::key`, else the title); `key/scroll` | At its first update. Columns not saved (new in this version) come last, saved ones that are gone are skipped. |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
 | `SplitPane` | `key/ratios`: the panes' shares | At its first update. |
@@ -4663,6 +4664,8 @@ plum::bindTable(table, files, &File::id,
 | `rowHeight` | `float` | `0` | `0`: as high as the first rows are. |
 | `textSize` | `float` | `0` | Text size of titles and text cells; `0`: the theme's. |
 | `widths` | `std::vector<float>` | empty | The widths the user gave columns; `0` or missing: the column's own. |
+| `order` | `std::vector<int>` | empty | The columns' numbers in the order they are shown; empty: as in `columns`. |
+| `reorderable` | `bool` | `false` | The user may move columns. |
 
 | `TableColumn` | Default | Meaning |
 |---|---|---|
@@ -4681,18 +4684,29 @@ with its items, by key.
 
 **Widths.** Dragging the line after a column sets its width and emits
 `TableColumnResized{column, width}`; growing columns before it keep the width they have then. A
-double click on the line gives a column its own width back. With `Persist` the widths come back
-at the next start, by the columns' keys, and so does where the table was scrolled to.
+double click on the line gives a column its own width back.
+
+**Order.** With `reorderable` the user drags a header to another place, with a line showing
+where the column would go; Escape ends the drag without a move. The table does it itself, in
+`order`, and emits `TableColumnMoved{column, from, to}`. **A column keeps its number**, its
+place in `columns`: in `sort`, `widths`, the events, `tableCell`, `tableHeader` and the functions
+given to `bindTable`. Your code need not know that columns moved. An `order` from an older
+version of the program does no harm: columns it lacks come last, numbers that are no column do
+not count.
+
+With `Persist` widths and order come back at the next start, by the columns' keys, and so does
+where the table was scrolled to.
 
 **Keyboard.** The header is one Tab stop, the rows are the next (with a selection):
 
 | Key in the header | Effect |
 |---|---|
-| Left, Right, Home, End | To the next, first or last column that can be sorted or resized. |
+| Left, Right, Home, End | To the next, first or last column that can be sorted, resized or moved. |
 | Enter, Space | Asks for sorting. |
 | Shift+Left, Shift+Right | Makes the column 16 pixels narrower or wider. |
+| Alt+Left, Alt+Right | Moves the column one place (`reorderable`; screen readers offer it too). |
 
-Events: the two above, and `ListSelectionChanged` and `ListActivated` on the table.
+Events: the three above, and `ListSelectionChanged` and `ListActivated` on the table.
 `scrollToItem(table, key)` and `listRow(table, key)` work as for lists;
 `tableCell(table, key, column)` and `tableHeader(table, column)` are the parts (the header
 takes a `Tooltip`). The recipe [A table](#a-table) shows it with sorting.
@@ -4753,6 +4767,7 @@ itself; capture only the other entities the callback changes.
 | `ListActivated{key, index}` | `ListView`, `TableView` | The user activated an item: Enter or a double click. |
 | `TableSortRequested{sort}` | `TableView` | The user clicked or activated a sortable header. Sort the items and set `TableView::sort`. |
 | `TableColumnResized{column, width}` | `TableView` | The user set the width of a column (`0`: its own again); `TableView::widths` has it. |
+| `TableColumnMoved{column, from, to}` | `TableView` (`reorderable`) | The user moved a column; `TableView::order` has it. `from`, `to`: places as shown. |
 | `TreeItemDragged{key, position, released, cancelled, keys}` | `TreeView` (`dragOut`) | The user drags item `key` (and with it `keys`; the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
 | `TreeMoveRequested{key, target, place, keys}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target`, or asked for it by Alt+arrows or a screen reader (never onto what is moved or into its subtree). `keys`: all items to move, when several are chosen. `moveTreeItem()` and `moveTreeItems()` move them in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |

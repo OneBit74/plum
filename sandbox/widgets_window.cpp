@@ -336,8 +336,9 @@ void sortPhotos(std::vector<Photo>& photos, TableSort sort) {
 }
 
 // Table: 10000 rows under a header. A click on a title sorts (the last column cannot be sorted
-// by), dragging the line after one resizes, a double click on it gives the width back; rows are
-// selected in as in a list. The widths are kept between runs.
+// by), dragging one moves its column (or Alt+Left and Alt+Right), dragging the line after one
+// resizes, a double click on it gives the width back; rows are selected in as in a list. Widths
+// and order are kept between runs.
 void tablePage(flecs::entity page) {
   const State<std::vector<Photo>> photos{photoRoll()};
   const flecs::entity table =
@@ -347,7 +348,8 @@ void tablePage(flecs::entity page) {
                                   {.title = "Camera", .width = SizeRule::fixed(90), .sortable = true},
                                   {.title = "Keep", .width = SizeRule::fixed(48), .resizable = false, .align = LayoutJustify::Center}},
                       .selection = {.mode = SelectionMode::Multiple},
-                      .textSize = 13.0F},
+                      .textSize = 13.0F,
+                      .reorderable = true},
             LayoutItem{SizeRule::grow(), SizeRule::fixed(180)},
             surface(ThemeColor::Field, ThemeRadius::Control),
             Persist{"widgets/photos"},
@@ -376,6 +378,9 @@ void tablePage(flecs::entity page) {
   });
   table.observe<TableColumnResized>([](TableColumnResized& resized) {
     report("table column %d %.0f wide", resized.column, static_cast<double>(resized.width));
+  });
+  table.observe<TableColumnMoved>([](TableColumnMoved& moved) {
+    report("table column %d moved from %d to %d", moved.column, moved.from, moved.to);
   });
   table.observe<ListSelectionChanged>([photos, chosen](flecs::entity self, ListSelectionChanged& changed) {
     chosen.set(self.get<TableView>().selection.keys.size());

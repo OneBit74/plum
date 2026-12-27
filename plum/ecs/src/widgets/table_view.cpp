@@ -7,6 +7,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
 
+#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -40,6 +42,8 @@ constexpr float kClickWobble = 3.0F;   // pixels the pointer may move in a click
 constexpr float kDefaultHeight = 200.0F;
 constexpr float kGrabBefore = 5.0F;  // a divider's grab area before and after the column's edge
 constexpr float kGrabAfter = 4.0F;
+constexpr float kDropLine = 2.0F;  // where a dragged column would go
+constexpr float kDropZ = 2001.0F;  // above the dragged header (kDraggedZBoost)
 constexpr glm::vec4 kHeaderPadding{8.0F, 5.0F, 8.0F, 5.0F};
 constexpr glm::vec4 kCellPadding{8.0F, 3.0F, 8.0F, 3.0F};
 
@@ -60,6 +64,14 @@ struct TableHeaderCell {
   flecs::entity title{};
   flecs::entity arrow{};
   flecs::entity divider{};
+  bool movable{false};  // its drags are observed (once: observers stay)
+};
+// The header the user drags to move its column.
+struct ColumnDrag {
+  flecs::entity cell{};
+  int column{0};
+  glm::vec2 pointer{0.0F};  // window pixels
+  bool cancelled{false};    // Escape: nothing more until the release
 };
 // The divider after a column: where its drag started (the column's width and the pointer's x in
 // the table's own coordinates).
@@ -78,12 +90,18 @@ struct TableData {
   // What the header and the cells were last made from.
   std::vector<TableColumn> columns;
   std::vector<float> byUser;
+  std::vector<int> order;
   TableSort sort;
+  bool reorderable{false};
   float textSize{0.0F};
   glm::vec4 arrowColor{0.0F};
   float room{-1.0F};
+  std::vector<int> shown;     // the columns by place
+  std::vector<int> places;    // the places by column
   std::vector<float> widths;  // of the columns now
   std::vector<flecs::entity> headers;
+  std::optional<ColumnDrag> drag;
+  flecs::entity dropLine{};  // while a drag would move the column
   float sideways{0.0F};  // how far header and rows are both scrolled
   int stop{0};           // the column whose header Tab goes to
 };
@@ -111,8 +129,8 @@ bool sideArrow(const KeyInput& input) { return input.event.key == Key::Left || i
 
 // --- Widths the user sets ---
 
-// Gives `column` the width `wanted` (0: its own rule again). Growing columns before it keep the
-// width they have, or the divider would not stay where the user drags it.
+// Gives `column` the width `wanted` (0: its own rule again). Growing columns shown before it keep
+// the width they have, or the divider would not stay where the user drags it.
 void resizeColumn(flecs::entity table, const TableData& data, std::size_t column, float wanted) {
   TableView* view = table.try_get_mut<TableView>();
   if (view == nullptr || column >= view->columns.size() || column >= data.widths.size()) {
@@ -121,7 +139,11 @@ void resizeColumn(flecs::entity table, const TableData& data, std::size_t column
   std::vector<float> widths = view->widths;
   widths.resize(view->columns.size(), 0.0F);
   if (wanted > 0.0F) {
-    for (std::size_t c = 0; c < column; ++c) {
+    for (const int before : shownColumns(view->columns.size(), view->order)) {
+      const auto c = static_cast<std::size_t>(before);
+      if (c == column) {
+        break;
+      }
       if (view->columns[c].width.kind == SizeRule::Kind::Grow && userColumnWidth(widths, c) <= 0.0F) {
         widths[c] = data.widths[c];
       }
@@ -172,9 +194,128 @@ void onDividerHeld(flecs::entity divider, const PointerHeld& held) {
   }
 }
 
+// --- The order the user sets ---
+
+// Shows `column` at another place, for the user: the application is told.
+void moveColumn(flecs::entity table, int column, int to) {
+  TableView* view = table.try_get_mut<TableView>();
+  if (view == nullptr || column < 0 || std::cmp_greater_equal(column, view->columns.size())) {
+    return;
+  }
+  std::vector<int> shown = shownColumns(view->columns.size(), view->order);
+  const int from = columnPlaces(shown)[static_cast<std::size_t>(column)];
+  to = std::clamp(to, 0, static_cast<int>(shown.size()) - 1);
+  if (from == to) {
+    return;
+  }
+  shown.erase(shown.begin() + from);
+  shown.insert(shown.begin() + to, column);
+  view->order = std::move(shown);
+  table.modified<TableView>();
+  table.emit<TableColumnMoved>({.column = column, .from = from, .to = to});
+}
+
+// Where a column shown at `place` begins, in the header's coordinates.
+float columnLeft(const TableData& data, int place) {
+  float left = -data.sideways;
+  for (int p = 0; p < place; ++p) {
+    left += data.widths[static_cast<std::size_t>(data.shown[static_cast<std::size_t>(p)])];
+  }
+  return left;
+}
+
+// The place the dragged column goes to when it is let go with the pointer at `x` in the header's
+// coordinates: after the others whose middle is before it.
+int placeAt(const TableData& data, int column, float x) {
+  int to = 0;
+  for (int place = 0; std::cmp_less(place, data.shown.size()); ++place) {
+    const int other = data.shown[static_cast<std::size_t>(place)];
+    if (other != column && columnLeft(data, place) + (data.widths[static_cast<std::size_t>(other)] * 0.5F) < x) {
+      ++to;
+    }
+  }
+  return to;
+}
+
+// Where the dragged column would go now; nullopt: nowhere (else).
+std::optional<int> dropPlace(flecs::entity header, const TableData& data) {
+  if (!data.drag || data.drag->cancelled || !data.reorderable || !std::cmp_less(data.drag->column, data.shown.size()) ||
+      data.widths.size() != data.shown.size()) {
+    return std::nullopt;
+  }
+  const std::optional<glm::vec2> pointer = toLocal(header, data.drag->pointer);
+  const int to = pointer ? placeAt(data, data.drag->column, pointer->x) : 0;
+  return pointer && to != data.places[static_cast<std::size_t>(data.drag->column)] ? std::optional{to} : std::nullopt;
+}
+
+std::shared_ptr<TableData> dataOfCell(flecs::entity cell) {
+  const flecs::entity table = tableOf(cell);
+  return alive(table) && table.has<TableState>() ? table.get<TableState>().data : nullptr;
+}
+
+// The line that shows where the column goes is the update's to place.
+void followDrag(flecs::entity cell, glm::vec2 pointer) {
+  if (const std::shared_ptr<TableData> data = dataOfCell(cell)) {
+    if (!data->drag) {
+      data->drag = ColumnDrag{.cell = cell, .column = cell.get<TableHeaderCell>().column};
+    }
+    data->drag->pointer = pointer;
+    cell.world().get_world().ensure<WidgetsChanged>().pending = true;
+  }
+}
+
+void endDrag(flecs::entity cell, const DragEnd& end) {
+  const std::shared_ptr<TableData> data = dataOfCell(cell);
+  if (data == nullptr || !data->drag) {
+    return;
+  }
+  data->drag->pointer = end.pointer;
+  const std::optional<int> to = dropPlace(cell.parent(), *data);
+  data->drag.reset();
+  cell.world().get_world().ensure<WidgetsChanged>().pending = true;
+  if (Draggable* draggable = cell.try_get_mut<Draggable>()) {
+    draggable->horizontal = true;
+  }
+  if (to) {
+    moveColumn(tableOf(cell), cell.get<TableHeaderCell>().column, *to);
+  }
+}
+
+// Escape: the header goes back, though the button is still down. False without a drag.
+bool cancelDrag(TableData& data) {
+  if (!data.drag || data.drag->cancelled || !alive(data.drag->cell)) {
+    return false;
+  }
+  data.drag->cancelled = true;
+  if (Draggable* draggable = data.drag->cell.try_get_mut<Draggable>()) {
+    draggable->horizontal = false;
+  }
+  return true;
+}
+
+// Lets the user drag a header, or no more.
+void setMovable(flecs::entity cell, bool movable) {
+  if (movable == cell.has<Draggable>()) {
+    return;
+  }
+  if (!movable) {
+    cell.remove<Draggable>();
+    return;
+  }
+  cell.set<Draggable>({.vertical = false});
+  if (!cell.get<TableHeaderCell>().movable) {
+    cell.ensure<TableHeaderCell>().movable = true;
+    cell.observe<DragStart>([](flecs::entity self, DragStart& start) { followDrag(self, start.pointer); });
+    cell.observe<DragMove>([](flecs::entity self, DragMove& move) { followDrag(self, move.pointer); });
+    cell.observe<DragEnd>([](flecs::entity self, DragEnd& end) { endDrag(self, end); });
+  }
+}
+
 // --- The header's clicks and keys ---
 
-bool headerDoesSomething(const TableColumn& column) { return column.sortable || column.resizable; }
+bool headerDoesSomething(const TableColumn& column, bool reorderable) {
+  return column.sortable || column.resizable || reorderable;
+}
 
 void askForSorting(flecs::entity cell) {
   const flecs::entity table = tableOf(cell);
@@ -188,27 +329,28 @@ void askForSorting(flecs::entity cell) {
   }
 }
 
-// The column Left, Right, Home or End goes to from `at`: the next one whose header does
-// something.
-std::optional<int> columnAfterKey(const std::vector<TableColumn>& columns, int at, Key key) {
-  const int count = static_cast<int>(columns.size());
+// The column Left, Right, Home or End goes to from the one at place `at`: the next one shown whose
+// header does something.
+std::optional<int> columnAfterKey(const TableView& view, std::span<const int> shown, int at, Key key) {
+  const int count = static_cast<int>(shown.size());
   const bool forward = key == Key::Right || key == Key::Home;
   if (key != Key::Left && key != Key::Right && key != Key::Home && key != Key::End) {
     return std::nullopt;
   }
   int next = key == Key::Home ? 0 : key == Key::End ? count - 1
                                                     : at + (forward ? 1 : -1);
-  while (next >= 0 && next < count && !headerDoesSomething(columns[static_cast<std::size_t>(next)])) {
+  const auto column = [&](int place) { return static_cast<std::size_t>(shown[static_cast<std::size_t>(place)]); };
+  while (next >= 0 && next < count && !headerDoesSomething(view.columns[column(next)], view.reorderable)) {
     next += forward ? 1 : -1;
   }
-  return next >= 0 && next < count ? next : at;
+  return shown[static_cast<std::size_t>(next >= 0 && next < count ? next : at)];
 }
 
 void onHeaderKey(flecs::entity header, KeyInput& input) {
   const KeyModifiers& modifiers = input.event.modifiers;
   const flecs::entity table = header.parent();
   const flecs::entity cell = childWithFocus(header);
-  if (input.event.action == KeyAction::Release || modifiers.control || modifiers.alt || modifiers.super ||
+  if (input.event.action == KeyAction::Release || modifiers.control || (modifiers.alt && modifiers.shift) || modifiers.super ||
       !cell.is_valid() || !cell.has<TableHeaderCell>() || !table.has<TableView>()) {
     return;
   }
@@ -217,6 +359,21 @@ void onHeaderKey(flecs::entity header, KeyInput& input) {
   const int column = cell.get<TableHeaderCell>().column;
   const TableColumn* shown = itemAt(view.columns, column);
   if (shown == nullptr || static_cast<std::size_t>(column) >= data->widths.size()) {
+    return;
+  }
+  if (input.event.key == Key::Escape && cancelDrag(*data)) {
+    input.handled = true;
+    cell.world().get_world().ensure<WidgetsChanged>().pending = true;
+    return;
+  }
+  const std::vector<int> order = shownColumns(view.columns.size(), view.order);
+  const int place = columnPlaces(order)[static_cast<std::size_t>(column)];
+  if (modifiers.alt) {
+    if (sideArrow(input) && view.reorderable) {
+      input.handled = true;
+      moveColumn(table, column, place + (input.event.key == Key::Left ? -1 : 1));
+      scrollIntoView(cell);
+    }
     return;
   }
   if (modifiers.shift) {
@@ -230,7 +387,7 @@ void onHeaderKey(flecs::entity header, KeyInput& input) {
     }
     return;
   }
-  if (const std::optional<int> to = columnAfterKey(view.columns, column, input.event.key)) {
+  if (const std::optional<int> to = columnAfterKey(view, order, place, input.event.key)) {
     input.handled = true;
     if (static_cast<std::size_t>(*to) < data->headers.size()) {
       data->stop = *to;
@@ -249,6 +406,9 @@ void makeParts(flecs::entity table) {
       if (alive(part)) {
         part.destruct();
       }
+    }
+    if (const flecs::entity line = table.get<TableState>().data->dropLine; alive(line)) {
+      line.destruct();
     }
   }
   TableState state{.data = std::make_shared<TableData>()};
@@ -270,9 +430,14 @@ bool hasParts(flecs::entity table) {
   return state != nullptr && alive(state->header) && alive(state->rows) && alive(state->strut);
 }
 
+// Over what is in the table, by `z`.
+DrawOrder orderAbove(flecs::entity table, float z) {
+  const DrawOrder* order = table.try_get<DrawOrder>();
+  return {.layer = order != nullptr ? order->layer : std::uint8_t{0}, .z = (order != nullptr ? order->z : 0.0F) + z};
+}
+
 flecs::entity makeHeaderCell(flecs::entity header, int column) {
-  const DrawOrder* order = header.parent().try_get<DrawOrder>();
-  const DrawOrder above{.layer = order != nullptr ? order->layer : std::uint8_t{0}, .z = (order != nullptr ? order->z : 0.0F) + 1.0F};
+  const DrawOrder above = orderAbove(header.parent(), 1.0F);
   const flecs::entity cell = spawn(
       header, WidgetPart{}, LayoutItem{},
       LayoutContainer{.direction = LayoutDirection::Row, .padding = kHeaderPadding, .gap = 5, .align = LayoutAlign::Center},
@@ -341,14 +506,18 @@ bool followView(flecs::entity table, TableData& data) {
   const TableView& view = table.get<TableView>();
   const float textSize = textSizeOf(table);
   const glm::vec4 arrowColor = themeOf(table.world())[ThemeColor::TextDim];
-  if (view.columns == data.columns && view.widths == data.byUser && view.sort == data.sort &&
-      textSize == data.textSize && arrowColor == data.arrowColor && data.headers.size() == view.columns.size() &&
+  if (view.columns == data.columns && view.widths == data.byUser && view.order == data.order && view.sort == data.sort &&
+      view.reorderable == data.reorderable && textSize == data.textSize && arrowColor == data.arrowColor && data.headers.size() == view.columns.size() &&
       std::ranges::all_of(data.headers, wholeHeaderCell)) {
     return false;
   }
   data.columns = view.columns;
   data.byUser = view.widths;
+  data.order = view.order;
+  data.shown = shownColumns(view.columns.size(), view.order);
+  data.places = columnPlaces(data.shown);
   data.sort = view.sort;
+  data.reorderable = view.reorderable;
   data.textSize = textSize;
   data.arrowColor = arrowColor;
   return true;
@@ -392,10 +561,11 @@ void updateHeader(flecs::entity header, TableData& data) {
     setLabel(parts.title, column.title);
     setTextSize(parts.title, data.textSize);
     justify(cell, column.align);
-    setTag(cell, world.id<Interactive>(), headerDoesSomething(column));
-    setTag(cell, world.id<Focusable>(), headerDoesSomething(column));
-    if (cell.get<Themed>().interactive != column.sortable) {
-      cell.ensure<Themed>().interactive = column.sortable;
+    setMovable(cell, data.reorderable);
+    setTag(cell, world.id<Interactive>(), headerDoesSomething(column, data.reorderable));
+    setTag(cell, world.id<Focusable>(), headerDoesSomething(column, data.reorderable));
+    if (const bool reacts = column.sortable || data.reorderable; cell.get<Themed>().interactive != reacts) {
+      cell.ensure<Themed>().interactive = reacts;
     }
     setTag(parts.divider, world.id<Interactive>(), column.resizable);
     setTag(parts.divider, world.id<TracksPointer>(), column.resizable);
@@ -406,6 +576,16 @@ void updateHeader(flecs::entity header, TableData& data) {
       setLayoutInput(parts.arrow, LayoutItem{.width = SizeRule::fixed(arrowSize), .height = SizeRule::fixed(arrowSize), .shrink = 0.0F});
     }
   }
+}
+
+// Puts the header's cells into the order the columns are shown in. Layout, Tab, screen readers and
+// the drawing go by it.
+void orderHeader(flecs::entity header, const TableData& data) {
+  std::vector<flecs::entity> cells;
+  for (const int column : data.shown) {
+    cells.push_back(data.headers[static_cast<std::size_t>(column)]);
+  }
+  placeRows(header, cells, {});
 }
 
 void setPreferredWidth(flecs::entity part, float width) {
@@ -432,14 +612,24 @@ void placeColumns(const TableState& parts, const TableData& data) {
   setPreferredWidth(parts.rows, preferred);
 }
 
+// The place of a column's cell in its row; cells without a column (hidden) come last.
+int placeInRow(const TableData& data, flecs::entity cell) {
+  const int column = cell.get<TableCellPart>().column;
+  return std::cmp_less(column, data.places.size()) ? data.places[static_cast<std::size_t>(column)] : column;
+}
+
 void fitCells(flecs::entity row, const TableData& data) {
-  for (const flecs::entity cell : childrenOf(row)) {
-    const TableCellPart* part = cell.try_get<TableCellPart>();
-    if (part == nullptr) {
-      continue;
-    }
-    const flecs::entity text = part->text;
-    const auto column = static_cast<std::size_t>(part->column);
+  std::vector<flecs::entity> cells = childrenOf(row);
+  std::erase_if(cells, [](flecs::entity child) { return !child.has<TableCellPart>(); });
+  const auto place = [&data](flecs::entity cell) { return placeInRow(data, cell); };
+  if (!std::ranges::is_sorted(cells, {}, place)) {
+    std::ranges::sort(cells, {}, place);
+    placeRows(row, cells, {});
+  }
+  for (const flecs::entity cell : cells) {
+    const TableCellPart& part = cell.get<TableCellPart>();
+    const flecs::entity text = part.text;
+    const auto column = static_cast<std::size_t>(part.column);
     setShown(cell, column < data.columns.size());
     if (column < data.columns.size()) {
       setLayoutInput(cell, fixedWidth(data.widths[column]));
@@ -483,6 +673,32 @@ void scrollTogether(const TableState& parts, TableData& data) {
   }
 }
 
+// A line over the whole table where the dragged column would go.
+void showDropLine(flecs::entity table, const TableState& parts, TableData& data) {
+  if (data.drag && !alive(data.drag->cell)) {
+    data.drag.reset();  // its column is gone
+  }
+  const std::optional<int> to = dropPlace(parts.header, data);
+  const LayoutRect* rect = table.try_get<LayoutRect>();
+  if (!to || rect == nullptr) {
+    if (alive(data.dropLine)) {
+      data.dropLine.destruct();
+    }
+    data.dropLine = {};
+    return;
+  }
+  if (!alive(data.dropLine)) {
+    data.dropLine = spawn(table, WidgetPart{}, floatingAt({0, 0}), BoxVisual{.pivot = {0, 0}}, Themed{.box = ThemeColor::Accent},
+                          orderAbove(table, kDropZ));
+  }
+  // Before the column that is there now, or after it when the dragged one comes from before it.
+  const bool after = *to > data.places[static_cast<std::size_t>(data.drag->column)];
+  const float edge = columnLeft(data, after ? *to + 1 : *to) - (kDropLine * 0.5F);
+  const glm::vec4 padding = table.get<LayoutContainer>().padding;
+  data.dropLine.ensure<Transform2D>().position = {padding.x + std::clamp(edge, 0.0F, std::max(data.room - kDropLine, 0.0F)), padding.y};
+  data.dropLine.ensure<BoxVisual>().size = {kDropLine, std::max(rect->size.y - padding.y - padding.w, 0.0F)};
+}
+
 // One Tab stop in the header: where the focus is or was last.
 void placeHeaderStop(TableData& data) {
   const auto count = static_cast<int>(data.columns.size());
@@ -491,9 +707,11 @@ void placeHeaderStop(TableData& data) {
       data.stop = c;
     }
   }
-  if (const TableColumn* column = itemAt(data.columns, data.stop); column == nullptr || !headerDoesSomething(*column)) {
-    const auto first = std::ranges::find_if(data.columns, headerDoesSomething);
-    data.stop = static_cast<int>(first - data.columns.begin());
+  if (const TableColumn* column = itemAt(data.columns, data.stop); column == nullptr || !headerDoesSomething(*column, data.reorderable)) {
+    const auto first = std::ranges::find_if(data.shown, [&](int c) {
+      return headerDoesSomething(data.columns[static_cast<std::size_t>(c)], data.reorderable);
+    });
+    data.stop = first != data.shown.end() ? *first : count;
   }
   for (int c = 0; c < count; ++c) {
     const flecs::entity cell = data.headers[static_cast<std::size_t>(c)];
@@ -505,7 +723,23 @@ void placeHeaderStop(TableData& data) {
 
 const std::string& savedName(const TableColumn& column) { return column.key.empty() ? column.title : column.key; }
 
-// `key/widths`: name, width, name, width... of the columns the user set. `key/scroll`: the rows'.
+// The columns of the names saved in the order they are shown, without those that are gone. (Of
+// columns with one name each is taken once.)
+std::vector<int> savedOrder(const std::vector<TableColumn>& columns, const std::vector<std::string>& names) {
+  std::vector<int> order;
+  for (const std::string& name : names) {
+    for (int c = 0; std::cmp_less(c, columns.size()); ++c) {
+      if (savedName(columns[static_cast<std::size_t>(c)]) == name && !std::ranges::contains(order, c)) {
+        order.push_back(c);
+        break;
+      }
+    }
+  }
+  return order;
+}
+
+// `key/widths`: name, width, name, width... of the columns the user set. `key/order`: the names of
+// all columns as they are shown, once the user moved one. `key/scroll`: the rows'.
 void restoreTable(flecs::entity table, const Persist& persist, const SettingsStore& store) {
   if (const auto saved = store.get<std::vector<std::string>>(persistKey(persist, "widths"))) {
     TableView& view = table.ensure<TableView>();
@@ -519,11 +753,26 @@ void restoreTable(flecs::entity table, const Persist& persist, const SettingsSto
     }
     table.modified<TableView>();
   }
+  if (const auto saved = store.get<std::vector<std::string>>(persistKey(persist, "order"))) {
+    TableView& view = table.ensure<TableView>();
+    view.order = savedOrder(view.columns, *saved);
+    table.modified<TableView>();
+  }
   if (const auto offset = store.get<glm::vec2>(persistKey(persist, "scroll")); offset && *offset != glm::vec2{0.0F}) {
     if (!table.has<TableViewReady>()) {
       setUpTableView(table);
     }
     table.get<TableState>().rows.set<PendingScroll>({.offset = glm::max(*offset, glm::vec2{0.0F})});
+  }
+}
+
+// Keeps the names, or forgets them when there are none. (A table that has no columns yet says
+// nothing about them.)
+void saveNames(const TableView& view, const std::string& key, const std::vector<std::string>& names, SettingsStore& store) {
+  if (!names.empty()) {
+    store.set(key, names);
+  } else if (!view.columns.empty() && store.value(key)) {
+    store.remove(key);
   }
 }
 
@@ -536,12 +785,14 @@ void saveTable(flecs::entity table, const Persist& persist, SettingsStore& store
       widths.push_back(SettingCodec<float>::encode(width));
     }
   }
-  const std::string key = persistKey(persist, "widths");
-  if (!widths.empty()) {
-    store.set(key, widths);
-  } else if (!view.columns.empty() && store.value(key)) {
-    store.remove(key);
+  saveNames(view, persistKey(persist, "widths"), widths, store);
+  std::vector<std::string> order;
+  if (!view.order.empty()) {
+    for (const int column : shownColumns(view.columns.size(), view.order)) {
+      order.push_back(savedName(view.columns[static_cast<std::size_t>(column)]));
+    }
   }
+  saveNames(view, persistKey(persist, "order"), order, store);
   if (hasParts(table)) {
     const flecs::entity rows = table.get<TableState>().rows;
     if (!rows.has<PendingScroll>()) {
@@ -575,22 +826,58 @@ std::optional<AccessDescription> describeHeader(flecs::entity header, AccessBuil
   return d;
 }
 
+// A column's number for screen readers: its place, from 1.
+int columnIndexOf(flecs::entity table, int column) {
+  const TableState* state = table.try_get<TableState>();
+  const int* place = state != nullptr ? itemAt(state->data->places, column) : nullptr;
+  return (place != nullptr ? *place : column) + 1;
+}
+
+// What a reader can ask a header for (AccessCustomAction::id).
+constexpr int kMoveLeft = 1;
+constexpr int kMoveRight = 2;
+
 std::optional<AccessDescription> describeHeaderCell(flecs::entity cell, AccessBuild& /*build*/) {
-  const TableView* view = widgetOf<TableView>(tableOf(cell));
+  const flecs::entity table = tableOf(cell);
+  const TableView* view = widgetOf<TableView>(table);
   const int column = cell.get<TableHeaderCell>().column;
   const TableColumn* shown = view != nullptr ? itemAt(view->columns, column) : nullptr;
   if (shown == nullptr) {
     return std::nullopt;
   }
   AccessDescription d = accessLeaf(cell, AccessRole::ColumnHeader, shown->title);
-  d.node.columnIndex = column + 1;
+  d.node.columnIndex = columnIndexOf(table, column);
   if (view->sort.column == column) {
     d.node.sort = view->sort.descending ? AccessSort::Descending : AccessSort::Ascending;
   }
   if (shown->sortable) {
     d.node.actions.push_back(AccessAction::Click);
   }
+  if (view->reorderable) {
+    if (*d.node.columnIndex > 1) {
+      d.node.customActions.push_back({.id = kMoveLeft, .name = "Move left"});
+    }
+    if (std::cmp_less(*d.node.columnIndex, view->columns.size())) {
+      d.node.customActions.push_back({.id = kMoveRight, .name = "Move right"});
+    }
+    d.node.keyShortcuts = "Alt+ArrowLeft Alt+ArrowRight";
+  }
   return d;
+}
+
+bool actOnHeaderCell(flecs::entity cell, const AccessActionRequest& request) {
+  const flecs::entity table = tableOf(cell);
+  const TableView* view = widgetOf<TableView>(table);
+  if (request.action != AccessAction::Custom || view == nullptr || !view->reorderable ||
+      (request.custom != kMoveLeft && request.custom != kMoveRight)) {
+    return false;
+  }
+  const int column = cell.get<TableHeaderCell>().column;
+  const std::vector<int> places = columnPlaces(shownColumns(view->columns.size(), view->order));
+  if (const int* place = itemAt(places, column)) {
+    moveColumn(table, column, *place + (request.custom == kMoveLeft ? -1 : 1));
+  }
+  return true;
 }
 
 // The part with the rows is no node: they are the table's, and so is their scrolling.
@@ -632,7 +919,7 @@ std::optional<AccessDescription> describeCell(flecs::entity cell, AccessBuild& /
   AccessDescription d = accessLeaf(cell, selectableTable(tableOf(cell)) ? AccessRole::GridCell : AccessRole::Cell,
                                    controls ? std::string{} : firstText(cell));
   d.leaf = !controls;
-  d.node.columnIndex = cell.get<TableCellPart>().column + 1;
+  d.node.columnIndex = columnIndexOf(tableOf(cell), cell.get<TableCellPart>().column);
   return d;
 }
 
@@ -680,6 +967,7 @@ void registerTableView(const flecs::world& world) {
   registerWidget<TableView, TableViewReady>(world);
   world.component<TableSortRequested>();
   world.component<TableColumnResized>();
+  world.component<TableColumnMoved>();
   world.component<TableState>();
   world.component<TableHeaderPart>();
   world.component<TableRowsPart>();
@@ -692,7 +980,7 @@ void registerTableView(const flecs::world& world) {
   // Before the list's: a table's rows have ListRow too.
   addAccessKind(world, {.matches = isAccessKind<TableView>, .describe = describeTable, .scroller = rowsPartOf});
   addAccessKind(world, {.matches = isAccessKind<TableHeaderPart>, .describe = describeHeader, .scroller = nothingOf});
-  addAccessKind(world, {.matches = isAccessKind<TableHeaderCell>, .describe = describeHeaderCell});
+  addAccessKind(world, {.matches = isAccessKind<TableHeaderCell>, .describe = describeHeaderCell, .act = actOnHeaderCell});
   addAccessKind(world, {.matches = isAccessKind<TableRowsPart>, .describe = describeRowsPart});
   addAccessKind(world, {.matches = isTableRow, .describe = describeTableRow});
   addAccessKind(world, {.matches = isAccessKind<TableCellPart>, .describe = describeCell});
@@ -725,6 +1013,7 @@ void updateTableView(flecs::entity table) {
   bool changed = followView(table, data);
   if (changed) {
     updateHeader(parts.header, data);
+    orderHeader(parts.header, data);
   }
   if (const float room = roomIn(table, parts.rows); changed || room != data.room) {
     data.room = room;
@@ -746,6 +1035,7 @@ void updateTableView(flecs::entity table) {
   }
   fitDividers(data);
   scrollTogether(parts, data);
+  showDropLine(table, parts, data);
   placeHeaderStop(data);
 }
 

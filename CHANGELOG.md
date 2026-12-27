@@ -16,6 +16,8 @@ patch version (0.2.1) does not.
   own `SUFFIX`, WebGL and `--shell-file` settings.
 - **`FocusMovesToNextRow`** (`plum/ecs/focus.hpp`): a tag for the container of `bindEach`, a list or a table:
   the focus of a removed row goes to the next one.
+- **Tables:** with `TableView::reorderable` the user moves columns, by dragging a header or with Alt+Left and
+  Alt+Right (`TableColumnMoved`); `order` has the result, and `Persist` keeps it.
 - **Split panes** cut off what does not fit into a pane; it lay over the next one before.
 - **Tooltips** of something larger than the scroll container around it appear below the part that shows; they
   were at the end of the content before.

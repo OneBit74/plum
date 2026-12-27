@@ -757,6 +757,10 @@ TEST_F(SandboxTest, ATableOf10000RowsIsSortedResizedAndSelectedIn) {
   expectReport("table column 1 78 wide");
   press(Key::Enter);
   expectReport("table sorted by 1 rising");
+  press(Key::Left, {.alt = true});
+  expectReport("table column 1 moved from 1 to 0");
+  press(Key::Right, {.alt = true});
+  expectReport("table column 1 moved from 0 to 1");
   click(title + glm::vec2{0, 50});
   expectReport("table 1 selected, at IMG \\d+$");
   press(Key::Down, {.shift = true}, 2);

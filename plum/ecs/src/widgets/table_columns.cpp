@@ -4,12 +4,39 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 
 namespace plum::detail {
 
 float userColumnWidth(std::span<const float> byUser, std::size_t column) {
   const float width = column < byUser.size() ? byUser[column] : 0.0F;
   return std::isfinite(width) ? std::max(width, 0.0F) : 0.0F;
+}
+
+std::vector<int> shownColumns(std::size_t count, std::span<const int> order) {
+  std::vector<int> shown;
+  shown.reserve(count);
+  std::vector<bool> listed(count);
+  for (const int column : order) {
+    if (column >= 0 && std::cmp_less(column, count) && !listed[static_cast<std::size_t>(column)]) {
+      listed[static_cast<std::size_t>(column)] = true;
+      shown.push_back(column);
+    }
+  }
+  for (std::size_t c = 0; c < count; ++c) {
+    if (!listed[c]) {
+      shown.push_back(static_cast<int>(c));
+    }
+  }
+  return shown;
+}
+
+std::vector<int> columnPlaces(std::span<const int> shown) {
+  std::vector<int> places(shown.size());
+  for (std::size_t place = 0; place < shown.size(); ++place) {
+    places[static_cast<std::size_t>(shown[place])] = static_cast<int>(place);
+  }
+  return places;
 }
 
 std::vector<float> tableColumnWidths(std::span<const TableColumn> columns, std::span<const float> byUser, float room) {

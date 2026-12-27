@@ -116,7 +116,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Materials (custom shaders): shaders reloaded while the program runs (now the next build takes them), a second image, and names of their own for the parameters in the Inspector (now `p0` to `p3`).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
-      - `P3` Tables: the user reorders columns (dragging a header, and by keyboard).
       - `P3` Tables: frozen columns that stay while the others scroll sideways.
       - `P3` Tables: editing in the cells built in (start, commit, cancel, Tab to the next cell; now a program puts a `TextField` into the cell).
       - `P3` Tables and lists: rows of different heights.

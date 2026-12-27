@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -60,6 +61,14 @@ TEST(TableColumnsTest, WidthsOfTheUserPercentagesAndMinimumsHold) {
   EXPECT_THAT(detail::tableColumnWidths({}, {}, 400), IsEmpty());
 }
 
+TEST(TableColumnsTest, TheOrderShownForgivesWhatItDoesNotKnow) {
+  EXPECT_THAT(detail::shownColumns(3, {}), ElementsAre(0, 1, 2));
+  EXPECT_THAT(detail::shownColumns(3, std::vector{2, 0, 1}), ElementsAre(2, 0, 1));
+  EXPECT_THAT(detail::shownColumns(4, std::vector{7, 2, 2, -1, 0}), ElementsAre(2, 0, 1, 3)) << "stale, repeated, missing";
+  EXPECT_THAT(detail::shownColumns(0, std::vector{1}), IsEmpty());
+  EXPECT_THAT(detail::columnPlaces(std::vector{2, 0, 1}), ElementsAre(1, 2, 0));
+}
+
 // --- The widget ---
 
 struct File {
@@ -100,6 +109,7 @@ class TableViewTest : public testing_support::UiFixture {
     table.observe<ListActivated>([this](ListActivated& e) { activated.push_back(e.key); });
     table.observe<TableSortRequested>([this](TableSortRequested& e) { sorts.emplace_back(e.sort.column, e.sort.descending); });
     table.observe<TableColumnResized>([this](TableColumnResized& e) { resized.emplace_back(e.column, e.width); });
+    table.observe<TableColumnMoved>([this](TableColumnMoved& e) { moved.push_back({e.column, e.from, e.to}); });
     step();
     // A body of five rows, whatever the header's text needs.
     table.ensure<LayoutItem>().height = SizeRule::fixed(kBody + tableHeader(table, 0).get<LayoutRect>().size.y);
@@ -180,6 +190,25 @@ class TableViewTest : public testing_support::UiFixture {
     const flecs::entity title = tableHeader(table, column);
     return transformPoint(title.get<WorldTransform2D>().matrix, title.get<LayoutRect>().size * glm::vec2{1.0F, 0.5F});
   }
+  // The columns from left to right, by where their headers are; the cells of a row agree.
+  std::vector<int> shown() {
+    std::vector<int> columns;
+    for (int c = 0; tableHeader(table, c).is_valid(); ++c) {
+      columns.push_back(c);
+    }
+    const auto left = [this](int c) { return inTable(tableHeader(table, c)).x; };
+    std::ranges::sort(columns, {}, left);
+    std::vector<int> cells;
+    listRow(table, 1).children([&](flecs::entity child) {
+      for (const int c : columns) {
+        if (child == cell(1, c)) {
+          cells.push_back(c);
+        }
+      }
+    });
+    EXPECT_EQ(cells, columns);
+    return columns;
+  }
   std::vector<float> widths() {
     std::vector<float> found;
     for (int c = 0; tableHeader(table, c).is_valid(); ++c) {
@@ -204,6 +233,16 @@ class TableViewTest : public testing_support::UiFixture {
       EXPECT_NEAR(inTable(cell(i, 0)).y, header().get<LayoutRect>().size.y + (static_cast<float>(i) * kRow) - offset.y, 0.5F);
     }
   }
+  int childCount() {
+    int count = 0;
+    table.children([&](flecs::entity) { ++count; });
+    return count;
+  }
+  flecs::entity lastChild() {
+    flecs::entity last;
+    table.children([&](flecs::entity child) { last = child; });
+    return last;
+  }
   std::size_t rowCount() {
     std::size_t count = 0;
     body().children([&](flecs::entity child) { count += child.has<ListRow>() ? 1U : 0U; });
@@ -218,6 +257,7 @@ class TableViewTest : public testing_support::UiFixture {
   std::vector<std::uint64_t> activated;
   std::vector<std::pair<int, bool>> sorts;
   std::vector<std::pair<int, float>> resized;
+  std::vector<std::array<int, 3>> moved;  // column, from, to
   float seconds{0.0F};
   int made{0};
 };
@@ -428,6 +468,147 @@ TEST_F(TableViewTest, WidthsAndPlaceComeBackAfterARestart) {
   EXPECT_EQ(store.get<glm::vec2>("files/scroll"), (glm::vec2{0, 500}));
 }
 
+// --- The order of the columns ---
+
+TEST_F(TableViewTest, ColumnsAreShownInTheOrderGivenAndKeepTheirNumbers) {
+  makeTable(TableView{.columns = threeColumns(), .widths = {0, 80}, .order = {2, 0}});
+  EXPECT_THAT(shown(), ElementsAre(2, 0, 1));
+  EXPECT_THAT(widths(), ElementsAre(160, 80, 60)) << "by number";
+  expectFilled("in the order given");
+  scrollTo({0, 300.0F * kRow});
+  expectFilled("rows made later");
+  scrollTo({0, 0});
+  clickAt(center(tableHeader(table, 1)));
+  EXPECT_THAT(sorts, ElementsAre(Pair(1, false)));
+  // The growing column shown before the divider keeps its width.
+  drag(divider(1) - glm::vec2{2, 0}, divider(1) - glm::vec2{32, 0});
+  EXPECT_THAT(table.get<TableView>().widths, ElementsAre(160, 50, 0));
+  // Fewer columns than the order knows, then as declared again.
+  table.ensure<TableView>().columns.pop_back();
+  table.modified<TableView>();
+  step();
+  EXPECT_THAT(shown(), ElementsAre(0, 1));
+  EXPECT_TRUE(cell(1, 2).has<Hidden>());
+  table.ensure<TableView>().columns = threeColumns();
+  table.ensure<TableView>().order.clear();
+  table.modified<TableView>();
+  step();
+  EXPECT_THAT(shown(), ElementsAre(0, 1, 2));
+  expectFilled("as declared");
+}
+
+TEST_F(TableViewTest, AHeaderIsDraggedToAnotherPlaceAlsoInATurnedAndScaledTable) {
+  for (const Transform2D& placement : {Transform2D{.position = {50, 50}}, Transform2D{.position = {400, 100}, .rotation = 0.7F, .scale = {1.5F, 1.5F}}}) {
+    moved.clear();
+    makeTable(TableView{.columns = threeColumns(), .reorderable = true}, placement);
+    const int parts = childCount();
+    const glm::vec2 from = center(tableHeader(table, 2));
+    step({.position = from, .primaryDown = true});
+    step({.position = fromTable({200, 60}), .primaryDown = true});  // past the middle of Size (190), below the header
+    EXPECT_EQ(childCount(), parts) << "still after it: nothing to show";
+    step({.position = fromTable({180, 60}), .primaryDown = true});
+    EXPECT_EQ(childCount(), parts + 1) << "the line where it would go";
+    EXPECT_NEAR(inTable(lastChild()).x, 139.0F, 0.01F);
+    EXPECT_THAT(moved, IsEmpty());
+    step({.position = fromTable({180, 60})});
+    EXPECT_THAT(moved, ElementsAre(std::array{2, 2, 1}));
+    EXPECT_THAT(table.get<TableView>().order, ElementsAre(0, 2, 1));
+    EXPECT_THAT(shown(), ElementsAre(0, 2, 1)) << "in the frame of the release";
+    EXPECT_EQ(childCount(), parts);
+    expectFilled("after the drag");
+    // To the right, past the end.
+    drag(center(tableHeader(table, 0)), fromTable({900, 10}));
+    EXPECT_THAT(moved.back(), ElementsAre(0, 0, 2));
+    EXPECT_THAT(shown(), ElementsAre(2, 1, 0));
+    EXPECT_THAT(sorts, IsEmpty()) << "a drag is no click";
+    clickAt(center(tableHeader(table, 0)));
+    EXPECT_THAT(sorts, ElementsAre(Pair(0, false))) << "a click still is";
+    sorts.clear();
+    drag(divider(1), divider(1) + (fromTable({20, 0}) - fromTable({0, 0})));
+    EXPECT_THAT(resized.back(), Pair(1, 120.0F)) << "and the divider still resizes";
+    EXPECT_EQ(moved.size(), 2U);
+    table.destruct();
+  }
+}
+
+TEST_F(TableViewTest, EscapeEndsTheDragOfAHeader) {
+  makeTable(TableView{.columns = threeColumns(), .reorderable = true});
+  const int parts = childCount();
+  step({.position = center(tableHeader(table, 0)), .primaryDown = true});
+  step({.position = fromTable({250, 10}), .primaryDown = true});
+  EXPECT_EQ(childCount(), parts + 1);
+  EXPECT_GT(inTable(tableHeader(table, 0)).x, 100.0F);
+  step({.position = fromTable({251, 10}), .primaryDown = true}, {KeyEvent{.key = Key::Escape}});
+  step({.position = fromTable({252, 10}), .primaryDown = true});
+  EXPECT_EQ(childCount(), parts);
+  EXPECT_FLOAT_EQ(inTable(tableHeader(table, 0)).x, 0.0F);
+  step({.position = fromTable({252, 10})});
+  EXPECT_THAT(moved, IsEmpty());
+  EXPECT_THAT(sorts, IsEmpty());
+  drag(center(tableHeader(table, 0)), fromTable({250, 10}));
+  EXPECT_THAT(moved, ElementsAre(std::array{0, 0, 1})) << "the next one counts again";
+}
+
+TEST_F(TableViewTest, WithoutTheFlagHeadersStayWhereTheyAre) {
+  makeTable();
+  drag(center(tableHeader(table, 0)), fromTable({250, 10}));
+  requestFocus(world, tableHeader(table, 1));
+  step();
+  key(Key::Left, {.alt = true});
+  EXPECT_THAT(moved, IsEmpty());
+  EXPECT_THAT(shown(), ElementsAre(0, 1, 2));
+  // The program may change its mind during a drag.
+  table.ensure<TableView>().reorderable = true;
+  table.modified<TableView>();
+  step();
+  step({.position = center(tableHeader(table, 0)), .primaryDown = true});
+  step({.position = fromTable({250, 10}), .primaryDown = true});
+  table.ensure<TableView>().reorderable = false;
+  table.modified<TableView>();
+  step({.position = fromTable({250, 10}), .primaryDown = true});
+  step({.position = fromTable({250, 10})});
+  EXPECT_THAT(moved, IsEmpty());
+  EXPECT_THAT(shown(), ElementsAre(0, 1, 2));
+}
+
+TEST_F(TableViewTest, AltAndArrowsMoveTheColumnAndTheKeysGoByWhatIsShown) {
+  makeTable(TableView{.columns = threeColumns(), .reorderable = true});
+  requestFocus(world, tableHeader(table, 0));
+  step();
+  const KeyModifiers alt{.alt = true};
+  step({}, {KeyEvent{.key = Key::Right, .modifiers = alt}, KeyEvent{.key = Key::Right, .modifiers = alt}, KeyEvent{.key = Key::Right, .modifiers = alt}});
+  EXPECT_THAT(moved, ElementsAre(std::array{0, 0, 1}, std::array{0, 1, 2})) << "and no further than the end";
+  EXPECT_THAT(shown(), ElementsAre(1, 2, 0));
+  EXPECT_EQ(focused(), tableHeader(table, 0)) << "the focus goes along";
+  key(Key::Left);
+  EXPECT_EQ(focused(), tableHeader(table, 2)) << "a header that can be moved takes the focus";
+  key(Key::Home);
+  EXPECT_EQ(focused(), tableHeader(table, 1));
+  key(Key::End);
+  EXPECT_EQ(focused(), tableHeader(table, 0));
+}
+
+TEST_F(TableViewTest, TheOrderComesBackAfterARestartByTheColumnsKeys) {
+  SettingsStore store;
+  store.set("files/order", std::vector<std::string>{"bytes", "Gone", "Name"});
+  ui.setSettings(&store);
+  std::vector<TableColumn> columns = threeColumns();
+  columns[1].key = "bytes";
+  makeTable(TableView{.columns = columns, .reorderable = true});
+  EXPECT_THAT(shown(), ElementsAre(0, 1, 2)) << "without Persist";
+  table.set<Persist>({"files"});
+  step();
+  EXPECT_THAT(shown(), ElementsAre(1, 0, 2)) << "a column the settings do not know comes last";
+  requestFocus(world, tableHeader(table, 2));
+  step();
+  key(Key::Left, {.alt = true});
+  EXPECT_EQ(store.get<std::vector<std::string>>("files/order"), (std::vector<std::string>{"bytes", "Shared", "Name"}));
+  table.ensure<TableView>().order.clear();
+  table.modified<TableView>();
+  step();
+  EXPECT_FALSE(store.get<std::vector<std::string>>("files/order").has_value());
+}
+
 // --- Sorting ---
 
 TEST_F(TableViewTest, AHeaderAsksForSortingAndTheApplicationDecides) {
@@ -604,9 +785,32 @@ TEST_F(TableViewTest, ItIsDescribedForTools) {
   step();
   EXPECT_THAT(widths(), ElementsAre(150, 90, 60));
   EXPECT_EQ(readField<TableView>(table, "sort.column"), "1");
+  EXPECT_TRUE(writeField<TableView>(table, "order", "[1, 0, 2]"));
+  EXPECT_TRUE(writeField<TableView>(table, "reorderable", "true"));
+  step();
+  EXPECT_THAT(shown(), ElementsAre(1, 0, 2));
+  EXPECT_TRUE(tableHeader(table, 0).has<Draggable>());
 }
 
 // --- Screen readers ---
+
+TEST_F(TableViewTest, ScreenReadersGetTheColumnsAsTheyAreShownAndMoveThem) {
+  makeTable(TableView{.columns = threeColumns(), .order = {2, 0, 1}, .reorderable = true});
+  const std::vector<AccessNode> nodes = buildAccessTree(root, 1.0F, {});
+  const auto node = [&nodes](flecs::entity e) { return *std::ranges::find(nodes, e.id(), &AccessNode::id); };
+  EXPECT_THAT(node(header()).children, ElementsAre(tableHeader(table, 2).id(), tableHeader(table, 0).id(), tableHeader(table, 1).id()));
+  EXPECT_EQ(node(tableHeader(table, 2)).columnIndex, 1);
+  EXPECT_EQ(node(cell(1, 1)).columnIndex, 3);
+  EXPECT_EQ(node(cell(1, 0)).columnIndex, 2);
+  const std::vector<AccessCustomAction> first = node(tableHeader(table, 2)).customActions;
+  ASSERT_EQ(first.size(), 1U);
+  EXPECT_EQ(first[0].name, "Move right");
+  EXPECT_EQ(node(tableHeader(table, 0)).customActions.size(), 2U);
+  applyAccessActions(root, std::vector<AccessActionRequest>{{.action = AccessAction::Custom, .target = tableHeader(table, 2).id(), .custom = first[0].id}});
+  step();
+  EXPECT_THAT(moved, ElementsAre(std::array{2, 0, 1}));
+  EXPECT_THAT(shown(), ElementsAre(0, 2, 1));
+}
 
 TEST_F(TableViewTest, ScreenReadersGetRowsCellsAndHeadersWithTheirPlaces) {
   makeTable(TableView{.columns = threeColumns(), .selection = {.mode = SelectionMode::Multiple, .keys = {500}, .current = 500}, .sort = {.column = 1, .descending = true}});

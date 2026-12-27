@@ -213,7 +213,9 @@ void describeWidgets(const flecs::world& world) {
       .member(&TableView::sort, "sort")
       .member(&TableView::rowHeight, "rowHeight")
       .member(&TableView::textSize, "textSize")
-      .member(&TableView::widths, "widths");
+      .member(&TableView::widths, "widths")
+      .member(&TableView::order, "order")
+      .member(&TableView::reorderable, "reorderable");
   as<ResizeHandle>(world, kEditable)
       .member(&ResizeHandle::target, "target")
       .member(&ResizeHandle::horizontal, "horizontal")
@@ -231,7 +233,7 @@ void describeWidgets(const flecs::world& world) {
   as<DockSide>(world, kValue);
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
-         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeToggled, TreeActivated, TreeMoveRequested, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated, TableSortRequested, TableColumnResized>(world);
+         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeToggled, TreeActivated, TreeMoveRequested, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated, TableSortRequested, TableColumnResized, TableColumnMoved>(world);
   internal<DropdownState, ColorPickerState, NumberFieldState, ProgressBarState, ContextMenuState, TreeViewState>(world);
   // Copied with the bar: a copy of one in the system's menu is Hidden too, and has to know why.
   as<MenuBarState>(world, kComputed).member(&MenuBarState::inSystemMenu, "inSystemMenu");

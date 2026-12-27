@@ -61,6 +61,11 @@ struct TableSort {
 /// after it or with Shift+Left and Shift+Right in the header, and gives it back its own by a
 /// double click on the divider. Growing columns before it keep the width they have then, so the
 /// divider stays under the pointer.
+///
+/// With `reorderable` the user moves a column by dragging its header, or with Alt+Left and
+/// Alt+Right in the header (Escape ends a drag without a move). That changes `order` only: a
+/// column's number, in `sort`, `widths`, the events, tableHeader(), tableCell() and the functions
+/// of bindTable(), is always its place in `columns`.
 struct TableView {
   std::vector<TableColumn> columns{};
   ItemSelection selection{};  // by itemKey(); a new current item set from code is scrolled into view
@@ -71,6 +76,11 @@ struct TableView {
   /// The widths the user gave columns, by column; 0 or missing: the column's own rule. Kept by
   /// Persist.
   std::vector<float> widths{};
+  /// The order the columns are shown in, by their numbers; empty: as in `columns`. Columns it does
+  /// not have come last, and what is no column or repeated does not count, so it may be older than
+  /// `columns`. Kept by Persist.
+  std::vector<int> order{};
+  bool reorderable{false};  // the user may move columns
 };
 
 /// Emitted on a TableView when the user asks to sort by a column (its header clicked or
@@ -84,6 +94,13 @@ struct TableSortRequested {
 struct TableColumnResized {
   int column{0};
   float width{0.0F};
+};
+/// Emitted on a TableView when the user moved a column; TableView::order has it. `from` and `to`
+/// count the columns as they are shown.
+struct TableColumnMoved {
+  int column{0};
+  int from{0};
+  int to{0};
 };
 
 /// The header of a column (for a Tooltip, say); invalid before the table's first update.
@@ -121,7 +138,7 @@ void fillTableCell(flecs::entity cell, const Cell& fill, const State<T>& item, c
 }  // namespace detail
 
 /// Shows `items` in a table (a TableView is added if missing), one function per column in the
-/// columns' order for what is in its cells:
+/// order of TableView::columns for what is in its cells:
 ///
 ///     bindTable(table, files, &File::id,
 ///               [](const File& f) { return f.name; },                 // a text

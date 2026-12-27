@@ -918,6 +918,13 @@ in the same commit (see `CLAUDE.md`).
   (`detail::PreferredWidth`, read when layout measures). Each step then makes the header follow
   the rows' horizontal offset, or the rows the header's when only that moved (a focus reveal).
   An idle step costs a comparison of the columns and what an idle list costs.
+  *Order*: `shownColumns` makes a permutation of `TableView::order` (what is no column or
+  repeated left out, missing ones at the end: O(columns)), `columnPlaces` its inverse; both are
+  kept until the columns or the order change. Widths, headers and cells stay indexed by column
+  number; only the header's and the rows' children are put in the order shown, so layout, Tab
+  and screen readers need nothing else. A row is sorted when its cells are not in order (a new
+  one, or after a move). A dragged header goes after the others whose middle the pointer has
+  passed, in the header's own coordinates; its own column keeps its room meanwhile.
 - **Item selection** (`selection.hpp`). Keys, a current item and an anchor. A range is found by
   two linear searches in the items' order; adding a range and select all go through a hash set:
   O(items). The list keeps a sorted copy of the chosen keys, made when they change
