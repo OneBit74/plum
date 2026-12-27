@@ -37,7 +37,7 @@ struct ShowsUiTexture {
 
 /// `point` (logical pixels of `shown`'s window) on the UiTexture that `shown` shows, in the
 /// texture's logical pixels, however `shown` is turned and scaled and whatever part of the
-/// texture it shows (ImageVisual::uv; its slices are not followed). Also outside the texture:
+/// texture it shows (ImageVisual::uv; its slices and repeats are not followed). Also outside the texture:
 /// compare with its size. nullopt when it shows none or has no size.
 [[nodiscard]] std::optional<glm::vec2> pointOnTexture(flecs::entity shown, glm::vec2 point);
 

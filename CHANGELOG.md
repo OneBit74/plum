@@ -5,6 +5,8 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **Repeating images:** the edges and middle of nine slices can repeat instead of stretching, and so can a whole
+  image (`ImageVisual::repeatX` and `repeatY`; `Image` has them too).
 - **Rounded images:** `ImageVisual::cornerRadii`, for avatars and pictures in cards.
 - A surface that changes its scale but not its size in pixels is drawn anew at once; what had not moved in
   logical pixels stayed as it was before.

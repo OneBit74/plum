@@ -408,7 +408,7 @@ TEST_F(RecipeTest, FontsByPathAreLoadedAndShared) {
 TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
   build("recipe-images");
   const std::vector<flecs::entity> images = all(root, [](flecs::entity e) { return e.has<plum::ImageVisual>(); });
-  ASSERT_EQ(images.size(), 5U);
+  ASSERT_EQ(images.size(), 6U);
   EXPECT_TRUE(images[0].get<plum::ImageVisual>().image);
   EXPECT_FALSE(images[0].get<plum::ImageVisual>().image.isMissing());
   EXPECT_TRUE(images[1].get<plum::ImageVisual>().image.isMissing());
@@ -420,6 +420,8 @@ TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
   EXPECT_FALSE(images[4].get<plum::ImageVisual>().image.isMissing());
   EXPECT_GT(images[4].get<plum::LayoutRect>().size.x, 80.0F);
   EXPECT_EQ(images[4].get<plum::ImageVisual>().slices, glm::vec4(11, 11, 11, 11));
+  EXPECT_FALSE(images[5].get<plum::ImageVisual>().image.isMissing());
+  EXPECT_EQ(images[5].get<plum::ImageVisual>().repeatX, plum::ImageRepeat::Round);
 }
 
 TEST_F(RecipeTest, WireEndsSnapOntoSocketsAndFollowTheirNodes) {

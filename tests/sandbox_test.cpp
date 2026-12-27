@@ -688,6 +688,16 @@ TEST_F(SandboxTest, AvatarsAreClickedWithinTheirRoundedCorners) {
   expectReport("avatar Soft$");
 }
 
+TEST_F(SandboxTest, TheQuiltsCopiesChangeWithAClick) {
+  galleryPage(2, "Shapes");
+  frame();
+  EXPECT_LE(at("QuiltFrame", {1.0F, 1.0F}).x, at("GalleryTabs", {1.0F, 1.0F}).x);
+  for (const char* const kind : {"repeat", "stretch", "round"}) {
+    click("QuiltFrame");
+    expectReport(std::string{"quilt "} + kind + "$");
+  }
+}
+
 TEST_F(SandboxTest, TheSlicedFrameIsResizedByItsGrip) {
   galleryPage(2, "Shapes");
   frame();

@@ -684,7 +684,7 @@ void submitImage(flecs::entity entity, const ImageVisual& image, const LayoutRec
   }
   const Themed* themed = entity.try_get<Themed>();
   const glm::vec4 tint = themed != nullptr && themed->image ? themeOf(entity.world())[*themed->image] : image.tint;
-  renderer.drawImage({.image = image.image.id(renderer.contentScale()), .center = center, .size = size, .uv = image.uv, .slices = image.slices, .sourceSize = image.image.size(), .tint = tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+  renderer.drawImage({.image = image.image.id(renderer.contentScale()), .center = center, .size = size, .uv = image.uv, .slices = image.slices, .sourceSize = image.image.size(), .repeatX = image.repeatX, .repeatY = image.repeatY, .tint = tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
 }
 
 constexpr float kScrollbarZ = 1000.0F;  // a scroll container's bars above its content

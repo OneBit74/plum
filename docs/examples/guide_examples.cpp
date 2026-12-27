@@ -566,6 +566,11 @@ flecs::entity recipeImages(flecs::entity root) {
                                           plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
   // Images draw over text of the same z, so the text goes in front.
   plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
+  // A patterned one: its diamonds and dots repeat instead, in whole copies.
+  const flecs::entity quilt = plum::spawn(panel,
+                                          plum::LayoutContainer{.padding = {20, 14, 20, 14}},
+                                          plum::ImageVisual{.path = "images/quilt.png", .slices = {8, 8, 8, 8}, .repeatX = plum::ImageRepeat::Round, .repeatY = plum::ImageRepeat::Round});
+  plum::spawn(quilt, plum::TextVisual{.text = "Sewing room", .size = 16.0F}, plum::DrawOrder{.z = 1});
   // guide:end
   return panel;
 }
@@ -1249,7 +1254,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
       {.name = "recipe-links", .title = "A text with a colored word and two links", .build = recipeLinks},
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
-      {.name = "recipe-images", .title = "Images by path, the missing-image placeholder and a frame of nine slices", .build = recipeImages},
+      {.name = "recipe-images", .title = "Images by path, the missing-image placeholder and two frames of nine slices", .build = recipeImages},
       {.name = "recipe-materials", .title = "Two battery bars drawn by a shader", .build = recipeMaterials},
       {.name = "recipe-paths", .title = "A tapered B-spline, a filled closed spline, a chain and a rope", .build = recipePaths},
       {.name = "recipe-snapping", .title = "A wire whose ends snap onto the sockets of two nodes", .build = recipeSnapping},

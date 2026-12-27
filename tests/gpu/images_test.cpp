@@ -13,6 +13,7 @@
 #include <memory>
 #include <numbers>
 #include <string>
+#include <vector>
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
@@ -94,6 +95,39 @@ TEST_F(ImagesGpuTest, AnotherScaleDrawsTheSameQuadsAnew) {
   contentScale = 2.0F;  // in a framebuffer of the same size
   frame();
   EXPECT_EQ(at(capture(), {95, 95}).r, 255);
+}
+
+TEST_F(ImagesGpuTest, RepeatedCopiesMeetWithoutASeam) {
+  // 12 x 12: a red border of 4 around a blue middle, which would shine through where copies meet.
+  std::vector<std::uint8_t> pixels;
+  for (int y = 0; y < 12; ++y) {
+    for (int x = 0; x < 12; ++x) {
+      const bool middle = x >= 4 && x < 8 && y >= 4 && y < 8;
+      const std::array<std::uint8_t, 4> color = middle ? std::array<std::uint8_t, 4>{0, 40, 250, 255} : std::array<std::uint8_t, 4>{250, 40, 0, 255};
+      pixels.insert(pixels.end(), color.begin(), color.end());
+    }
+  }
+  const ImageHandle picture = ImageHandle::borrowed(renderer->addImage(makeImage(12, 12, pixels)), {12, 12});
+  const flecs::entity e = spawn(root, ImageVisual{.image = picture, .size = {101, 90}, .slices = {4, 4, 4, 4}});
+  for (const ImageRepeat repeat : {ImageRepeat::Repeat, ImageRepeat::Round}) {
+    e.ensure<ImageVisual>().repeatX = repeat;
+    e.ensure<ImageVisual>().repeatY = repeat;
+    for (const float turned : {0.0F, 0.4F}) {
+      for (const float scale : {0.8F, 1.0F, 1.5F, 2.0F}) {
+        e.set<Transform2D>({.position = {70.3F, 70}, .rotation = turned});
+        contentScale = scale;
+        frame();
+        const Screenshot shot = capture();
+        int reddish = 0;
+        for (float y = 44; y < 96; y += 1.0F / scale) {
+          for (float x = 44; x < 96; x += 1.0F / scale) {
+            reddish += at(shot, {x + 0.1F, y + 0.1F}).r > 3 ? 1 : 0;
+          }
+        }
+        EXPECT_EQ(reddish, 0) << "scale " << scale << ", turned by " << turned;
+      }
+    }
+  }
 }
 
 TEST_F(ImagesGpuTest, ARoundedImageShowsWhatIsBehindItsCorners) {

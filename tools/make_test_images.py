@@ -13,6 +13,9 @@ density.png, density@2x.png: a tile that says how many pixels it has per logical
                 logical pixels (the two of a real pair show the same picture).
 frame.png, frame@2x.png: a brass frame with rivets in its corners around a dark plate, 32 x 32
                 logical pixels with borders of 11 for ImageVisual::slices.
+quilt.png, quilt@2x.png: a band with studs in its corners and one diamond on each side around a
+                dotted field, 32 x 32 logical pixels with borders of 8, whose sides and middle are
+                made to repeat (ImageVisual::repeatX and repeatY).
 portrait.png:   96 x 96, opaque to its corners: a head and shoulders for rounded images (avatars).
 """
 import math
@@ -198,6 +201,33 @@ def portrait():
     return size, size, rows
 
 
+def quilt(scale):
+    size = 32 * scale
+    rows = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            px, py = (x + 0.5) / scale, (y + 0.5) / scale  # logical pixels
+            edge = min(px, py, 32 - px, 32 - py)  # how far inside the band
+            color = [36, 74, 92] if edge < 8 else [24, 32, 44]
+
+            def paint(distance, over):
+                t = min(max(0.5 - distance * scale, 0.0), 1.0)
+                return [c + (v - c) * t for c, v in zip(color, over)]
+
+            color = paint(max(0.0 - edge, edge - 1), (222, 196, 140))
+            color = paint(max(7 - edge, edge - 8), (222, 196, 140))
+            for cx, cy in ((16, 4), (16, 28), (4, 16), (28, 16)):
+                color = paint((abs(px - cx) + abs(py - cy) - 3) / math.sqrt(2), (236, 122, 92))
+            for cx in (4, 28):
+                for cy in (4, 28):
+                    color = paint(math.hypot(px - cx, py - cy) - 2, (222, 196, 140))
+            color = paint(math.hypot(px - 16, py - 16) - 1.5, (92, 120, 140))
+            row += [*(int(round(c)) for c in color), 255]
+        rows.append(row)
+    return size, size, rows
+
+
 if __name__ == "__main__":
     out = Path(__file__).resolve().parent.parent / "assets" / "images"
     write_png(out / "pixels-4x2.png", 4, 2, pixels_4x2())
@@ -206,5 +236,6 @@ if __name__ == "__main__":
     for name, image in (("chain-link.png", chain_link(False)), ("chain-link-edge.png", chain_link(True)),
                         ("rope.png", rope()), ("density.png", density(1)), ("density@2x.png", density(2)),
                         ("frame.png", frame(1)), ("frame@2x.png", frame(2)),
-                        ("portrait.png", portrait())):
+                        ("portrait.png", portrait()),
+                        ("quilt.png", quilt(1)), ("quilt@2x.png", quilt(2))):
         write_png(out / name, *image)

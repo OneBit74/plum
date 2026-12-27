@@ -151,6 +151,21 @@ struct QuadFootprint {
   std::optional<ClipRect> opaque{};
 };
 
+/// A column or row of an image drawn in several quads: its place from the image's center, and which
+/// part of the source region (0..1) it shows.
+struct ImageSpan {
+  float from{};
+  float to{};
+  float sourceFrom{};
+  float sourceTo{};
+};
+
+/// The pixels of an image and of the screen, for edges that show no seam where copies of it meet.
+struct ImagePixels {
+  glm::vec2 size{0.0F};  // of the whole image; zero: Image::sourceSize
+  float scale{1.0F};     // the screen's pixels per window pixel (logical)
+};
+
 /// Collects boxes and glyphs for a frame and orders them for drawing. Pure CPU code, no
 /// bgfx, so the ordering and batching rules are unit-testable.
 class DrawList {
@@ -165,8 +180,10 @@ class DrawList {
   void addBox(const Box& box);
   /// `material` identifies the image's texture; images with the same one batch together.
   /// The image's uv in [0, 1] map into `uvRect` (left, top, right, bottom) of that texture.
-  /// Up to nine quads with `slices`, which need `sourceSize` here.
-  void addImage(const Image& image, MaterialId material, glm::vec4 uvRect = {0.0F, 0.0F, 1.0F, 1.0F});
+  /// Up to nine quads with `slices`, which need `sourceSize` here; one per copy where it repeats,
+  /// which needs it too.
+  void addImage(const Image& image, MaterialId material, glm::vec4 uvRect = {0.0F, 0.0F, 1.0F, 1.0F},
+                const ImagePixels& pixels = {});
   /// All glyphs share one layer, z and material (the font's), so they stay together.
   /// `transform` maps the laid-out quads to the window (see affine2d.hpp).
   void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
@@ -237,6 +254,9 @@ class DrawList {
   };
   // The clip a draw ends up in: its own rect (if any) inside `parent`.
   ClipId clipFor(const std::optional<ClipRect>& rect, ClipId parent);
+  // The copies of an image that repeats along at least one axis.
+  template <typename AddQuad>
+  void addTiles(const Image& image, const ImagePixels& pixels, const AddQuad& add);
   // Writes the vertex clip index of the quad just appended; false if it lies outside.
   template <typename Vertex>
   bool placeInClip(std::vector<Vertex>& vertices, ClipId clip);
@@ -256,6 +276,8 @@ class DrawList {
   std::vector<CurveVertex> pendingCurves_;
   std::vector<MaterialVertex> pendingMaterials_;
   std::vector<MaterialUse> materialUses_;   // by pending quad
+  std::array<std::vector<ImageSpan>, 2> spanScratch_;    // one tiled image's columns and rows
+  std::vector<glm::vec2> pointScratch_;                  // and the corners of a row of its tiles
   std::vector<CurveVertex> strokeScratch_;  // one stroke's quads before clipping
   std::vector<BoxVertex> boxVertices_;
   std::vector<GlyphVertex> glyphVertices_;

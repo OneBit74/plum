@@ -629,7 +629,8 @@ class BgfxRenderer : public IRenderer {
       return;
     }
     // Its place in its texture: in an atlas page or all of it.
-    list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + found->texture), found->uv);
+    list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + found->texture), found->uv,
+                    {.size = found->size, .scale = current().contentScale});
   }
 
   void drawMaterial(const MaterialBox& box) override {

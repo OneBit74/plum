@@ -63,6 +63,7 @@ void describeScene(const flecs::world& world) {
       .member(&InteractiveColors::pressed, "pressed")
       .member(&InteractiveColors::dropTarget, "dropTarget")
       .member(&InteractiveColors::dragging, "dragging");
+  as<ImageRepeat>(world, kValue);
   as<ImageVisual>(world, kEditable)
       .member(&ImageVisual::path, "path")
       .member(&ImageVisual::size, "size")
@@ -70,6 +71,8 @@ void describeScene(const flecs::world& world) {
       .member(&ImageVisual::pivot, "pivot")
       .member(&ImageVisual::uv, "uv")
       .member(&ImageVisual::slices, "slices")
+      .member(&ImageVisual::repeatX, "repeatX")
+      .member(&ImageVisual::repeatY, "repeatY")
       .member(&ImageVisual::cornerRadii, "cornerRadii");
   as<ThemeColor>(world, kValue);
   reflectOptional<ThemeColor>(world);

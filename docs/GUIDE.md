@@ -1526,9 +1526,16 @@ destroying the entity or replacing the component releases it.
 | `size` | `vec2` | `{0, 0}` | Drawn size; zero becomes the image's own size, one logical pixel per pixel of the file (half that for a `name@2x.png`, see [Assets](#assets-images-and-fonts)). Ignored when laid out. |
 | `tint` | color | white | Multiplied with the image. |
 | `pivot` | `vec2` | `{0.5, 0.5}` | As in `BoxVisual`. |
-| `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (no tiling). |
+| `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (for copies of it see `repeatX`). |
 | `slices` | `vec4` | `{0, 0, 0, 0}` | Nine-slice borders of the source region: left, top, right, bottom, in the image's logical pixels. They keep their size at the rectangle's sides (corners never stretch, sides only along their length) while the middle stretches both ways, for frames, buttons and speech bubbles of any size. Borders with no room shrink, all by the same factor. |
+| `repeatX`, `repeatY` | `ImageRepeat` | `Stretch` | How the part between the `slices` fills its place, across and down: `Stretch` one copy, `Repeat` copies in their own size from the middle outwards (the outer two are cut off), `Round` a whole number of copies, a little shorter or longer to fit. For patterned borders and backgrounds. Without `slices` the whole region repeats. |
 | `cornerRadii` | `CornerRadii` | `{0, 0, 0, 0}` | Rounds the image's own corners (avatars, pictures in cards): top-left, top-right, bottom-right, bottom-left; `CornerRadii{r}` for all four, at least half its size for a circle. Picking leaves the cut-off corners out. |
+
+Every copy of a repeated image is a quad of its own, so give patterns a tile of a useful size (say 16 pixels
+and more, not 2): more than 512 copies along an axis are drawn as one stretched copy, and so is
+a middle of more than 4096. `Repeat` keeps the pixels of the file as they are where the image is not scaled
+or turned; elsewhere a copy leaves up to a pixel out at its edges (more where the image is drawn less
+than half as large), so that no line shows between two of them.
 
 `cornerRadii` are the image's alone: they follow neither a `BoxVisual` nor `Themed::radius`. An entity
 without a `BoxVisual` has its image's corners for its border, shadow, focus ring, picking and children
@@ -1539,7 +1546,7 @@ level of the up to 8 nested rounded or turned clips.
 `slices` count in the pixels of `name.png` also where `name@2x.png` is drawn. Layout does not
 know them: give the container a padding that keeps its content off the borders, and content in
 front of the image a higher `DrawOrder::z` (images draw over text and boxes of the same z).
-With `IRenderer::drawImage` they are `Image::slices`, with the image's logical size in
+With `IRenderer::drawImage` they are `Image::slices` (`repeatX` and `repeatY` have the same names there), with the image's logical size in
 `Image::sourceSize` if it is not its size in pixels.
 
 #### `TextVisual`
@@ -5413,9 +5420,14 @@ const flecs::entity frame = plum::spawn(panel,
                                         plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
 // Images draw over text of the same z, so the text goes in front.
 plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
+// A patterned one: its diamonds and dots repeat instead, in whole copies.
+const flecs::entity quilt = plum::spawn(panel,
+                                        plum::LayoutContainer{.padding = {20, 14, 20, 14}},
+                                        plum::ImageVisual{.path = "images/quilt.png", .slices = {8, 8, 8, 8}, .repeatX = plum::ImageRepeat::Round, .repeatY = plum::ImageRepeat::Round});
+plum::spawn(quilt, plum::TextVisual{.text = "Sewing room", .size = 16.0F}, plum::DrawOrder{.z = 1});
 ```
 
-<img src="images/recipe-images.png" width="312" alt="Images by path, the missing-image placeholder and a frame of nine slices">
+<img src="images/recipe-images.png" width="312" alt="Images by path, the missing-image placeholder and two frames of nine slices">
 <!-- /guide-example -->
 
 ### A shader of your own

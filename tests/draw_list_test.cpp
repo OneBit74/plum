@@ -469,6 +469,116 @@ TEST(DrawListTest, SlicesOutsideTheClipAreNotDrawn) {
   EXPECT_NE(list.imageVertices()[0].clip, static_cast<float>(plum::kNoClipId));
 }
 
+// An image of 30 x 30 with borders of 10, so that its edges and middle are copies of 10 pixels.
+plum::Image tiled(glm::vec2 size, plum::ImageRepeat across, plum::ImageRepeat down = plum::ImageRepeat::Stretch) {
+  return {.center = size * 0.5F, .size = size, .slices = {10, 10, 10, 10}, .sourceSize = {30, 30}, .repeatX = across, .repeatY = down};
+}
+
+TEST(DrawListTest, RepeatedEdgesKeepTheirSizeAndAreCutAtTheEnds) {
+  DrawList list;
+  list.addImage(tiled({55, 30}, plum::ImageRepeat::Repeat), 1);
+  const auto quads = imageQuads(list);
+  constexpr float kThird = 1.0F / 3.0F;
+  // 35 pixels between the corners: one copy near the middle at a whole pixel, two and a bit on each side.
+  ASSERT_EQ(quads.size(), 7U * 3U);
+  expectNear(quads[0].first, {0, 0, 10, 10});
+  expectNear(quads[1].first, {10, 0, 12, 10});
+  expectNear(quads[1].second, {0.6F, 0, 2 * kThird, kThird});  // the end of a copy
+  expectNear(quads[2].first, {12, 0, 22, 10});
+  expectNear(quads[2].second, {kThird, 0, 2 * kThird, kThird});  // its own pixels: all of them
+  expectNear(quads[5].first, {42, 0, 45, 10});
+  expectNear(quads[5].second, {kThird, 0, kThird + 0.1F, kThird});
+  expectNear(quads[6].first, {45, 0, 55, 10});
+  expectNear(quads[9].first, {12, 10, 22, 20});  // the middle, too
+  EXPECT_EQ(list.batches().size(), 1U);
+}
+
+TEST(DrawListTest, RoundedRepeatsAreWholeCopies) {
+  DrawList list;
+  list.addImage(tiled({55, 58}, plum::ImageRepeat::Round, plum::ImageRepeat::Round), 1);
+  const auto quads = imageQuads(list);
+  ASSERT_EQ(quads.size(), (2U + 4U) * (2U + 4U));  // 35 and 38 pixels: four copies each
+  expectNear(quads[1].first, {10, 0, 18.75F, 10});
+  expectNear(quads[4].first, {36.25F, 0, 45, 10});
+  expectNear(quads[7].first, {10, 10, 18.75F, 19.5F});
+  // A shorter copy leaves most of a pixel out at its ends: two mip levels are mixed, and both would
+  // reach into what lies beside it in the image.
+  const float left = 0.0896F / 3.0F;
+  expectNear(quads[1].second, {(1.0F / 3.0F) + left, 0, (2.0F / 3.0F) - left, 1.0F / 3.0F});
+  EXPECT_EQ(quads[1].second, quads[4].second);
+}
+
+TEST(DrawListTest, RepeatsShowNoSeamOnAnyScreen) {
+  const auto secondCopy = [](const plum::Image& image, const plum::ImagePixels& pixels) {
+    DrawList list;
+    list.addImage(image, 1, {0, 0, 1, 1}, pixels);
+    const auto quad = imageQuads(list)[2].second;
+    EXPECT_NEAR(quad.x - (1.0F / 3.0F), (2.0F / 3.0F) - quad.z, 1e-5F);
+    return (quad.x - (1.0F / 3.0F)) * 30.0F;  // pixels left out at an end, logical
+  };
+  const plum::Image image = tiled({55, 30}, plum::ImageRepeat::Repeat);
+  EXPECT_NEAR(secondCopy(image, {}), 0.0F, 1e-4F);
+  EXPECT_NEAR(secondCopy(image, {.size = {30, 30}, .scale = 2}), 0.5F, 1e-4F) << "enlarged: half a pixel of the image";
+  EXPECT_NEAR(secondCopy(image, {.size = {60, 60}, .scale = 2}), 0.0F, 1e-4F) << "an @2x file";
+  EXPECT_NEAR(secondCopy(image, {.size = {60, 60}, .scale = 1}), 0.5F, 1e-4F) << "half as large: half a pixel of that mip level";
+  plum::Image between = image;
+  between.center.x += 0.5F;
+  EXPECT_NEAR(secondCopy(between, {}), 0.5F, 1e-4F) << "between two pixels";
+  plum::Image turned = image;
+  turned.rotation = 0.3F;
+  EXPECT_NEAR(secondCopy(turned, {}), 0.5F, 1e-4F);
+}
+
+TEST(DrawListTest, AnImageWithoutSlicesRepeatsWhole) {
+  DrawList list;
+  list.addImage({.center = {50, 50}, .size = {40, 20}, .uv = {0.5F, 0, 1, 1}, .sourceSize = {20, 10}, .repeatX = plum::ImageRepeat::Repeat, .repeatY = plum::ImageRepeat::Repeat}, 1);
+  const auto quads = imageQuads(list);
+  ASSERT_EQ(quads.size(), 5U * 3U);  // the middle one is centered, half a copy is left at the ends
+  expectNear(quads[0].first, {30, 40, 35, 45});
+  expectNear(quads[0].second, {0.75F, 0.5F, 1, 1});
+  expectNear(quads[6].first, {35, 45, 45, 55});
+  expectNear(quads[6].second, {0.5F, 0, 1, 1});
+}
+
+TEST(DrawListTest, TooManyRepeatsStretch) {
+  // A middle of 101 x 101 copies stretches as one, its edges still repeat.
+  DrawList list;
+  list.addImage(tiled({1020, 1020}, plum::ImageRepeat::Repeat, plum::ImageRepeat::Repeat), 1);
+  EXPECT_EQ(imageQuads(list).size(), 4U + (4U * 101U) + 1U);
+  // More than 512 along an axis: that axis stretches.
+  DrawList wide;
+  wide.addImage(tiled({6000, 60}, plum::ImageRepeat::Repeat, plum::ImageRepeat::Repeat), 1);
+  EXPECT_EQ(imageQuads(wide).size(), 3U * (2U + 5U));
+}
+
+TEST(DrawListTest, TurnedAndMirroredRepeatsLeaveNoGaps) {
+  for (const float mirror : {1.0F, -1.0F}) {
+    DrawList list;
+    plum::Image image = tiled({55, 58}, plum::ImageRepeat::Round, plum::ImageRepeat::Repeat);
+    image.rotation = 0.7F;
+    image.size.x *= mirror;
+    image.transform = plum::affine2D({100, 100}, 0.3F, {1.7F, 1.1F});
+    list.addImage(image, 1);
+    list.build();
+    const auto v = list.imageVertices();
+    std::set<std::pair<float, float>> points;
+    for (const auto& vertex : v) {
+      points.insert({vertex.x, vertex.y});
+    }
+    // 38 pixels down: five copies, of which the outer two are cut.
+    ASSERT_EQ(v.size(), 4U * (2U + 4U) * (2U + 5U));
+    EXPECT_EQ(points.size(), 7U * 8U);
+  }
+}
+
+TEST(DrawListTest, RepeatsOutsideTheClipAreNotDrawn) {
+  DrawList list;
+  plum::Image image = tiled({55, 30}, plum::ImageRepeat::Repeat);
+  image.clip = plum::ClipRect{{0, 0}, {15, 5}};
+  list.addImage(image, 1);
+  EXPECT_EQ(imageQuads(list).size(), 3U);  // the corner and two copies of the top edge
+}
+
 TEST(DrawListTest, ImagesWithDifferentTexturesBreakBatches) {
   DrawList list;
   list.addImage({.size = {1.0F, 1.0F}}, 1);

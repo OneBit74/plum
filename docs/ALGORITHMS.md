@@ -218,6 +218,17 @@ in the same commit (see `CLAUDE.md`).
   rectangle and in the texture. The 16 points are turned and transformed once and shared by up
   to nine quads (empty ones are left out), so neighbors meet in the same floats and no seam
   shows; each quad is clipped and damaged on its own, all in one batch.
+- **Repeated images** (`cutIntoSpans`, `DrawList::addTiles`). An axis that repeats has its middle cut into copies:
+  a copy is as long as the middle's source times the borders' factor. *Round*: n = max(1,
+  round(room / copy)) copies of room / n. *Repeat*: one copy at floor((room − copy) / 2), as many before
+  it as reach the start, as many after it as reach the end; the outer ones show part of the source. Images
+  that only stretch never come here. More than 510 copies along an axis stretch, and so does the
+  middle when across × down is above 4096. Columns × rows share their corners as nine quads do. Filtering at
+  a copy's edge would mix in the texels beside it in the image, so the source is inset at both ends:
+  by half a texel at the image's size and above, below it by 2^k × clamp(1 − 0.02 / w, 0.5, 1) texels, k
+  the finer of the two mip levels mixed and w the weight of the coarser (at most 1 % of what is beside
+  the copy comes through; the level goes by the axis drawn smaller), and by nothing when texels and screen pixels are the same size and
+  the copies start at whole ones.
 - **Clip chains in the shaders.** Clips form a tree per frame: each `Clip` has a rect, an
   optional shape (a rounded rectangle in a container's own coordinates) and a parent. The
   DrawList keeps a clip table (`clipTexels()`: 5 RGBA32F texels per clip: rect cut to the
