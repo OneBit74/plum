@@ -287,8 +287,12 @@ std::vector<std::string> memberLetters(flecs::entity type, std::string_view name
 std::string memberTip(const std::string& letter, const std::string& member) {
   static constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kNames{
       {{"L", "left"}, {"T", "top"}, {"R", "right"}, {"B", "bottom"}, {"TL", "top left"}, {"TR", "top right"}, {"BR", "bottom right"}, {"BL", "bottom left"}}};
-  const auto* found = std::ranges::find(kNames, letter, &std::pair<std::string_view, std::string_view>::first);
-  return found != kNames.end() ? std::string{found->second} : member;
+  for (const auto& [shortName, longName] : kNames) {
+    if (shortName == letter) {
+      return std::string{longName};
+    }
+  }
+  return member;
 }
 
 }  // namespace
