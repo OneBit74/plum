@@ -95,12 +95,12 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - The Inspector's clip in the README (2026-12-26): whether GitHub plays it shows only once the branch `media` is published (`tools/inspector-clip.sh --publish`) and the README pushed.
 - Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
-- Windows on ARM (2026-12-27): built here, never started: the programs are ARM64 and import Windows' own DLLs only, and `tests/package` builds against the package. Its unit tests and the SDK are for `release.yml` to try on a hosted ARM machine, which has not run yet. A window on such a PC: nobody (roadmap 2.7).
-- `release-branch.yml` and `new-project.yml` (2026-12-27) have not run on GitHub; their scripts were tried here.
+- Windows on ARM (2026-12-27): the tests without a window pass on a hosted ARM machine, and projects build there against the SDK (`release.yml`). The sandbox, or any window, on such a PC: nobody (roadmap 2.7).
+- `release-branch.yml` (2026-12-27) has not run on GitHub; its script was tried here. The first release after 0.2 starts it.
 - Direct3D 11 on Windows (after Vulkan, before OpenGL; `PLUM_BGFX_RENDERER=direct3d11`) has not run anywhere: Wine on the Mac cannot start it. The shaders compile and their stages fit together; the rest is read from bgfx's source.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - Screen readers on Windows (Narrator, NVDA, JAWS) and Linux (Orca): never heard; only test clients asked, in Wine and in a VM (roadmap 3.1).
-- The macOS SDK's app bundles (2026-12-26): the packaging is tested with a small program, and the template ran from a `.dmg` built with nix's clang; with Xcode's compiler only hosted CI builds one (`tools/macos-sdk-test.sh`, not run yet). Not tried: a downloaded one on another Mac, a certificate, notarizing.
+- The macOS SDK's app bundles (2026-12-26): the packaging is tested with a small program, and the template ran from a `.dmg` built with nix's clang; with Xcode's compiler only hosted CI builds one (`tools/macos-sdk-test.sh`; passed in `release.yml`, 2026-12-27). Not tried: a downloaded one on another Mac, a certificate, notarizing.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and on software Vulkan and OpenGL; not yet in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
 - Materials (programs' shaders, 2026-12-23) ran on Metal, on software Vulkan and OpenGL, and in Chromium on the Mac's GPU; not on real Vulkan or OpenGL drivers.

@@ -83,7 +83,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Portable Linux programs: native Wayland. GLFW and bgfx load its libraries at run time, but building them needs `wayland-scanner` and the headers in the toolchain, and a check on a system without Wayland.
       - `P2` The web build on a phone's GPU (medium precision; `PLUM_WEB_GPU=1` covers this machine's; needs hardware).
       - `P2` Windows on ARM (owner, 2026-12-26: portability is PLUM's main selling point), on an ARM PC: the ARM64 sandbox and the GPU tests there (`-DPLUM_BUILD_GPU_TESTS=ON`), on Vulkan and Direct3D 11, and the x86_64 sandbox, which Windows emulates (needs hardware). The build, the SDK and the tests without a window exist, see "Platform and web".
-      - `P2` Windows on ARM: `release.yml`'s jobs for it have not run on GitHub yet (`gh workflow run release.yml` after the next push).
       - `P3` Windows: a native build there (MSVC or clang-cl).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
       - `P3` macOS bundles: signing with a Developer ID and notarizing were never tried for real (`plum_sign_mac_app`; needs a paid Apple account).
@@ -195,9 +194,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Fit and grow axes cannot be resized by handles, except an image's fit axes (a rule's kind is never changed automatically, owner 2026-12-21; a hollow handle shows it, the detail panel changes the rule).
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
-6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). 4, then 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, and 5, the README, the files for contributors and their CI, are done).
-   4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):
-      - `P1` The binary cache: `new-project.yml` has to run on GitHub once (`gh workflow run new-project.yml`). It looks on a clean machine of each system whether a new project's `nix develop` would compile anything.
+6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Open is 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, 4, getting PLUM with nix or as an SDK, and 5, the README, the files for contributors and their CI, are done).
    6. *The step itself:*
       - `P1` The hosted jobs for a pull request from a fork (never run; all others have passed).
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
