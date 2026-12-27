@@ -617,6 +617,10 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   lists the pins.
   `tools/cache-paths.sh <directory>` builds the same without uploading. The repository's secret
   `CACHIX_AUTH_TOKEN` may write to the cache.
+- `new-project.yml`: after `cache.yml` has filled the cache for a release, and by hand: makes a project
+  from the template on a clean machine of each system and fails when `nix develop` would build more
+  there than the project's own shell (`tools/new-project-check.sh`; a dry run, which tries the other
+  systems from any one).
 
 Pull requests from forks run the same jobs, without secrets and with a token that can only read.
 In a private repository (a private fork, say) runs use the account's Actions minutes; there the

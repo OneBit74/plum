@@ -96,7 +96,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - Windows on ARM (2026-12-27): built here, never started: the programs are ARM64 and import Windows' own DLLs only, and `tests/package` builds against the package. Its unit tests and the SDK are for `release.yml` to try on a hosted ARM machine, which has not run yet. A window on such a PC: nobody (roadmap 2.7).
-- `release-branch.yml` (2026-12-27) has not run on GitHub; its script was tried here.
+- `release-branch.yml` and `new-project.yml` (2026-12-27) have not run on GitHub; their scripts were tried here.
 - Direct3D 11 on Windows (after Vulkan, before OpenGL; `PLUM_BGFX_RENDERER=direct3d11`) has not run anywhere: Wine on the Mac cannot start it. The shaders compile and their stages fit together; the rest is read from bgfx's source.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - Screen readers on Windows (Narrator, NVDA, JAWS) and Linux (Orca): never heard; only test clients asked, in Wine and in a VM (roadmap 3.1).

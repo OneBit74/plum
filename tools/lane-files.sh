@@ -32,7 +32,7 @@ rules='
 ^tools/macos-sdk-test\.sh$                                 -
 ^cmake/toolchains/windows-(x86_64|llvm-mingw)\.cmake$      windows
 ^cmake/toolchains/windows-arm64\.cmake$                    -
-^tools/(windows-arm64|release-branch)\.sh$                 -
+^tools/(windows-arm64|new-project-check|release-branch)\.sh$  -
 ^plum/.*/src/([a-z_]+_web|web_files)\.(cpp|js)$            web
 ^tests/web/                                                web
 ^(sandbox|tutorial|examples)/web/                          web

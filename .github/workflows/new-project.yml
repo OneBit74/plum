@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MPL-2.0
+# On a clean machine of each system: Nix with the cache lines from the template's README, a new
+# project from the template, and a look at what `nix develop` would build there. Anything but the
+# project's own shell is a failure: the binary cache lacks it (tools/new-project-check.sh).
+#
+# cache.yml runs it when it has filled the cache for a release. By hand:
+#   gh workflow run new-project.yml                                         # what the README names
+#   gh workflow run new-project.yml -f plum=github:OneBit74/plum/v0.3.0
+name: New project
+
+on:
+  workflow_call:
+    inputs:
+      plum:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      plum:
+        description: 'Where the template comes from'
+        required: false
+        default: 'github:OneBit74/plum/release'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: x86_64-linux, runner: ubuntu-latest }
+          - { system: aarch64-linux, runner: ubuntu-24.04-arm }
+          - { system: aarch64-darwin, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the cache lines in the template's README
+        id: readme
+        run: |
+          lines="$(tools/new-project-check.sh --cache-lines)"
+          printf 'lines<<END\n%s\nEND\n' "$lines" >>"$GITHUB_OUTPUT"
+
+      - uses: nixbuild/nix-quick-install-action@v36
+        with:
+          nix_conf: ${{ steps.readme.outputs.lines }}
+
+      - name: What would a new project build? (tools/new-project-check.sh)
+        env:
+          PLUM: ${{ inputs.plum }}
+          SYSTEM: ${{ matrix.system }}
+        run: tools/new-project-check.sh "$PLUM" "$SYSTEM"
