@@ -147,6 +147,70 @@ TEST_F(StructureEditTest, AddDeleteAndTheirUndoKeepTheEntityWithItsHandlers) {
   EXPECT_FALSE(root.has(flecs::Disabled));
 }
 
+// Add child's submenus after its six kinds.
+constexpr int kControls = 6;
+constexpr int kContainers = 7;
+
+TEST_F(StructureEditTest, AddChildMakesWorkingWidgets) {
+  const auto font = std::make_shared<SlugFont>(
+      FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}},
+      U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;()[]{}+-=/#\"");
+  ON_CALL(renderer, font(_)).WillByDefault(Return(font));
+  const std::vector<MenuItem> kinds = dev::treeMenuItems(panel, {})[0].submenu;
+  ASSERT_EQ(kinds.size(), 8U);
+  EXPECT_EQ(kinds[kControls].label, "Controls");
+  EXPECT_EQ(kinds[kContainers].label, "Containers");
+  const auto add = [&](flecs::entity parent, int submenu, int kind) {
+    chooseInTree(parent);
+    choose({0, submenu, kind});
+    const flecs::entity made = dev::selected(ui);
+    EXPECT_EQ(made.parent(), parent);
+    return made;
+  };
+  // Every kind, in a column and where no layout gives it a size: it is there to see, and undo
+  // and redo take it away and back with the parts it made.
+  for (const flecs::entity parent : {panel, root}) {
+    for (const int submenu : {kControls, kContainers}) {
+      for (std::size_t kind = 0; kind < kinds[static_cast<std::size_t>(submenu)].submenu.size(); ++kind) {
+        SCOPED_TRACE(kinds[static_cast<std::size_t>(submenu)].submenu[kind].label);
+        const std::size_t before = shownChildren(parent).size();
+        const flecs::entity made = add(parent, submenu, static_cast<int>(kind));
+        EXPECT_THAT(dev::undoStack(ui)->undoLabel().get(), ::testing::StartsWith("Add "));
+        const glm::vec2 size = made.get<LayoutRect>().size;
+        EXPECT_GT(size.x, 0.0F);
+        EXPECT_GT(size.y, 0.0F);
+        EXPECT_LT(size.x, 400.0F) << "not as large as the window";
+        EXPECT_LT(size.y, 400.0F);
+        int parts = 0;
+        made.children([&](flecs::entity) { ++parts; });
+        undo();
+        EXPECT_EQ(shownChildren(parent).size(), before);
+        redo();
+        EXPECT_EQ(shownChildren(parent).size(), before + 1);
+        int again = 0;
+        made.children([&](flecs::entity) { ++again; });
+        EXPECT_EQ(again, parts);
+        EXPECT_EQ(made.get<LayoutRect>().size, size);
+        undo();
+      }
+    }
+  }
+
+  const flecs::entity tabs = add(panel, kContainers, 1);
+  EXPECT_EQ(tabs.get<Tabs>().labels.size(), 2U);
+  EXPECT_EQ(shownChildren(tabs).size(), 2U) << "a page for each";
+  EXPECT_TRUE(shownChildren(tabs)[1].has<Hidden>());
+  const flecs::entity split = add(panel, kContainers, 2);
+  ASSERT_EQ(shownChildren(split).size(), 2U);
+  EXPECT_EQ(shownChildren(split)[0].get<LayoutRect>().size, shownChildren(split)[1].get<LayoutRect>().size);
+
+  // Outside the menu's rows nothing is made.
+  EXPECT_FALSE(dev::treeMenuCommand({0, kControls}));
+  EXPECT_FALSE(dev::treeMenuCommand({0, kControls, 9}));
+  EXPECT_FALSE(dev::treeMenuCommand({0, 2, 0}));
+  EXPECT_FALSE(dev::treeMenuCommand({0, kContainers, -1}));
+}
+
 TEST_F(StructureEditTest, DuplicateCopyCutAndPaste) {
   chooseInTree(a);
   keyInTree(Key::D, primary());
@@ -627,6 +691,44 @@ TEST_F(TemplateEditTest, StructureEditsOfATemplateReachItsInstances) {
   // Add instance > Card.
   choose({1, 0});
   EXPECT_EQ(templateOf(dev::selected(ui)), card);
+}
+
+// No widget runs on a template's entities: they get what the program sets, and each instance
+// makes the parts, which are no entities of its own.
+TEST_F(TemplateEditTest, WidgetsAddedToATemplateWorkInItsInstances) {
+  const auto sameEntities = [this] {
+    return std::ranges::none_of(changesOf(one), [](const TemplateChange& change) {
+      return change.kind == TemplateChange::Kind::EntityAdded || change.kind == TemplateChange::Kind::EntityRemoved;
+    });
+  };
+  const std::vector<MenuItem> kinds = dev::treeMenuItems(card, {})[0].submenu;
+  for (const int submenu : {kControls, kContainers}) {
+    for (std::size_t kind = 0; kind < kinds[static_cast<std::size_t>(submenu)].submenu.size(); ++kind) {
+      SCOPED_TRACE(kinds[static_cast<std::size_t>(submenu)].submenu[kind].label);
+      chooseInTree(card);
+      choose({0, submenu, static_cast<int>(kind)});
+      const flecs::entity made = dev::selected(ui);
+      ASSERT_EQ(made.parent(), card);
+      EXPECT_TRUE(made.has(flecs::Prefab));
+      made.children([](flecs::entity child) { EXPECT_FALSE(child.has<WidgetPart>()); });
+      ASSERT_EQ(shownChildren(one).size(), 3U);
+      EXPECT_GT(shownChildren(one)[2].get<LayoutRect>().size.x, 0.0F);
+      EXPECT_TRUE(sameEntities());
+      EXPECT_THAT(writeTemplate(card).lost, ::testing::IsEmpty());
+      undo();
+      EXPECT_EQ(shownChildren(one).size(), 2U);
+      redo();
+      EXPECT_EQ(shownChildren(one).size(), 3U);
+      EXPECT_TRUE(sameEntities());
+      undo();
+    }
+  }
+  chooseInTree(card);
+  choose({0, kContainers, 1});  // Tabs
+  const flecs::entity tabs = shownChildren(two)[2];
+  ASSERT_EQ(shownChildren(tabs).size(), 2U);
+  EXPECT_FALSE(shownChildren(tabs)[0].has<Hidden>());
+  EXPECT_TRUE(shownChildren(tabs)[1].has<Hidden>());
 }
 
 TEST_F(TemplateEditTest, ASelectionBecomesATemplateAndUndoMakesItPlainAgain) {

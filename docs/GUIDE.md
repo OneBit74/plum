@@ -6413,7 +6413,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
     upper or lower edge to put it before or after it, also under another parent.
   - *Right click* a row (it is selected) for a menu: **Add child** (Empty, Box, Text, Row,
-    Column, Button: the last child, then selected), **Duplicate**, **Copy**, **Cut**,
+    Column, Button, and in submenus **Controls**: checkbox, switch, radio buttons, slider,
+    number field, text field, dropdown, color picker, progress bar; **Containers**: scroll
+    area, tabs and a split pane, these two with two pages or panes to start with; the last
+    child, then selected), **Duplicate**, **Copy**, **Cut**,
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
     is selected); **Add instance** (of a template), **Make template**, **Make variant** and
@@ -6421,6 +6424,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     Alt+arrows (up and down among the siblings, left out of the parent, right into the sibling before it).
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
+  - Lists and tables are not in the menu: their rows come from your code.
   - Copies are made by `cloneSubtree` (see [Copying an entity with its
     subtree](#copying-an-entity-with-its-subtree)): they have no event handlers. A
     deleted entity is kept, disabled (`flecs::Disabled`), under `plum-dev-deleted` outside

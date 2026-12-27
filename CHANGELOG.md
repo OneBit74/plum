@@ -39,7 +39,8 @@ patch version (0.2.1) does not.
   - has fewer buttons in the Templates tab: Duplicate and Delete are in the menu and on the keys, what
     there is for template groups folds away, and Save stands out while there is something to save;
   - says which number of a vector is which, and shows the keys in the trees' menu;
-  - puts the handles around a small entity, not onto it.
+  - puts the handles around a small entity, not onto it;
+  - adds widgets with **Add child**: controls such as a slider or a dropdown, a scroll area, tabs, a split pane.
 
 ## 0.2.0 (2026-12-26)
 
