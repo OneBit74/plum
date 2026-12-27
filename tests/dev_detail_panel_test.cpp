@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -550,6 +551,163 @@ TEST_F(DetailPanelTest, TheBreadcrumbSelectsAnAncestor) {
   inInspector(ui, [crumb] { crumb.emit<Click>({}); });
   frame();
   EXPECT_EQ(dev::selected(ui), panel);
+}
+
+// --- Several entities ---
+
+class SeveralDetailsTest : public DetailPanelTest {
+ protected:
+  void show() {
+    dev::setEnabled(ui, true);
+    dev::selectSeveral(ui, {a, b, c});
+    frame();
+    frame();
+  }
+  flecs::entity editor(std::string_view path) { return dev::detailEditor(ui, world.component<BoxVisual>(), path); }
+  // What the text field of a number says, its placeholder for none.
+  static std::string shownBy(flecs::entity number) {
+    std::string found;
+    number.children([&](flecs::entity child) {
+      if (const TextField* field = child.try_get<TextField>()) {
+        found = field->text.empty() ? field->placeholder : field->text;
+      }
+    });
+    return found;
+  }
+  bool says(std::string_view text) {
+    return std::ranges::any_of(inspectorTexts(), [&](const std::string& t) { return t.contains(text); });
+  }
+  static constexpr const char* kMixed = "\u2013";
+
+  flecs::entity turned = spawn(root, Transform2D{.position = {200, 100}, .rotation = 0.5F});
+  flecs::entity a = spawn(root, Transform2D{}, BoxVisual{.size = {40, 20}});
+  flecs::entity b = spawn(root, Transform2D{}, BoxVisual{.size = {40, 30}, .color = {1, 0, 0, 1}}, Themed{});
+  flecs::entity c = spawn(turned, Transform2D{.position = {5, 6}}, BoxVisual{.size = {60, 30}}, Themed{});
+};
+
+TEST_F(SeveralDetailsTest, TheyShowWhatAllHaveAndADashWhereValuesDiffer) {
+  show();
+  EXPECT_TRUE(says("3 entities selected"));
+  EXPECT_EQ(shownBy(editor("size.x")), kMixed);
+  EXPECT_EQ(shownBy(editor("size.y")), kMixed);
+  EXPECT_FALSE(dev::detailEditor(ui, world.component<Themed>(), "opacity").is_valid());
+  EXPECT_FALSE(dev::detailEditor(ui, world.component<Themed>(), "box").is_valid()) << "one of them has none";
+  // Vectors by member: these two are as wide.
+  dev::selectSeveral(ui, {a, b});
+  frame();
+  frame();
+  EXPECT_EQ(shownBy(editor("size.x")), "40.00");
+  EXPECT_EQ(shownBy(editor("size.y")), kMixed);
+  // What the application changes is seen, at the latest half a second later.
+  b.ensure<BoxVisual>().size.x = 41.0F;
+  b.modified<BoxVisual>();
+  ui.update(root, {.seconds = 0.6}, renderer);
+  frame();
+  EXPECT_EQ(shownBy(editor("size.x")), kMixed);
+  // One alone is as ever.
+  dev::select(ui, c);
+  frame();
+  frame();
+  EXPECT_FALSE(says("entities selected"));
+  EXPECT_EQ(shownBy(editor("size.x")), "60.00");
+}
+
+TEST_F(SeveralDetailsTest, AnEditIsForAllAndOneStepHoweverLongItGoes) {
+  show();
+  const flecs::entity x = editor("size.x");
+  for (const double value : {70.0, 75.0, 80.0}) {  // a drag
+    inInspector(ui, [x, value] { x.emit<ValueChanged>({value}); });
+    frame();
+  }
+  EXPECT_EQ(a.get<BoxVisual>().size, (glm::vec2{80, 20}));
+  EXPECT_EQ(b.get<BoxVisual>().size, (glm::vec2{80, 30})) << "each keeps its y";
+  EXPECT_EQ(c.get<BoxVisual>().size, (glm::vec2{80, 30}));
+  frame();
+  EXPECT_EQ(shownBy(editor("size.x")), "80.00");
+  EXPECT_EQ(dev::undoStack(ui)->undoCount(), 1U);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Change BoxVisual.size.x of 3 entities");
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_EQ(a.get<BoxVisual>().size, (glm::vec2{40, 20}));
+  EXPECT_EQ(c.get<BoxVisual>().size, (glm::vec2{60, 30}));
+  EXPECT_EQ(shownBy(editor("size.x")), kMixed);
+  dev::undoStack(ui)->redo();
+  EXPECT_EQ(c.get<BoxVisual>().size, (glm::vec2{80, 30}));
+}
+
+TEST_F(SeveralDetailsTest, EscapeInADragOfAMixedNumberGivesEachItsOwnBack) {
+  show();
+  const flecs::entity x = editor("size.x");
+  for (const double value : {70.0, 80.0, std::numeric_limits<double>::quiet_NaN()}) {  // as NumberField does
+    inInspector(ui, [x, value] { x.emit<ValueChanged>({value}); });
+    frame();
+  }
+  EXPECT_EQ(a.get<BoxVisual>().size, (glm::vec2{40, 20}));
+  EXPECT_EQ(b.get<BoxVisual>().size, (glm::vec2{40, 30}));
+  EXPECT_EQ(c.get<BoxVisual>().size, (glm::vec2{60, 30}));
+}
+
+TEST_F(SeveralDetailsTest, SwitchesListsAndTextsShowADashToo) {
+  a.set<Checkbox>({.checked = true, .label = "One"});
+  b.set<Checkbox>({.label = "Two"});
+  c.set<Checkbox>({.checked = true, .label = "Three"});
+  for (const flecs::entity e : {a, b, c}) {
+    e.set<LayoutItem>({SizeRule::fixed(e == b ? 10.0F : 20.0F), e == b ? SizeRule::fit() : SizeRule::fixed(5.0F)});
+  }
+  show();
+  const flecs::entity checked = dev::detailEditor(ui, world.component<Checkbox>(), "checked");
+  const flecs::entity label = dev::detailEditor(ui, world.component<Checkbox>(), "label");
+  const flecs::entity kind = dev::detailEditor(ui, world.component<LayoutItem>(), "height.kind");
+  EXPECT_EQ(checked.get<Checkbox>().label, kMixed);
+  EXPECT_FALSE(checked.get<Checkbox>().checked);
+  EXPECT_EQ(label.get<TextField>().text, "");
+  EXPECT_EQ(label.get<TextField>().placeholder, kMixed);
+  EXPECT_EQ(kind.get<Dropdown>().selected, -1);
+  EXPECT_EQ(kind.get<Dropdown>().placeholder, kMixed);
+  EXPECT_NE(dev::detailEditor(ui, world.component<LayoutItem>(), "width.kind").get<Dropdown>().selected, -1);
+
+  inInspector(ui, [&] { checked.emit<Toggled>({true}); });
+  frame();
+  frame();
+  EXPECT_TRUE(b.get<Checkbox>().checked);
+  EXPECT_TRUE(checked.get<Checkbox>().checked);
+  EXPECT_EQ(checked.get<Checkbox>().label, "");
+  EXPECT_EQ(a.get<Checkbox>().label, "One") << "the others of the component's fields stay";
+  // Looking at a mixed text is no edit.
+  inInspector(ui, [&] { label.emit<FocusLost>(); });
+  frame();
+  EXPECT_EQ(b.get<Checkbox>().label, "Two");
+  EXPECT_EQ(dev::undoStack(ui)->undoCount(), 1U);
+}
+
+TEST_F(SeveralDetailsTest, ComponentsAreAddedToAndRemovedFromAll) {
+  show();
+  const flecs::entity add = findInInspector<Dropdown>(ui, [](const Dropdown& d) { return d.placeholder == "Add component"; });
+  const std::vector<std::string>& names = add.get<Dropdown>().options;
+  const auto themed = std::ranges::find(names, "Themed");
+  ASSERT_NE(themed, names.end()) << "one of them has none";
+  inInspector(ui, [add, index = static_cast<int>(themed - names.begin())] { add.emit<SelectionChanged>({index}); });
+  frame();
+  frame();
+  EXPECT_TRUE(a.has<Themed>());
+  EXPECT_TRUE(dev::detailEditor(ui, world.component<Themed>(), "box").is_valid());
+  dev::undoStack(ui)->undo();
+  frame();
+  frame();
+  EXPECT_FALSE(a.has<Themed>());
+  EXPECT_TRUE(b.has<Themed>());
+
+  const flecs::entity remove =
+      findInInspector<Tooltip>(ui, [](const Tooltip& tip) { return tip.text == "Remove BoxVisual from all"; });
+  ASSERT_TRUE(remove.is_valid());
+  inInspector(ui, [remove] {
+    Click click{};
+    remove.emit<Click>(click);
+  });
+  frame();
+  EXPECT_FALSE(a.has<BoxVisual>() || b.has<BoxVisual>() || c.has<BoxVisual>());
+  dev::undoStack(ui)->undo();
+  EXPECT_EQ(c.get<BoxVisual>().size, (glm::vec2{60, 30}));
 }
 
 }  // namespace

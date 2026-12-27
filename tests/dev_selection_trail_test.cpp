@@ -180,10 +180,29 @@ TEST_F(SelectionTrailTest, TheOldestStepsGoFirst) {
   }
   trail.record(c, false);
   std::size_t steps = 0;
-  for (flecs::entity at = c; (at = trail.goBack(at)).is_valid();) {
+  for (dev::Selection at{c}; (at = trail.goBack(at)).is_valid();) {
     ++steps;
   }
   EXPECT_EQ(steps, dev::SelectionTrail::kMost - 1);
+}
+
+TEST_F(SelectionTrailTest, SeveralEntitiesAreOneStepAndComeBackTogether) {
+  select(a);
+  dev::selectSeveral(ui, {b, c});
+  frame();
+  frame();
+  dev::selectSeveral(ui, {b, c, a});  // one more: the same step
+  frame();
+  frame();
+  select(root);
+  EXPECT_TRUE(tip("Back").starts_with("Back to 3 entities"));
+  click("Back");
+  EXPECT_EQ(dev::selectedAll(ui), (std::vector<flecs::entity>{b, c, a}));
+  click("Back");
+  EXPECT_EQ(dev::selectedAll(ui), std::vector<flecs::entity>{a});
+  c.destruct();
+  click("Forward");
+  EXPECT_EQ(dev::selectedAll(ui), (std::vector<flecs::entity>{b, a})) << "without the one that is gone";
 }
 
 }  // namespace

@@ -53,10 +53,13 @@ class FieldEditors {
   ~FieldEditors();
 
   /// Forgets all rows (their entities are the caller's to delete); the ones added from now on
-  /// are for `target`, an entity of the application's world.
-  void reset(flecs::entity target);
-  /// Brings the editors up to the application's values, except a text being typed.
-  void refresh();
+  /// are for `target`, an entity of the application's world. With `others` they stand for all of
+  /// them (each needs the components of the rows): an edit gives every one the value, as one step.
+  void reset(flecs::entity target, std::vector<flecs::entity> others = {});
+  /// Brings the editors up to the application's values, except a text being typed. `compare`:
+  /// looks which values differ between several entities, shown as "–"; without it, what was found
+  /// last stays.
+  void refresh(bool compare = true);
   /// The editor of `path` of `component` (see FieldEditor); invalid when there is none.
   [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const;
 
@@ -78,7 +81,7 @@ class FieldEditors {
   struct Row;
 
   // A read-only line for a field; `present` turns its JSON into the text shown.
-  void addReadOnlyLine(flecs::entity parent, const FieldAccess& access, const std::string& path, const std::string& name,
+  Row& addReadOnlyLine(flecs::entity parent, const FieldAccess& access, const std::string& path, const std::string& name,
                        int depth, std::function<std::string(const std::string&)> present);
   void addEditor(flecs::entity row, flecs::entity below, const FieldAccess& access, flecs::entity type,
                  const std::string& name, flecs::entity owner);
@@ -93,11 +96,17 @@ class FieldEditors {
   Row& keep(std::unique_ptr<Row> row);
   // Writes a row's field and records the change as an undo step.
   void write(Row& row, std::string_view json, bool mergeable);
+  void writeSeveral(Row& row, std::string_view json, bool mergeable);
+  // Gives every entity back what it had before the edit of a mixed value.
+  void takeBack(Row& row);
+  // Whether not all entities have `json`, the first one's value, in `row`'s field.
+  [[nodiscard]] bool differs(const Row& row, const std::string& json) const;
 
   UndoStack& history_;
   int& writes_;
   float size_;
   flecs::entity target_;
+  std::vector<flecs::entity> others_;  // edited with it
   std::vector<std::unique_ptr<Row>> rows_;
 };
 

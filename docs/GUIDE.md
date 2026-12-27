@@ -6477,6 +6477,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `setEnabled(ui, on)`, `isEnabled(ui)` | Turns dev mode on (the Inspector opens in the next update) or off (it closes). The Inspector's close button turns it off too. Installs with the defaults if needed. |
 | `inspectorWindow(ui)` | The Inspector's `NativeWindow` entity, in the Inspector's own world; invalid while off. |
 | `select(ui, entity)`, `selected(ui)` | Selects an entity of the application's world in the Inspector (its entity tree opens the ancestors and marks the row), or clears the selection with an invalid entity; the selected entity, invalid when none is or it was deleted. The selection is kept while dev mode is off. |
+| `selectSeveral(ui, entities)`, `selectedAll(ui)` | The same for several entities (`plum/dev/inspector_parts.hpp`): the first is the current one, which `selected` returns; all of the scene, or all of one template. For tests and tools. |
 | `entityTree(ui)` | The entity tree's `TreeView` (in the Inspector's world; item keys are the application's entity ids), invalid while off. For tests and tools. |
 | `templateTree(ui)` | The `TreeView` of the Templates panel, as `entityTree`. `select` with a template's entity shows it there. For tests and tools. |
 | `detailEditor(ui, component, path)` | The detail panel's editor of a field of the selected entity (in the Inspector's world): `component` is the application's, `path` as `readField` names it (`"size.x"`; an optional's presence checkbox `"color?"`). Invalid while the field is not shown. For tests and tools. |
@@ -6526,6 +6527,14 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   knob, a tree's rows; the application's entities inside them are listed either way);
   **Observers** shows flecs observers and systems (an entity's `observe` handlers are its
   children). Beside these switches: the number of scene entities.
+- **Several entities:** Ctrl+click (Cmd on a Mac) and Shift+click in the entity tree or the templates'
+  tree select more than one; so do Shift with the arrow keys, Ctrl+Space and Ctrl+A. What the
+  trees' menu and keys do is then done with all of them, as one undo step and in the order of the
+  tree: Delete, Duplicate, Copy, Cut, Paste of several, Move up and Move down, a drag, Alt+arrows. An entity
+  selected together with one it is inside counts once, as a part of that. When one of them does not allow it
+  (a window, a widget's part, a template that another one uses) nothing is done, and a line above the tree says why.
+  Adding children, making templates and pinning are for one entity. The details show what all of
+  them have (see *The detail panel*).
 - **Editing the structure** in the entity tree, each change an undo step (`Add Box`,
   `Delete Button`, `Move Column`...):
   - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
@@ -6585,6 +6594,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   the application's groups by name; then application components without a group, under
   "Application"), by name within a group; each section of an
   editable component has a remove button (×).
+  With several entities selected the panel shows the components that all of them have. Where their values
+  differ it says "–"; of a vector each number on its own. An edit is for all, as one undo step: a new `size.x`
+  leaves each its `size.y`. A number that differs is dragged or stepped from the current entity's value, and
+  Escape gives each its own back. **Add component** adds to those that lack it, × removes from all. What an
+  entity does differently from its template, and what counts instead of a field, is shown for one entity only.
 - **Undo:** every edit, addition and removal is a step on the Inspector's undo stack
   (`undoStack(ui)`): the Undo and Redo buttons at the top of the window (their tooltips name the
   step, and they are dimmed without one) and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac) in the
@@ -6613,7 +6627,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   template**, a list, a click in the application), and forward again; so do Ctrl+[ and Ctrl+]
   (Cmd on a Mac) in the Inspector's windows. Their tooltips name where they lead; they are dimmed
   when there is nothing. Going through a tree with the arrow keys counts as one step, and deleted
-  entities are passed over. In a web page use the buttons: the browser may take those keys
+  entities are passed over. Several entities are one step, also while you add some and take others
+  away, and come back together. In a web page use the buttons: the browser may take those keys
   for its own pages.
 - **Pinned panels:** **Pin** in the details or above the render view (also *Pin details* and *Pin
   render view* in the trees' menu) opens another tab that stays on that entity while the others

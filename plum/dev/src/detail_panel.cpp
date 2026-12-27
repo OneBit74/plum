@@ -90,12 +90,12 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
     back_ = compose(makeButton(top, "\u2190", small), Tooltip{}, Accessible{.name = "Back"});
     forward_ = compose(makeButton(top, "\u2192", small), Tooltip{}, Accessible{.name = "Forward"});
     back_.observe<Click>([this](Click&) {
-      if (const flecs::entity to = trail_->goBack(target_); to.is_valid()) {
+      if (const Selection to = trail_->goBack(shownAll()); to.is_valid()) {
         actions_.select(to);
       }
     });
     forward_.observe<Click>([this](Click&) {
-      if (const flecs::entity to = trail_->goForward(target_); to.is_valid()) {
+      if (const Selection to = trail_->goForward(shownAll()); to.is_valid()) {
         actions_.select(to);
       }
     });
@@ -157,11 +157,12 @@ DetailPanel::~DetailPanel() {
   }
 }
 
-void DetailPanel::show(flecs::entity entity) {
-  if (entity == target_) {
+void DetailPanel::show(const Selection& selection) {
+  if (selection.current == target_ && selection.others == others_) {
     return;
   }
-  target_ = entity;
+  target_ = selection.current;
+  others_ = selection.others;
   built_ = false;
   notify("", ThemeColor::Danger);
   setShown(saveAnyway_, false);
@@ -169,34 +170,70 @@ void DetailPanel::show(flecs::entity entity) {
   requestFrame(panel_.world());  // built before the Inspector's next update
 }
 
+bool DetailPanel::allHave(flecs::id component) const {
+  return target_.has(component) && std::ranges::all_of(others_, [&](flecs::entity e) { return e.has(component); });
+}
+
+bool DetailPanel::componentsChanged() {
+  std::vector<const void*> tables;
+  if (target_.is_valid()) {
+    tables.reserve(1 + others_.size());
+    tables.push_back(ecs_get_table(target_.world(), target_));
+    for (const flecs::entity other : others_) {
+      tables.push_back(ecs_get_table(other.world(), other));
+    }
+  }
+  if (tables == tables_ && built_) {
+    return false;
+  }
+  tables_ = std::move(tables);
+  if (!several()) {
+    common_.clear();
+    return true;
+  }
+  // One of many gets and loses tags all the time (Hovered): that changes the sections only when
+  // all of them have it.
+  std::vector<flecs::id_t> common;
+  target_.each([&](flecs::id id) {
+    if (!id.is_pair() && !id.is_wildcard() && allHave(id)) {
+      common.push_back(id.raw_id());
+    }
+  });
+  return std::exchange(common_, common) != common || !built_;
+}
+
 void DetailPanel::refresh(double seconds) {
+  std::erase_if(others_, [this](flecs::entity e) { return !e.is_alive() && (built_ = false, true); });
   if (target_.is_valid() && !target_.is_alive()) {
     target_ = {};
+    others_.clear();
     built_ = false;
   }
-  const void* table = target_.is_valid() ? static_cast<const void*>(ecs_get_table(target_.world(), target_)) : nullptr;
-  if (!built_ || table != targetTable_) {
+  if (componentsChanged()) {
     build();
   }
   if (target_.is_valid()) {
-    lastTitle_ = entityLabel(target_);
+    lastTitle_ = several() ? std::to_string(1 + others_.size()) + " entities selected" : entityLabel(target_);
     setText(title_, lastTitle_);
   }
-  setShown(pin_, actions_.pin.pinned || target_.is_valid());
+  setShown(pin_, (actions_.pin.pinned || target_.is_valid()) && !several());
   buildCrumbs();
   showTrail();
   holdScroll();
   // Comparing an instance with its template reads every field: after an edit, else now and then.
-  if (target_ != lookedFor_ || writes_ != lookedAfter_ || seconds < lookedAt_ || seconds - lookedAt_ >= kLookEvery) {
+  const bool look = target_ != lookedFor_ || writes_ != lookedAfter_ || seconds < lookedAt_ || seconds - lookedAt_ >= kLookEvery;
+  if (look) {
     lookedFor_ = target_;
     lookedAfter_ = writes_;
     lookedAt_ = seconds;
     showOrigin();
     refreshChanges();
-    uses_->refresh(target_);
+    uses_->refresh(several() ? flecs::entity{} : target_);
     parts_.refresh();
+  } else if (several()) {  // what the application changed since is compared then
+    requestFrame(panel_.world(), static_cast<float>(lookedAt_ + kLookEvery - seconds));
   }
-  fields_.refresh();
+  fields_.refresh(look);
   showOverrides();
 }
 
@@ -288,15 +325,18 @@ void DetailPanel::showTrail() {
   if (trail_ == nullptr) {
     return;
   }
-  const auto show = [this](flecs::entity button, flecs::entity to, const std::string& way, Key key) {
-    const std::string tip = to.is_valid() ? way + " to " + entityLabel(to) + " (" +
+  const auto show = [this](flecs::entity button, const Selection& to, const std::string& way, Key key) {
+    const std::string what = to.several()    ? std::to_string(to.size()) + " entities"
+                             : to.is_valid() ? entityLabel(to.current)
+                                             : "";
+    const std::string tip = to.is_valid() ? way + " to " + what + " (" +
                                                 shortcutText({.key = key}, shortcutStyleOf(panel_.world())) + ")"
                                           : "Nothing to go " + (way == "Back" ? std::string{"back"} : "forward") + " to";
     setTip(button, tip);
     setAvailable(button, to.is_valid());
   };
-  show(back_, trail_->previous(target_), "Back", Key::LeftBracket);
-  show(forward_, trail_->next(target_), "Forward", Key::RightBracket);
+  show(back_, trail_->previous(shownAll()), "Back", Key::LeftBracket);
+  show(forward_, trail_->next(shownAll()), "Forward", Key::RightBracket);
 }
 
 void DetailPanel::showOrigin() {
@@ -305,6 +345,10 @@ void DetailPanel::showOrigin() {
       shown ? e.remove<Hidden>() : e.add<Hidden>();
     }
   };
+  if (several()) {
+    showSeveral();
+    return;
+  }
   const flecs::entity templ = templateHolding(target_);
   const flecs::entity from = target_.is_valid() ? templateOf(target_) : flecs::entity{};
   std::string text;
@@ -361,6 +405,18 @@ void DetailPanel::showOrigin() {
   // The list of changes has a button for a whole instance.
   setShown(revertAll_, any && instanceRoot(target_) != target_);
   setShown(applyAll_, any && instanceRoot(target_) != target_);
+}
+
+void DetailPanel::showSeveral() {
+  const auto inTemplate = [](flecs::entity e) { return templateHolding(e).is_valid() || templateOf(e).is_valid(); };
+  setText(originText_, std::string{"The components all of them have; \xE2\x80\x93 where their values differ. A change is for all."} +
+                           (inTemplate(target_) || std::ranges::any_of(others_, inTemplate)
+                                ? " Select one alone to see what it does differently from its template."
+                                : ""));
+  setShown(origin_, true);
+  for (const flecs::entity one : {editTemplate_, revertAll_, applyAll_, save_, saveAnyway_, nameParts_, problems_}) {
+    setShown(one, false);
+  }
 }
 
 flecs::entity DetailPanel::savedTemplate() const {
@@ -480,11 +536,32 @@ flecs::entity DetailPanel::crumb(flecs::entity ancestor) const {
   return {};
 }
 
+flecs::entity DetailPanel::commonParent() const {
+  std::vector<flecs::entity> above;
+  for (flecs::entity e = target_.parent(); e.id() != 0; e = e.parent()) {
+    above.push_back(e);  // the nearest first
+  }
+  std::size_t nearest = 0;
+  for (const flecs::entity other : others_) {
+    flecs::entity e = other.parent();
+    auto at = std::ranges::find(above, e);
+    while (e.id() != 0 && at == above.end()) {
+      e = e.parent();
+      at = std::ranges::find(above, e);
+    }
+    nearest = std::max(nearest, static_cast<std::size_t>(at - above.begin()));
+  }
+  return nearest < above.size() ? above[nearest] : flecs::entity{};
+}
+
 // The shown entity's ancestors from the top as buttons that select them, then the entity:
 // rebuilt when the chain changes.
 void DetailPanel::buildCrumbs() {
   std::vector<flecs::entity_t> chain;
-  for (flecs::entity e = target_; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  if (several()) {
+    chain.push_back(target_.id());  // the title says what: below, only those above it are shown
+  }
+  for (flecs::entity e = several() ? commonParent() : target_; e.id() != 0 && e.is_alive(); e = e.parent()) {
     chain.push_back(e.id());
     if (e.has<Template>()) {
       break;  // above it is only the scope that holds the templates
@@ -551,7 +628,7 @@ void DetailPanel::build() {
     content_.destruct();
   }
   lookedAfter_ = -1;  // the new rows' marks
-  fields_.reset(target_);
+  fields_.reset(target_, others_);
   parts_.reset({}, {});
   sections_.clear();
   marks_.clear();
@@ -562,7 +639,6 @@ void DetailPanel::build() {
   built_ = true;
   content_ = spawn(scroll_, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch});
   if (!target_.is_valid()) {
-    targetTable_ = nullptr;
     setText(title_, actions_.pin.pinned ? "Deleted: " + lastTitle_ : "Nothing selected");
     makeLabel(content_, actions_.pin.pinned ? "This entity is gone. When Undo brings it back, it shows here again." : "Select an entity in the tree to see its components.", size_, ThemeColor::TextDim)
         .ensure<TextVisual>()
@@ -570,7 +646,6 @@ void DetailPanel::build() {
     return;
   }
   const flecs::world app = target_.world();
-  targetTable_ = ecs_get_table(app, target_);
   // Its components (pairs such as ChildOf and the name are the tree's business): what the
   // application sets first, then components nobody described, then a section with the tags
   // and one with what the engine computes; by name within each. Internal ones are only counted.
@@ -579,7 +654,7 @@ void DetailPanel::build() {
   std::vector<flecs::entity> computed;
   int internal = 0;
   target_.each([&](flecs::id id) {
-    if (id.is_pair() || id.is_wildcard()) {
+    if (id.is_pair() || id.is_wildcard() || !allHave(id)) {
       return;
     }
     const flecs::entity component = id.entity();
@@ -628,7 +703,7 @@ void DetailPanel::build() {
   const std::span<const std::string_view> engineGroups = engineComponentGroups();
   std::vector<Addable> addable;
   app.each([&](flecs::entity component, const Reflection& reflection) {
-    if (reflection.role != ComponentRole::Editable || target_.has(component) ||
+    if (reflection.role != ComponentRole::Editable || allHave(component) ||
         component == app.component<Theme>()) {  // the world's (the Theme panel), not an entity's
       return;
     }
@@ -655,7 +730,7 @@ void DetailPanel::build() {
                LayoutItem{SizeRule::fixed(190), SizeRule::fit()});
   add_.observe<SelectionChanged>([this](SelectionChanged& changed) {
     if (changed.index >= 0 && static_cast<std::size_t>(changed.index) < addable_.size()) {
-      addComponent(target_.world().entity(addable_[static_cast<std::size_t>(changed.index)]));
+      (void)editor_.addComponent(shownAll().all(), target_.world().entity(addable_[static_cast<std::size_t>(changed.index)]));
     }
   });
 }
@@ -667,7 +742,7 @@ Foldable DetailPanel::addFoldable(flecs::entity parent, flecs::entity_t key, con
 }
 
 bool DetailPanel::isAddedHere(flecs::entity component) const {
-  return componentRole(component) == ComponentRole::Editable && templateOf(target_).is_valid() &&
+  return !several() && componentRole(component) == ComponentRole::Editable && templateOf(target_).is_valid() &&
          !target_.world().entity(target_.get<InstanceOf>().node).has(component) &&
          !detail::isAsGivenByWidget(target_, component);
 }
@@ -675,10 +750,10 @@ bool DetailPanel::isAddedHere(flecs::entity component) const {
 flecs::entity DetailPanel::addRemoveButton(flecs::entity parent, flecs::entity component) {
   const flecs::entity remove =
       compose(makeButton(parent, "×", {.role = ThemeColor::Raised, .textSize = size_, .padding = {6, 0, 6, 0}}),
-              Tooltip{.text = "Remove " + nameOf(component)});
+              Tooltip{.text = "Remove " + nameOf(component) + (several() ? " from all" : "")});
   remove.observe<Click>([this, component](Click& click) {
     click.handled = true;
-    removeComponent(component);
+    (void)editor_.removeComponent(shownAll().all(), component);
   });
   return remove;
 }
@@ -737,6 +812,9 @@ void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
     const FieldAccess access{.component = component, .field = field.name, .optionalOf = 0, .member = {}, .presence = false};
     if (role == ComponentRole::Editable) {
       const flecs::entity row = fields_.add(body, access, field.name, field.type, component);
+      if (several()) {
+        continue;  // what counts instead, and a template's value, are one entity's
+      }
       overridable_.push_back({.component = component, .field = field.name, .row = row, .note = {}, .swatch = {}, .text = {}, .by = {}});
       if (!templateOf(target_).is_valid()) {
         continue;
@@ -760,17 +838,13 @@ void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
       fields_.addReadOnly(body, access, field.name, field.type, component);
     }
   }
-  if (component == component.world().component<Behaviors>()) {
+  if (component == component.world().component<Behaviors>() && !several()) {
     parts_.reset(target_, body);
   }
   if (fields.empty()) {
     body.add<Hidden>();  // only fields tools cannot show: nothing below its header
   }
 }
-
-void DetailPanel::addComponent(flecs::entity component) { (void)editor_.addComponent(target_, component); }
-
-void DetailPanel::removeComponent(flecs::entity component) { (void)editor_.removeComponent(target_, component); }
 
 // --- What an instance or a variant does differently ---
 
@@ -804,7 +878,7 @@ void DetailPanel::holdScroll() {
 
 void DetailPanel::refreshChanges() {
   std::vector<TemplateChange> found;
-  const flecs::entity from = target_.is_valid() ? templateOf(target_) : flecs::entity{};
+  const flecs::entity from = target_.is_valid() && !several() ? templateOf(target_) : flecs::entity{};
   const bool whole = from.is_valid() && instanceRoot(target_) == target_;
   if (from.is_valid()) {
     found = changesOf(target_);

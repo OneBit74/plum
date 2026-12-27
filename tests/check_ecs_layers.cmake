@@ -22,7 +22,7 @@ set(core
 set(services
   access_kinds access_text accessibility clone clone_detail core_reflection describe native_window persist_kinds
   persistence reflection ui_texture undo value_json widget_kind)
-set(widgets widgets in_page_windows list_view selection table_view)
+set(widgets widgets in_page_windows list_view mixed_number selection table_view)
 set(templates
   behaviors behaviors_detail template_apply template_file template_folder template_groups template_merge template_nodes template_source template_types template_versions
   template_update template_writer templates templates_detail

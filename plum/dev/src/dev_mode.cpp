@@ -74,7 +74,7 @@ namespace {
 class Inspector final : public DevHooks {
  public:
   explicit Inspector(const DevToolsConfig& config) : config_(config) {
-    state_.select = [this](flecs::entity entity) { select(entity); };
+    state_.select = [this](const Selection& selection) { select(selection); };
     state_.selectQuietly = [this](flecs::entity entity) { select(entity, false); };
   }
 
@@ -203,10 +203,10 @@ class Inspector final : public DevHooks {
     history_.refresh();
     entities_.refresh();
     if (templates_) {
-      templates_->refresh(root.world(), selected(), state_.writes, input.seconds);
+      templates_->refresh(root.world(), state_.selectedAll(), state_.writes, input.seconds);
     }
     if (detail_) {
-      detail_->show(selected());
+      detail_->show(state_.selectedAll());
       detail_->refresh(input.seconds);
     }
     pins_.refresh(input.seconds);
@@ -396,8 +396,9 @@ class Inspector final : public DevHooks {
   [[nodiscard]] flecs::entity window() const { return state_.window; }
 
   // `showTree`: brings the tree that lists it to the front.
-  void select(flecs::entity entity, bool showTree = true) {
-    state_.selected = entity;
+  void select(const Selection& selection, bool showTree = true) {
+    const flecs::entity entity = selection.current;
+    state_.selected = selection;
     state_.pointedOut = {};
     const bool ofTemplate = templateHolding(entity).is_valid();
     entities_.revealSelection(entity.is_valid() && !ofTemplate);
@@ -414,13 +415,15 @@ class Inspector final : public DevHooks {
     }
   }
   [[nodiscard]] flecs::entity selected() const { return state_.selection(); }
+  [[nodiscard]] std::vector<flecs::entity> selectedAll() const { return state_.selectedAll().all(); }
 
   // Notes the selection in the trail once per frame, wherever it was made.
   void recordSelection() {
-    const flecs::entity now = selected();
+    const Selection now = state_.selectedAll();
     if (now == recorded_) {
       return;
     }
+    entities_.say("");
     recorded_ = now;
     pointing_ = nullptr;
     state_.trail.record(now, walkingInTree());
@@ -449,7 +452,8 @@ class Inspector final : public DevHooks {
       return;
     }
     input.handled = true;
-    if (const flecs::entity to = back ? state_.trail.goBack(selected()) : state_.trail.goForward(selected()); to.is_valid()) {
+    const Selection now = state_.selectedAll();
+    if (const Selection to = back ? state_.trail.goBack(now) : state_.trail.goForward(now); to.is_valid()) {
       select(to);
     }
   }
@@ -802,7 +806,7 @@ class Inspector final : public DevHooks {
     view_->open(renderPage_, small, {.press = [this] { pins_.pin(preview_.edited(view_->view()->root()), PinKind::Render); }});
     pins_.open(*world_, detailTabs, renderTabs, small, pointOut);
     assetDrag_ = std::make_unique<AssetDrag>(state_, *assets_, [this] { return dropPanels(); }, preview_, commands_.editor());
-    detail_->show(selected());
+    detail_->show(state_.selectedAll());
   }
 
   [[nodiscard]] DropPanels dropPanels() const {
@@ -834,7 +838,7 @@ class Inspector final : public DevHooks {
 
   DevToolsConfig config_;
   InspectorState state_;
-  flecs::entity recorded_;  // the selection when the trail last looked
+  Selection recorded_;  // the selection when the trail last looked
   AppSelection app_{state_};
   UiInput devInput_{};  // the Inspector's share of this frame's input (beforeUpdate)
   Holder holder_{Holder::None};
@@ -842,8 +846,12 @@ class Inspector final : public DevHooks {
   TemplatePreview preview_{state_};
   EntitiesPanel entities_{state_};
   TreeCommands commands_{state_, [this](flecs::entity templ) { templates_->remove(templ); },
-                         [this](flecs::entity picked) { detail_->show(picked); },
-                         [this](const std::string& why) { templates_->say(why); },
+                         [this] { detail_->show(state_.selectedAll()); },
+                         [this](const std::string& why) {
+                           const bool ofTemplate = templateHolding(selected()).is_valid();
+                           templates_->say(ofTemplate ? why : "");
+                           entities_.say(ofTemplate ? "" : why);
+                         },
                          [this](flecs::entity entity, PinKind kind) { pins_.pin(entity, kind); }};
   flecs::entity selectSwitch_;
   bool keysToInspector_{false};
@@ -914,6 +922,18 @@ void select(UiSystem& ui, flecs::entity entity) {
 flecs::entity selected(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->selected() : flecs::entity{};
+}
+
+void selectSeveral(UiSystem& ui, const std::vector<flecs::entity>& entities) {
+  if (inspectorOf(ui) == nullptr) {
+    install(ui);
+  }
+  inspectorOf(ui)->select(Selection::of(entities));
+}
+
+std::vector<flecs::entity> selectedAll(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->selectedAll() : std::vector<flecs::entity>{};
 }
 
 flecs::entity templateTree(const UiSystem& ui) {

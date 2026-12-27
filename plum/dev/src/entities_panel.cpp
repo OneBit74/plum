@@ -42,15 +42,19 @@ void EntitiesPanel::open(flecs::entity page, float textSize) {
       });
   count_ = compose(makeLabel(options, "", textSize, ThemeColor::TextDim), Tooltip{.text = "Scene entities in the application"},
                    Interactive{});
+  status_ = makeLabel(page, "", textSize, ThemeColor::Danger).add<Hidden>();
+  status_.ensure<TextVisual>().wrap = true;
   // Sideways too: along an axis that does not scroll, its content's minimum would be its
   // own, and a long name would push it (clip and scrollbar with it) over the next pane.
   scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
                   Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
-  tree_ = spawn(scroll_, TreeView{.expanded = keptExpanded_, .textSize = textSize, .draggable = true, .icons = entityIcons()},
+  tree_ = spawn(scroll_, TreeView{.expanded = keptExpanded_, .selection = {.mode = SelectionMode::Multiple}, .textSize = textSize, .draggable = true, .icons = entityIcons()},
                 Tooltip{.text = "Drag an entity onto another to move it there (between two rows: beside it). Right "
-                                "click for more, with the keys."});
-  reveal_ = state_.selected.is_valid() && !templateHolding(state_.selected).is_valid();
+                                "click for more, with the keys. Shift+click and " +
+                                std::string{shortcutStyleOf(page.world()) == ShortcutStyle::Mac ? "Cmd" : "Ctrl"} + "+click select several."});
+  const flecs::entity selected = state_.selected.current;
+  reveal_ = selected.is_valid() && !templateHolding(selected).is_valid();
   expandRoots_ = keptExpanded_.empty();  // first opened: one level shown
 }
 
@@ -64,6 +68,7 @@ void EntitiesPanel::close() {
   page_ = {};
   scroll_ = {};
   tree_ = {};
+  status_ = {};
   count_ = {};
   filter_.text.clear();
 }
@@ -95,7 +100,7 @@ void EntitiesPanel::setFilterText(const std::string& text) {
   filter_.text = text;
   if (text.empty()) {
     view.expanded = unfilteredExpanded_;
-    reveal_ = state_.selected.is_alive();  // what was found stays in sight
+    reveal_ = state_.selection().is_valid();  // what was found stays in sight
   }
   tree_.modified<TreeView>();
   expandMatches_ = !text.empty();
@@ -104,6 +109,13 @@ void EntitiesPanel::setFilterText(const std::string& text) {
 
 void EntitiesPanel::showCount() const {
   setText(count_, std::to_string(state_.appRoot.world().count<Transform2D>()) + " entities");
+}
+
+void EntitiesPanel::say(const std::string& text) const {
+  if (status_.is_alive()) {
+    setText(status_, text);
+    setShown(status_, !text.empty());
+  }
 }
 
 void EntitiesPanel::refresh() {
@@ -115,8 +127,9 @@ void EntitiesPanel::refresh() {
   const std::vector<flecs::entity> tops = roots();
   const TreeView& view = tree_.get<TreeView>();
   std::vector<std::uint64_t> expanded = view.expanded;
-  if (!state_.selected.is_alive()) {
-    state_.selected = {};
+  std::erase_if(state_.selected.others, [](flecs::entity e) { return !e.is_alive(); });
+  if (!state_.selected.current.is_alive()) {
+    state_.selected = Selection::of(state_.selected.others);
     reveal_ = false;
   }
   if (expandRoots_) {
@@ -125,10 +138,12 @@ void EntitiesPanel::refresh() {
       expanded.push_back(top.id());
     }
   }
-  if (reveal_) {  // selected from code: open its ancestors
-    for (flecs::entity e = state_.selected.parent(); e.id() != 0; e = e.parent()) {
-      if (!std::ranges::contains(expanded, e.id())) {
-        expanded.push_back(e.id());
+  if (reveal_) {  // selected from code: open the ancestors
+    for (const flecs::entity selected : state_.selected.all()) {
+      for (flecs::entity e = selected.parent(); e.id() != 0; e = e.parent()) {
+        if (!std::ranges::contains(expanded, e.id())) {
+          expanded.push_back(e.id());
+        }
       }
     }
     reveal_ = false;
@@ -143,14 +158,15 @@ void EntitiesPanel::refresh() {
       }
     }
   }
-  const flecs::entity shown = shownInTree(state_.selected, tops, filter_);
-  const std::optional<std::uint64_t> selected =
-      shown.is_valid() ? std::optional{shown.id()} : std::optional<std::uint64_t>{};
-  if (items != view.items || expanded != view.expanded || selected != view.selected) {
+  std::optional<ItemSelection> selection = selectionToShow(view, state_.selected, tops, filter_);
+  if (items != view.items || expanded != view.expanded || selection) {
     TreeView& changed = tree_.ensure<TreeView>();
     changed.items = std::move(items);
     changed.expanded = std::move(expanded);
-    changed.selected = selected;
+    if (selection) {
+      changed.selected = selection->current;
+      changed.selection = std::move(*selection);
+    }
     tree_.modified<TreeView>();
   }
 }

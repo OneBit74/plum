@@ -11,6 +11,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "mixed_number.hpp"
 #include "ui_fixture.hpp"
 
 namespace {
@@ -561,6 +562,31 @@ TEST_F(NumberFieldTest, DraggingSidewaysChangesTheValueUnlessTheTextIsEdited) {
   EXPECT_EQ(options().value, 8.0F);
   frame({.position = at(35)});
   EXPECT_EQ(ui.focus().focused(), field);
+}
+
+TEST_F(NumberFieldTest, AMixedNumberShowsADashAndTakesWhateverIsEntered) {
+  using plum::detail::MixedNumber;
+  const flecs::entity field = state().field;
+  number.add<MixedNumber>();
+  frame();
+  EXPECT_EQ(text(), "");
+  EXPECT_EQ(field.get<plum::TextField>().placeholder, "\u2013");
+  // Looked at, not changed.
+  ui.focus().focus(field);
+  press(Key::Enter);
+  EXPECT_TRUE(values.empty());
+  EXPECT_TRUE(number.has<MixedNumber>());
+  // The value it stood for is a change too.
+  type(U"6");
+  press(Key::Enter);
+  EXPECT_EQ(values, std::vector<float>{6});
+  EXPECT_FALSE(number.has<MixedNumber>());
+  EXPECT_EQ(text(), "6");
+  EXPECT_EQ(field.get<plum::TextField>().placeholder, "");
+  // Keys step from there.
+  number.add<MixedNumber>();
+  press(Key::Up);
+  EXPECT_EQ(options().value, 8.0F);
 }
 
 TEST_F(NumberFieldTest, ADragSelectsTextWithoutScrub) {

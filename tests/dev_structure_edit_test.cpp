@@ -2199,6 +2199,170 @@ TEST_F(TemplateEditTest, ReorderingInATemplateShowsInItsInstances) {
   EXPECT_LT(at(one, "first").y, at(one, "second").y);
 }
 
+// --- Several entities ---
+
+class SeveralEditTest : public StructureEditTest {
+ protected:
+  void SetUp() override {
+    StructureEditTest::SetUp();
+    c = spawn(panel, Transform2D{.rotation = 0.4F}, BoxVisual{.size = {20, 20}}, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(20)});
+    d = spawn(panel, BoxVisual{.size = {20, 20}}, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(20)});
+    inA = spawn(a, BoxVisual{.size = {5, 5}});
+    frame();
+  }
+  void chooseSeveral(const std::vector<flecs::entity>& entities) {
+    dev::selectSeveral(ui, entities);
+    frame();
+    frame();
+  }
+  // The keys the entity tree has chosen, as entities.
+  std::vector<flecs::entity> chosenInTree() {
+    std::vector<flecs::entity> found;
+    for (const std::uint64_t key : dev::entityTree(ui).get<TreeView>().selection.keys) {
+      found.emplace_back(world, key);
+    }
+    return found;
+  }
+  bool says(std::string_view text) {
+    return std::ranges::any_of(inspectorTexts(), [&](const std::string& t) { return t.contains(text); });
+  }
+  std::size_t steps() { return dev::undoStack(ui)->undoCount(); }
+
+  flecs::entity c;
+  flecs::entity d;
+  flecs::entity inA;
+};
+
+TEST_F(SeveralEditTest, ShiftAndTheArrowsSelectSeveralInTheTree) {
+  chooseInTree(b);
+  keyInTree(Key::Down, {.shift = true});
+  EXPECT_THAT(dev::selectedAll(ui), ::testing::UnorderedElementsAre(b, c));
+  EXPECT_EQ(dev::selected(ui), c) << "the row the keys are at is the current one";
+  keyInTree(Key::Down, {.shift = true});
+  EXPECT_THAT(dev::selectedAll(ui), ::testing::UnorderedElementsAre(b, c, d));
+  keyInTree(Key::Up);
+  EXPECT_THAT(dev::selectedAll(ui), ElementsAre(c));
+  // From code, the tree shows them, their ancestors open.
+  chooseSeveral({inA, d});
+  EXPECT_THAT(chosenInTree(), ::testing::UnorderedElementsAre(inA, d));
+  // One of them goes: the rest stays selected.
+  inA.destruct();
+  frame();
+  EXPECT_THAT(dev::selectedAll(ui), ElementsAre(d));
+}
+
+TEST_F(SeveralEditTest, DeleteTakesAllInOneStepAndUndoPutsThemBack) {
+  chooseSeveral({d, a, inA});  // inA goes with a
+  keyInTree(Key::Delete);
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, c}));
+  EXPECT_EQ(steps(), 1U);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Delete 2 entities");
+  EXPECT_EQ(dev::selected(ui), panel);
+  undo();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b, c, d}));
+  EXPECT_EQ(inA.parent(), a);
+  redo();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, c}));
+}
+
+TEST_F(SeveralEditTest, DuplicateAndCopyKeepTheOrderOfTheTree) {
+  chooseSeveral({c, a});
+  keyInTree(Key::D, primary());
+  std::vector<flecs::entity> now = shownChildren(panel);
+  ASSERT_EQ(now.size(), 6U);
+  EXPECT_EQ(now[0], a);
+  EXPECT_EQ(now[2], b);
+  EXPECT_EQ(now[3], c);
+  EXPECT_THAT(dev::selectedAll(ui), ElementsAre(now[1], now[4])) << "the copies are selected";
+  EXPECT_EQ(now[4].get<Transform2D>().rotation, 0.4F);
+  EXPECT_EQ(steps(), 1U);
+  undo();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b, c, d}));
+
+  chooseSeveral({d, c});
+  keyInTree(Key::C, primary());
+  chooseInTree(b);
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(shownChildren(b).size(), 2U);
+  EXPECT_EQ(shownChildren(b)[0].get<Transform2D>().rotation, 0.4F) << "c first, as in the tree";
+  undo();
+  // Cut and paste moves them.
+  chooseSeveral({c, d});
+  keyInTree(Key::X, primary());
+  chooseInTree(b);
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(shownChildren(b), (std::vector<flecs::entity>{c, d}));
+  EXPECT_THAT(dev::selectedAll(ui), ElementsAre(c, d));
+  undo();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b, c, d}));
+}
+
+TEST_F(SeveralEditTest, ADropAndTheArrowsMoveAllSideBySide) {
+  const flecs::entity tree = dev::entityTree(ui);
+  chooseSeveral({a, c});
+  inInspector(ui, [&] {
+    tree.emit<TreeMoveRequested>({.key = c.id(), .target = d.id(), .place = TreeDropPlace::After, .keys = {a.id(), c.id()}});
+  });
+  frame();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, d, a, c}));
+  EXPECT_EQ(steps(), 1U);
+  undo();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b, c, d}));
+  frame();
+  keyInTree(Key::Down, {.alt = true});  // the tree's own keys
+  EXPECT_EQ(steps(), 1U);
+  EXPECT_EQ(shownChildren(panel).size(), 4U);
+  undo();
+  // Move down of the menu: each past its next sibling, those at the end stay.
+  chooseSeveral({a, c, d});
+  choose({9});
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, a, c, d}));
+  EXPECT_EQ(steps(), 1U);
+}
+
+TEST_F(SeveralEditTest, WhatCannotBeDoneForOneIsRefusedForAllWithTheReason) {
+  chooseSeveral({b, root});
+  keyInTree(Key::Delete);
+  EXPECT_EQ(shownChildren(panel).size(), 4U) << "the root is an ancestor of b: it counts alone";
+  EXPECT_TRUE(says("is the root of the tree."));
+  const flecs::entity check = spawn(panel, Checkbox{.label = "On"}, LayoutItem{});
+  frame();
+  flecs::entity part;
+  check.children([&](flecs::entity child) { part = child.has<WidgetPart>() ? child : part; });
+  ASSERT_TRUE(part.is_valid());
+  chooseSeveral({b, part});
+  EXPECT_FALSE(says("is the root of the tree.")) << "said until something else is selected";
+  keyInTree(Key::Delete);
+  EXPECT_TRUE(says("is part of a widget"));
+  EXPECT_EQ(shownChildren(panel).size(), 5U);
+  EXPECT_EQ(steps(), 0U);
+  // One place to paste into.
+  chooseSeveral({a, b});
+  keyInTree(Key::C, primary());
+  keyInTree(Key::V, primary());
+  EXPECT_TRUE(says("Select one entity to paste into."));
+  EXPECT_EQ(steps(), 0U);
+}
+
+TEST_F(SeveralEditTest, TemplatesGoWithTheOnesThatUseThem) {
+  const flecs::entity inner = makeTemplate(world, "Inner", BoxVisual{.size = {5, 5}});
+  const flecs::entity outer = makeTemplate(world, "Outer", LayoutContainer{});
+  instantiate(outer, inner);
+  const flecs::entity third = makeTemplate(world, "Third", BoxVisual{});
+  frame();
+  chooseSeveral({inner, third});
+  keyInTree(Key::Delete);
+  EXPECT_TRUE(inner.has<Template>() && third.has<Template>());
+  EXPECT_TRUE(says("Outer uses Inner"));
+  chooseSeveral({inner, outer});
+  keyInTree(Key::Delete);
+  EXPECT_FALSE(inner.has<Template>() || outer.has<Template>());
+  EXPECT_EQ(steps(), 1U);
+  undo();
+  EXPECT_TRUE(inner.has<Template>() && outer.has<Template>());
+  EXPECT_TRUE(usesTemplate(outer, inner));
+}
+
 }  // namespace
 }  // namespace plum
 

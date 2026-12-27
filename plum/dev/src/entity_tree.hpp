@@ -12,7 +12,9 @@
 
 #include <flecs.h>
 
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "selection_trail.hpp"
 
 namespace plum::dev {
 
@@ -72,5 +74,14 @@ enum class EntityIcon : std::uint8_t { Window, Button, Control, Text, Image, Pat
 /// outside `roots`.
 [[nodiscard]] flecs::entity shownInTree(flecs::entity entity, std::span<const flecs::entity> roots,
                                         const EntityTreeFilter& filter);
+
+/// What to select in `view`, a tree of `roots`, so that it shows `selected`: each where it is
+/// shown (shownInTree()), without those outside the roots. nullopt when that is selected in it
+/// already: its current row, where the keyboard is, stays.
+[[nodiscard]] std::optional<ItemSelection> selectionToShow(const TreeView& view, const Selection& selected,
+                                                           std::span<const flecs::entity> roots, const EntityTreeFilter& filter);
+
+/// `entities` as the tree lists them from the top down, without those inside another of them.
+[[nodiscard]] std::vector<flecs::entity> outermostInOrder(std::span<const flecs::entity> entities);
 
 }  // namespace plum::dev

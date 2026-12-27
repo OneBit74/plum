@@ -94,7 +94,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
                   Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});
-  tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .textSize = textSize, .draggable = true, .icons = entityIcons()},
+  tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .selection = {.mode = SelectionMode::Multiple}, .textSize = textSize, .draggable = true, .icons = entityIcons()},
                 Tooltip{.text = "The application's templates; a dot: not saved to its file; \"Danger : Button\": "
                                 "Danger is a variant of Button. In variants and nested instances what is as in "
                                 "their template is dimmed, what differs stands out, and + marks what was added. "
@@ -341,10 +341,10 @@ void TemplatePanel::say(const std::string& text) {
   }
 }
 
-void TemplatePanel::refresh(const flecs::world& app, flecs::entity selected, int writes, double seconds) {
+void TemplatePanel::refresh(const flecs::world& app, const Selection& selected, int writes, double seconds) {
   root_ = templateScope(app);
   selected_ = selected;
-  if (const flecs::entity before = std::exchange(current_, templateHolding(selected)); before != current_) {
+  if (const flecs::entity before = std::exchange(current_, templateHolding(selected.current)); before != current_) {
     if (const std::vector<flecs::entity> groups = groupsOfTemplate(current_); !groups.empty()) {  // a group's version
       if (!std::ranges::contains(groups, group_)) {
         group_ = groups.front();
@@ -390,10 +390,13 @@ void TemplatePanel::refreshTree() {
   const TreeView& view = tree_.get<TreeView>();
   std::vector<std::uint64_t> expanded = view.expanded;
   if (std::exchange(reveal_, false) && current_.is_valid()) {
-    for (flecs::entity e = selected_; e != current_;) {
-      e = e.parent();
-      if (!std::ranges::contains(expanded, e.id())) {
-        expanded.push_back(e.id());
+    for (const flecs::entity selected : selected_.all()) {
+      const flecs::entity top = templateHolding(selected);
+      for (flecs::entity e = selected; top.is_valid() && e != top;) {
+        e = e.parent();
+        if (!std::ranges::contains(expanded, e.id())) {
+          expanded.push_back(e.id());
+        }
       }
     }
   }
@@ -414,14 +417,15 @@ void TemplatePanel::refreshTree() {
       item.color = changed_.contains(e.id()) ? ThemeColor::Focus : ThemeColor::TextDim;
     }
   }
-  const flecs::entity shown = current_.is_valid() ? shownInTree(selected_, roots, filter) : flecs::entity{};
-  const std::optional<std::uint64_t> selected =
-      shown.is_valid() ? std::optional{shown.id()} : std::optional<std::uint64_t>{};
-  if (items != view.items || expanded != view.expanded || selected != view.selected) {
+  std::optional<ItemSelection> selection = selectionToShow(view, current_.is_valid() ? selected_ : Selection{}, roots, filter);
+  if (items != view.items || expanded != view.expanded || selection) {
     TreeView& changed = tree_.ensure<TreeView>();
     changed.items = std::move(items);
     changed.expanded = std::move(expanded);
-    changed.selected = selected;
+    if (selection) {
+      changed.selected = selection->current;
+      changed.selection = std::move(*selection);
+    }
     tree_.modified<TreeView>();
   }
 }

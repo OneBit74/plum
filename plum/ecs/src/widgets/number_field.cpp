@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // NumberField: a text field for numbers between a minus and a plus button.
 #include "widget_parts.hpp"
+#include "mixed_number.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -23,6 +25,7 @@ using namespace detail;
 namespace {
 
 constexpr int kMostDecimals = 17;
+constexpr const char* kMixed = "\xE2\x80\x93";  // U+2013
 
 std::string format(const NumberField& n, double value) {
   // Room for the largest double written out (309 digits) and as many decimals as mean anything.
@@ -57,13 +60,19 @@ void detail::setNumberValue(flecs::entity number, double value) {
   NumberField& n = number.ensure<NumberField>();
   value = normalized(n, value);
   if (const flecs::entity field = fieldOf(number); alive(field)) {
-    field.ensure<TextField>().text = format(n, value);
+    TextField& shown = field.ensure<TextField>();
+    shown.text = format(n, value);
+    shown.placeholder.clear();  // MixedNumber's
     field.modified<TextField>();  // also when unchanged: undo an invalid entry
   }
-  if (value == n.value) {
+  const bool mixed = number.has<MixedNumber>();
+  if (value == n.value && !mixed) {
     return;
   }
   n.value = value;
+  if (mixed) {  // after the last use of `n`: the entity's components move
+    number.remove<MixedNumber>();
+  }
   number.modified<NumberField>();
   number.emit<ValueChanged>({value});
 }
@@ -89,6 +98,11 @@ void apply(flecs::entity number) {
   char* end = nullptr;
   const double parsed = std::strtod(text.c_str(), &end);
   const bool valid = !text.empty() && end != nullptr && *end == '\0' && std::isfinite(parsed);
+  if (!valid && number.has<MixedNumber>()) {
+    field.ensure<TextField>().text.clear();  // they stay as they are
+    field.modified<TextField>();
+    return;
+  }
   setNumberValue(number, valid ? parsed : number.get<NumberField>().value);
 }
 
@@ -115,7 +129,7 @@ void onFieldHeld(flecs::entity number, const PointerHeld& held) {
   const NumberField& n = number.get<NumberField>();
   NumberScrub& scrub = number.ensure<NumberScrub>();
   if (!scrub.held) {  // the press
-    scrub = {.held = true, .editing = !n.scrub || fieldOf(number).has<Focused>(), .start = held.local.x, .last = held.local.x, .from = n.value, .wanted = n.value};
+    scrub = {.held = true, .editing = !n.scrub || fieldOf(number).has<Focused>(), .start = held.local.x, .last = held.local.x, .from = n.value, .wanted = n.value, .mixed = number.has<MixedNumber>()};
   }
   if (!scrub.editing && !scrub.active && std::abs(held.local.x - scrub.start) >= kScrubStart) {
     scrub.active = true;
@@ -155,6 +169,13 @@ bool cancelScrub(flecs::entity number) {
   scrub->editing = true;  // until the release
   const double from = scrub->from;
   requestFocus(number.world(), {});
+  if (scrub->mixed) {
+    number.ensure<NumberField>().value = from;
+    number.modified<NumberField>();
+    number.add<MixedNumber>();
+    number.emit<ValueChanged>({std::numeric_limits<double>::quiet_NaN()});
+    return true;
+  }
   setNumberValue(number, from);
   return true;
 }
@@ -220,9 +241,13 @@ void updateNumberField(flecs::entity number) {
   if (!alive(field) || field.has<Focused>()) {
     return;  // being edited: applies on Enter or when it loses focus
   }
-  const std::string text = format(n, n.value);
-  if (field.get<TextField>().text != text) {
-    field.ensure<TextField>().text = text;
+  const bool mixed = number.has<MixedNumber>();
+  const std::string text = mixed ? std::string{} : format(n, n.value);
+  const char* placeholder = mixed ? kMixed : "";
+  if (const TextField& shown = field.get<TextField>(); shown.text != text || shown.placeholder != placeholder) {
+    TextField& changed = field.ensure<TextField>();
+    changed.text = text;
+    changed.placeholder = placeholder;
     field.modified<TextField>();  // the value changed from code
   }
 }
