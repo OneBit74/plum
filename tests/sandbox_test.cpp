@@ -676,6 +676,28 @@ TEST_F(SandboxTest, TheShapesPageTellsHowColorsMix) {
   expectReport("color blending srgb$");
 }
 
+TEST_F(SandboxTest, AvatarsAreClickedWithinTheirRoundedCorners) {
+  galleryPage(2, "Shapes");
+  frame();
+  const std::size_t before = reports.size();
+  click(at("AvatarRound", {-0.9F, -0.9F}));
+  frames(2);
+  EXPECT_TRUE(std::ranges::none_of(reports.begin() + static_cast<std::ptrdiff_t>(before), reports.end(),
+                                   [](const std::string& line) { return line.starts_with("avatar"); }));
+  click(at("AvatarSoft", {-0.8F, -0.8F}));
+  expectReport("avatar Soft$");
+}
+
+TEST_F(SandboxTest, TheQuiltsCopiesChangeWithAClick) {
+  galleryPage(2, "Shapes");
+  frame();
+  EXPECT_LE(at("QuiltFrame", {1.0F, 1.0F}).x, at("GalleryTabs", {1.0F, 1.0F}).x);
+  for (const char* const kind : {"repeat", "stretch", "round"}) {
+    click("QuiltFrame");
+    expectReport(std::string{"quilt "} + kind + "$");
+  }
+}
+
 TEST_F(SandboxTest, TheSlicedFrameIsResizedByItsGrip) {
   galleryPage(2, "Shapes");
   frame();
@@ -685,6 +707,17 @@ TEST_F(SandboxTest, TheSlicedFrameIsResizedByItsGrip) {
   EXPECT_LE(end.y + 10.0F, page.y);
   drag(end - glm::vec2{6, 6}, end + glm::vec2{14, 2}, 4);
   expectReport("sliced frame 150 x 58$");
+}
+
+TEST_F(SandboxTest, TheBallMovesByTweenAndKeyframes) {
+  galleryPage(8, "Animation");
+  frame();
+  EXPECT_LE(at("AnimationSpinner", {1.0F, 1.0F}).x, at("GalleryTabs", {1.0F, 1.0F}).x);
+  click("AnimationStops");
+  expectReport("animation keyframes$");
+  expectReport("animation keyframes finished$");
+  click("AnimationTween");
+  expectReport("animation tween finished$");
 }
 
 TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {

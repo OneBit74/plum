@@ -40,7 +40,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A `SnapFollowed` event if app logic needs to react to being carried along (left out on purpose, 2026-12-18: `Snapped`/`Unsnapped` cover the logic, `PathThrough` the drawing).
    2. *Animation:*
       - `P3` Animating laid-out entities (layout overwrites positions and sizes it places; e.g. a layout transition that eases children to their new places).
-      - `P3` Keyframe sequences of more than two values.
    3. *Performance.* (c) is about making instances of templates (collected 2026-12-22, owner; a profile of `instantiate` with `bench/template_bench`, before references were remapped without JSON, 2026-12-23; compare its instruction counts, not times):
       - `P3` (c) Components are set on a copy one by one, each moving the entity to another flecs table: about a third; adding them at once needs the observers to see them in the right order, so only when making instances is too slow (0.2 ms for 12 entities, 2026-12-23).
       - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).
@@ -64,10 +63,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Antialiased edges for bent images (the strip uses the image's own edges).
       - `P3` A browser-test step for the Gallery's Paths page.
    6. *Rendering:*
-      - `P3` Nine-slice images whose edges and middle repeat instead of stretching (patterned borders).
       - `P2` Linear blending (`ColorBlending::Linear`, opt-in): a look at it on real Vulkan and OpenGL drivers (needs hardware).
       - `P3` Linear blending: themes with alpha values made for it (shadows and the dimming behind modals are fainter), and a `ColorPicker` field that shows the picked colors.
-      - `P3` Rounded images (avatars).
       - `P3` Per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes).
       - `P3` Exact Gaussian shadow corners (the distance-based blur is a little fuller outside corners).
    7. *Platforms and testing* (Windows: cross-compiled, tests in Wine; see "Platform and web"):

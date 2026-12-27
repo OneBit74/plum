@@ -218,6 +218,17 @@ in the same commit (see `CLAUDE.md`).
   rectangle and in the texture. The 16 points are turned and transformed once and shared by up
   to nine quads (empty ones are left out), so neighbors meet in the same floats and no seam
   shows; each quad is clipped and damaged on its own, all in one batch.
+- **Repeated images** (`cutIntoSpans`, `DrawList::addTiles`). An axis that repeats has its middle cut into copies:
+  a copy is as long as the middle's source times the borders' factor. *Round*: n = max(1,
+  round(room / copy)) copies of room / n. *Repeat*: one copy at floor((room − copy) / 2), as many before
+  it as reach the start, as many after it as reach the end; the outer ones show part of the source. Images
+  that only stretch never come here. More than 510 copies along an axis stretch, and so does the
+  middle when across × down is above 4096. Columns × rows share their corners as nine quads do. Filtering at
+  a copy's edge would mix in the texels beside it in the image, so the source is inset at both ends:
+  by half a texel at the image's size and above, below it by 2^k × clamp(1 − 0.02 / w, 0.5, 1) texels, k
+  the finer of the two mip levels mixed and w the weight of the coarser (at most 1 % of what is beside
+  the copy comes through; the level goes by the axis drawn smaller), and by nothing when texels and screen pixels are the same size and
+  the copies start at whole ones.
 - **Clip chains in the shaders.** Clips form a tree per frame: each `Clip` has a rect, an
   optional shape (a rounded rectangle in a container's own coordinates) and a parent. The
   DrawList keeps a clip table (`clipTexels()`: 5 RGBA32F texels per clip: rect cut to the
@@ -232,7 +243,8 @@ in the same commit (see `CLAUDE.md`).
   do not break batches (sandbox 41 → 25 draw calls, `ui_bench` 22 → 3), and nested rotated
   and rounded containers clip exactly at every level. The scene pass registers a clip for
   each rotated or rounded scroll container (and `ClipsChildren` entity), chained to the
-  one above, and narrows a plain rect for the others (`clipping.hpp`, `childClipSize`);
+  one above, and narrows a plain rect for the others (`clipping.hpp`, `childClipSize`); a rounded
+  image (`ImageVisual::cornerRadii`) in view gets one of its own, the innermost, for its one draw;
   picking tests each container on the way down.
 - **Rounded boxes and shadows.** Per-pixel signed distance to a rounded rectangle;
   coverage = clamp(0.5 − distance / pixel size), the pixel size taken from the derivative
@@ -409,7 +421,10 @@ in the same commit (see `CLAUDE.md`).
   `AnimationFinished` events come after the entity's tracks, so observers may start or stop
   animations. *Tween*: the time since its first update minus the delay gives the run
   (floor of time / duration) and the fraction in it, reversed on odd runs for a yoyo, then
-  eased and interpolated; past the last run it writes the exact end value. *Rate*: value +=
+  eased and interpolated; past the last run it writes the exact end value. *Keyframes*: runs as a
+  tween's; the frames are sorted by time once (stable), and a binary search finds the pair around
+  the fraction, between which it interpolates with the later one's easing. Between equal values it asks for
+  its next frame when they end. *Rate*: value +=
   rate × (time since its last step). *Transition* and *Spring* follow changes by keeping
   the last value they wrote: a field that differs from it was set by code, which becomes
   the target, and the shown value is written back (exact comparison, since only the code's

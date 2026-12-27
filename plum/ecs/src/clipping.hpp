@@ -82,6 +82,9 @@ struct SceneClip {
   return {pinned != nullptr ? pinned->width : 0.0F, 0.0F};
 }
 
+// plum::cornerRadiiOf() for the scene pass, which has the entity's box and image (or nullptr) at hand.
+[[nodiscard]] CornerRadii cornerRadiiOf(flecs::entity entity, const BoxVisual* box, const ImageVisual* image);
+
 // The size of the rectangle (from the entity's origin) its subtree is clipped to: a scroll
 // container's or a ClipsChildren entity's LayoutRect, else ClipsChildren::size; the LayoutRect of
 // a pane whose content needs more (ClipsOverflow); nullopt for entities that do not clip.

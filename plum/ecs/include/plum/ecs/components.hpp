@@ -126,6 +126,14 @@ struct ImageVisual {
   /// Nine-slice: the borders (left, top, right, bottom) of the source region, in the image's
   /// logical pixels, that keep their size while the middle stretches (see Image::slices).
   glm::vec4 slices{0.0F};
+  /// Edges and middle repeat instead of stretching, across and down (see Image::repeatX); without
+  /// `slices` the whole image does.
+  ImageRepeat repeatX{ImageRepeat::Stretch};
+  ImageRepeat repeatY{ImageRepeat::Stretch};
+  /// Rounds the image's own corners as BoxVisual::cornerRadii does a box's (radii of half its size or more
+  /// make a square one a circle). It does not follow a BoxVisual or Themed::radius; an entity without a
+  /// box has its image's corners for picking, border, shadow and children it clips.
+  CornerRadii cornerRadii{0.0F};
 };
 
 /// Center of the image in the entity's local space.

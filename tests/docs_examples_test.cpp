@@ -408,16 +408,20 @@ TEST_F(RecipeTest, FontsByPathAreLoadedAndShared) {
 TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
   build("recipe-images");
   const std::vector<flecs::entity> images = all(root, [](flecs::entity e) { return e.has<plum::ImageVisual>(); });
-  ASSERT_EQ(images.size(), 4U);
+  ASSERT_EQ(images.size(), 6U);
   EXPECT_TRUE(images[0].get<plum::ImageVisual>().image);
   EXPECT_FALSE(images[0].get<plum::ImageVisual>().image.isMissing());
   EXPECT_TRUE(images[1].get<plum::ImageVisual>().image.isMissing());
   EXPECT_FALSE(images[2].get<plum::ImageVisual>().image.isMissing());
   EXPECT_EQ(images[2].get<plum::LayoutRect>().size, glm::vec2(48, 48));
-  // The frame is as large as its text and padding, with its borders as given.
   EXPECT_FALSE(images[3].get<plum::ImageVisual>().image.isMissing());
-  EXPECT_GT(images[3].get<plum::LayoutRect>().size.x, 80.0F);
-  EXPECT_EQ(images[3].get<plum::ImageVisual>().slices, glm::vec4(11, 11, 11, 11));
+  EXPECT_EQ(plum::cornerRadiiOf(images[3]), plum::CornerRadii{24});
+  // The frame is as large as its text and padding, with its borders as given.
+  EXPECT_FALSE(images[4].get<plum::ImageVisual>().image.isMissing());
+  EXPECT_GT(images[4].get<plum::LayoutRect>().size.x, 80.0F);
+  EXPECT_EQ(images[4].get<plum::ImageVisual>().slices, glm::vec4(11, 11, 11, 11));
+  EXPECT_FALSE(images[5].get<plum::ImageVisual>().image.isMissing());
+  EXPECT_EQ(images[5].get<plum::ImageVisual>().repeatX, plum::ImageRepeat::Round);
 }
 
 TEST_F(RecipeTest, WireEndsSnapOntoSocketsAndFollowTheirNodes) {
@@ -516,6 +520,23 @@ TEST_F(RecipeTest, AnimatingValuesFollowsWhatTheHandlerSets) {
   const float stopped = spinner.get<plum::Transform2D>().rotation;
   step();
   EXPECT_EQ(spinner.get<plum::Transform2D>().rotation, stopped);
+}
+
+TEST_F(RecipeTest, AClickLetsThePictureSwingToBothSides) {
+  build("recipe-keyframes");
+  const flecs::entity picture = first([](flecs::entity e) { return e.has<plum::ImageVisual>(); });
+  const flecs::entity ring = first([](flecs::entity e) { return e.has<plum::Button>(); });
+  click(center(ring));
+  float least = 0.0F;
+  float most = 0.0F;
+  for (int i = 0; i < 100; ++i) {
+    step();
+    least = std::min(least, picture.get<plum::Transform2D>().rotation);
+    most = std::max(most, picture.get<plum::Transform2D>().rotation);
+  }
+  EXPECT_NEAR(most, 0.5F, 0.05F);
+  EXPECT_NEAR(least, -0.4F, 0.05F);
+  EXPECT_EQ(picture.get<plum::Transform2D>().rotation, 0.0F);
 }
 
 TEST_F(RecipeTest, AMenuBarEditsAndShowsACheckMark) {

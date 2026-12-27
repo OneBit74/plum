@@ -82,6 +82,7 @@ struct SliceLines {
 struct SliceGrid {
   SliceLines x;
   SliceLines y;
+  float shrink{1.0F};  // the factor its borders are drawn with
 };
 
 SliceGrid sliceGrid(const Image& image) {
@@ -112,7 +113,106 @@ SliceGrid sliceGrid(const Image& image) {
     return {.place = {-half, first, full ? first : half - (high[axis] * unit), half},
             .source = {0.0F, low[axis] * perUnit, 1.0F - (high[axis] * perUnit), 1.0F}};
   };
-  return {.x = lines(0), .y = lines(1)};
+  return {.x = lines(0), .y = lines(1), .shrink = shrink};
+}
+
+// One axis of an image that repeats along it or the other.
+struct AxisTiling {
+  SliceLines lines;
+  float ownScale{};     // the screen's pixels per pixel of the image, in the size a copy has by itself
+  float screenScale{};  // the screen's pixels per unit of the place
+  float copy{};         // how long a copy is by itself
+  // The place of the image's center on the screen, for an image that is not turned: copies with
+  // whole pixels at whole pixels are drawn as they are.
+  std::optional<float> center{};
+  // Set by planCopies(): `count` copies as long as `tile`; the first starts at `lead` from the
+  // start of the middle, before it (negative) where it is cut off.
+  int count{1};
+  float tile{};
+  float lead{0.0F};
+  bool stretched{true};
+
+  [[nodiscard]] float room() const { return std::abs(lines.place[2] - lines.place[1]); }
+  [[nodiscard]] float direction() const { return lines.place[2] < lines.place[1] ? -1.0F : 1.0F; }  // a negative size mirrors
+  // Pixels of the image per pixel of the screen: above 1 where it is drawn smaller.
+  [[nodiscard]] float minification() const { return tile > 0.0F && ownScale > 0.0F ? copy / (tile * ownScale) : 1.0F; }
+};
+
+bool isWhole(float value) { return std::abs(value - std::round(value)) < 0.01F; }
+
+void planCopies(AxisTiling& axis, ImageRepeat repeat) {
+  const float room = axis.room();
+  const float copies = axis.copy > 0.0F ? room / axis.copy : 0.0F;
+  axis.tile = room;
+  if (repeat == ImageRepeat::Stretch || copies <= 0.0F || copies > static_cast<float>(kMaxRepeatsPerAxis - 2)) {
+    return;
+  }
+  axis.stretched = false;
+  if (repeat == ImageRepeat::Round) {
+    axis.count = std::max(static_cast<int>(std::lround(copies)), 1);
+    axis.tile = room / static_cast<float>(axis.count);
+    return;
+  }
+  // One copy in the middle, at a whole pixel, and as many as reach the ends on both sides.
+  axis.tile = axis.copy;
+  const float middle = std::floor((room - axis.tile) * 0.5F);
+  const float before = std::ceil(std::max(middle, 0.0F) / axis.tile);
+  axis.lead = middle - (before * axis.tile);
+  axis.count = static_cast<int>(std::ceil(((room - axis.lead) / axis.tile) - 1e-3F));
+}
+
+// How many pixels of the image a copy leaves out at each end. Filtering there would mix in what lies
+// beside the copy in the image, not the next copy: a line between them. Half a pixel is enough at the image's
+// size and above. Below it two mip levels are mixed; a pixel of the coarser is two of the finer, so
+// up to twice as much is left out, by how much the coarser one counts (a trace of 1 % may stay).
+float pixelsLeftOut(float minification) {
+  const float level = std::log2(std::max(minification, 1.0F));
+  const float finer = std::floor(level);
+  const float coarserCounts = level - finer;
+  constexpr float kTrace = 0.01F;
+  const float share = coarserCounts > 0.0F ? std::clamp(1.0F - (2.0F * kTrace / coarserCounts), 0.5F, 1.0F) : 0.5F;
+  return std::exp2(finer) * share;
+}
+
+// The columns (or rows) of the image: its border, the copies of its middle, its other border. Returns
+// where the middle's begin and how many there are. `minification`: the larger one of both axes, which
+// decides on the mip levels.
+std::pair<std::size_t, std::size_t> cutIntoSpans(const AxisTiling& axis, float minification, std::vector<ImageSpan>& out) {
+  const SliceLines& lines = axis.lines;
+  out.clear();
+  const auto stretch = [&](std::size_t i) {
+    if (lines.place[i] != lines.place[i + 1]) {
+      out.push_back({lines.place[i], lines.place[i + 1], lines.source[i], lines.source[i + 1]});
+    }
+  };
+  stretch(0);
+  const std::size_t first = out.size();
+  if (axis.stretched) {
+    stretch(1);
+  } else {
+    const float start = lines.place[1];
+    const float room = axis.room();
+    const float pixels = axis.copy * axis.screenScale / axis.ownScale;  // of the image, per copy
+    // Every pixel of the image is one of the screen: nothing is mixed.
+    const bool exact = minification < 1.001F && std::abs((axis.tile * axis.screenScale) - pixels) < 0.01F && axis.center &&
+                       isWhole(*axis.center + ((start + (axis.lead * axis.direction())) * axis.screenScale));
+    const float inset = exact ? 0.0F : std::min(pixelsLeftOut(minification) / pixels, 0.5F);
+    const auto sourceAt = [&](float t) { return glm::mix(lines.source[1], lines.source[2], inset + (std::clamp(t, 0.0F, 1.0F) * (1.0F - (2.0F * inset)))); };
+    // Copies meet in the same number, and the last one ends where the border begins.
+    const auto placeAt = [&](int i) {
+      return i == 0 ? start : i == axis.count ? lines.place[2]
+                                              : start + (axis.direction() * (axis.lead + (static_cast<float>(i) * axis.tile)));
+    };
+    for (int i = 0; i < axis.count; ++i) {
+      const float at = axis.lead + (static_cast<float>(i) * axis.tile);
+      if (placeAt(i) != placeAt(i + 1)) {
+        out.push_back({placeAt(i), placeAt(i + 1), sourceAt(-at / axis.tile), sourceAt((room - at) / axis.tile)});
+      }
+    }
+  }
+  const std::size_t tiles = out.size() - first;
+  stretch(2);
+  return {first, tiles};
 }
 
 void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, const glm::mat3& transform,
@@ -339,7 +439,78 @@ void DrawList::addBox(const Box& box) {
                     opaqueArea(box, clipBounds(clip), exact)});
 }
 
-void DrawList::addImage(const Image& image, MaterialId material, glm::vec4 uvRect) {
+template <typename AddQuad>
+void DrawList::addTiles(const Image& image, const ImagePixels& pixels, const AddQuad& add) {
+  const SliceGrid grid = sliceGrid(image);
+  const glm::vec2 region = glm::abs(glm::vec2{image.uv.z - image.uv.x, image.uv.w - image.uv.y});
+  const glm::vec2 units = image.sourceSize * region;
+  const glm::vec2 own = (pixels.size == glm::vec2{0.0F} ? image.sourceSize : pixels.size) * region;
+  const float c = std::cos(image.rotation);
+  const float s = std::sin(image.rotation);
+  const glm::mat2 linear = glm::mat2{image.transform} * glm::mat2{c, s, -s, c};
+  const bool upright = linear[0][1] == 0.0F && linear[1][0] == 0.0F;
+  const glm::vec2 center = transformPoint(image.transform, image.center) * pixels.scale;
+  std::array<AxisTiling, 2> axes;
+  for (glm::length_t axis = 0; axis < 2; ++axis) {
+    const SliceLines& lines = axis == 0 ? grid.x : grid.y;
+    const float scale = glm::length(linear[axis]) * pixels.scale;
+    AxisTiling& tiling = axes.at(static_cast<std::size_t>(axis));
+    tiling = {.lines = lines, .screenScale = scale, .copy = (lines.source[2] - lines.source[1]) * units[axis] * grid.shrink};
+    tiling.ownScale = own[axis] > 0.0F ? scale * units[axis] * grid.shrink / own[axis] : 0.0F;
+    if (upright) {
+      tiling.center = center[axis] * (linear[axis][axis] < 0.0F ? -1.0F : 1.0F);
+    }
+    planCopies(tiling, axis == 0 ? image.repeatX : image.repeatY);
+  }
+  if (std::min(axes[0].ownScale, axes[1].ownScale) <= 0.0F) {
+    return;  // scaled to nothing
+  }
+  const float minification = std::max(axes[0].minification(), axes[1].minification());
+  // The first copy and how many, across and down.
+  const std::array middle{cutIntoSpans(axes[0], minification, spanScratch_[0]), cutIntoSpans(axes[1], minification, spanScratch_[1])};
+  const auto& [columns, rows] = spanScratch_;
+  const auto place = [&](float x, float y) {
+    return transformPoint(image.transform, image.center + glm::vec2{(x * c) - (y * s), (x * s) + (y * c)});
+  };
+  const auto [firstColumn, tilesAcross] = middle[0];
+  const auto [firstRow, tilesDown] = middle[1];
+  const bool stretchMiddle = tilesAcross * tilesDown > static_cast<std::size_t>(kMaxRepeatedTiles);
+  if (stretchMiddle) {
+    const float left = grid.x.place[1];
+    const float right = grid.x.place[2];
+    const float top = grid.y.place[1];
+    const float bottom = grid.y.place[2];
+    add({place(left, top), place(right, top), place(right, bottom), place(left, bottom)},
+        {grid.x.source[1], grid.y.source[1]}, {grid.x.source[2], grid.y.source[2]});
+  }
+  // Neighbors share their corners exactly, as with nine quads: `pointScratch_` holds those of the
+  // line above and the line below the row, from left to right.
+  const std::size_t width = columns.size() + 1;
+  const auto addLine = [&](float y) {
+    for (std::size_t i = 0; i < width; ++i) {
+      pointScratch_.push_back(place(i < columns.size() ? columns[i].from : columns.back().to, y));
+    }
+  };
+  pointScratch_.clear();
+  if (columns.empty() || rows.empty()) {
+    return;
+  }
+  addLine(rows.front().from);
+  for (std::size_t row = 0; row < rows.size(); ++row) {
+    addLine(rows[row].to);
+    const bool inMiddle = row >= firstRow && row < firstRow + tilesDown;
+    for (std::size_t column = 0; column < columns.size(); ++column) {
+      if (stretchMiddle && inMiddle && column >= firstColumn && column < firstColumn + tilesAcross) {
+        continue;
+      }
+      add({pointScratch_[column], pointScratch_[column + 1], pointScratch_[width + column + 1], pointScratch_[width + column]},
+          {columns[column].sourceFrom, rows[row].sourceFrom}, {columns[column].sourceTo, rows[row].sourceTo});
+    }
+    pointScratch_.erase(pointScratch_.begin(), pointScratch_.begin() + static_cast<std::ptrdiff_t>(width));
+  }
+}
+
+void DrawList::addImage(const Image& image, MaterialId material, glm::vec4 uvRect, const ImagePixels& pixels) {
   const ClipId clip = clipFor(image.clip, image.clipId);
   const std::uint32_t abgr = packPremultiplied(image.tint, blending_);
   const glm::vec2 origin{uvRect.x, uvRect.y};
@@ -356,6 +527,13 @@ void DrawList::addImage(const Image& image, MaterialId material, glm::vec4 uvRec
       items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, clip, image.image});
     }
   };
+  if ((image.repeatX != ImageRepeat::Stretch || image.repeatY != ImageRepeat::Stretch) &&
+      glm::all(glm::greaterThan(image.sourceSize, glm::vec2{0.0F}))) {
+    addTiles(image, pixels, [&](const std::array<glm::vec2, 4>& corners, glm::vec2 from, glm::vec2 to) {
+      add(corners, glm::mix(uvMin, uvMax, from), glm::mix(uvMin, uvMax, to));
+    });
+    return;
+  }
   const bool sliced = glm::any(glm::greaterThan(image.slices, glm::vec4{0.0F})) &&
                       glm::all(glm::greaterThan(image.sourceSize, glm::vec2{0.0F}));
   if (!sliced) {

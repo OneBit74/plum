@@ -97,6 +97,31 @@ TEST_F(InteractionTest, ImagesAreHitWhenTheyHaveNoBox) {
   EXPECT_FALSE(pickAt({120.0F, 100.0F}).is_valid());
 }
 
+TEST_F(InteractionTest, RoundedImagesLeaveTheirCornersOut) {
+  constexpr float kEighth = std::numbers::pi_v<float> / 4.0F;
+  const flecs::entity avatar = world.entity()
+                                   .child_of(root)
+                                   .set<Transform2D>({.position = {100.0F, 100.0F}})
+                                   .set<plum::ImageVisual>({.size = {40.0F, 40.0F}, .cornerRadii = {20, 0, 0, 0}})
+                                   .add<Interactive>();
+  EXPECT_FALSE(pickAt({83.0F, 83.0F}).is_valid());  // the one rounded corner
+  EXPECT_EQ(pickAt({117.0F, 83.0F}), avatar);
+  EXPECT_FALSE(plum::pickVisual(root, {83.0F, 83.0F}).is_valid());
+  EXPECT_EQ(plum::pickVisual(root, {117.0F, 83.0F}), avatar);
+  // Turned by 45 degrees: the rounded corner points up now, the square one to the right.
+  avatar.set<Transform2D>({.position = {100.0F, 100.0F}, .rotation = kEighth});
+  EXPECT_FALSE(pickAt({100.0F, 76.0F}).is_valid());
+  EXPECT_EQ(pickAt({124.0F, 100.0F}), avatar);
+  EXPECT_FALSE(plum::pickVisual(root, {100.0F, 76.0F}).is_valid());
+  // Laid out: the corners of its rectangle, from its origin.
+  avatar.set<Transform2D>({.position = {100.0F, 100.0F}}).set<plum::LayoutRect>({.size = {40.0F, 40.0F}});
+  EXPECT_FALSE(pickAt({103.0F, 103.0F}).is_valid());
+  EXPECT_EQ(pickAt({137.0F, 103.0F}), avatar);
+  // With a box, the box's corners count.
+  avatar.set<BoxVisual>({.size = {40.0F, 40.0F}});
+  EXPECT_EQ(pickAt({103.0F, 103.0F}), avatar);
+}
+
 TEST_F(InteractionTest, PivotMovesTheBoxRelativeToTheOrigin) {
   const flecs::entity corner = button(root, {0.0F, 0.0F});
   corner.set<BoxVisual>({.size = {20.0F, 10.0F}, .pivot = {0.0F, 0.0F}});  // top-left at origin

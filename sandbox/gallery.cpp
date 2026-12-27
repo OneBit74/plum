@@ -3,7 +3,7 @@
 // can be torn off into windows of their own (drag a tab out of the bar) and dragged back.
 // Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the
 // pointer, and a pad that takes the wheel itself (TakesWheel): it pans, Ctrl+wheel zooms. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
-// gradients, an outline, a pill, a shadow, rounded clipping (ClipsChildren), an image with an
+// gradients, an outline, a pill, a shadow, rounded clipping (ClipsChildren), round images, a patterned frame, an image with an
 // @2x file and a nine-slice frame of any size. Text:
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
@@ -12,7 +12,7 @@
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
 // check off, delete and sort; kept rows keep their focus; and a list of 10000 rows that
 // makes only those in view (bindList), with the three kinds of selection. Animation: markers following a
-// new value (Transition, Spring), a tween with a chosen easing, a spinner. Paths: a
+// new value (Transition, Spring), a tween with a chosen easing, keyframes, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
 // with sockets joined by curves whose ends snap onto the sockets. Docking: tabs in split
@@ -230,6 +230,37 @@ void shapesPage(flecs::entity tabs) {
         floatingAt({104.0F, 22.0F}),
         TextVisual{.text = "ClipsChildren", .size = 13.0F},
         Themed{.text = ThemeColor::TextDim});
+  // Avatars: images with corners of their own (ImageVisual::cornerRadii). What is cut off does not
+  // take the pointer either: the tooltip does not come at the corners.
+  const flecs::entity people = spawn(p, rowLayout());
+  const auto avatar = [people](const char* name, const char* path, float radius) {
+    spawn(people,
+          ImageVisual{.path = path, .size = {36, 36}, .cornerRadii = CornerRadii{radius}},
+          Interactive{},
+          Tooltip{name},
+          Anchor{std::string{"Avatar"} + name})
+        .observe<Click>([name](Click&) { report("avatar %s", name); });
+  };
+  avatar("Round", "images/portrait.png", 18.0F);
+  avatar("Soft", "images/portrait.png", 8.0F);
+  avatar("Tile", "images/density.png", 18.0F);
+  // A patterned frame whose edges and middle repeat; a click changes how.
+  spawn(people,
+        LayoutItem{SizeRule::grow(), SizeRule::fixed(40)},
+        ImageVisual{.path = "images/quilt.png", .slices = {8, 8, 8, 8}, .repeatX = ImageRepeat::Round, .repeatY = ImageRepeat::Round},
+        Interactive{},
+        Tooltip{"Copies: whole ones, cut ones or a stretched one. Click to change"},
+        Anchor{"QuiltFrame"})
+      .observe<Click>([](flecs::entity self, Click&) {
+        ImageVisual& image = self.ensure<ImageVisual>();
+        const auto [next, name] = image.repeatX == ImageRepeat::Round    ? std::pair{ImageRepeat::Repeat, "repeat"}
+                                  : image.repeatX == ImageRepeat::Repeat ? std::pair{ImageRepeat::Stretch, "stretch"}
+                                                                         : std::pair{ImageRepeat::Round, "round"};
+        image.repeatX = next;
+        image.repeatY = next;
+        self.modified<ImageVisual>();
+        report("quilt %s", name);
+      });
   const flecs::entity pictures = spawn(p, rowLayout());
   // An image with a second file of twice the pixels (density@2x.png); the tile says which one
   // it is: "2x" on a screen with two pixels per logical one, "1x" on another.
@@ -480,7 +511,7 @@ flecs::entity accessFocus;
 
 // Animations of fields, no callbacks: Move sets a new x that two markers follow, one with a
 // Transition (eased), one with a Spring (overshoots a little); Tween runs a ball across and
-// back with the easing chosen in the dropdown; the square spins at a constant Rate and a
+// back with the easing chosen in the dropdown, Stops with rests on the way (Keyframes); the square spins at a constant Rate and a
 // click pauses it. Arrivals and ends come as AnimationFinished.
 void animationPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
@@ -526,14 +557,18 @@ void animationPage(flecs::entity tabs) {
 
   const flecs::entity tweenRow = spawn(p, rowLayout());
   const flecs::entity run = makeButton(tweenRow, "Tween", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
+  run.set<Anchor>({"AnimationTween"});
   const flecs::entity easing = spawn(
       tweenRow,
       Dropdown{.options = {"Linear", "Out cubic", "In-out cubic", "Out back", "CSS ease"}, .selected = 2, .textSize = 13.0F});
+  const flecs::entity stops = makeButton(tweenRow, "Stops", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
+  compose(stops, Anchor{"AnimationStops"}, Tooltip{"Keyframes: to the middle, a rest, to the end and back"});
   // A square spinning at a constant rate; a click pauses or resumes it.
   const flecs::entity holder = spawn(tweenRow,
                                      LayoutItem{SizeRule::fixed(22), SizeRule::fixed(22)},
                                      Interactive{},
-                                     Tooltip{.text = "Rate: turns at a constant speed; click to pause"});
+                                     Tooltip{.text = "Rate: turns at a constant speed; click to pause"},
+                                     Anchor{"AnimationSpinner"});
   const flecs::entity square = spawn(holder,
                                      floatingAt({11, 11}),
                                      BoxVisual{.size = {14, 14}},
@@ -546,8 +581,23 @@ void animationPage(flecs::entity tabs) {
   });
   const flecs::entity lane = track(20);
   const flecs::entity ball = marker(lane, 3.0F, ThemeColor::Accent);
-  ball.observe<AnimationFinished>([](AnimationFinished&) { report("animation tween finished"); });
-  run.observe<Click>([lane, ball, easing, farEnd](Click&) {
+  const auto runs = std::make_shared<const char*>("");  // what moves the ball
+  ball.observe<AnimationFinished>([runs](AnimationFinished&) { report("animation %s finished", *runs); });
+  // Several values on the way; it starts from where the ball is.
+  stops.observe<Click>([lane, ball, runs, farEnd](Click&) {
+    const glm::vec2 end{farEnd(lane), 3.0F};
+    const glm::vec2 middle{end.x * 0.5F, 3.0F};
+    *runs = "keyframes";
+    animate(ball, Keyframes{.field = field(&Transform2D::position),
+                            .frames = {{.at = 0.25F, .value = middle},
+                                       {.at = 0.45F, .value = middle},
+                                       {.at = 0.7F, .value = end, .ease = ease::outBack},
+                                       {.at = 1.0F, .value = glm::vec2{2.0F, 3.0F}}},
+                            .seconds = 1.8F});
+    report("animation keyframes");
+  });
+  run.observe<Click>([lane, ball, easing, runs, farEnd](Click&) {
+    *runs = "tween";
     const std::array<Easing, 5> curves{ease::linear, ease::outCubic, ease::inOutCubic, ease::outBack,
                                        ease::cubicBezier(0.25F, 0.1F, 0.25F, 1.0F)};
     const int chosen = std::clamp(easing.get<Dropdown>().selected, 0, 4);

@@ -596,6 +596,8 @@ flecs::entity recipeImages(flecs::entity root) {
   // Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
   // which has 96 x 96.
   plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
+  // Radii of half its size make a square image a circle.
+  plum::spawn(row, plum::ImageVisual{.path = "images/portrait.png", .size = {48, 48}, .cornerRadii = plum::CornerRadii{24}});
   // A frame of any size from one small image: its borders (left, top, right, bottom, 11 pixels
   // here) keep their size, the middle stretches.
   const flecs::entity frame = plum::spawn(panel,
@@ -603,6 +605,11 @@ flecs::entity recipeImages(flecs::entity root) {
                                           plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
   // Images draw over text of the same z, so the text goes in front.
   plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
+  // A patterned one: its diamonds and dots repeat instead, in whole copies.
+  const flecs::entity quilt = plum::spawn(panel,
+                                          plum::LayoutContainer{.padding = {20, 14, 20, 14}},
+                                          plum::ImageVisual{.path = "images/quilt.png", .slices = {8, 8, 8, 8}, .repeatX = plum::ImageRepeat::Round, .repeatY = plum::ImageRepeat::Round});
+  plum::spawn(quilt, plum::TextVisual{.text = "Sewing room", .size = 16.0F}, plum::DrawOrder{.z = 1});
   // guide:end
   return panel;
 }
@@ -766,6 +773,29 @@ flecs::entity recipeAnimation(flecs::entity root) {
       plum::stopAnimations(spinner);
     }
     fill.modified<plum::BoxVisual>();
+  });
+  // guide:end
+  return window;
+}
+
+flecs::entity recipeKeyframes(flecs::entity root) {
+  // guide:begin recipe-keyframes
+  const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "Doorbell"});
+  const flecs::entity row = plum::spawn(window, plum::rowLayout());
+  const flecs::entity holder = plum::spawn(row, plum::LayoutItem{plum::SizeRule::fixed(40), plum::SizeRule::fixed(40)});
+  const flecs::entity picture = plum::spawn(holder,
+                                            plum::floatingAt({20, 20}),
+                                            plum::ImageVisual{.path = "images/portrait.png", .size = {40, 40}, .cornerRadii = plum::CornerRadii{20}});
+  plum::makeButton(row, "Ring").observe<plum::Click>([picture](plum::Click&) {
+    // To both sides, less each time, and back to rest. Without a frame at 0 it starts from where
+    // the picture is: a click while it still swings does not make it jump.
+    plum::animate(picture, plum::Keyframes{.field = plum::field(&plum::Transform2D::rotation),
+                                           .frames = {{.at = 0.15F, .value = 0.5F},
+                                                      {.at = 0.4F, .value = -0.4F},
+                                                      {.at = 0.6F, .value = 0.25F},
+                                                      {.at = 0.8F, .value = -0.1F},
+                                                      {.at = 1.0F, .value = 0.0F}},
+                                           .seconds = 0.8F});
   });
   // guide:end
   return window;
@@ -1287,12 +1317,13 @@ const std::vector<Example>& examples() {
       {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
       {.name = "recipe-links", .title = "A text with a colored word and two links", .build = recipeLinks},
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
-      {.name = "recipe-images", .title = "Images by path, the missing-image placeholder and a frame of nine slices", .build = recipeImages},
+      {.name = "recipe-images", .title = "Images by path, the missing-image placeholder and two frames of nine slices", .build = recipeImages},
       {.name = "recipe-materials", .title = "Two battery bars drawn by a shader", .build = recipeMaterials},
       {.name = "recipe-paths", .title = "A tapered B-spline, a filled closed spline, a chain and a rope", .build = recipePaths},
       {.name = "recipe-snapping", .title = "A wire whose ends snap onto the sockets of two nodes", .build = recipeSnapping},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
       {.name = "recipe-animation", .title = "A window with a spinning square and a progress bar", .build = recipeAnimation},
+      {.name = "recipe-keyframes", .title = "A round picture and a button that lets it swing", .build = recipeKeyframes},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
       {.name = "recipe-file-dialogs", .title = "A note's window with buttons to open and save a file", .build = recipeFileDialogs},

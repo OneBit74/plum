@@ -1529,13 +1529,27 @@ destroying the entity or replacing the component releases it.
 | `size` | `vec2` | `{0, 0}` | Drawn size; zero becomes the image's own size, one logical pixel per pixel of the file (half that for a `name@2x.png`, see [Assets](#assets-images-and-fonts)). Ignored when laid out. |
 | `tint` | color | white | Multiplied with the image. |
 | `pivot` | `vec2` | `{0.5, 0.5}` | As in `BoxVisual`. |
-| `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (no tiling). |
+| `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (for copies of it see `repeatX`). |
 | `slices` | `vec4` | `{0, 0, 0, 0}` | Nine-slice borders of the source region: left, top, right, bottom, in the image's logical pixels. They keep their size at the rectangle's sides (corners never stretch, sides only along their length) while the middle stretches both ways, for frames, buttons and speech bubbles of any size. Borders with no room shrink, all by the same factor. |
+| `repeatX`, `repeatY` | `ImageRepeat` | `Stretch` | How the part between the `slices` fills its place, across and down: `Stretch` one copy, `Repeat` copies in their own size from the middle outwards (the outer two are cut off), `Round` a whole number of copies, a little shorter or longer to fit. For patterned borders and backgrounds. Without `slices` the whole region repeats. |
+| `cornerRadii` | `CornerRadii` | `{0, 0, 0, 0}` | Rounds the image's own corners (avatars, pictures in cards): top-left, top-right, bottom-right, bottom-left; `CornerRadii{r}` for all four, at least half its size for a circle. Picking leaves the cut-off corners out. |
+
+Every copy of a repeated image is a quad of its own, so give patterns a tile of a useful size (say 16 pixels
+and more, not 2): more than 512 copies along an axis are drawn as one stretched copy, and so is
+a middle of more than 4096. `Repeat` keeps the pixels of the file as they are where the image is not scaled
+or turned; elsewhere a copy leaves up to a pixel out at its edges (more where the image is drawn less
+than half as large), so that no line shows between two of them.
+
+`cornerRadii` are the image's alone: they follow neither a `BoxVisual` nor `Themed::radius`. An entity
+without a `BoxVisual` has its image's corners for its border, shadow, focus ring, picking and children
+it clips. The border lies under the image; for a ring around an avatar make the image a child, smaller by
+the ring's width, or put the border on a child in front (`DrawOrder::z`). A rounded image counts as one
+level of the up to 8 nested rounded or turned clips.
 
 `slices` count in the pixels of `name.png` also where `name@2x.png` is drawn. Layout does not
 know them: give the container a padding that keeps its content off the borders, and content in
 front of the image a higher `DrawOrder::z` (images draw over text and boxes of the same z).
-With `IRenderer::drawImage` they are `Image::slices`, with the image's logical size in
+With `IRenderer::drawImage` they are `Image::slices` (`repeatX` and `repeatY` have the same names there), with the image's logical size in
 `Image::sourceSize` if it is not its size in pixels.
 
 #### `TextVisual`
@@ -1794,7 +1808,7 @@ drawing, so `world.set<Theme>(...)` restyles everything at once.
 | `image` | `optional<ThemeColor>` | unset | Role for the `ImageVisual`'s `tint`: a white icon gets the theme's color. |
 
 `cornerRadiiOf(entity)` gives the radii an entity's box is drawn with (theme role, else
-`BoxVisual::cornerRadii`).
+`BoxVisual::cornerRadii`); without a box, those of its rounded image (`ImageVisual::cornerRadii`).
 
 Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
 `Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
@@ -2695,12 +2709,13 @@ functions: `plum::field<float>("x", read, write)` with `read(entity) -> float` a
 
 **Animations.** `animate(entity, animation)` starts one; an animation of the same field on
 that entity is replaced (the value stays where it is). Safe in event handlers. Values
-(`to`, `from`, `perSecond`) are a `FieldValue`, made from a float or vector of the field's
+(`to`, `from`, `value`, `perSecond`) are a `FieldValue`, made from a float or vector of the field's
 type.
 
 | Animation | Fields (default) | What it does |
 |---|---|---|
 | `Tween` | `field`, `to`, `from` (the current value), `seconds` (0.25), `delay` (0), `ease` (`ease::inOutCubic`), `repeat` (0; -1 forever), `yoyo` (false) | From `from` to `to` in `seconds` after `delay`, shaped by `ease`; `repeat` more runs, every other one backwards with `yoyo`. An explicit `from` is written at once (also during the delay). Starts with the next `updateAnimations`. Ends exactly on its last value (`to`, or `from` when a yoyo's last run went back) and emits `AnimationFinished`. |
+| `Keyframes` | `field`, `frames`, `seconds` (1), `delay` (0), `repeat` (0; -1 forever), `yoyo` (false) | Through several values in `seconds`: a shake, a pulse with a rest. Each `Keyframe` has `at` (0 at the start, 1 at the end), `value` and `ease` (`ease::inOutCubic`), which shapes the way to it from the one before. The order in the list does not matter; `at` is kept within 0 and 1. Without a frame at 0 it starts at the current value, so a single frame is a tween that rests at its end; without one at 1 the last value is held until the end. Of two frames at the same time the later in the list counts from then on: the value jumps. A frame at 0 is written at once, like a tween's `from`. Repeats, end and event are a `Tween`'s. While the value rests it asks for no frames; without `frames` nothing starts. |
 | `Rate` | `field`, `perSecond` | Adds `perSecond` × the time passed every frame, for as long as it runs (other changes to the value stay). `spin(radiansPerSecond)` is a `Rate` of `Transform2D::rotation`. |
 | `Transition` | `field`, `seconds` (0.25), `ease` (`ease::outCubic`) | Follows changes: when code sets the field (in a handler, through a binding, anywhere), it moves there from the value shown, instead of jumping. A change on the way starts over from where it is. Emits `AnimationFinished` on arrival. |
 | `Spring` | `field`, `stiffness` (170), `damping` (26), `mass` (1), `precision` (0.001) | Follows changes like `Transition`, moved by a damped spring: keeps its speed when the target changes, overshoots when damping is below critical (2 √(stiffness × mass)), and rests on the target (emitting `AnimationFinished`) once value and speed are within `precision`. |
@@ -2731,7 +2746,7 @@ does not write (rotation, scale, colors).
 #### `AnimationFinished`
 
 **event** · on the animated entity · `{field}`: the id of the field (`event.is(field)`
-compares). A `Tween` ended, or a `Transition` or `Spring` arrived. Not for animations that
+compares). A `Tween` or `Keyframes` ended, or a `Transition` or `Spring` arrived. Not for animations that
 were stopped or replaced. A handler may start the next animation (chaining).
 
 #### `Animated`
@@ -4815,7 +4830,7 @@ itself; capture only the other entities the callback changes.
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user moved tab `from` to position `to`, by dragging or by Ctrl+Shift+arrow (labels, pages and selection already follow). |
 | `LinkOpened` | links (`Link`, `TextSpan::url`) | A link was used; bubbles, after the frame's other events. Unless `handled` is set, its `url` opens in the browser (`links.hpp`). |
 | `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a gamepad button going down (likewise), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
-| `AnimationFinished{field}` | field animations | A `Tween` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
+| `AnimationFinished{field}` | field animations | A `Tween` or `Keyframes` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level
 `world.observer<T>().event<E>()` observers do not see them.
@@ -5449,6 +5464,8 @@ plum::spawn(row, plum::ImageVisual{.path = "images/missing.png", .size = {48, 48
 // Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
 // which has 96 x 96.
 plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
+// Radii of half its size make a square image a circle.
+plum::spawn(row, plum::ImageVisual{.path = "images/portrait.png", .size = {48, 48}, .cornerRadii = plum::CornerRadii{24}});
 // A frame of any size from one small image: its borders (left, top, right, bottom, 11 pixels
 // here) keep their size, the middle stretches.
 const flecs::entity frame = plum::spawn(panel,
@@ -5456,9 +5473,14 @@ const flecs::entity frame = plum::spawn(panel,
                                         plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
 // Images draw over text of the same z, so the text goes in front.
 plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
+// A patterned one: its diamonds and dots repeat instead, in whole copies.
+const flecs::entity quilt = plum::spawn(panel,
+                                        plum::LayoutContainer{.padding = {20, 14, 20, 14}},
+                                        plum::ImageVisual{.path = "images/quilt.png", .slices = {8, 8, 8, 8}, .repeatX = plum::ImageRepeat::Round, .repeatY = plum::ImageRepeat::Round});
+plum::spawn(quilt, plum::TextVisual{.text = "Sewing room", .size = 16.0F}, plum::DrawOrder{.z = 1});
 ```
 
-<img src="images/recipe-images.png" width="252" alt="Images by path, the missing-image placeholder and a frame of nine slices">
+<img src="images/recipe-images.png" width="312" alt="Images by path, the missing-image placeholder and two frames of nine slices">
 <!-- /guide-example -->
 
 ### A shader of your own
@@ -5677,6 +5699,34 @@ more.observe<plum::Click>([fill, size, spinner](plum::Click&) {
 ```
 
 <img src="images/recipe-animation.png" width="288" alt="A window with a spinning square and a progress bar">
+<!-- /guide-example -->
+
+Motion through more than two values is a `Keyframes`. Layout does not write rotations, but it places an
+entity by its top-left corner, around which it would turn; the picture is `Floating` in a holder of its size to
+turn around its middle.
+
+<!-- guide-example: recipe-keyframes -->
+```cpp
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "Doorbell"});
+const flecs::entity row = plum::spawn(window, plum::rowLayout());
+const flecs::entity holder = plum::spawn(row, plum::LayoutItem{plum::SizeRule::fixed(40), plum::SizeRule::fixed(40)});
+const flecs::entity picture = plum::spawn(holder,
+                                          plum::floatingAt({20, 20}),
+                                          plum::ImageVisual{.path = "images/portrait.png", .size = {40, 40}, .cornerRadii = plum::CornerRadii{20}});
+plum::makeButton(row, "Ring").observe<plum::Click>([picture](plum::Click&) {
+  // To both sides, less each time, and back to rest. Without a frame at 0 it starts from where
+  // the picture is: a click while it still swings does not make it jump.
+  plum::animate(picture, plum::Keyframes{.field = plum::field(&plum::Transform2D::rotation),
+                                         .frames = {{.at = 0.15F, .value = 0.5F},
+                                                    {.at = 0.4F, .value = -0.4F},
+                                                    {.at = 0.6F, .value = 0.25F},
+                                                    {.at = 0.8F, .value = -0.1F},
+                                                    {.at = 1.0F, .value = 0.0F}},
+                                         .seconds = 0.8F});
+});
+```
+
+<img src="images/recipe-keyframes.png" width="264" alt="A round picture and a button that lets it swing">
 <!-- /guide-example -->
 
 ### A modal dialog

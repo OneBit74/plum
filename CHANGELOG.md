@@ -5,6 +5,12 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **`Keyframes`** (`plum/ecs/animation.hpp`): an animation through several values, for shakes and pulses.
+- **Repeating images:** the edges and middle of nine slices can repeat instead of stretching, and so can a whole
+  image (`ImageVisual::repeatX` and `repeatY`; `Image` has them too).
+- **Rounded images:** `ImageVisual::cornerRadii`, for avatars and pictures in cards.
+- A surface that changes its scale but not its size in pixels is drawn anew at once; what had not moved in
+  logical pixels stayed as it was before.
 - **Buttons** center their label when they are wider than it; `ButtonStyle::justify` puts it elsewhere.
 - **`recordChange(stack, label, state, change)`** (`plum/core/undo.hpp`): what a function did to a `State` as
   one undoable step.

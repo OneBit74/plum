@@ -5,6 +5,7 @@
 // (label "gpu").
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -12,10 +13,12 @@
 #include <memory>
 #include <numbers>
 #include <string>
+#include <vector>
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/render/image_data.hpp"
 #include "gpu_app.hpp"
 
 namespace {
@@ -80,6 +83,74 @@ TEST_F(ImagesGpuTest, ASlicedImageKeepsItsCorners) {
       EXPECT_TRUE(isRivet(at(shot, {335.5F, 124.5F})));
       EXPECT_EQ(at(shot, {360, 70}), plate);
     }
+  }
+}
+
+TEST_F(ImagesGpuTest, AnotherScaleDrawsTheSameQuadsAnew) {
+  spawn(root, Transform2D{.position = {60, 60}}, BoxVisual{.size = {80, 80}, .color = {1, 0, 0, 1}});
+  contentScale = 1.0F;
+  frame();
+  frame();
+  EXPECT_EQ(at(capture(), {95, 95}).r, 255);
+  contentScale = 2.0F;  // in a framebuffer of the same size
+  frame();
+  EXPECT_EQ(at(capture(), {95, 95}).r, 255);
+}
+
+TEST_F(ImagesGpuTest, RepeatedCopiesMeetWithoutASeam) {
+  // 12 x 12: a red border of 4 around a blue middle, which would shine through where copies meet.
+  std::vector<std::uint8_t> pixels;
+  for (int y = 0; y < 12; ++y) {
+    for (int x = 0; x < 12; ++x) {
+      const bool middle = x >= 4 && x < 8 && y >= 4 && y < 8;
+      const std::array<std::uint8_t, 4> color = middle ? std::array<std::uint8_t, 4>{0, 40, 250, 255} : std::array<std::uint8_t, 4>{250, 40, 0, 255};
+      pixels.insert(pixels.end(), color.begin(), color.end());
+    }
+  }
+  const ImageHandle picture = ImageHandle::borrowed(renderer->addImage(makeImage(12, 12, pixels)), {12, 12});
+  const flecs::entity e = spawn(root, ImageVisual{.image = picture, .size = {101, 90}, .slices = {4, 4, 4, 4}});
+  for (const ImageRepeat repeat : {ImageRepeat::Repeat, ImageRepeat::Round}) {
+    e.ensure<ImageVisual>().repeatX = repeat;
+    e.ensure<ImageVisual>().repeatY = repeat;
+    for (const float turned : {0.0F, 0.4F}) {
+      for (const float scale : {0.8F, 1.0F, 1.5F, 2.0F}) {
+        e.set<Transform2D>({.position = {70.3F, 70}, .rotation = turned});
+        contentScale = scale;
+        frame();
+        const Screenshot shot = capture();
+        int reddish = 0;
+        for (float y = 44; y < 96; y += 1.0F / scale) {
+          for (float x = 44; x < 96; x += 1.0F / scale) {
+            reddish += at(shot, {x + 0.1F, y + 0.1F}).r > 3 ? 1 : 0;
+          }
+        }
+        EXPECT_EQ(reddish, 0) << "scale " << scale << ", turned by " << turned;
+      }
+    }
+  }
+}
+
+TEST_F(ImagesGpuTest, ARoundedImageShowsWhatIsBehindItsCorners) {
+  const ImageHandle red = ImageHandle::borrowed(renderer->addImage(makeImage(1, 1, std::array<std::uint8_t, 4>{200, 30, 40, 255})), {1, 1});
+  const glm::ivec3 color{200, 30, 40};
+  spawn(root, Transform2D{.position = {60, 60}}, ImageVisual{.image = red, .size = {80, 80}, .cornerRadii = glm::vec4{40}});
+  // A quarter turn clockwise: its rounded top left corner is at the top right.
+  spawn(root, Transform2D{.position = {160, 60}, .rotation = std::numbers::pi_v<float> / 2.0F},
+        ImageVisual{.image = red, .size = {80, 80}, .cornerRadii = {40, 0, 0, 0}});
+  for (const float scale : {1.0F, 2.0F}) {
+    contentScale = scale;
+    frame();
+    const Screenshot shot = capture();
+    const glm::ivec3 behind = at(shot, {110, 130});
+    ASSERT_NE(behind, color);
+    EXPECT_EQ(at(shot, {60, 60}), color);
+    EXPECT_EQ(at(shot, {60, 22}), color) << "a circle reaches its sides";
+    for (const glm::vec2 corner : {glm::vec2{28, 28}, glm::vec2{92, 28}, glm::vec2{28, 92}, glm::vec2{92, 92}}) {
+      EXPECT_EQ(at(shot, corner), behind) << corner.x << ", " << corner.y;
+    }
+    EXPECT_EQ(at(shot, {192, 28}), behind);
+    EXPECT_EQ(at(shot, {128, 28}), color);
+    EXPECT_EQ(at(shot, {192, 92}), color);
   }
 }
 

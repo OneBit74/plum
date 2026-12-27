@@ -270,7 +270,7 @@ TEST_F(DoubleScaleTest, SlicesAreInTheLogicalPixelsOfThePair) {
   plum::registerSceneComponents(world);
   plum::registerImageAssets(world, *cache);
   const flecs::entity root = world.entity().set<plum::Transform2D>({}).set<plum::ImageVisual>(
-      {.path = "images/density.png", .size = {200, 100}, .slices = {1, 2, 3, 4}});
+      {.path = "images/density.png", .size = {200, 100}, .slices = {1, 2, 3, 4}, .repeatX = plum::ImageRepeat::Round, .repeatY = plum::ImageRepeat::Repeat});
   plum::Image drawn;
   EXPECT_CALL(renderer, drawImage(_)).WillOnce([&](const plum::Image& draw) { drawn = draw; });
   plum::updateWorldTransforms(root);
@@ -278,6 +278,8 @@ TEST_F(DoubleScaleTest, SlicesAreInTheLogicalPixelsOfThePair) {
   EXPECT_EQ(widths, std::vector<std::uint32_t>{96});
   EXPECT_EQ(drawn.slices, glm::vec4(1, 2, 3, 4));
   EXPECT_EQ(drawn.sourceSize, glm::vec2(48, 48));
+  EXPECT_EQ(drawn.repeatX, plum::ImageRepeat::Round);
+  EXPECT_EQ(drawn.repeatY, plum::ImageRepeat::Repeat);
 }
 
 TEST_F(ImageCacheTest, HandlesOutlivingTheCacheDoNotTouchTheRenderer) {
