@@ -1167,10 +1167,12 @@ in the same commit (see `CLAUDE.md`).
   has no layout, so the Inspector's render view shows an instance under an entity outside
   the scene, laid out with it (`UiSystem::setDevRoots`). Each template that a render view shows has
   one, shared by all views; those no view shows go at the end of the frame (`keepOnly`). The selection is mapped to it by
-  `InstanceOf` and clicks back the same way. A handle drag writes to the preview while it
-  goes on; at its end the changed fields get their old values back there and the new ones
-  are written to the template (`HandleDrag::finish`), whose sync brings them to every
-  instance, the preview included, without recording an override.
+  `InstanceOf` and clicks back the same way. A handle drag computes from the preview's
+  start values and writes to the template's entity (`HandleDrag::passOn`), field by field and
+  only values whose JSON changed since the last write; the sync in `applyDevChanges` brings
+  them to every instance in the same frame, the preview included, without recording an
+  override. The fields' JSON from the start is what a canceled drag writes back and what the
+  undo step holds; a value equal to the start's is written as that JSON, too.
 - **Behaviors** (`behaviors.cpp`). Definitions (name, part names, a type-erased function) in
   the singleton `detail::BehaviorRegistry`; the contract's `PartRef` members are listed with
   a C++26 structured binding pack, so a contract is written once. An observer on `Behaviors`

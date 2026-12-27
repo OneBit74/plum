@@ -394,8 +394,9 @@ std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {
   return std::nullopt;
 }
 
-HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers)
-    : overlay_(&overlay), entity_(overlay.target()), handle_(handle), start_(point), point_(point), area_(overlay.area()) {
+HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers,
+                       flecs::entity instead)
+    : overlay_(&overlay), entity_(overlay.target()), instead_(instead), handle_(handle), start_(point), point_(point), area_(overlay.area()) {
   const HandleRules rules = overlay.rules();
   free_ = rules.move;
   if (handle == Handle::Move) {
@@ -437,19 +438,29 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
     imageSize_ = image->size;
     imageBefore_ = readField<ImageVisual>(entity_, "size");
   }
-  for (const flecs::entity component :
-       {flecs::entity{entity_.world().component<Transform2D>()}, flecs::entity{entity_.world().component<LayoutItem>()},
-        flecs::entity{entity_.world().component<ImageVisual>()}}) {
-    for (const FieldInfo& field : fieldsOf(component)) {
-      if (std::optional<std::string> json = readField(entity_, component, field.name)) {
-        fieldsBefore_.push_back({.component = component, .name = field.name, .json = std::move(*json)});
+  if (ofTemplate()) {
+    const auto keep = [this](flecs::entity component, const char* field) {
+      if (std::optional<std::string> json = readField(instead_, component, field)) {
+        templateFields_.push_back({.component = component, .name = field, .before = *json, .written = *json});
       }
+    };
+    const flecs::world world = entity_.world();
+    for (const char* field : {"position", "rotation", "scale"}) {
+      keep(world.component<Transform2D>(), field);
+    }
+    if (mode_ == Mode::Resize) {
+      keep(world.component<LayoutItem>(), "width");
+      keep(world.component<LayoutItem>(), "height");
+      keep(world.component<ImageVisual>(), "size");
     }
   }
   started_ = mode_ != Mode::Move;
 }
 
 void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
+  if (ofTemplate() && point == start_ && point_ == start_) {
+    return;  // only pressed so far: rounding is no change of a template
+  }
   point_ = point;
   if (!entity_.is_alive() || !invertible(world_) || !invertible(parent_)) {
     return;
@@ -469,7 +480,7 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
   }
 }
 
-void HandleDrag::move(glm::vec2 point) const {
+void HandleDrag::move(glm::vec2 point) {
   const glm::mat3 toParent = glm::inverse(parent_);
   Transform2D next = transform_;
   next.position += transformPoint(toParent, point) - transformPoint(toParent, start_);
@@ -523,7 +534,7 @@ glm::vec2 HandleDrag::keepingAnchor(glm::vec2 before, glm::vec2 after, glm::vec2
   return anchorInParent - turn(scale * after, transform_.rotation);
 }
 
-void HandleDrag::scaleTo(glm::vec2 point, bool proportional) const {
+void HandleDrag::scaleTo(glm::vec2 point, bool proportional) {
   const glm::vec2 fraction = fractionOf(handle_);
   const glm::bvec2 along{fraction.x != 0.5F, fraction.y != 0.5F};  // the axes the handle changes
   const glm::vec2 anchor = pointOn(area_, glm::vec2{1.0F} - fraction);
@@ -551,7 +562,7 @@ void HandleDrag::scaleTo(glm::vec2 point, bool proportional) const {
 
 // The LayoutRect (an image without one: the image) grows by how far the pointer went along
 // the handle's axes that are `resizable_`; the others stay as they are.
-void HandleDrag::resizeTo(glm::vec2 point, bool proportional) const {
+void HandleDrag::resizeTo(glm::vec2 point, bool proportional) {
   const glm::vec2 fraction = fractionOf(handle_);
   const glm::vec2 anchorFraction = glm::vec2{1.0F} - fraction;
   const glm::bvec2 along{fraction.x != 0.5F, fraction.y != 0.5F};  // the axes the handle changes
@@ -605,13 +616,34 @@ glm::vec2 HandleDrag::pivotInParent() const {
   return transform_.position + turn(transform_.scale * pivot_, transform_.rotation);
 }
 
-void HandleDrag::writeTransform(const Transform2D& transform) const {
+void HandleDrag::passOn(flecs::entity component, const char* field, std::string json, bool atStart) {
+  const auto at = std::ranges::find_if(
+      templateFields_, [&](const TemplateField& f) { return f.component == component && f.name == field; });
+  if (at == templateFields_.end()) {
+    return;  // the template's entity has none (a widget gave it to the instance)
+  }
+  std::string wanted = atStart ? at->before : std::move(json);
+  if (wanted != at->written && writeField(instead_, component, field, wanted)) {
+    at->written = std::move(wanted);
+  }
+}
+
+void HandleDrag::writeTransform(const Transform2D& transform) {
+  if (ofTemplate()) {
+    const flecs::entity component = entity_.world().component<Transform2D>();
+    if (free_) {  // else layout's
+      passOn(component, "position", vec2Json(transform.position), transform.position == transform_.position);
+    }
+    passOn(component, "rotation", detail::numberJson(transform.rotation), transform.rotation == transform_.rotation);
+    passOn(component, "scale", vec2Json(transform.scale), transform.scale == transform_.scale);
+    return;
+  }
   const std::string json = R"({"position":)" + vec2Json(transform.position) + R"(, "rotation":)" +
                            detail::numberJson(transform.rotation) + R"(, "scale":)" + vec2Json(transform.scale) + "}";
   writeField<Transform2D>(entity_, "", json);
 }
 
-void HandleDrag::writeImageSize(glm::vec2 size, glm::bvec2 axes) const {
+void HandleDrag::writeImageSize(glm::vec2 size, glm::bvec2 axes) {
   // Where a LayoutItem rule decides, layout still makes the image no smaller than its own
   // size: that gives way when the rule gets below it.
   glm::vec2 image = *imageSize_;
@@ -620,12 +652,14 @@ void HandleDrag::writeImageSize(glm::vec2 size, glm::bvec2 axes) const {
       image[axis] = imageAxes_[axis] ? size[axis] : std::max(std::min(image[axis], size[axis]), 1.0F);
     }
   }
-  if (image != entity_.get<ImageVisual>().size) {
+  if (ofTemplate()) {
+    passOn(entity_.world().component<ImageVisual>(), "size", vec2Json(image), image == *imageSize_);
+  } else if (image != entity_.get<ImageVisual>().size) {
     writeField<ImageVisual>(entity_, "size", vec2Json(image));
   }
 }
 
-void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
+void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) {
   if (!axes.x && !axes.y) {
     return;
   }
@@ -637,6 +671,16 @@ void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
     }
     return size[axis];
   };
+  if (ofTemplate()) {
+    const flecs::entity component = entity_.world().component<LayoutItem>();
+    if (axes.x) {
+      passOn(component, "width", ruleJson(item_.width, value(item_.width, 0)), size.x == rectSize_.x);
+    }
+    if (axes.y) {
+      passOn(component, "height", ruleJson(item_.height, value(item_.height, 1)), size.y == rectSize_.y);
+    }
+    return;
+  }
   std::string json = "{";
   if (axes.x) {
     json += R"("width":)" + ruleJson(item_.width, value(item_.width, 0));
@@ -648,6 +692,9 @@ void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
 }
 
 void HandleDrag::cancel() {
+  for (TemplateField& field : templateFields_) {
+    passOn(field.component, field.name.c_str(), {}, true);
+  }
   if (!entity_.is_alive()) {
     return;
   }
@@ -655,7 +702,7 @@ void HandleDrag::cancel() {
     overlay_->setPivot(pivot_);
     return;
   }
-  if (!started_) {
+  if (!started_ || ofTemplate()) {
     return;
   }
   if (entity_.has<Transform2D>()) {
@@ -698,28 +745,29 @@ std::string HandleDrag::readout() const {
   return {};
 }
 
-bool HandleDrag::finish(UndoStack& history, flecs::entity instead) {
-  if (!started_ || !entity_.is_alive()) {
+bool HandleDrag::finish(UndoStack& history) {
+  // A template keeps its changes, also when its preview is gone.
+  const flecs::entity named = entity_.is_alive() ? entity_ : instead_;
+  if (!started_ || !named.is_valid() || !named.is_alive()) {
     return started_;
   }
   if (mode_ == Mode::Pivot) {
     return true;  // the Inspector's own state, not a change of the entity
   }
   const char* verb = mode_ == Mode::Move ? "Move" : mode_ == Mode::Turn ? "Turn" : mode_ == Mode::Scale ? "Scale" : "Resize";
-  const std::string label = std::string{verb} + " " + entityShortLabel(entity_);
-  const flecs::world world = entity_.world();
+  const std::string label = std::string{verb} + " " + entityShortLabel(named);
   history.beginGroup(label);
-  if (instead.is_valid() && instead.is_alive()) {
-    for (const FieldBefore& before : fieldsBefore_) {
-      const std::optional<std::string> after = readField(entity_, before.component, before.name);
-      if (after && *after != before.json) {
-        (void)writeField(entity_, before.component, before.name, before.json);
-        (void)writeField(history, label, instead, before.component, before.name, *after);
+  if (ofTemplate()) {
+    for (const TemplateField& field : templateFields_) {
+      const std::optional<std::string> after = readField(instead_, field.component, field.name);
+      if (after && *after != field.before) {
+        history.push(label, std::make_unique<FieldChange>(instead_, field.component, field.name, field.before, *after));
       }
     }
     history.endGroup();
     return true;
   }
+  const flecs::world world = entity_.world();
   const auto record = [&](flecs::entity component, const std::optional<std::string>& before, const char* field = "") {
     const std::optional<std::string> after = readField(entity_, component, field);
     if (before && after && *before != *after) {

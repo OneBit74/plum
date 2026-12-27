@@ -32,8 +32,8 @@ class ViewInteraction {
 
   /// Builds the view in `page` (the Inspector's window opens).
   void open(flecs::entity page, float textSize, const PinButton& pin);
-  /// The Inspector closes: first the drags end (what was dragged stays, as an undo step),
-  /// then, after the window's entities are gone, the view goes.
+  /// The Inspector closes: first the drags end (what was dragged stays, as an undo step; a
+  /// template, whose preview goes, is what it was before the drag), then, after the window's entities are gone, the view goes.
   void endDrags();
   void close();
   /// Deletes its outlines and handles too: it is not opened again.

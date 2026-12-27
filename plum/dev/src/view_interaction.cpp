@@ -41,6 +41,11 @@ void ViewInteraction::open(flecs::entity page, float textSize, const PinButton& 
 }
 
 void ViewInteraction::endDrags() {
+  if (drag_ && drag_->ofTemplate()) {
+    cancelDrag();
+    ++state_.writes;
+    requestFrame(state_.appRoot.world());  // the instances go back too
+  }
   endDrag();
   held_ = false;
   space_ = false;
@@ -108,7 +113,7 @@ void ViewInteraction::onPointer(const PointerHeld& held) {
     }
     const Handle handle = handles_.target().is_valid() ? handles_.hit(held.position) : Handle::None;
     if (handle != Handle::None && !app_.dragging()) {
-      drag_.emplace(handles_, handle, held.position, held.modifiers);
+      drag_.emplace(handles_, handle, held.position, held.modifiers, preview_.standsFor(handles_.target()));
       view_->freeze(true);
     } else if (view) {
       selectAt(held.position, *view);
@@ -225,8 +230,7 @@ void ViewInteraction::endDrag() {
   if (!drag_) {
     return;
   }
-  const flecs::entity standsFor = preview_.standsFor(drag_->entity());
-  const bool moved = drag_->finish(state_.history, standsFor);
+  const bool moved = drag_->finish(state_.history);
   ++state_.writes;
   const Handle handle = drag_->handle();
   const glm::vec2 at = drag_->startPoint();

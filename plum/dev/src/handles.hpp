@@ -121,12 +121,18 @@ class SelectionOverlay {
 /// One drag of a handle of the overlay's target. The target's fields are written through
 /// reflection's writeField() as the pointer moves (so the engine's rules apply: layout,
 /// observers); finish() records the whole drag as one undo step.
+///
+/// Dragged in the preview of a template, the template's entity gets the values instead, as
+/// they change: the preview follows with all other instances (syncTemplates), and has nothing
+/// of its own.
 class HandleDrag {
  public:
   /// Starts dragging `handle` (not None) at `point`, in the pixels the overlay is drawn in
   /// (through its view, which must stay the same during the drag). Alt held makes the size
-  /// handles scale an entity they would resize.
-  HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers);
+  /// handles scale an entity they would resize. `instead`: the template's entity that the
+  /// target stands for.
+  HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers,
+             flecs::entity instead = {});
 
   /// The pointer is at `point`: moves, turns, scales or resizes the target. Shift keeps the
   /// aspect ratio when scaling and turns in 15-degree steps. A move starts only once the
@@ -134,10 +140,7 @@ class HandleDrag {
   void update(glm::vec2 point, KeyModifiers modifiers);
   /// Ends the drag: one undo step on `history` when a field changed. Returns whether the
   /// drag started (for a move: the pointer went past its threshold).
-  ///
-  /// `instead`: the entity to change (a template's, when its preview was dragged): it gets
-  /// the fields the drag changed, and the dragged one its old values back.
-  bool finish(UndoStack& history, flecs::entity instead = {});
+  bool finish(UndoStack& history);
 
   /// Ends the drag as if it had not been: the target (or the pivot) is what it was at the
   /// start, and nothing is recorded.
@@ -152,28 +155,34 @@ class HandleDrag {
 
   [[nodiscard]] Handle handle() const { return handle_; }
   [[nodiscard]] bool started() const { return started_; }
-  [[nodiscard]] flecs::entity entity() const { return entity_; }
+  /// Whether it changes a template (`instead`).
+  [[nodiscard]] bool ofTemplate() const { return instead_.is_valid(); }
   [[nodiscard]] glm::vec2 startPoint() const { return start_; }
 
  private:
   enum class Mode : std::uint8_t { Move, Turn, Scale, Resize, Pivot };
 
   // update(), one per mode.
-  void move(glm::vec2 point) const;
+  void move(glm::vec2 point);
   void movePivot(glm::vec2 point) const;
   void turnTo(glm::vec2 point, bool inSteps);
-  void scaleTo(glm::vec2 point, bool proportional) const;
-  void resizeTo(glm::vec2 point, bool proportional) const;
+  void scaleTo(glm::vec2 point, bool proportional);
+  void resizeTo(glm::vec2 point, bool proportional);
   // The position that keeps the handle opposite the dragged one in place.
   [[nodiscard]] glm::vec2 keepingAnchor(glm::vec2 before, glm::vec2 after, glm::vec2 scale) const;
 
   [[nodiscard]] glm::vec2 pivotInParent() const;  // the pivot at the start, parent coordinates
-  void writeTransform(const Transform2D& transform) const;
-  void writeSize(glm::vec2 size, glm::bvec2 axes) const;
-  void writeImageSize(glm::vec2 size, glm::bvec2 axes) const;
+  void writeTransform(const Transform2D& transform);
+  void writeSize(glm::vec2 size, glm::bvec2 axes);
+  void writeImageSize(glm::vec2 size, glm::bvec2 axes);
+
+  // Gives the field of the template's entity a value unless it has it; `atStart`: the
+  // target's is what it was, so the template's is as well.
+  void passOn(flecs::entity component, const char* field, std::string json, bool atStart);
 
   SelectionOverlay* overlay_;
   flecs::entity entity_;
+  flecs::entity instead_;
   Handle handle_;
   Mode mode_{Mode::Move};
   bool free_{false};  // the entity's position is its own (no layout places it)
@@ -197,13 +206,14 @@ class HandleDrag {
   std::optional<std::string> transformBefore_;
   std::optional<std::string> layoutBefore_;
   std::optional<std::string> imageBefore_;  // ImageVisual::size
-  // Every field of both components at the start: component, name, JSON.
-  struct FieldBefore {
+  // The fields of the template's entity that the drag may change, with their values as JSON.
+  struct TemplateField {
     flecs::entity component;
     std::string name;
-    std::string json;
+    std::string before;
+    std::string written;
   };
-  std::vector<FieldBefore> fieldsBefore_;
+  std::vector<TemplateField> templateFields_;
 };
 
 /// Moves `entity` by `by` window pixels (as they lie on screen, through its parent's turn

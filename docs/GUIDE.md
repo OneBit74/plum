@@ -6666,8 +6666,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select
-    the template's entities, and the handles change the template (at the release of the
-    drag). It is as large as its content (a root that grows has no container to fill
+    the template's entities, and the handles change the template: all its instances
+    follow while you drag, Escape puts them back, and the drag is one undo step. It is as large as its content (a root that grows has no container to fill
     here), and each template is fitted anew. It lives in the application's world, outside its scene, so the application's own
     queries can meet it (`BehaviorsOff` on its parent, `plum-dev-preview`); its behaviors
     do not run, and `Persist`, `NativeWindow` and `Modal` are taken off it.

@@ -1651,8 +1651,12 @@ TEST_F(TemplateEditTest, TheRenderViewShowsAnInstanceWhoseHandlesEditTheTemplate
   };
   hold(*right, false);
   hold(*right + glm::vec2{10.0F * zoom, 0}, false);
-  EXPECT_EQ(part(shown, "bar").get<LayoutItem>().width.value, 40.0F) << "while dragging";
-  EXPECT_EQ(bar.get<LayoutItem>().width.value, 30.0F);
+  // While dragging: the template, and with it the preview and the other instances.
+  EXPECT_EQ(bar.get<LayoutItem>().width.value, 40.0F);
+  EXPECT_EQ(part(shown, "bar").get<LayoutItem>().width.value, 40.0F);
+  EXPECT_EQ(part(one, "bar").get<LayoutItem>().width.value, 40.0F);
+  EXPECT_EQ(part(one, "bar").get<LayoutRect>().size.x, 40.0F) << "laid out in the same frame";
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get()) << "a step at the release";
   hold(*right + glm::vec2{10.0F * zoom, 0}, true);
   frame();
   EXPECT_EQ(dev::selected(ui), bar);
@@ -1671,6 +1675,118 @@ TEST_F(TemplateEditTest, TheRenderViewShowsAnInstanceWhoseHandlesEditTheTemplate
   frame();
   frame();
   EXPECT_FALSE(preview().is_valid());
+}
+
+// A free, turned dot of a template, dragged in the preview.
+TEST_F(TemplateEditTest, ADragInThePreviewIsOneStepAndLeavesNothingWhenItIsCanceled) {
+  const Transform2D placed{.position = {10.1F, 20.3F}, .rotation = 0.3F, .scale = {1.1F, 0.7F}};
+  spawn(card, Floating{}, placed, BoxVisual{.size = {60, 60}}, Part{"dot"});
+  templateChanged(card);
+  frame();
+  const flecs::entity dot = part(card, "dot");
+  const flecs::entity follower = part(one, "dot");
+  part(two, "dot").ensure<Transform2D>().rotation = 1.0F;  // its own
+  chooseInTree(dot);
+  const flecs::entity shown = part(preview(), "dot");
+  ASSERT_TRUE(shown.is_valid());
+  const auto same = [](const Transform2D& a, const Transform2D& b) {
+    return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale;
+  };
+  const flecs::entity view = dev::renderView(ui);
+  const auto hold = [&](glm::vec2 at, bool released = false) {
+    inInspector(ui, [view, at, released] { view.emit<PointerHeld>({.position = at, .released = released}); });
+    frame();
+  };
+  int written = 0;
+  flecs::observer sets =
+      world.observer<const Transform2D>().with(flecs::Prefab).event(flecs::OnSet).each([&](flecs::entity e, const Transform2D&) {
+        written += e == dot ? 1 : 0;
+      });
+
+  for (const dev::Handle which : {dev::Handle::Move, dev::Handle::Rotate, dev::Handle::BottomRight}) {
+    const glm::vec2 beside = which == dev::Handle::Move ? glm::vec2{12, 12} : glm::vec2{0};  // not on the pivot
+    const glm::vec2 from = *dev::renderViewHandlePosition(ui, which) + beside;
+    written = 0;
+    hold(from);
+    EXPECT_EQ(written, 0) << "a press changes nothing";
+    hold(from + glm::vec2{20, 14});
+    const Transform2D during = dot.get<Transform2D>();
+    EXPECT_FALSE(same(during, placed));
+    EXPECT_TRUE(same(follower.get<Transform2D>(), during));
+    EXPECT_TRUE(same(shown.get<Transform2D>(), during));
+    EXPECT_EQ(part(two, "dot").get<Transform2D>().rotation, 1.0F);
+    EXPECT_THAT(changesOf(preview()), ::testing::IsEmpty());
+    EXPECT_GT(written, 0);
+    written = 0;
+    hold(from + glm::vec2{20, 14});
+    EXPECT_EQ(written, 0) << "held still";
+    // Escape: exactly what it was, everywhere, without a step.
+    system.made.front()->events = {press(Key::Escape)};
+    frame();
+    system.made.front()->events.clear();
+    frame();
+    EXPECT_TRUE(same(dot.get<Transform2D>(), placed));
+    EXPECT_TRUE(same(follower.get<Transform2D>(), placed));
+    EXPECT_TRUE(same(shown.get<Transform2D>(), placed));
+    EXPECT_THAT(changesOf(preview()), ::testing::IsEmpty());
+    hold(from, true);
+    EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+  }
+
+  // Released: one step for the drag.
+  const glm::vec2 corner = *dev::renderViewHandlePosition(ui, dev::Handle::BottomRight);
+  hold(corner);
+  hold(corner + glm::vec2{10, 10});
+  hold(corner + glm::vec2{30, 20});
+  hold(corner + glm::vec2{30, 20}, true);
+  const Transform2D after = dot.get<Transform2D>();
+  EXPECT_FALSE(same(after, placed));
+  undo();
+  EXPECT_TRUE(same(dot.get<Transform2D>(), placed));
+  EXPECT_TRUE(same(follower.get<Transform2D>(), placed));
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+  redo();
+  EXPECT_TRUE(same(follower.get<Transform2D>(), after));
+  undo();
+  frame();
+
+  sets.destruct();
+
+  // The Inspector closes in the middle of one.
+  const glm::vec2 again = *dev::renderViewHandlePosition(ui, dev::Handle::BottomRight);
+  hold(again);
+  hold(again + glm::vec2{30, 20});
+  EXPECT_FALSE(same(follower.get<Transform2D>(), placed));
+  dev::setEnabled(ui, false);
+  frame();
+  frame();
+  EXPECT_TRUE(same(dot.get<Transform2D>(), placed));
+  EXPECT_TRUE(same(follower.get<Transform2D>(), placed));
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+}
+
+// What layout did to the preview during a drag is no change of the template.
+TEST_F(TemplateEditTest, AResizeInThePreviewLeavesPositionsToLayout) {
+  card.set<LayoutContainer>({.align = LayoutAlign::Center});
+  card.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(100)});
+  templateChanged(card);
+  const flecs::entity bar = part(card, "bar");
+  chooseInTree(bar);
+  const glm::vec2 before = bar.get<Transform2D>().position;
+  const flecs::entity view = dev::renderView(ui);
+  const auto hold = [&](glm::vec2 at, bool released) {
+    inInspector(ui, [view, at, released] { view.emit<PointerHeld>({.position = at, .released = released}); });
+    frame();
+  };
+  const glm::vec2 right = *dev::renderViewHandlePosition(ui, dev::Handle::Right);
+  const float placed = part(preview(), "bar").get<Transform2D>().position.x;
+  hold(right, false);
+  hold(right + glm::vec2{40, 0}, false);
+  EXPECT_LT(part(preview(), "bar").get<Transform2D>().position.x, placed) << "centered anew";
+  hold(right + glm::vec2{40, 0}, true);
+  EXPECT_GT(bar.get<LayoutItem>().width.value, 30.0F);
+  EXPECT_EQ(bar.get<Transform2D>().position, before);
+  EXPECT_THAT(changesOf(preview()), ::testing::IsEmpty());
 }
 
 TEST_F(TemplateEditTest, AGroupsVersionIsPreviewedAsItselfWhateverIsShown) {
