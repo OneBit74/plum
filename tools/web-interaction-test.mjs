@@ -12,8 +12,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 
 import {
-  click, doubleClick, down, drag, expectElement, expectLine, finish, frames, key, latestLine,
-  lines, move, pause, results, rightClick, send, shiftTab, shoot, sleep, step, tap, type, up, url,
+  click, doubleClick, down, drag, expectElement, expectLine, fingerTap, finish, frames, key, latestLine,
+  lines, move, noPointer, pause, results, rightClick, send, shiftTab, shoot, sleep, step, tap, touch, type, up, url,
   wheel,
 } from './web-page-driver.mjs';
 
@@ -895,6 +895,160 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: settings now: sound off, vsync on, detail High/, 'the saved settings', 60000);
     await expectElement('[role=tab][aria-label="Tree"][aria-selected="true"]', 'the saved tab', 30000);
     await expectElement('[role=tab][aria-label="Paths"][aria-selected="true"]', 'the address\'s page', 10000);
+  });
+
+  // ---- Fingers and the keyboard on the screen ---------------------------------------------
+  // The page's viewport is a made-up one that the test makes smaller, as a keyboard does. What such
+  // a keyboard types changes the element without keys: execCommand does so, too.
+  const evaluate = async (expression) => {
+    const { result } = await send('Runtime.evaluate', { expression, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? expression);
+    return result.result.value;
+  };
+  const named = {};
+  // Afresh: the steps before closed tabs and moved windows, which the settings keep.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: 'localStorage.clear()' });
+  lines.length = 0;
+  await send('Page.reload');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  noPointer();
+  await step('a tap on a text field opens the keyboard while the finger lifts', async () => {
+    for (const name of ['NameField', 'PINField', 'OK', 'GalleryZoomPad']) {
+      const at = await latestLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`);
+      named[name] = [+at[1], +at[2]];
+    }
+    await evaluate(`{
+      const view = new EventTarget();
+      Object.assign(view, { width: innerWidth, height: innerHeight, scale: 1, offsetTop: 0, offsetLeft: 0 });
+      Object.defineProperty(window, 'visualViewport', { value: view });
+      window.keyboard = (height) => { view.height = innerHeight - height; view.dispatchEvent(new Event('resize')); };
+      window.focused = [];
+      window.addEventListener('focus', (e) => { if (e.target.id) focused.push(e.target.id); }, true);
+      window.addEventListener('touchend', () => { window.atLift = document.activeElement.id; });
+    } 0`);
+    await fingerTap(...named.OK);
+    await expectLine(/sandbox: OK clicked/, 'a tap on a button');
+    if ((await evaluate('atLift')) === 'plum-text-input') throw new Error('a button opened the keyboard');
+    await fingerTap(...named.NameField);
+    if ((await evaluate('atLift')) !== 'plum-text-input') throw new Error(`the focus was in "${await evaluate('atLift')}"`);
+    if ((await evaluate('document.activeElement.id')) !== 'plum-text-input') throw new Error('the field lost it again');
+  });
+  await step('a keyboard without keys types, deletes, corrects and submits', async () => {
+    await key('End', 'End', 35, '');
+    await evaluate(`document.execCommand('insertText', false, 'fone'); 0`);
+    await evaluate(`document.execCommand('delete'); document.execCommand('delete'); 0`);
+    // An autocorrection of what stands before the caret.
+    await evaluate(`{
+      const el = document.activeElement;
+      el.value = el.value.slice(0, -1) + 'ine';
+      el.dispatchEvent(new InputEvent('input', { inputType: 'insertReplacementText', data: 'ine' }));
+    } 0`);
+    await send('Input.imeSetComposition', { text: 'da', selectionStart: 2, selectionEnd: 2 });
+    await frames();
+    await send('Input.imeSetComposition', { text: 'day', selectionStart: 3, selectionEnd: 3 });
+    await expectLine(/sandbox: composing "day"/, 'a word being typed');
+    await send('Input.insertText', { text: 'day' });
+    await frames();
+    await evaluate(`document.execCommand('insertLineBreak'); 0`);
+    const [, text] = await expectLine(/sandbox: Name submitted "(.*)"/, 'submit');
+    if (!text.endsWith('fineday')) throw new Error(`submitted "${text}"`);
+    await key('Backspace', 'Backspace', 8, '');  // one that sends keys, too
+    await key('Enter', 'Enter', 13, '\r');
+    const [, shorter] = await expectLine(/sandbox: Name submitted "(.*)"/, 'submit by a key');
+    if (shorter !== text.slice(0, -1)) throw new Error(`Backspace and Enter made "${shorter}" of "${text}"`);
+    await frames();
+    if (lines.some((line) => line.includes('Name submitted'))) throw new Error('one Enter submitted twice');
+  });
+  await step('the canvas moves up for the keyboard, keeps its size, and comes back', async () => {
+    const [, y] = named.NameField;
+    const canvas = () => evaluate(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return [r.top, r.height]; })()`);
+    const [, height] = await canvas();
+    const copy = () => evaluate(`document.querySelector('[role=textbox]').getBoundingClientRect().top`);
+    const copyBefore = await copy();
+    await evaluate(`keyboard(innerHeight - ${Math.round(y - 40)}); focused.length = 0; 0`);
+    await frames();
+    const [top, held] = await canvas();
+    if (held !== height) throw new Error(`the canvas is ${held} high instead of ${height}`);
+    if (!(top <= -40 && top > -120)) throw new Error(`the canvas is at ${top}`);
+    if (Math.abs((await copy()) - copyBefore - top) > 1) throw new Error(`the copy for screen readers went from ${copyBefore} to ${await copy()}`);
+    await fingerTap(named.NameField[0], y + top);
+    if ((await evaluate('focused.length')) !== 0) throw new Error('a tap into the field closed the keyboard for a moment');
+    await evaluate('keyboard(0); 0');
+    await frames();
+    if ((await canvas())[0] !== 0) throw new Error('the canvas did not come back');
+    // The user closed it: a tap brings it back, for which the element gets the focus once more.
+    await fingerTap(...named.NameField);
+    if ((await evaluate('focused.join()')) !== 'plum-text-input') throw new Error(`focused: ${await evaluate('focused.join()')}`);
+  });
+  await step('a long press opens a context menu, and lifting chooses nothing', async () => {
+    const at = await latestLine(/sandbox: anchor row3 (\S+) (\S+) (\S+) (\S+)/, 'anchor row3');
+    lines.length = 0;
+    await touch('touchStart', [+at[1], +at[2]]);
+    await expectElement('[role=menu]', 'the menu while the finger rests');
+    await touch('touchEnd');
+    await frames();
+    if (lines.some((line) => line.includes('menu '))) throw new Error('lifting chose an item');
+    const item = await evaluate(`(() => {
+      const box = [...document.querySelectorAll('[role=menuitem]')].find((e) => e.getAttribute('aria-label') === 'Move to bottom').getBoundingClientRect();
+      return [box.left + box.width / 2, box.top + box.height / 2];
+    })()`);
+    await fingerTap(...item);
+    await expectLine(/sandbox: menu Move to bottom on Row \d+/, 'the item');
+  });
+  await step('two fingers zoom and pan a canvas, and press nothing', async () => {
+    await evaluate('location.hash = "#Scrolling"; 0');
+    await frames();
+    const [x, y] = named.GalleryZoomPad;
+    lines.length = 0;
+    if ((await evaluate('document.activeElement.id')) !== 'plum-text-input') throw new Error('the field lost the focus');
+    await touch('touchStart', [x - 20, y]);
+    await frames();
+    if ((await evaluate('document.activeElement.id')) === 'plum-text-input') throw new Error('a press beside the field leaves the keyboard');
+    await touch('touchStart', [x - 20, y], [x + 20, y]);
+    for (let i = 1; i <= 8; ++i) {
+      await touch('touchMove', [x - 20 - (i * 5), y], [x + 20 + (i * 5), y]);
+      await frames(1);
+    }
+    await frames();
+    const zoomed = lines.filter((line) => /zoom pad \d+%/.test(line)).map((line) => +line.match(/(\d+)%/)[1]);
+    if (zoomed.length < 2 || zoomed.at(-1) <= zoomed[0]) throw new Error(`zoomed to ${zoomed}`);
+    if (lines.some((line) => line.includes('panned'))) throw new Error('spreading the fingers panned');
+    for (let i = 1; i <= 6; ++i) {
+      await touch('touchMove', [x - 60 + (i * 5), y], [x + 60 + (i * 5), y]);
+      await frames(1);
+    }
+    await expectLine(/sandbox: zoom pad panned/, 'both moved');
+    await touch('touchEnd', [x - 30, y]);
+    await touch('touchEnd');
+    await frames();
+    const scale = await evaluate('devicePixelRatio + "/" + innerWidth');
+    if (scale !== '1/1280') throw new Error(`the page zoomed itself: ${scale}`);
+  });
+  await step('a password has an element of its own that keeps nothing of it', async () => {
+    await fingerTap(...named.NameField);
+    await send('Input.imeSetComposition', { text: 'ok', selectionStart: 2, selectionEnd: 2 });  // left unfinished
+    await frames();
+    // The frame that sees the finger come down gives the field the focus already.
+    await evaluate(`keyboard(innerHeight - ${Math.round(named.PINField[1] + 12)}); 0`);
+    const top = await evaluate(`document.getElementById('canvas').getBoundingClientRect().top`);
+    await fingerTap(named.PINField[0], named.PINField[1] + top);
+    if ((await evaluate('atLift')) !== 'plum-password-input') throw new Error(`the focus was in "${await evaluate('atLift')}"`);
+    await evaluate(`document.execCommand('insertText', false, '1234'); document.execCommand('delete'); 0`);
+    const inPage = await evaluate(`[document.activeElement.value, ...[...document.querySelectorAll('[role=textbox]')].map((e) => e.textContent)].join()`);
+    if (/123/.test(inPage)) throw new Error('the PIN is in the page');
+    await frames();
+    // Chrome's execCommand has none for an <input>.
+    await evaluate(`document.activeElement.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertLineBreak', cancelable: true })); 0`);
+    await expectLine(/sandbox: PIN submitted "123"$/, 'submit');
+    if ((await evaluate('document.activeElement.id')) !== 'plum-password-input') throw new Error('the password field lost the focus');
+    await evaluate('keyboard(0); 0');
+    await frames();
+    await fingerTap(...named.NameField);
+    await key('Enter', 'Enter', 13, '\r');
+    const [, name] = await expectLine(/sandbox: Name submitted "(.*)"/, 'submit of the field left while composing');
+    if (name.split('ok').length !== 2) throw new Error(`the unfinished word made it "${name}"`);
+    await fingerTap(...named.OK);
+    if (/^plum-(text|password)-input$/.test(await evaluate('document.activeElement.id'))) throw new Error('the keyboard stays without a field');
   });
 }
 

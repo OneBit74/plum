@@ -145,6 +145,11 @@ struct WindowInput {
   ScrollInteraction scrolling;
   // Input methods: whether the window has them on, and the entity whose text it composes.
   std::optional<bool> textInput;  // unset: not told yet
+  bool passwordInput{false};
+  // What the window asks when a finger lifts, and the root it looks in.
+  std::shared_ptr<const TextInputPicker> textPicker;
+  flecs::entity pickedRoot;
+  std::shared_ptr<bool> fingerSpent;  // TouchInteraction::spent(), for the picker
   flecs::entity composing;
   PointerShape shape{PointerShape::Arrow};
 };

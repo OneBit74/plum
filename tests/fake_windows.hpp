@@ -130,6 +130,12 @@ class FakeWindow final : public plum::IWindow {
   bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
   void focus() override { ++focused; }
   void setTextInput(const std::optional<plum::TextInputArea>& area) override { textInput = area; }
+  void setPasswordInput(const std::optional<plum::TextInputArea>& area) override { passwordInput = area; }
+  void setTextInputPicker(std::weak_ptr<const plum::TextInputPicker> asked) override {
+    if (picker.expired()) {
+      picker = std::move(asked);
+    }
+  }
   void cancelComposition() override { ++cancelled; }
   void setPointerShape(plum::PointerShape shape) override { pointerShape = shape; }
 
@@ -144,6 +150,8 @@ class FakeWindow final : public plum::IWindow {
   bool closeAsked{false};  // requestClose()
   int focused{0};
   std::optional<plum::TextInputArea> textInput;  // where text is typed (unset: input methods off)
+  std::optional<plum::TextInputArea> passwordInput;  // the same in a password field
+  std::weak_ptr<const plum::TextInputPicker> picker;
   int cancelled{0};                              // compositions dropped
   std::optional<plum::PointerShape> pointerShape;  // unset: never told
   glm::vec2 minimum{0.0F};

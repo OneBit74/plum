@@ -2,6 +2,7 @@
 // What a program with windows and events of its own uses to run a UI: HostInput, and whose the
 // pointer and the keys are.
 
+#include <optional>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -77,6 +78,24 @@ TEST_F(HostInputTest, KeepsWhatIsHeldAndForgetsWhatHappened) {
   EXPECT_FALSE(pointer.buttonEvents[0].down);
   input.leavePointer();
   EXPECT_FALSE(pointer.inside);
+}
+
+TEST_F(HostInputTest, TheSecondFingerStaysUntilItLiftsOrTheFirstIsTakenAway) {
+  input.setTouch(true);
+  input.movePointer({10, 10});
+  input.primaryButton(true);
+  input.setSecondFinger(glm::vec2{50, 10});
+  input.pinch(0.5F);
+  input.pinch(0.25F);
+  EXPECT_EQ(input.pointer().pinch, 0.75F);
+  input.nextFrame();
+  EXPECT_EQ(input.pointer().pinch, 0.0F);
+  EXPECT_EQ(input.pointer().secondFinger, glm::vec2(50, 10));
+  input.setSecondFinger(std::nullopt);
+  EXPECT_FALSE(input.pointer().secondFinger.has_value());
+  input.setSecondFinger(glm::vec2{50, 10});
+  input.cancelPrimary();
+  EXPECT_FALSE(input.pointer().secondFinger.has_value());
 }
 
 TEST_F(HostInputTest, ClicksAndTypesWithoutAWindow) {

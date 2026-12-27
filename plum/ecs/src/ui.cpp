@@ -21,6 +21,7 @@
 #include "plum/ecs/theme.hpp"
 #include "access_kinds.hpp"
 #include "entity_tree_walk.hpp"
+#include "focus_search.hpp"
 #include "keep_in_view.hpp"
 #include "native_window_host.hpp"
 #include "ui_texture_host.hpp"
@@ -64,6 +65,7 @@ PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit,
   PointerState on{.position = closest(pointer.position),
                   .inside = pointer.inside && hit(pointer.position).has_value(),
                   .touch = pointer.touch,
+                  .secondFinger = pointer.secondFinger ? std::optional{closest(*pointer.secondFinger)} : std::nullopt,
                   .modifiers = pointer.modifiers};
   bool down = held.down;
   for (const PointerButtonEvent& event : buttonTransitions(pointer, held.windowDown)) {
@@ -82,6 +84,7 @@ PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit,
   on.primaryDown = down;
   if (on.inside) {
     on.wheel = pointer.wheel;
+    on.pinch = pointer.pinch;
     on.middleDown = pointer.middleDown;
   }
   for (const glm::vec2 press : pointer.secondaryPresses) {
@@ -412,6 +415,7 @@ void UiSystem::deliverInput(std::vector<Frame>& frames, const flecs::world& worl
       continue;  // a handler of another window deleted it
     }
     frame.input->pointer.update(frame.root, frame.pointer);
+    frame.input->touch.contextAnswered(frame.input->pointer.contextHandled());
     if (frame.window != nullptr && !frame.window->isFocused()) {
       frame.input->focus.windowLostKeyboard();
     }
@@ -433,7 +437,7 @@ bool UiSystem::endInput(std::vector<Frame>& frames) {
                          !pointer.secondaryPresses.empty() || !pointer.middleEvents.empty() ||
                          !pointer.fileDrops.empty();
     frame.input->primaryWasDown = frame.blocked ? frame.rawDown : pointer.primaryDown;
-    inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F};
+    inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F} || pointer.pinch != 0.0F;
   }
   return inputRan;
 }
@@ -445,9 +449,6 @@ void UiSystem::placeFollowers(const flecs::world& world) {
   updatePathsThrough(world);
 }
 
-// Input methods: on in each window while what has its focus takes text (no password field),
-// with the caret's place for their candidate lists. A composition whose field already took
-// what was shown (the user pressed the mouse or went elsewhere) is dropped.
 void UiSystem::updatePointerShape(std::vector<Frame>& frames) const {
   for (Frame& frame : frames) {
 #if PLUM_DEV_TOOLS
@@ -473,12 +474,24 @@ void UiSystem::updatePointerShape(std::vector<Frame>& frames) const {
   }
 }
 
+// Input methods: on in each window while what has its focus takes text (no password field),
+// with the caret's place for their candidate lists. A composition whose field already took
+// what was shown (the user pressed the mouse or went elsewhere) is dropped.
 void UiSystem::updateTextInput(std::vector<Frame>& frames) {
   for (Frame& frame : frames) {
     if (frame.window == nullptr || !frame.root.is_alive()) {
       continue;
     }
     detail::WindowInput& input = *frame.input;
+    if (input.pickedRoot != frame.root) {
+      input.pickedRoot = frame.root;
+      input.fingerSpent = std::make_shared<bool>(false);
+      input.textPicker = std::make_shared<const TextInputPicker>([root = frame.root, spent = input.fingerSpent](glm::vec2 at) {
+        return *spent ? TextInputKind::None : detail::textInputAt(root, at);
+      });
+      frame.window->setTextInputPicker(input.textPicker);
+    }
+    *input.fingerSpent = input.touch.spent();
     const flecs::entity focused = input.focus.focused();
     const bool alive = focused.id() != 0 && focused.is_alive();
     for (const InputEvent& event : frame.events) {
@@ -493,8 +506,8 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
       frame.window->cancelComposition();
     }
     std::optional<TextInputArea> area;
-    const bool takesText =
-        alive && !frame.blocked && focused.has<AcceptsText>() && (!field || !field->options.password);
+    const bool takesText = alive && !frame.blocked && focused.has<AcceptsText>();
+    const bool password = takesText && field && field->options.password;
     const LayoutRect* rect = takesText ? focused.try_get<LayoutRect>() : nullptr;
     const WorldTransform2D* placement = takesText ? focused.try_get<WorldTransform2D>() : nullptr;
     if (takesText && rect != nullptr && placement != nullptr) {
@@ -503,11 +516,20 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
       const ClipRect bounds = transformedBounds(placement->matrix, glm::vec2{caret}, glm::vec2{caret.x + caret.z, caret.y + caret.w});
       area = TextInputArea{.position = bounds.min, .size = bounds.max - bounds.min};
     }
-    // Only the change to off: another UiSystem (an in-page Inspector) may share the window.
-    if (area || input.textInput.value_or(true)) {
-      frame.window->setTextInput(area);
+    // Only the change to off: another UiSystem (an in-page Inspector) may share the window. On
+    // before off, so that a keyboard on the screen stays between a password and another field.
+    const bool text = area && !password;
+    const bool wasPassword = std::exchange(input.passwordInput, area && password);
+    if (input.passwordInput) {
+      frame.window->setPasswordInput(area);
     }
-    input.textInput = area.has_value();
+    if (text || input.textInput.value_or(true)) {
+      frame.window->setTextInput(text ? area : std::nullopt);
+    }
+    if (wasPassword && !input.passwordInput) {
+      frame.window->setPasswordInput(std::nullopt);
+    }
+    input.textInput = text;
   }
 }
 
@@ -620,7 +642,15 @@ PointerState UiSystem::pointerOn(flecs::entity shown, const PointerState& pointe
     return pickTopmost(root, point) == shown ? pointOnTexture(shown, point) : std::nullopt;
   };
   const auto closest = [&](glm::vec2 point) { return pointOnTexture(shown, point).value_or(*position); };
-  return carriedOver(pointer, {.windowDown = inputOf(shown).primaryWasDown, .down = shown.has<Pressed>()}, hit, closest);
+  const detail::WindowInput& input = inputOf(shown);
+  if (pointer.touch) {
+    // What the window made of the finger (a pinch presses nothing) is not what the texture will.
+    const ShowsUiTexture* shows = shown.try_get<ShowsUiTexture>();
+    const detail::UiTextureHost::Texture* texture = shows != nullptr ? textures_->find(shows->texture) : nullptr;
+    const bool down = texture != nullptr && texture->input->touch.down();
+    return carriedOver(pointer, {.windowDown = input.touch.down(), .down = down}, hit, closest);
+  }
+  return carriedOver(pointer, {.windowDown = input.primaryWasDown, .down = shown.has<Pressed>()}, hit, closest);
 }
 
 PointerState UiSystem::pointerOnMesh(flecs::entity texture, const PointerState& pointer,
@@ -632,7 +662,9 @@ PointerState UiSystem::pointerOnMesh(flecs::entity texture, const PointerState& 
   // Off the mesh there is no position: a drag that leaves it stays where it was last.
   glm::vec2 last = made->current.pointer.position;
   const auto closest = [&](glm::vec2 point) { return last = find(point).value_or(last); };
-  return carriedOver(pointer, {.windowDown = main_.primaryWasDown, .down = made->input->primaryWasDown}, find, closest);
+  const Held held = pointer.touch ? Held{.windowDown = main_.touch.down(), .down = made->input->touch.down()}
+                                  : Held{.windowDown = main_.primaryWasDown, .down = made->input->primaryWasDown};
+  return carriedOver(pointer, held, find, closest);
 }
 
 bool UiSystem::wantsPointer(flecs::entity root, const PointerState& pointer) const {

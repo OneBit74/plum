@@ -147,8 +147,11 @@ first time (a few minutes) and again only when a source or that project changes.
 prefix built elsewhere: `-DPLUM_CROSS_DEPENDENCIES_PREFIX=<prefix> -DPLUM_CROSS_DEPENDENCIES_BUILD=OFF`.
 
 Fingers work without any code of the page's: a tap clicks, a swipe scrolls
-([what scrolls a container](#what-scrolls-a-container)). The on-screen keyboard and gestures of two
-fingers are not supported. Of a wheel, one notch is one step (`ScrollContainer::wheelStep`); a
+([what scrolls a container](#what-scrolls-a-container)). A tap on a text field opens the phone's
+keyboard, and it closes when the field loses the focus; the canvas keeps its size and moves up as far as the caret
+needs it. In a page that shows the program in a frame (`<iframe>`) the browser alone keeps the field in view.
+Two fingers zoom and pan a [canvas](#what-scrolls-a-container); the page itself is never zoomed by
+fingers on the program. Of a wheel, one notch is one step (`ScrollContainer::wheelStep`); a
 touchpad scrolls by the pixels the browser reports.
 
 The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
@@ -1174,7 +1177,8 @@ paused, if the UI should stop too.
 **Input.** `HostInput` (`platform/host_input.hpp`) collects what the program's event handlers
 tell it, in logical pixels: `movePointer`, `leavePointer`, `primaryButton(down)`,
 `middleButton(down)`, `secondaryPress()`, `wheel(steps)`, `dropFiles`, `setModifiers`,
-`setTouch(true)` when the pointer is a finger (it then scrolls) and `cancelPrimary()` when the system takes it away,
+`setTouch(true)` when the pointer is a finger (it then scrolls), `setSecondFinger(position)` while a second one is
+down (unset: it lifted) and `cancelPrimary()` when the system takes them away, `pinch(steps)` for a zoom gesture that your windows report,
 `key(key, action, place)` (see [keys and keyboard layouts](#keys-and-keyboard-layouts)), `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
 the focus. `nextFrame()` forgets what happened and keeps what is held.
 
@@ -2587,7 +2591,10 @@ and the portable Linux programs have; with another GLFW accepted text arrives.
 
 In code of your own that has no `UiSystem`: `IWindow::setTextInput(area)` turns input
 methods on (`area`: the caret, in logical pixels) or off, `CompositionEvent`s arrive among
-the `inputEvents()`, and `IWindow::cancelComposition()` drops what is being composed.
+the `inputEvents()`, and `IWindow::cancelComposition()` drops what is being composed. For the keyboard
+of a phone's browser there are two more: `setPasswordInput(area)` while a password field has the focus, and
+`setTextInputPicker(picker)`, a function that says what is typed at a point (`TextInputKind`), since a
+browser opens its keyboard only in the moment the finger lifts, not in the next frame.
 
 ### Scrolling
 
@@ -2686,6 +2693,17 @@ In `ScrollInteraction::update`, but for the finger:
   (a `Draggable` in a list, selecting text), and at once on `TracksPointer` and `TakesWheel` entities and a
   scrollbar's thumb. So a press on something that scrolls comes when the finger is lifted (a tap), with the
   release. `TouchInteraction` does this before everything else sees the pointer.
+- **A long press** (0.35 s without moving) opens the context menu: it sends `ContextRequested` as a right click
+  does, and if something handles that, the finger does nothing more, so lifting it neither clicks nor chooses an
+  item. If nothing does, the press goes on as above. So an entity with a `ContextMenu` inside something that
+  scrolls is dragged by a finger only in a direction that does not scroll. What follows the pointer (`TracksPointer`,
+  such as a slider's knob, but not on a canvas) asks for no menu.
+- **Two fingers** (`PointerState::secondFinger`) turn the wheel at the point between them: a step for 48 px that
+  both move, and with Ctrl a step for 1.25 times the distance that they spread. A `TakesWheel` canvas gets
+  that as `WheelTurned` without code of its own, and stays under the fingers if it zooms by
+  `pow(1.25, steps.y)` and pans by `steps * 48`. Anything else scrolls and does not zoom. When the second
+  finger comes down, what the first one pressed or dragged ends without a click or a drop; when one lifts, the other
+  does nothing more.
 - **Auto-scroll:** while something inside is dragged (`Dragging`) or a text field inside
   is drag-selecting, the pointer near or past an edge scrolls, faster the further out.
 - **Focus:** when focus moves into a container, the focused entity is scrolled into view.

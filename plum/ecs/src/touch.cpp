@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
-// What a finger means: a tap, a drag, or scrolling (TouchInteraction).
+// What fingers mean: a tap, a drag, scrolling, or a pinch (TouchInteraction).
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "plum/core/profiling.hpp"
@@ -20,11 +21,13 @@ namespace plum {
 namespace {
 
 constexpr float kSlop = 8.0F;             // logical pixels a finger moves before it is no tap
-constexpr double kHold = 0.35;            // s a finger rests before it drags like a mouse
+constexpr double kHold = 0.35;            // s a finger rests before it opens a menu or drags like a mouse
 constexpr double kSpeedWindow = 0.1;      // s before the release that its speed is taken from
 constexpr float kGlideDrag = 3.0F;        // 1/s: how fast a glide loses its speed
 constexpr float kGlideStop = 20.0F;       // px/s: slower than that it ends
 constexpr float kGlideFastest = 8000.0F;  // px/s
+constexpr float kPixelsPerStep = 48.0F;   // that two fingers move, per wheel step
+constexpr float kPinchStep = 1.25F;       // how much further apart they are after one
 
 bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
@@ -68,10 +71,7 @@ bool pan(flecs::entity e, glm::vec2 by) {
 }
 
 // Which ways a finger on `pressed` drags it at once, whatever could scroll around it.
-detail::FingerDrags ownDrags(flecs::entity root, flecs::entity pressed, glm::vec2 at) {
-  if (detail::takesWheelAt(root, at).is_valid()) {
-    return {};
-  }
+detail::FingerDrags ownDrags(flecs::entity pressed, glm::vec2 at) {
   if (!alive(pressed)) {
     return {false, false};
   }
@@ -108,8 +108,13 @@ PointerState TouchInteraction::filter(flecs::entity root, const PointerState& po
   PointerState out = pointer;
   out.buttonEvents.clear();
   out.pressPosition.reset();
+  if (std::exchange(cancel_, false)) {
+    out.buttonEvents.push_back({.down = false, .position = start_, .modifiers = pointer.modifiers, .cancelled = true});
+  }
   bool delivered = finger_ == Finger::Drags;  // whether the rest of the UI hears of the finger
+  bool pressedNow = false;
   const auto deliverPress = [&] {
+    pressedNow = true;
     out.buttonEvents.push_back({.down = true, .position = start_, .modifiers = pointer.modifiers});
     out.pressPosition = start_;
     delivered = true;
@@ -148,13 +153,36 @@ PointerState TouchInteraction::filter(flecs::entity root, const PointerState& po
     }
     finger_ = Finger::Up;
   }
+  if (finger_ != Finger::Up && pointer.secondFinger) {
+    if (finger_ == Finger::Drags && pressedNow) {
+      out.buttonEvents.pop_back();  // nobody heard of it yet
+      out.pressPosition.reset();
+    } else if (finger_ == Finger::Drags) {
+      out.buttonEvents.push_back({.down = false, .position = last_, .modifiers = pointer.modifiers, .cancelled = true});
+    }
+    pinch(out, pointer.position, *pointer.secondFinger);
+    return out;
+  }
+  if (finger_ == Finger::Pinches) {
+    finger_ = Finger::Spent;
+  }
   if (finger_ != Finger::Up) {
     moveTo(pointer.position);
-    if (finger_ == Finger::Undecided && !caught_ && seconds - startSeconds_ >= kHold) {
-      finger_ = Finger::Drags;
-      deliverPress();
+    if (glm::distance(pointer.position, start_) > kSlop) {
+      menu_ = Menu::Never;
     }
-    if (finger_ == Finger::Undecided && !caught_ && !std::isnan(seconds)) {
+    const bool held = seconds - startSeconds_ >= kHold;
+    const bool undecided = finger_ == Finger::Undecided && !caught_;
+    const bool asks = menu_ == Menu::Ask && (undecided || finger_ == Finger::Drags);
+    if (asks && held) {
+      out.secondaryPresses.push_back(start_);
+      out.inside = true;
+      menu_ = Menu::Asked;
+      requestFrame(root.world());  // for what follows from the answer
+    } else if (undecided && held) {
+      finger_ = Finger::Drags;  // no menu
+      deliverPress();
+    } else if ((undecided || asks) && !std::isnan(seconds)) {
       requestFrame(root.world(), static_cast<float>(kHold - (seconds - startSeconds_)));
     } else if (finger_ == Finger::Scrolls) {
       requestFrame(root.world());  // a finger that rests loses its speed
@@ -163,6 +191,9 @@ PointerState TouchInteraction::filter(flecs::entity root, const PointerState& po
     glide(root, seconds);
   }
   out.primaryDown = finger_ == Finger::Drags;
+  if (finger_ == Finger::Drags) {
+    last_ = pointer.position;
+  }
   // Nothing hovers where no finger is, nor under one that scrolls.
   if (finger_ == Finger::Undecided) {
     out.position = start_;
@@ -172,8 +203,19 @@ PointerState TouchInteraction::filter(flecs::entity root, const PointerState& po
   return out;
 }
 
+void TouchInteraction::contextAnswered(bool opened) {
+  if (menu_ != Menu::Asked) {
+    return;
+  }
+  menu_ = Menu::Never;
+  if (opened) {
+    cancel_ = finger_ == Finger::Drags;
+    finger_ = Finger::Spent;
+  }
+}
+
 void TouchInteraction::begin(flecs::entity root, glm::vec2 at, double seconds) {
-  start_ = at;
+  start_ = last_ = at;
   startSeconds_ = seconds;
   target_ = {};
   samples_.clear();
@@ -186,9 +228,12 @@ void TouchInteraction::begin(flecs::entity root, glm::vec2 at, double seconds) {
   // A finger that stops what glides does only that, unless it goes on to scroll.
   caught_ = std::ranges::find(scrollers_, glider_) != scrollers_.end();
   glider_ = {};
-  const detail::FingerDrags own = ownDrags(root, pressed_, at);
+  const bool canvas = detail::takesWheelAt(root, at).is_valid();
+  const detail::FingerDrags own = canvas ? detail::FingerDrags{} : ownDrags(pressed_, at);
   dragsX_ = own.horizontal;
   dragsY_ = own.vertical;
+  // Not where holding still is part of a drag (a slider's knob); a canvas has menus.
+  menu_ = !canvas && dragsX_ && dragsY_ ? Menu::Never : Menu::Ask;
   finger_ = scrollers_.empty() || (dragsX_ && dragsY_) ? Finger::Drags : Finger::Undecided;
 }
 
@@ -251,6 +296,38 @@ void TouchInteraction::letGo(double seconds) {
   }
   glider_ = target_;
   glideSeconds_ = seconds;
+}
+
+// Two fingers at `a` and `b`: what they did since the last frame, once they moved further than
+// ones that rest do. Zooming and panning begin apart, so that one alone stays exact.
+void TouchInteraction::pinch(PointerState& out, glm::vec2 a, glm::vec2 b) {
+  const float apart = std::max(glm::distance(a, b), 1.0F);
+  const glm::vec2 middle = (a + b) * 0.5F;
+  if (finger_ != Finger::Pinches) {
+    finger_ = Finger::Pinches;
+    apart_ = apart;
+    middle_ = middle;
+    zooms_ = pans_ = false;
+  }
+  if (!zooms_ && std::abs(apart - apart_) > kSlop) {
+    zooms_ = true;
+    apart_ += std::copysign(kSlop, apart - apart_);  // no jump
+  }
+  if (!pans_ && glm::distance(middle, middle_) > kSlop) {
+    pans_ = true;
+    middle_ += glm::normalize(middle - middle_) * kSlop;
+  }
+  if (zooms_) {
+    out.pinch = std::log(apart / apart_) / std::log(kPinchStep);
+    apart_ = apart;
+  }
+  if (pans_) {
+    out.wheel = (middle - middle_) / kPixelsPerStep;
+    middle_ = middle;
+  }
+  out.position = middle;
+  out.inside = true;
+  out.primaryDown = false;
 }
 
 // Goes on scrolling after the finger left, slower and slower.

@@ -49,8 +49,10 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Input methods: a check with a screen reader on the web (the textarea speaks for the field).
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
       - `P3` Explicit bidi controls (RLE, LRI, ...): `Shaper::bidiLevels` ignores them; its levels already reach the lines of a wrapped paragraph.
-      - `P2` Touch: the on-screen keyboard for text fields on phones.
-      - `P3` Touch: two fingers (zooming a canvas), a long press for the context menu, `detail::FingerDrags` for programs, touch screens on the desktop (GLFW reports none; not looked at).
+      - `P2` Touch: trying it by hand in Safari on an iPhone and Chrome on Android (needs hardware; only Chrome with made-up touches ran it). In the sandbox's fields Name, Note, Notes and PIN: (1) a tap opens the keyboard, also after "Done" or Back closed it; (2) Backspace, also held, Enter, suggestions and corrected words, a swiped word; (3) a field in the lower half stays visible above the keyboard, and the picture is back in its place afterwards, also after turning the phone; (4) from Name to PIN and back the keyboard stays, and a tap beside the fields closes it; (5) nothing offers to save the PIN; (6) Japanese or Chinese input, and a tap into the field while composing. On the Gallery's Scrolling page: (7) two fingers on the pad zoom and move what it shows, which stays under them, and the page itself never zooms; and (8) a long press on a row of the sandbox's list opens its menu, without the browser's own menu or selection.
+      - `P3` Touch: the kind of keyboard per field (numbers, an e-mail address), and what its Enter key says.
+      - `P3` Touch: the keyboard in a page that shows the program in a frame, as the tutorial's versions do: the frame does not learn how much of it the keyboard covers.
+      - `P3` Touch: dragging what has a context menu in a list that scrolls the same way (the menu comes instead; phones let go of it once the finger moves on), `detail::FingerDrags` for programs, touch screens on the desktop (GLFW reports none; not looked at).
    5. *Paths:*
       - `P3` A self-intersecting translucent stroke blends twice where it crosses.
       - `P3` Antialiased edges for bent images (the strip uses the image's own edges).

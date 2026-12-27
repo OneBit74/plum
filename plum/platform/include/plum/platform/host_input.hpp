@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -40,12 +41,17 @@ class HostInput {
   /// Whether the pointer is a finger from now on (PointerState::touch), for the UI to scroll by
   /// it: movePointer() and primaryButton(true) where it comes down.
   void setTouch(bool touch) { pointer_.touch = touch; }
+  /// Where a second finger is while the first is down, and unset once it lifts: the two zoom and pan.
+  void setSecondFinger(std::optional<glm::vec2> position) { pointer_.secondFinger = position; }
+  /// Zooming by a gesture that the program's windows report as such, see PointerState::pinch.
+  void pinch(float steps) { pointer_.pinch += steps; }
   /// The system took the finger away: its press ends without a click.
   void cancelPrimary() {
     if (pointer_.primaryDown) {
       primaryButton(false);
       pointer_.buttonEvents.back().cancelled = true;
     }
+    pointer_.secondFinger.reset();
   }
   void middleButton(bool down) {
     if (down != pointer_.middleDown) {
@@ -83,6 +89,7 @@ class HostInput {
   void releaseAll() {
     primaryButton(false);
     middleButton(false);
+    pointer_.secondFinger.reset();
     pointer_.modifiers = {};
   }
 
@@ -94,6 +101,7 @@ class HostInput {
   void nextFrame() {
     events_.clear();
     pointer_.wheel = {};
+    pointer_.pinch = 0.0F;
     pointer_.pressPosition.reset();
     pointer_.buttonEvents.clear();
     pointer_.secondaryPresses.clear();

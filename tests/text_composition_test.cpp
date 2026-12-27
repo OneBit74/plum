@@ -447,6 +447,65 @@ TEST_F(TextCompositionTest, InputMethodsAreOnWhileAFieldHasFocusButNotForPasswor
   EXPECT_EQ(window.cancelled, 1);
 }
 
+TEST_F(TextCompositionTest, AFingerThatOpenedAMenuOpensNoKeyboard) {
+  const flecs::entity field = makeField();
+  field.observe<ContextRequested>([](ContextRequested& request) { request.handled = true; });
+  step();
+  const std::shared_ptr<const TextInputPicker> pick = window.picker.lock();
+  const PointerState held{.position = center(field), .primaryDown = true, .inside = true, .touch = true};
+  for (const double seconds : {1.0, 1.2, 1.4}) {
+    ui.update(root, {.pointer = held, .seconds = seconds, .window = &window}, renderer);
+  }
+  EXPECT_EQ((*pick)(center(field)), TextInputKind::None);
+  ui.update(root, {.pointer = {.position = center(field), .inside = true, .touch = true}, .seconds = 1.5, .window = &window}, renderer);
+  EXPECT_EQ((*pick)(center(field)), TextInputKind::Text);
+}
+
+// For a keyboard on the screen.
+TEST_F(TextCompositionTest, TheWindowHearsOfPasswordFieldsApartFromTheOthers) {
+  const flecs::entity field = makeField();
+  const flecs::entity password = makeField({.password = true});
+  step();
+  EXPECT_FALSE(window.passwordInput.has_value());
+  ui.focus().focus(password);
+  step();
+  ASSERT_TRUE(window.passwordInput.has_value());
+  EXPECT_NEAR(window.passwordInput->position.y, center(password).y, 15.0F);  // the caret, in the second field
+  ui.focus().focus(field);
+  step();
+  EXPECT_FALSE(window.passwordInput.has_value());
+  EXPECT_TRUE(window.textInput.has_value());
+  ui.focus().focus(password);
+  step();
+  ui.focus().focus({});
+  step();
+  EXPECT_FALSE(window.passwordInput.has_value());
+}
+
+TEST_F(TextCompositionTest, TheWindowCanAskWhereATapOpensTheKeyboard) {
+  const flecs::entity field = makeField();
+  const flecs::entity password = makeField({.password = true});
+  const flecs::entity readOnly = makeField({.readOnly = true});
+  box.ensure<Transform2D>().rotation = glm::radians(90.0F);
+  step();
+  const std::shared_ptr<const TextInputPicker> pick = window.picker.lock();
+  ASSERT_NE(pick, nullptr);
+  EXPECT_EQ((*pick)(center(field)), TextInputKind::Text);
+  EXPECT_EQ((*pick)(center(password)), TextInputKind::Password);
+  EXPECT_EQ((*pick)(center(readOnly)), TextInputKind::None);
+  // Inside the turned field's upright bounds, or where it was before.
+  EXPECT_EQ((*pick)({110, 105}), TextInputKind::None);
+  EXPECT_EQ((*pick)(center(field) + glm::vec2(20, 0)), TextInputKind::None);
+  // Something in front has the tap; if it leaves the focus where it is, too.
+  const flecs::entity cover = spawn(root, Transform2D{.position = center(field)}, BoxVisual{.size = {20, 20}}, Interactive{}, DrawOrder{.z = 9});
+  step();
+  EXPECT_EQ((*pick)(center(field)), TextInputKind::None);
+  cover.destruct();
+  field.add<KeepsFocus>();
+  step();
+  EXPECT_EQ((*pick)(center(field)), TextInputKind::None);
+}
+
 TEST_F(TextCompositionTest, TheWindowKnowsTheCaretsPlaceInTurnedAndScrolledFields) {
   const flecs::entity field = makeField();
   edit(field, "ab");

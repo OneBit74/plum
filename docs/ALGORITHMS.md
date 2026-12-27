@@ -777,6 +777,14 @@ in the same commit (see `CLAUDE.md`).
   method returns it, told apart from a new one by its time stamp (returned: not later than the
   last one sent). At the end of an update each window is told the caret's
   upright bounds, and a composition whose field already took its text is canceled.
+- **Keyboards on the screen** (`platform/src/text_input_web.cpp`). They change the text of the page's
+  element and often send no keys. The element always holds two characters without a width; after a
+  change, the common prefix of its text and those two tells what happened: each one missing is a
+  Backspace, what follows is typed (a line break: Enter), and the element is filled anew. So the names that
+  browsers give to changes do not matter. Keys that did arrive (GLFW reports them) are not counted twice. When a
+  finger lifts within 8 px, the window asks `UiSystem` for the field there (`detail::textInputAt`: a pick by
+  the last frame's transforms), so nothing is kept per frame. The canvas is moved by the least amount that
+  keeps the caret, and 12 px around it, inside the visible viewport: the amount before, clamped.
 - **Gamepads** (`platform/gamepad.hpp`, `platform/src/gamepads.cpp`). Read once per poll;
   each window's `GamepadTracker` compares the state with its last one and makes the button
   events. Dead zones are radial for sticks: `(length - 0.2) / 0.8` along the stick's
@@ -812,11 +820,17 @@ in the same commit (see `CLAUDE.md`).
   container's own coordinates, decides by its larger axis: the entity's own drag
   (`detail::FingerDrags`), else the first container that can still move that way, else the
   first that scrolls along that axis at all (at its end: the swipe does nothing), else a
-  drag. Undecided for 0.35 s: a drag. The presses held back are delivered at the place the
+  drag. Undecided for 0.35 s, or pressed and not moved: a frame sends a context
+  request, whose answer decides in the same frame between doing nothing more and, from the next
+  one on, a drag. The presses held back are delivered at the place the
   finger came down. Scrolling adds each frame's movement to the offset, without easing.
   On release the speed is that over the last 0.1 s (samples once a frame, also of a resting
   finger); the glide loses it exponentially (rate 3/s) and moves by its exact integral,
   v (1 - exp(-3 dt)) / 3, so its length does not depend on the frame rate.
+  A second finger ends whatever the first did (its press as cancelled). From then on the state is the
+  distance of the two and the point between them; each has to change by 8 px before it counts, so panning
+  alone does not zoom. A frame's zoom is log(distance / last distance) / log(1.25) wheel steps, so the steps of a
+  gesture add up to its whole ratio whatever the frame rate; its pan is the middle's movement / 48.
 - **Containers under the pointer** (`containersAt`, for the wheel and scroll keys). A walk
   down the scene that enters a clipping entity (scroll container or `ClipsChildren`) only
   when its exact clip contains the point (its rect and rounded corners through its world

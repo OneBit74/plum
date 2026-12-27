@@ -215,6 +215,15 @@ export async function doubleClick(x, y) {
   }
   await frames(4);
 }
+// Fingers, after Emulation.setTouchEmulationEnabled: `points` are the ones that are down then,
+// each [x, y].
+export const touch = (type, ...points) =>
+  send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+export async function fingerTap(x, y) {
+  await touch('touchStart', [x, y]);
+  await touch('touchEnd');
+  await frames();
+}
 export async function key(keyName, code, vk, text) {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: keyName, code, text, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });

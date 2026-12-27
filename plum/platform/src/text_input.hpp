@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -122,6 +123,11 @@ void connectTextInput(GLFWwindow* window, std::vector<InputEvent>* events);
 void disconnectTextInput(GLFWwindow* window);
 /// See IWindow::setTextInput(); `area` in window coordinates.
 void setTextInput(GLFWwindow* window, const std::optional<TextInputArea>& area);
+#if defined(__EMSCRIPTEN__)
+/// See IWindow::setPasswordInput() and setTextInputPicker().
+void setPasswordInput(const std::optional<TextInputArea>& area);
+void setTextInputPicker(std::weak_ptr<const TextInputPicker> picker);
+#endif
 /// See IWindow::cancelComposition().
 void cancelComposition(GLFWwindow* window);
 

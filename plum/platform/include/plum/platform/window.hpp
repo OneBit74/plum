@@ -157,10 +157,17 @@ struct PointerState {
   /// The pointer is a finger (web): the primary button is down while it touches, and `position`
   /// stays where it left. UiSystem makes taps, drags and scrolling of it (TouchInteraction).
   bool touch{false};
+  /// Where a second finger touches while the first one is down (web). UiSystem makes `pinch` and
+  /// `wheel` of what the two do; the first one's press ends as cancelled.
+  std::optional<glm::vec2> secondFinger{};
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
   /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.
   /// Shift+wheel arrives as x.
   glm::vec2 wheel{0.0F};
+  /// Zooming by two fingers during the last pollEvents(), in wheel steps: > 0 apart, by 1.25
+  /// times as far a step. A canvas under them gets it as WheelTurned with Ctrl; nothing else
+  /// takes it.
+  float pinch{0.0F};
   /// Where the primary button went down, if it went down during the last pollEvents().
   /// `position` is sampled once per frame, so a fast press-and-move has already left the
   /// pressed spot by then; picking a press uses this instead (see pressPoint()).
@@ -211,6 +218,16 @@ struct TextInputArea {
 
   friend bool operator==(const TextInputArea&, const TextInputArea&) = default;
 };
+
+/// What is typed at a place.
+enum class TextInputKind : std::uint8_t {
+  None,
+  Text,
+  Password,
+};
+
+/// What a tap at a point (logical pixels of the window) would let the user type.
+using TextInputPicker = std::function<TextInputKind(glm::vec2)>;
 
 /// What the mouse pointer looks like, as the system draws it. The Resize shapes name the
 /// direction of their arrows; ResizeDownRight is the one for a bottom-right corner.
@@ -299,6 +316,14 @@ class IWindow {
   /// keys and characters). Off until the first call. UiSystem calls it every frame for the
   /// focused text field. Does nothing where input methods are not supported.
   virtual void setTextInput(const std::optional<TextInputArea>& /*area*/) {}
+  /// A password field has the focus, with the caret at `area`, or none any more (unset): input
+  /// methods stay off, but a touch screen shows its keyboard. UiSystem calls it every frame
+  /// for such a field. Does nothing where there is no keyboard on the screen.
+  virtual void setPasswordInput(const std::optional<TextInputArea>& /*area*/) {}
+  /// Asked in the moment a finger lifts, between two updates: a phone's browser shows its keyboard
+  /// only for what gets the focus then. UiSystem sets it once and keeps it alive. A window has
+  /// one: while that lives, others are ignored.
+  virtual void setTextInputPicker(std::weak_ptr<const TextInputPicker> /*picker*/) {}
   /// Drops the text being composed, without any event: whoever showed it has dealt with it.
   virtual void cancelComposition() {}
 
