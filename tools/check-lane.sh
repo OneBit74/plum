@@ -213,6 +213,9 @@ case "$lane" in
       # Wine reads that when its desktop starts, which wineboot has just done.
       "$(dirname "$PLUM_WINE")/wineserver" -k || true
       "$(dirname "$PLUM_WINE")/wineserver" -w
+      # Started here, not by the first tests: its programs would keep the output of those open
+      # while other tests use Wine, and ctest waits for that, on a busy machine until its limit.
+      "$PLUM_WINE" cmd /c exit >/dev/null 2>&1 </dev/null
       ctest --preset windows -j 4'
     count_files windows windows
     ;;
