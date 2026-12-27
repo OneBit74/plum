@@ -542,6 +542,65 @@ TEST_F(TextOffsetTest, FindsTheCharacterOfARightToLeftText) {
   EXPECT_EQ(plum::textOffsetAt(label, {299.0F - width, 5.0F}), std::nullopt);
 }
 
+TEST_F(TextOffsetTest, AreasCoverAPartOnEachOfItsLines) {
+  const flecs::entity label = draw({.font = inter, .text = "Hello Cancel Hello", .size = 20, .wrap = true}, widthOf("Hello Cancel ") + 1.0F);
+  const plum::TextMetrics m = plum::measureText(*font, "Hello", 20);
+  const std::vector<plum::TextArea> areas = plum::textAreas(label, 6, 16);  // "Cancel Hel"
+  ASSERT_EQ(areas.size(), 2U);
+  EXPECT_NEAR(areas[0].min.x, widthOf("Hello "), 0.5F);
+  EXPECT_NEAR(areas[0].size.x, widthOf("Cancel"), 0.5F);
+  EXPECT_NEAR(areas[0].min.y, 0.0F, 1e-3F);
+  EXPECT_NEAR(areas[1].min.x, 0.0F, 1e-3F);
+  EXPECT_NEAR(areas[1].min.y, m.lineHeight, 1e-3F);
+  EXPECT_NEAR(areas[1].size.x, widthOf("Hel"), 0.5F);
+  EXPECT_EQ(plum::textAreas(label).size(), 2U) << "all of it";
+  EXPECT_TRUE(plum::textAreas(label, 3, 3).empty());
+  EXPECT_TRUE(plum::textAreas(world.entity()).empty());
+}
+
+TEST_F(TextOffsetTest, APartAcrossAChangeOfDirectionHasSeveralAreas) {
+  inter.setFallbacks({cache->load("fonts/NotoSansHebrew-Regular.ttf")});
+  // "abc " and four Hebrew letters: from "c" to the second of them, which stand at the right end.
+  const flecs::entity label = draw({.font = inter, .text = "abc \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", .size = 20});
+  const std::vector<plum::TextArea> areas = plum::textAreas(label, 2, 8);
+  ASSERT_EQ(areas.size(), 2U);
+  EXPECT_NEAR(areas[0].min.x, widthOf("ab"), 0.5F);
+  EXPECT_GT(areas[1].min.x, areas[0].min.x + areas[0].size.x);
+  EXPECT_NEAR(areas[1].min.x + areas[1].size.x, widthOf(label.get<plum::TextVisual>().text), 0.5F);
+}
+
+TEST_F(TextOffsetTest, AnInteractiveTextIsHitWithoutALayout) {
+  plum::registerInteractionComponents(world);
+  const flecs::entity root = world.entity().set<Transform2D>({});
+  const flecs::entity label = world.entity()
+                                  .child_of(root)
+                                  .set<Transform2D>({.position = {100, 100}, .rotation = std::numbers::pi_v<float> / 2, .scale = {2, 2}})
+                                  .set<plum::TextVisual>({.font = inter, .text = "Hello Cancel\nHello", .size = 20})
+                                  .add<plum::Interactive>();
+  const auto pickAt = [&](glm::vec2 point) {
+    plum::updateWorldTransforms(root);
+    return plum::pick(root, point);
+  };
+  // Turned by a quarter, the text runs down from its pen, its second line to the left.
+  const float length = 2.0F * widthOf("Hello Cancel");
+  EXPECT_EQ(pickAt({110, 100 + (length * 0.9F)}), label);
+  EXPECT_EQ(pickAt({60, 100 + (length * 0.9F)}), label) << "beside the second line, within the block";
+  EXPECT_FALSE(pickAt({110, 105 + length}).is_valid());
+  EXPECT_FALSE(pickAt({100 + (length * 0.9F), 95}).is_valid()) << "where it would be upright";
+  EXPECT_EQ(pickAt({110, 100 + (length * 0.9F)}), plum::pickVisual(root, {110, 100 + (length * 0.9F)}));
+  // Centered around its pen; right-to-left text ends there.
+  label.set<Transform2D>({.position = {100, 100}}).set<plum::TextVisual>({.font = inter, .text = "Hello", .size = 20, .align = plum::TextAlign::Center});
+  EXPECT_EQ(pickAt({100 - (widthOf("Hello") * 0.4F), 95}), label);
+  EXPECT_FALSE(pickAt({100 + (widthOf("Hello") * 0.6F), 95}).is_valid());
+  inter.setFallbacks({cache->load("fonts/NotoSansHebrew-Regular.ttf")});
+  label.set<plum::TextVisual>({.font = inter, .text = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", .size = 20});
+  EXPECT_EQ(pickAt({95, 95}), label);
+  EXPECT_FALSE(pickAt({105, 95}).is_valid());
+  // Without a font nothing is drawn.
+  label.set<plum::TextVisual>({.text = "Hello"});
+  EXPECT_FALSE(pickAt({105, 95}).is_valid());
+}
+
 TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {
   plum::registerScrollComponents(world);
   const flecs::entity list = container({}, {.direction = LayoutDirection::Column});

@@ -44,7 +44,8 @@ in the same commit (see `CLAUDE.md`).
   is a candidate compared by (layer, stack, z, sequence number), the last drawn wins. Points
   are tested in the entity's local space (inverse world transform), so rotated and scaled
   boxes hit where drawn; rounded corners use the box's signed distance; an entity without a
-  rectangle is tested by its path ("Hits on paths"). A stacking
+  rectangle is tested by the block of its text's lines (first by its height, which takes no shaping)
+  and by its path ("Hits on paths"). A stacking
   context's own area blocks what lies behind it. An active modal sets a floor
   (layer, stack) below which nothing is hit. A file drop that hits a covering context or
   nothing goes to the nearest `FileDropTarget` among the ancestors of that context (or the

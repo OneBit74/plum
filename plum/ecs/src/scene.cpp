@@ -1147,14 +1147,14 @@ void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& v
   submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, renderer, scope, &pass);
 }
 
-std::vector<glm::vec4> detail::textAreas(flecs::entity entity, std::size_t begin, std::size_t end) {
-  std::vector<glm::vec4> areas;
+std::vector<TextArea> textAreas(flecs::entity entity, std::size_t begin, std::size_t end) {
+  std::vector<TextArea> areas;
   const TextVisual* text = entity.try_get<TextVisual>();
   const std::shared_ptr<SlugFont> font = text != nullptr ? text->font.font() : nullptr;
   if (font == nullptr) {
     return areas;
   }
-  const std::vector<FontRange> fonts = spanFonts(*text, [](const FontHandle& handle) { return handle.font(); });
+  const std::vector<FontRange> fonts = detail::spanFonts(*text, [](const FontHandle& handle) { return handle.font(); });
   const FontMetrics m = lineMetrics(*font, fonts);
   for (const PlacedLine& line : placeLines(*text, *font, fonts, m, entity.try_get<LayoutRect>())) {
     const std::size_t from = std::max(begin, line.start);
@@ -1163,8 +1163,8 @@ std::vector<glm::vec4> detail::textAreas(flecs::entity entity, std::size_t begin
       continue;
     }
     for (const glm::vec2 x : line.run->spans(from - line.start, to - line.start)) {
-      areas.emplace_back(line.pen.x + (x.x * text->size), line.pen.y - (m.ascender * text->size), (x.y - x.x) * text->size,
-                         (m.ascender - m.descender) * text->size);
+      areas.push_back({.min = line.pen + (glm::vec2{x.x, -m.ascender} * text->size),
+                       .size = glm::vec2{x.y - x.x, m.ascender - m.descender} * text->size});
     }
   }
   return areas;

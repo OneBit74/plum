@@ -579,9 +579,11 @@ TEST_F(SandboxTest, PathsAreClickedWhereTheyAreDrawn) {
   expectReport("paths clicked zigzag$");
   click(canvas + glm::vec2{170, 115});
   expectReport("paths clicked blob$");
+  click(canvas + glm::vec2{228, 110});
+  expectReport("paths clicked text$");
   click(canvas + glm::vec2{205, 20});  // within the zigzag's bounds, beside it
   click(canvas + glm::vec2{12, 120});  // a handle, on the curve's end
-  EXPECT_EQ(std::ranges::count_if(reports, [](const std::string& line) { return line.contains("paths clicked"); }), 2);
+  EXPECT_EQ(std::ranges::count_if(reports, [](const std::string& line) { return line.contains("paths clicked"); }), 3);
 }
 
 TEST_F(SandboxTest, ADrawingInARowTakesTheRoomOfItsPath) {
@@ -667,6 +669,19 @@ TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {
   expectReport("text part \"\"$");
   click(at("StyledText", {-1.0F, -1.0F}) + glm::vec2{130.0F, 8.0F});
   expectReport("text part \"colored\"$");
+  const auto marks = [this] {
+    int count = 0;
+    world.each([&](flecs::entity label, const sandbox::Anchor& anchor) {
+      if (anchor.name == "StyledText") {
+        label.children([&](flecs::entity child) { count += child.has<BoxVisual>() ? 1 : 0; });
+      }
+    });
+    return count;
+  };
+  EXPECT_EQ(marks(), 1);
+  click(at("StyledText", {-1.0F, -1.0F}) + glm::vec2{4.0F, 8.0F});
+  expectReport("text part \"\"$");
+  EXPECT_EQ(marks(), 0);
   const glm::vec2 grip = at("WrappedText", {1.0F, 1.0F}) - glm::vec2{5.0F, 5.0F};
   drag(grip, grip - glm::vec2{100.0F, 0.0F});
   expectReport("wrapped text 150 wide");

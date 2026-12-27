@@ -20,9 +20,10 @@
 namespace plum {
 
 /// Tag: the entity reacts to the pointer (pick, hover, click) within its LayoutRect, else its
-/// BoxVisual, else its ImageVisual. Without any of them its PathVisual takes the pointer where
-/// it is drawn: the inside of a fill, whatever its color, and the stroke, gaps between dashes
-/// included and at least 6 window pixels across.
+/// BoxVisual, else its ImageVisual. Without any of them its TextVisual takes the pointer
+/// within the block of its lines, and its PathVisual where it is drawn: the inside of a fill,
+/// whatever its color, and the stroke, gaps between dashes included and at least 6 window pixels
+/// across.
 struct Interactive {};
 /// Tag maintained by PointerInteraction: the pointer is over this entity (topmost only).
 struct Hovered {};
@@ -129,7 +130,7 @@ struct Draggable {
   std::string dropKind{};   // what is dragged, for DropTarget::accepts; empty = no dropping
   bool returnUnlessDropped{false};  // back to the start position when no target took it
   /// Keeps the target's shape (its LayoutRect, else BoxVisual, else ImageVisual, else the
-  /// bounds of its path, turned and scaled as it is) inside its parent's rect (the parent's
+  /// bounds of its text or path, turned and scaled as it is) inside its parent's rect (the parent's
   /// LayoutRect, else its ClipsChildren size): the limits narrow so that the shape's upright
   /// extent stays inside, whatever the rotation. Combined with `min`/`max`; a target larger than the
   /// parent keeps its left and top edges inside. No effect without a parent rect.

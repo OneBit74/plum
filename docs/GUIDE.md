@@ -1608,7 +1608,23 @@ are as high as the highest font needs. Bold and italic are fonts of their own.
 
 `textOffsetAt(entity, point)` (`ecs/scene.hpp`) gives the character under a window point, as the
 byte offset where it starts, or nothing beside the text: with `Click::position` it tells which
-span was clicked.
+span was clicked. The other way round, `textAreas(entity, begin, end)` gives the rectangles a
+part of the text covers, as `TextArea{min, size}` in the entity's own coordinates: one per line,
+and more where left-to-right and right-to-left words meet in the part. Without `begin` and `end`
+it is all of the text. Floating children there mark a word or stand beside it:
+
+```cpp
+for (const plum::TextArea& area : plum::textAreas(label, from, to)) {
+  plum::spawn(label, plum::floatingAt(area.min),
+              plum::BoxVisual{.size = area.size, .color = {1, 0.8F, 0.2F, 0.3F}, .pivot = {0, 0}});
+}
+```
+
+Both use the text as it was last laid out, so call them from a handler or after the frame's update,
+again after the text or its width changed.
+
+An `Interactive` text takes the pointer within its `LayoutRect`; one that is not laid out within
+the block of its lines, turned and scaled as it is.
 
 Changing `text` leaves the spans where they are, so set both. After changing spans or
 `fontPath` in place, call `entity.modified<TextVisual>()`: that loads fonts and makes links. Without the ECS, `Text::colors`
@@ -2005,7 +2021,7 @@ tags and emits the pointer events (see [Events](#events)).
 
 | Tag | Kind | Meaning |
 |---|---|---|
-| `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle, else its [`PathVisual`](#pathvisual) where it is drawn. |
+| `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle, else the block of its `TextVisual`'s lines and its [`PathVisual`](#pathvisual) where it is drawn. |
 | `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released, modifiers}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
 | `TakesWheel` | tag | The wheel over the entity is its own: it gets `WheelTurned{steps, position, local, modifiers}` instead of a scroll container around it scrolling (zoomable canvases, maps, views that pan). Needs `Interactive`. See [What scrolls a container](#what-scrolls-a-container). |
 | `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
@@ -2062,7 +2078,7 @@ while dragged and returns to it (or to its new slot if you reordered it) afterwa
 | `threshold` | `float` | `3` | Pointer movement before the drag starts; less is still a click, more suppresses the click. |
 | `dropKind` | `std::string` | empty | Non-empty: the drag can be dropped on `DropTarget`s that accept this kind. |
 | `returnUnlessDropped` | `bool` | `false` | Put the target back at its start position when no `DropTarget` took it. |
-| `confine` | `bool` | `false` | Keep the target's shape inside its parent's rect (the parent's `LayoutRect`, else its `ClipsChildren` size). The shape is the target's `LayoutRect`, else `BoxVisual`, else `ImageVisual`, turned and scaled as it is; the limits narrow so that its upright extent stays inside (a turned box stops with its outermost corner at the edge). Combined with `min`/`max`. A target larger than the parent keeps its left and top edges inside. Snapping skips points that would put it outside. |
+| `confine` | `bool` | `false` | Keep the target's shape inside its parent's rect (the parent's `LayoutRect`, else its `ClipsChildren` size). The shape is the target's `LayoutRect`, else `BoxVisual`, else `ImageVisual`, else the bounds of its text or path, turned and scaled as it is; the limits narrow so that its upright extent stays inside (a turned box stops with its outermost corner at the edge). Combined with `min`/`max`. A target larger than the parent keeps its left and top edges inside. Snapping skips points that would put it outside. |
 
 #### `DropTarget`
 

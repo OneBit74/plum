@@ -436,11 +436,21 @@ void textPage(flecs::entity tabs) {
                  part("both at once", ThemeColor::Accent, true), part("code()", std::nullopt, false)};
   parts.spans.back().fontPath = kCodeFont;
   styledLabel.modified<TextVisual>();  // loads the font
-  // A click tells the part it hit.
+  // A click tells the part it hit and marks it, on each line it is on.
   styledLabel.observe<Click>([styledLabel](Click& click) {
     const TextVisual& shown = styledLabel.get<TextVisual>();
     const std::optional<std::size_t> at = textOffsetAt(styledLabel, click.position);
     const auto hit = std::ranges::find_if(shown.spans, [at](const TextSpan& s) { return at && *at >= s.begin && *at < s.end; });
+    styledLabel.children([](flecs::entity child) {
+      if (child.has<BoxVisual>()) {  // the last marks; handlers are children too
+        child.destruct();
+      }
+    });
+    if (hit != shown.spans.end()) {
+      for (const TextArea& area : textAreas(styledLabel, hit->begin, hit->end)) {
+        spawn(styledLabel, floatingAt(area.min), BoxVisual{.size = area.size, .color = {0.95F, 0.75F, 0.2F, 0.3F}, .pivot = {0.0F, 0.0F}});
+      }
+    }
     report("text part \"%s\"", hit != shown.spans.end() ? shown.text.substr(hit->begin, hit->end - hit->begin).c_str() : "");
   });
   spawn(narrow, ResizeHandle{.min = {90.0F, 0.0F}, .max = {250.0F, 0.0F}})
@@ -972,7 +982,14 @@ void pathsPage(flecs::entity tabs) {
     handles.push_back(handle);
   }
 
-  for (const auto& [shape, name] : {std::pair{curve, "curve"}, std::pair{zigzag, "zigzag"}, std::pair{blob, "blob"}}) {
+  // A text without layout is hit where its letters stand, turned as it is.
+  const flecs::entity turned = spawn(canvas,
+                                     Floating{},
+                                     Transform2D{.position = {232, 132}, .rotation = -std::numbers::pi_v<float> / 2.0F},
+                                     TextVisual{.text = "a turned text", .size = 13.0F},
+                                     Themed{.text = ThemeColor::Text});
+
+  for (const auto& [shape, name] : {std::pair{turned, "text"}, std::pair{curve, "curve"}, std::pair{zigzag, "zigzag"}, std::pair{blob, "blob"}}) {
     compose(shape, Interactive{}, PointerCursor{PointerShape::Hand});
     shape.observe<Click>([name](Click&) { report("paths clicked %s", name); });
   }

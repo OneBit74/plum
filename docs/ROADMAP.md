@@ -53,7 +53,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Input methods: a check with a screen reader on the web (the textarea speaks for the field).
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
       - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.
-      - `P3` Hit areas for text runs.
       - `P2` Touch: the on-screen keyboard for text fields on phones.
       - `P3` Touch: two fingers (zooming a canvas), a long press for the context menu, `detail::FingerDrags` for programs, touch screens on the desktop (GLFW reports none; not looked at).
    5. *Paths:*
