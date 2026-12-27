@@ -107,6 +107,7 @@ class Layouter {
     node.pins = false;
     if (const detail::PartLayout* part = entity.try_get<detail::PartLayout>()) {
       content.x = part->preferredWidth >= 0.0F ? part->preferredWidth : content.x;
+      sizes.autoMinimum.x = part->minimumWidth >= 0.0F ? part->minimumWidth : sizes.autoMinimum.x;
       node.pins = part->pinned > 0;
     }
     glm::vec2 minimum = sizes.autoMinimum;

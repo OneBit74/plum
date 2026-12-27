@@ -1085,6 +1085,44 @@ TEST_F(SandboxTest, TheMenuBarDoesWhatItSays) {
   EXPECT_TRUE(window.shouldClose());
 }
 
+TEST_F(SandboxTest, MenusWithoutRoomAreInTheLastOne) {
+  press(Key::F10);
+  frames(2);
+  press(Key::Right, {}, 2);  // View
+  frames(2);
+  press(Key::Enter);
+  frames(2);
+  press(Key::End);
+  press(Key::Enter);
+  expectReport("menu narrow bar");
+  frames(3);
+  const auto shown = [this] {
+    int count = 0;
+    world.each([&](const MenuBar& bar, const MenuBarState& state) { count = bar.menus.size() == 5 && bar.menus[0].label == "Song" ? state.shown : count; });
+    return count;
+  };
+  const int before = shown();
+  EXPECT_GT(before, 0);
+  EXPECT_LT(before, 5);
+  const auto grip = [this] { return at("NarrowMenu", {1.0F, 1.0F}) - glm::vec2{5.0F, 5.0F}; };
+  drag(grip(), grip() + glm::vec2{220, 0}, 8);
+  frames(2);
+  EXPECT_EQ(shown(), 5);
+  drag(grip(), grip() - glm::vec2{220, 0}, 8);
+  frames(2);
+  EXPECT_EQ(shown(), before);
+  click(at("NarrowMenuBar", {-1.0F, 0.0F}) + glm::vec2{20, 0});
+  frames(2);
+  press(Key::Left);  // wraps to the last one
+  frames(2);
+  press(Key::End);  // Output
+  press(Key::Right);
+  frames(2);
+  press(Key::Enter);
+  expectReport("narrow menu Speakers, menu 5 item 1");
+  click("NarrowMenuClose");
+}
+
 TEST_F(SandboxTest, OnAMacTheSameMenusAreInTheSystemsBar) {
   FakeSystemMenu system;
   ui->setSystemMenu(&system);

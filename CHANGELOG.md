@@ -19,6 +19,7 @@ patch version (0.2.1) does not.
 - **Tables:** with `TableView::reorderable` the user moves columns, by dragging a header or with Alt+Left and
   Alt+Right (`TableColumnMoved`); `order` has the result, and `Persist` keeps it.
   `frozenColumns` keeps the first ones in view while the others scroll sideways.
+- **Menu bars** narrower than their titles collect the menus that do not fit in a last one, "»".
 - **Split panes** cut off what does not fit into a pane; it lay over the next one before.
 - **Tooltips** of something larger than the scroll container around it appear below the part that shows; they
   were at the end of the content before.

@@ -151,7 +151,8 @@ void updateWidgets(const flecs::world& world, const IRenderer& renderer) {
   forEachWidget<TreeView, TreeViewReady>(world, setUpTreeView, updateTreeView);
   forEachWidget<DockSpace, DockSpaceReady>(world, setUpDockSpace, updateDockSpace);  // before its splits
   forEachWidget<SplitPane, SplitPaneReady>(world, setUpSplitPane, updateSplitPane);
-  forEachWidget<MenuBar, MenuBarReady>(world, setUpMenuBar, updateMenuBar);  // before its titles' menus
+  forEachWidget<MenuBar, MenuBarReady>(world, setUpMenuBar,
+                                       [&](flecs::entity e) { updateMenuBar(e, renderer); });  // before its titles' menus
   closeOrphanedMenus(world);
   forEachWidget<ContextMenu, ContextMenuReady>(world, setUpContextMenu,
                                                [&](flecs::entity e) { updateContextMenu(e, renderer); });

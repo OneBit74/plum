@@ -8,6 +8,7 @@
 #include <flecs.h>
 
 #include "plum/platform/menu.hpp"
+#include "plum/render/renderer.hpp"
 
 namespace plum::detail {
 
@@ -15,7 +16,7 @@ struct MenuBarReady {};
 
 void registerMenuBar(const flecs::world& world);
 void setUpMenuBar(flecs::entity bar);
-void updateMenuBar(flecs::entity bar);
+void updateMenuBar(flecs::entity bar, const IRenderer& renderer);
 
 // The system's menu bar, once per frame each.
 

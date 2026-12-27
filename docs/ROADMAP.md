@@ -27,7 +27,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` The switch track color fades with the knob.
       - `P3` Browser-test steps for the Gallery, submenus and tab dragging.
       - `P3` Menu bar: a template saved from a bar that the Mac's menu bar shows is `Hidden` (the bar hides it meanwhile).
-      - `P3` Menu bar: menus wider than the window (titles that do not fit are cut off, not collected in a last menu).
       - `P3` Snapping: eased snapping and snap areas (the owner chose instant snapping and circular radii for now, 2026-12-18).
       - `P3` Snapping: moving a snapped item between points by keyboard.
       - `P3` Snapping: accessibility (announcing a capture, exposing connections such as "plug connected to C.in"; drags have no accessible equivalent yet).

@@ -3991,7 +3991,8 @@ the pointer moves towards an open submenu (inside the triangle from where it was
 submenu's near edge), the rows it crosses on the way change nothing, so a diagonal path
 into the submenu keeps it open. Clicks and keys act at once. The top menu keeps the keyboard throughout; keys act on the
 innermost open menu. `MenuChosen::index` is the item's index in its own menu, `path` the
-indices from the top menu down to it. A `separator` item is a thin line.
+indices from the top menu down to it. A `separator` item is a thin line. Near the window's right
+edge the menu is moved left, near the bottom it opens upwards.
 
 <!-- guide-example: context-menu -->
 ```cpp
@@ -4039,13 +4040,19 @@ The program's menus, described once. With a system menu bar (macOS, after
 entity in both cases. Change `menus` at any time (labels, `enabled`, `checked`, whole menus),
 followed by `modified<MenuBar>()`; `findMenuItem(menus, id)` finds an item. See the recipe [A menu bar](#a-menu-bar).
 
+**Menus that do not fit.** When the bar is narrower than its titles, the last ones are left out, and a
+title "»" at the end ("More" for screen readers) has their menus as submenus. `MenuChosen` says the
+same `path` and `id` as from the menu itself, and the shortcuts work as before. A bar whose
+`LayoutContainer` you made a column or let `wrap` shows all titles.
+
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `menus` | `std::vector<MenuItem>` | `{}` | The menus in the bar, each with its items in `submenu`. A disabled or empty menu does not open. |
 | `textSize` | `float` | `0` | Text size in the window; `0` = the theme's `textSize`. |
 | `inWindow` | `bool` | `false` | In the window also where the system has a menu bar (games, tests). |
 
-**State** (`MenuBarState`): `titles` (one per menu; they carry `MenuBarTitle{bar, index}`), `restoreFocus`,
+**State** (`MenuBarState`): `titles` (one per menu; they carry `MenuBarTitle{bar, index}`), `shown` (how many of them fit),
+`more` (the title "»", invalid until one was needed), `restoreFocus`,
 `lastHovered`, `inSystemMenu` (it is `Hidden` because the system's menu bar shows it).
 
 A click on a title opens its menu, a second one closes it. While one is open, hovering another

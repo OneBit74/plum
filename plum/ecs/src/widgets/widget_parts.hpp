@@ -103,7 +103,8 @@ flecs::entity topOf(flecs::entity e);
 flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& color);
 
 // Moves a laid-out popup so its top-left is at `below` (window pixels), or, when it would
-// leave the viewport at the bottom and fits above, so its bottom-left is at `above`.
+// leave the viewport at the bottom and fits above, so its bottom-left is at `above`; further
+// left when it would leave it at the right.
 void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRenderer& renderer);
 
 // Rows of a menu (a dropdown's list, a context menu): a check-mark column, then the text.

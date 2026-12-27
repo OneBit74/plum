@@ -40,7 +40,8 @@ std::vector<MenuItem> sandboxMenus() {
                        {.label = "Full Screen", .id = "full screen"},
                        {.label = "Dev Mode", .enabled = dev::kAvailable, .id = "dev mode"},
                        {.separator = true},
-                       {.label = "Menu Bar in the Window", .id = "in window"}}},
+                       {.label = "Menu Bar in the Window", .id = "in window"},
+                       {.label = "Narrow Menu Bar", .id = "narrow bar"}}},
           {.label = "Window",
            .submenu = {{.label = "Put Windows Back", .shortcut = {.key = Key::F5, .primary = false}, .id = "home"}},
            .role = MenuRole::Window},
@@ -59,6 +60,40 @@ void openAbout(flecs::entity root) {
   makeButton(window, "Close").set<Anchor>({"AboutClose"}).observe<Click>([window](Click&) {
     afterEvents(window.world(), [window] { window.destruct(); });
   });
+  logAnchorsWhenLaidOut(window);
+}
+
+// A bar as narrow as the user makes its window: the menus that do not fit are in the last one.
+void openNarrowBar(flecs::entity root) {
+  if (root.lookup("narrow menu bar").is_valid()) {
+    return;
+  }
+  const flecs::entity window = makeWindow(root, {.position = {420.0F, 260.0F}, .width = SizeRule::fixed(190.0F), .layer = 3, .title = "Narrow menu bar"});
+  window.set<Anchor>({"NarrowMenu"});
+  window.set_name("narrow menu bar");
+  const auto menu = [](const char* name, std::vector<std::string> items) {
+    MenuItem made{.label = name};
+    for (std::string& item : items) {
+      made.submenu.push_back({.label = item, .id = item});
+    }
+    return made;
+  };
+  spawn(window,
+        MenuBar{.menus = {menu("Song", {"Play", "Stop"}), menu("Track", {"Mute", "Solo"}), menu("Effects", {"Echo", "Chorus"}),
+                          menu("Tempo", {"Slower", "Faster"}), menu("Output", {"Speakers", "Phones"})},
+                .textSize = 13.0F,
+                .inWindow = true},
+        Anchor{"NarrowMenuBar"})
+      .observe<MenuChosen>([](MenuChosen& chosen) {
+        report("narrow menu %s, menu %d item %d", chosen.id.c_str(), chosen.path[0] + 1, chosen.path[1] + 1);
+      });
+  makeLabel(window, "Drag the corner: menus without room are in the last one.", 13.0F, ThemeColor::TextDim)
+      .ensure<TextVisual>()
+      .wrap = true;
+  makeButton(window, "Close").set<Anchor>({"NarrowMenuClose"}).observe<Click>([window](Click&) {
+    afterEvents(window.world(), [window] { window.destruct(); });
+  });
+  spawn(window, DrawOrder{.z = 1.0F}, ResizeHandle{.min = {90.0F, 0.0F}, .max = {420.0F, 0.0F}});
   logAnchorsWhenLaidOut(window);
 }
 
@@ -82,6 +117,8 @@ void choose(flecs::entity root, const std::string& id) {
     MenuBar& bar = menuBar.ensure<MenuBar>();
     bar.inWindow = !bar.inWindow;
     menuBar.modified<MenuBar>();
+  } else if (id == "narrow bar") {
+    openNarrowBar(root);
   } else if (id == "home") {
     world.each([](const Home& home, Transform2D& transform) { transform.position = home.position; });
   } else if (id == "about") {

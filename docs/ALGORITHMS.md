@@ -809,6 +809,9 @@ in the same commit (see `CLAUDE.md`).
   title moves the open menu, so a resting pointer does not undo the arrow keys. Shortcuts are a
   depth-first search through the enabled items for each key that nothing with the focus used
   (`KeyFallbacks`, functions `FocusManager` calls after bubbling), O(items) per key press.
+  Titles that fit: with widths w_i (each measured once), gap g and room R (the bar less its padding
+  and what else is in it), all if their sum with gaps is at most R, else the longest prefix that
+  leaves room for the last title "»". O(titles) when an update runs, no layout.
 - **The Mac's menu bar** (`plum/platform/src/system_menu_cocoa.cpp`). `UiSystem` sends the menus
   when they differ from the last ones sent. The platform keeps a tree of its `NSMenuItem`s beside them
   and reconciles by position: an item of the same kind (command, menu, line) is updated, another is
