@@ -676,6 +676,18 @@ TEST_F(SandboxTest, TheShapesPageTellsHowColorsMix) {
   expectReport("color blending srgb$");
 }
 
+TEST_F(SandboxTest, AvatarsAreClickedWithinTheirRoundedCorners) {
+  galleryPage(2, "Shapes");
+  frame();
+  const std::size_t before = reports.size();
+  click(at("AvatarRound", {-0.9F, -0.9F}));
+  frames(2);
+  EXPECT_TRUE(std::ranges::none_of(reports.begin() + static_cast<std::ptrdiff_t>(before), reports.end(),
+                                   [](const std::string& line) { return line.starts_with("avatar"); }));
+  click(at("AvatarSoft", {-0.8F, -0.8F}));
+  expectReport("avatar Soft$");
+}
+
 TEST_F(SandboxTest, TheSlicedFrameIsResizedByItsGrip) {
   galleryPage(2, "Shapes");
   frame();

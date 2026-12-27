@@ -5,6 +5,7 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **Rounded images:** `ImageVisual::cornerRadii`, for avatars and pictures in cards.
 - A surface that changes its scale but not its size in pixels is drawn anew at once; what had not moved in
   logical pixels stayed as it was before.
 - **Buttons** center their label when they are wider than it; `ButtonStyle::justify` puts it elsewhere.

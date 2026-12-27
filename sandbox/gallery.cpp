@@ -3,7 +3,7 @@
 // can be torn off into windows of their own (drag a tab out of the bar) and dragged back.
 // Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the
 // pointer, and a pad that takes the wheel itself (TakesWheel): it pans, Ctrl+wheel zooms. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
-// gradients, an outline, a pill, a shadow, rounded clipping (ClipsChildren), an image with an
+// gradients, an outline, a pill, a shadow, rounded clipping (ClipsChildren), round images, an image with an
 // @2x file and a nine-slice frame of any size. Text:
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
@@ -230,6 +230,20 @@ void shapesPage(flecs::entity tabs) {
         floatingAt({104.0F, 22.0F}),
         TextVisual{.text = "ClipsChildren", .size = 13.0F},
         Themed{.text = ThemeColor::TextDim});
+  // Avatars: images with corners of their own (ImageVisual::cornerRadii). What is cut off does not
+  // take the pointer either: the tooltip does not come at the corners.
+  const flecs::entity people = spawn(p, rowLayout());
+  const auto avatar = [people](const char* name, const char* path, float radius) {
+    spawn(people,
+          ImageVisual{.path = path, .size = {36, 36}, .cornerRadii = CornerRadii{radius}},
+          Interactive{},
+          Tooltip{name},
+          Anchor{std::string{"Avatar"} + name})
+        .observe<Click>([name](Click&) { report("avatar %s", name); });
+  };
+  avatar("Round", "images/portrait.png", 18.0F);
+  avatar("Soft", "images/portrait.png", 8.0F);
+  avatar("Tile", "images/density.png", 18.0F);
   const flecs::entity pictures = spawn(p, rowLayout());
   // An image with a second file of twice the pixels (density@2x.png); the tile says which one
   // it is: "2x" on a screen with two pixels per logical one, "1x" on another.

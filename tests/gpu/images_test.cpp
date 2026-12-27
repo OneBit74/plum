@@ -5,6 +5,7 @@
 // (label "gpu").
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/render/image_data.hpp"
 #include "gpu_app.hpp"
 
 namespace {
@@ -92,6 +94,30 @@ TEST_F(ImagesGpuTest, AnotherScaleDrawsTheSameQuadsAnew) {
   contentScale = 2.0F;  // in a framebuffer of the same size
   frame();
   EXPECT_EQ(at(capture(), {95, 95}).r, 255);
+}
+
+TEST_F(ImagesGpuTest, ARoundedImageShowsWhatIsBehindItsCorners) {
+  const ImageHandle red = ImageHandle::borrowed(renderer->addImage(makeImage(1, 1, std::array<std::uint8_t, 4>{200, 30, 40, 255})), {1, 1});
+  const glm::ivec3 color{200, 30, 40};
+  spawn(root, Transform2D{.position = {60, 60}}, ImageVisual{.image = red, .size = {80, 80}, .cornerRadii = glm::vec4{40}});
+  // A quarter turn clockwise: its rounded top left corner is at the top right.
+  spawn(root, Transform2D{.position = {160, 60}, .rotation = std::numbers::pi_v<float> / 2.0F},
+        ImageVisual{.image = red, .size = {80, 80}, .cornerRadii = {40, 0, 0, 0}});
+  for (const float scale : {1.0F, 2.0F}) {
+    contentScale = scale;
+    frame();
+    const Screenshot shot = capture();
+    const glm::ivec3 behind = at(shot, {110, 130});
+    ASSERT_NE(behind, color);
+    EXPECT_EQ(at(shot, {60, 60}), color);
+    EXPECT_EQ(at(shot, {60, 22}), color) << "a circle reaches its sides";
+    for (const glm::vec2 corner : {glm::vec2{28, 28}, glm::vec2{92, 28}, glm::vec2{28, 92}, glm::vec2{92, 92}}) {
+      EXPECT_EQ(at(shot, corner), behind) << corner.x << ", " << corner.y;
+    }
+    EXPECT_EQ(at(shot, {192, 28}), behind);
+    EXPECT_EQ(at(shot, {128, 28}), color);
+    EXPECT_EQ(at(shot, {192, 92}), color);
+  }
 }
 
 // Files that change under what shows them, with partial redraws and kept frames: what is on

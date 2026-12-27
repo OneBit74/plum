@@ -13,6 +13,7 @@ density.png, density@2x.png: a tile that says how many pixels it has per logical
                 logical pixels (the two of a real pair show the same picture).
 frame.png, frame@2x.png: a brass frame with rivets in its corners around a dark plate, 32 x 32
                 logical pixels with borders of 11 for ImageVisual::slices.
+portrait.png:   96 x 96, opaque to its corners: a head and shoulders for rounded images (avatars).
 """
 import math
 import struct
@@ -176,6 +177,27 @@ def frame(scale):
     return size, size, rows
 
 
+def portrait():
+    size = 96
+    rows = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            px, py = x + 0.5, y + 0.5
+            color = [70 + 50 * py / size, 128 + 40 * py / size, 168 + 30 * py / size]
+            shoulders = (math.hypot((px - 48) / 1.25, py - 98) - 28)
+            neck = max(abs(px - 48) - 8, abs(py - 62) - 12)
+            hair = math.hypot(px - 48, (py - 36) / 1.05) - 22
+            face = math.hypot(px - 48, (py - 43) / 1.15) - 17
+            for d, over in ((hair, (74, 48, 40)), (neck, (214, 160, 126)), (shoulders, (232, 176, 74)),
+                            (face, (240, 188, 152))):
+                t = min(max(0.5 - d, 0.0), 1.0)
+                color = [c + (v - c) * t for c, v in zip(color, over)]
+            row += [*(int(round(c)) for c in color), 255]
+        rows.append(row)
+    return size, size, rows
+
+
 if __name__ == "__main__":
     out = Path(__file__).resolve().parent.parent / "assets" / "images"
     write_png(out / "pixels-4x2.png", 4, 2, pixels_4x2())
@@ -183,5 +205,6 @@ if __name__ == "__main__":
     write_png(out / "icon-128.png", size, size, rows)
     for name, image in (("chain-link.png", chain_link(False)), ("chain-link-edge.png", chain_link(True)),
                         ("rope.png", rope()), ("density.png", density(1)), ("density@2x.png", density(2)),
-                        ("frame.png", frame(1)), ("frame@2x.png", frame(2))):
+                        ("frame.png", frame(1)), ("frame@2x.png", frame(2)),
+                        ("portrait.png", portrait())):
         write_png(out / name, *image)

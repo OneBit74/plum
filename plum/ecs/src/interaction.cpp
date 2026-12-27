@@ -50,7 +50,7 @@ struct Candidate {
 };
 
 // Local-space rectangle an Interactive entity can be hit in: its box, else its image.
-// Rounded boxes leave their cut-off corners out.
+// Rounded ones leave their cut-off corners out.
 using HitArea = VisualArea;
 
 std::optional<HitArea> hitArea(flecs::entity entity) {
@@ -62,7 +62,7 @@ std::optional<HitArea> hitArea(flecs::entity entity) {
     return HitArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
-    return HitArea{localCenter(*image), image->size};
+    return HitArea{localCenter(*image), image->size, image->cornerRadii};
   }
   return std::nullopt;
 }
@@ -349,7 +349,7 @@ std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* rend
     return VisualArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>(); image != nullptr && image->size != glm::vec2{0.0F}) {
-    return VisualArea{localCenter(*image), image->size, {}};
+    return VisualArea{localCenter(*image), image->size, image->cornerRadii};
   }
   // Gradients and borders without a layout: `size` from the origin.
   if (const GradientVisual* gradient = entity.try_get<GradientVisual>(); gradient != nullptr && gradient->size != glm::vec2{0.0F}) {

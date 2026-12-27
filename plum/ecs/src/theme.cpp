@@ -5,6 +5,8 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/themes.hpp"
 
+#include "clipping.hpp"
+
 namespace plum {
 
 std::string_view themeColorName(ThemeColor role) {
@@ -59,10 +61,16 @@ const Theme& themeOf(const flecs::world& world) {
 }
 
 CornerRadii cornerRadiiOf(flecs::entity entity) {
+  return detail::cornerRadiiOf(entity, entity.try_get<BoxVisual>(), entity.try_get<ImageVisual>());
+}
+
+CornerRadii detail::cornerRadiiOf(flecs::entity entity, const BoxVisual* box, const ImageVisual* image) {
+  if (box == nullptr && image != nullptr && image->cornerRadii != CornerRadii{0.0F}) {
+    return image->cornerRadii;
+  }
   if (const Themed* themed = entity.try_get<Themed>(); themed != nullptr && themed->radius) {
     return CornerRadii{themeOf(entity.world()).radius(*themed->radius)};
   }
-  const BoxVisual* box = entity.try_get<BoxVisual>();
   return box != nullptr ? box->cornerRadii : CornerRadii{0.0F};
 }
 

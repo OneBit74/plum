@@ -232,7 +232,8 @@ in the same commit (see `CLAUDE.md`).
   do not break batches (sandbox 41 → 25 draw calls, `ui_bench` 22 → 3), and nested rotated
   and rounded containers clip exactly at every level. The scene pass registers a clip for
   each rotated or rounded scroll container (and `ClipsChildren` entity), chained to the
-  one above, and narrows a plain rect for the others (`clipping.hpp`, `childClipSize`);
+  one above, and narrows a plain rect for the others (`clipping.hpp`, `childClipSize`); a rounded
+  image (`ImageVisual::cornerRadii`) in view gets one of its own, the innermost, for its one draw;
   picking tests each container on the way down.
 - **Rounded boxes and shadows.** Per-pixel signed distance to a rounded rectangle;
   coverage = clamp(0.5 − distance / pixel size), the pixel size taken from the derivative

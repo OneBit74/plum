@@ -69,7 +69,8 @@ void describeScene(const flecs::world& world) {
       .member(&ImageVisual::tint, "tint")
       .member(&ImageVisual::pivot, "pivot")
       .member(&ImageVisual::uv, "uv")
-      .member(&ImageVisual::slices, "slices");
+      .member(&ImageVisual::slices, "slices")
+      .member(&ImageVisual::cornerRadii, "cornerRadii");
   as<ThemeColor>(world, kValue);
   reflectOptional<ThemeColor>(world);
   as<TextAlign>(world, kValue);

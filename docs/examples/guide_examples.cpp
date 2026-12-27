@@ -557,6 +557,8 @@ flecs::entity recipeImages(flecs::entity root) {
   // Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
   // which has 96 x 96.
   plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
+  // Radii of half its size make a square image a circle.
+  plum::spawn(row, plum::ImageVisual{.path = "images/portrait.png", .size = {48, 48}, .cornerRadii = plum::CornerRadii{24}});
   // A frame of any size from one small image: its borders (left, top, right, bottom, 11 pixels
   // here) keep their size, the middle stretches.
   const flecs::entity frame = plum::spawn(panel,

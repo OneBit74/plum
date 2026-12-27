@@ -1528,6 +1528,13 @@ destroying the entity or replacing the component releases it.
 | `pivot` | `vec2` | `{0.5, 0.5}` | As in `BoxVisual`. |
 | `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (no tiling). |
 | `slices` | `vec4` | `{0, 0, 0, 0}` | Nine-slice borders of the source region: left, top, right, bottom, in the image's logical pixels. They keep their size at the rectangle's sides (corners never stretch, sides only along their length) while the middle stretches both ways, for frames, buttons and speech bubbles of any size. Borders with no room shrink, all by the same factor. |
+| `cornerRadii` | `CornerRadii` | `{0, 0, 0, 0}` | Rounds the image's own corners (avatars, pictures in cards): top-left, top-right, bottom-right, bottom-left; `CornerRadii{r}` for all four, at least half its size for a circle. Picking leaves the cut-off corners out. |
+
+`cornerRadii` are the image's alone: they follow neither a `BoxVisual` nor `Themed::radius`. An entity
+without a `BoxVisual` has its image's corners for its border, shadow, focus ring, picking and children
+it clips. The border lies under the image; for a ring around an avatar make the image a child, smaller by
+the ring's width, or put the border on a child in front (`DrawOrder::z`). A rounded image counts as one
+level of the up to 8 nested rounded or turned clips.
 
 `slices` count in the pixels of `name.png` also where `name@2x.png` is drawn. Layout does not
 know them: give the container a padding that keeps its content off the borders, and content in
@@ -1791,7 +1798,7 @@ drawing, so `world.set<Theme>(...)` restyles everything at once.
 | `image` | `optional<ThemeColor>` | unset | Role for the `ImageVisual`'s `tint`: a white icon gets the theme's color. |
 
 `cornerRadiiOf(entity)` gives the radii an entity's box is drawn with (theme role, else
-`BoxVisual::cornerRadii`).
+`BoxVisual::cornerRadii`); without a box, those of its rounded image (`ImageVisual::cornerRadii`).
 
 Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
 `Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
@@ -5397,6 +5404,8 @@ plum::spawn(row, plum::ImageVisual{.path = "images/missing.png", .size = {48, 48
 // Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
 // which has 96 x 96.
 plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
+// Radii of half its size make a square image a circle.
+plum::spawn(row, plum::ImageVisual{.path = "images/portrait.png", .size = {48, 48}, .cornerRadii = plum::CornerRadii{24}});
 // A frame of any size from one small image: its borders (left, top, right, bottom, 11 pixels
 // here) keep their size, the middle stretches.
 const flecs::entity frame = plum::spawn(panel,
@@ -5406,7 +5415,7 @@ const flecs::entity frame = plum::spawn(panel,
 plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
 ```
 
-<img src="images/recipe-images.png" width="252" alt="Images by path, the missing-image placeholder and a frame of nine slices">
+<img src="images/recipe-images.png" width="312" alt="Images by path, the missing-image placeholder and a frame of nine slices">
 <!-- /guide-example -->
 
 ### A shader of your own

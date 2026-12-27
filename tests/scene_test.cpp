@@ -168,6 +168,56 @@ TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
   expectPoint(drawn.transform, {0.0F, 0.0F}, {50.0F, 60.0F});
 }
 
+TEST_F(SceneTest, RoundedImagesAreCutByAClipOfTheirOwn) {
+  std::vector<plum::Clip> clips;
+  ON_CALL(renderer, addClip(_)).WillByDefault([&](const plum::Clip& clip) {
+    clips.push_back(clip);
+    return static_cast<plum::ClipId>(clips.size());
+  });
+  std::vector<plum::Image> drawn;
+  ON_CALL(renderer, drawImage(_)).WillByDefault([&](const plum::Image& image) { drawn.push_back(image); });
+  const plum::ImageHandle picture = plum::ImageHandle::borrowed(plum::ImageId{4}, {8, 8});
+  const flecs::entity list = child(root, {.position = {100.0F, 100.0F}})
+                                 .set<plum::ClipsChildren>({.size = {60.0F, 60.0F}})
+                                 .set<BoxVisual>({.size = {60.0F, 60.0F}, .pivot = {0, 0}, .cornerRadii = glm::vec4{5}});
+  const flecs::entity square = child(list).set<plum::ImageVisual>({.image = picture, .size = {20, 20}});
+  plum::renderScene(root, renderer);
+  ASSERT_EQ(clips.size(), 1U) << "the list's; none for an image that is not rounded";
+  EXPECT_EQ(drawn.back().clipId, plum::ClipId{1});
+
+  // A turned one with too large radii: a circle around its center, inside the list's clip.
+  clips.clear();
+  square.set<Transform2D>({.position = {30, 30}, .rotation = 0.5F});
+  square.ensure<plum::ImageVisual>().cornerRadii = glm::vec4{100};
+  plum::renderScene(root, renderer);
+  ASSERT_EQ(clips.size(), 2U);
+  ASSERT_TRUE(clips[1].shape);
+  EXPECT_EQ(clips[1].parent, plum::ClipId{1});
+  EXPECT_EQ(clips[1].shape->halfSize, glm::vec2(10, 10));
+  EXPECT_EQ(clips[1].shape->radii, glm::vec4(10));
+  expectPoint(clips[1].shape->toLocal, {130, 130}, {0, 0});
+  EXPECT_EQ(drawn.back().clipId, plum::ClipId{2});
+
+  // Laid out, it is the rectangle that is rounded. Its border and children follow, as there is no box.
+  clips.clear();
+  square.set<Transform2D>({}).set<plum::LayoutRect>({.size = {40, 20}}).set<plum::BorderVisual>({});
+  std::optional<plum::Box> border;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const plum::Box& box) { border = box; });
+  plum::renderScene(root, renderer);
+  ASSERT_EQ(clips.size(), 2U);
+  EXPECT_EQ(clips[1].shape->halfSize, glm::vec2(20, 10));
+  ASSERT_TRUE(border);
+  EXPECT_EQ(border->cornerRadii, glm::vec4(100));
+
+  // Scrolled out of view: neither a clip nor a draw.
+  clips.clear();
+  drawn.clear();
+  square.set<Transform2D>({.position = {0, 200}});
+  plum::renderScene(root, renderer);
+  EXPECT_EQ(clips.size(), 1U);
+  EXPECT_TRUE(drawn.empty());
+}
+
 TEST_F(SceneTest, PathVisualsDrawTheirPathInTheEntitysCoordinates) {
   plum::Path path;
   path.moveTo({0, 0}).lineTo({40, 0});

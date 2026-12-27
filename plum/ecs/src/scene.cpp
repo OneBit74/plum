@@ -667,6 +667,26 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
   }
 }
 
+void submitImage(flecs::entity entity, const ImageVisual& image, const LayoutRect* rect, const glm::mat3& world,
+                 const EffectiveDrawOrder& order, const detail::SceneClip& outer, IRenderer& renderer) {
+  const glm::vec2 size = rect != nullptr ? rect->size : image.size;
+  const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(image);
+  detail::SceneClip clip = outer;
+  if (image.cornerRadii != CornerRadii{0.0F}) {
+    // Rounded corners are a clip of the image's own, the innermost. Images out of view
+    // (avatars in a long list) register none.
+    const glm::vec2 half = glm::abs(size) * 0.5F;
+    const detail::ContainerClip rounded = detail::containerClip(world, center - half, center + half, image.cornerRadii);
+    if (outer.rect && intersect(*outer.rect, rounded.bounds).empty()) {
+      return;
+    }
+    clip = detail::clipInside(outer, rounded, renderer);
+  }
+  const Themed* themed = entity.try_get<Themed>();
+  const glm::vec4 tint = themed != nullptr && themed->image ? themeOf(entity.world())[*themed->image] : image.tint;
+  renderer.drawImage({.image = image.image.id(renderer.contentScale()), .center = center, .size = size, .uv = image.uv, .slices = image.slices, .sourceSize = image.image.size(), .tint = tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+}
+
 constexpr float kScrollbarZ = 1000.0F;  // a scroll container's bars above its content
 
 // drawSubtree(): a transform after the world transforms, and one layer and stack for all:
@@ -728,7 +748,8 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   const GradientVisual* gradient = entity.try_get<GradientVisual>();
   const BorderVisual* border = entity.try_get<BorderVisual>();
   const std::optional<glm::vec4> borderTint = border != nullptr ? borderColor(entity, *border) : std::nullopt;
-  const CornerRadii radii = cornerRadiiOf(entity);
+  const ImageVisual* image = entity.try_get<ImageVisual>();
+  const CornerRadii radii = detail::cornerRadiiOf(entity, box, image);
   if (const Modal* modal = entity.try_get<Modal>(); modal != nullptr && modal->dim > 0.0F && pass == nullptr) {
     // The backdrop: the whole window, under the modal and everything in it.
     const glm::vec2 viewport = renderer.viewportSize();
@@ -798,12 +819,8 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
                       .cornerRadii = border->cornerRadii.value_or(radii),
                       .borderWidth = border->width, .borderColor = *borderTint});
   }
-  if (const ImageVisual* image = entity.try_get<ImageVisual>(); image != nullptr && image->image) {
-    const glm::vec2 size = rect != nullptr ? rect->size : image->size;
-    const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
-    const Themed* themed = entity.try_get<Themed>();
-    const glm::vec4 tint = themed != nullptr && themed->image ? themeOf(entity.world())[*themed->image] : image->tint;
-    renderer.drawImage({.image = image->image.id(renderer.contentScale()), .center = center, .size = size, .uv = image->uv, .slices = image->slices, .sourceSize = image->image.size(), .tint = tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+  if (image != nullptr && image->image) {
+    submitImage(entity, *image, rect, world, order, clip, renderer);
   }
   submitPathVisuals(entity, world, order, clip, renderer);
   if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {

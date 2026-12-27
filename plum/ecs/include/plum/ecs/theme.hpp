@@ -93,7 +93,8 @@ struct Themed {
 };
 
 /// The corner radii an entity's box uses, and its border and gradient unless they have
-/// their own: Themed::radius from the world's theme, else BoxVisual::cornerRadii, else none.
+/// their own: Themed::radius from the world's theme, else BoxVisual::cornerRadii, else none. An
+/// entity without a box that shows a rounded image has the image's (ImageVisual::cornerRadii).
 /// Drawing, picking and the focus ring all go through this.
 [[nodiscard]] CornerRadii cornerRadiiOf(flecs::entity entity);
 
