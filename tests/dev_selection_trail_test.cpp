@@ -38,7 +38,7 @@ class SelectionTrailTest : public DevModeTest {
     frame();
   }
   [[nodiscard]] flecs::entity button(const std::string& name) const {
-    return findInInspector<Accessible>(ui, [&](const Accessible& a) { return a.name == name; });
+    return findInInspector<Accessible>(ui, [&](const Accessible& accessible) { return accessible.name == name; });
   }
   void click(const std::string& name) {
     inInspector(ui, [at = button(name)] { at.emit<Click>({}); });

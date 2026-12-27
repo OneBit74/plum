@@ -6,6 +6,7 @@
 #   tools/check.sh                    # every lane HEAD still needs
 #   tools/check.sh mac linux          # only these lanes
 #   tools/check.sh --force [lane...]  # also lanes that passed already
+#   tools/check.sh --keep-going       # the long lanes too when tidy or mac fails
 #   tools/check.sh --status [commit]  # what has passed (exit status 1: something is missing)
 #   tools/check.sh --commit <commit> [lane...]
 #   tools/check.sh --install-hook     # git push to main asks for a passed check, git commit
@@ -15,8 +16,9 @@
 # main checkout, shared by all worktrees) is moved to it, so unfinished edits do not count
 # and builds are incremental. Records are kept per content, not per commit: a new commit
 # message or a change to notes needs no new check, one to a file of one system only that
-# system's lanes (tools/lane-files.sh). After a failure the other lanes still run, so that one
-# check finds all problems.
+# system's lanes (tools/lane-files.sh). The long lanes start only when tidy and mac have passed:
+# a fix to what those find mostly makes the long ones due again. Among the long lanes, and for
+# lanes given by name, the others still run after a failure, so that one check finds all problems.
 set -euo pipefail
 cd "$(dirname "$0")/.."  # not from git, which takes this directory for the top in a hook (GIT_DIR)
 
@@ -26,6 +28,7 @@ cd "$(dirname "$0")/.."  # not from git, which takes this directory for the top 
 # run side by side, each with half of the compilers.
 lanes="tidy mac linux web windows asan portable template"
 together="portable template"
+quick="tidy mac"  # first in `lanes`; the others wait for these
 common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 home="$(dirname "$common")/build/check"
 records="$common/plum-check"
@@ -59,6 +62,7 @@ status() {  # <commit>
 
 commit=HEAD
 force=0
+keep_going=0
 wanted=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -73,8 +77,9 @@ while [[ $# -gt 0 ]]; do
       exit ;;
     --commit) commit="${2:?--commit needs a commit}"; shift ;;
     --force) force=1 ;;
+    --keep-going) keep_going=1 ;;
     mac|tidy|linux|web|windows|portable|asan|template) wanted="$wanted $1" ;;
-    *) sed -n '2,20s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,22s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
   shift
 done
@@ -159,8 +164,19 @@ run() {  # <lane>...: side by side
 }
 
 pair=""
+held=0
+skipped=""
 for lane in $due; do
-  if [[ " $together " == *" $lane "* ]]; then pair="$pair $lane"; else run "$lane"; fi
+  if [[ " $quick " == *" $lane "* ]]; then
+    run "$lane"
+    [[ -z "$failed" || -n "$wanted" || "$keep_going" == 1 ]] || held=1
+  elif [[ "$held" == 1 ]]; then
+    skipped="$skipped $lane"
+  elif [[ " $together " == *" $lane "* ]]; then
+    pair="$pair $lane"
+  else
+    run "$lane"
+  fi
 done
 if [[ "$(wc -w <<<"$pair")" -gt 1 ]]; then
   half=$(($(getconf _NPROCESSORS_ONLN) / 2))
@@ -171,5 +187,6 @@ fi
 [[ -z "$pair" ]] || run $pair
 if [[ -n "$failed" ]]; then
   echo "check: failed:$failed" >&2
+  [[ -z "$skipped" ]] || echo "check: not started:$skipped (--keep-going runs them all the same)" >&2
   exit 1
 fi
