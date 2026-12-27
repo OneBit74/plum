@@ -46,6 +46,7 @@ patch version (0.2.1) does not.
   - adds widgets with **Add child**: controls such as a slider or a dropdown, a scroll area, tabs, a split pane;
   - shows by the pointer's shape what a handle does;
   - lets all instances of a template follow while a handle is dragged in its preview.
+- **Saving a template** keeps the comments of an entity that moved to another parent.
 - **Native Wayland** (experimental): a minimized or covered window, or one on another workspace, no longer
   stops the program, which pauses when no window can be seen. Presenting does not wait for the screen there,
   `Application::run` does; a loop of your own waits with `IWindow::readyForFrame()`.

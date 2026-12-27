@@ -3355,8 +3355,10 @@ program built before a change shows it.
 - **The file wins:** it replaces changes made in the application that were not saved
   (`replacedChanges` tells).
 - **Saving replaces only what changed** in the file's text: comments, line breaks, spaces
-  and the way numbers and strings are written stay. A child that moved among its siblings
-  takes the comments above it and behind it on its line along. The new text is read again
+  and the way numbers and strings are written stay. A child that moved, among its siblings
+  or to another parent, takes the comments in it, above it and behind it on its line along
+  (to another parent only when it can be told from the others: by its part name, or by
+  its contents). The new text is read again
   before it is written; if it does not make the same template, the file is written anew
   instead. An unchanged template is not written.
 - Comments beside something that was removed stay in the file; `commentsLeft` lists them (the

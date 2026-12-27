@@ -1049,14 +1049,20 @@ in the same commit (see `CLAUDE.md`).
   file; an atom that differs is replaced by the writer's text; between brackets the parts are
   matched and each goes on on its own. Components, fields and the like are matched by key.
   Children and list elements are matched by content, then by part name, then by content
-  without the name (renamed), then as the neighbor behind the last match. The parts between
+  without the name (renamed), then as the neighbor behind the last match. Entities that went
+  to another parent are paired first, over the whole tree and only when nothing else can be
+  meant: by a part name (without one: content) that one entity before and one now has; then,
+  as long as that finds any, those the walk left over on both sides, by content with and
+  without the name. A pair's text is changed at its old place and put at the new one with its
+  comments and the white space before its lines exchanged. The parts between
   brackets are cut into pieces (white space and comments before, the part, its comma,
   comments behind it on the line), so parts can change places, go and come without touching
   the others' comments; a new part is put on a line of its own when its neighbor has one. A
   part that is still exactly as the writer formats it is formatted by the writer again.
   Comparing before with after, not the file with after, keeps what the file says in words the
   writer does not use. The result counts only if a template built from it is written exactly
-  like one built from the writer's text; else the file is compared with the new text directly,
+  like one built from the writer's text, and if with pairs no comment is missing that is not
+  named as lost (else it is done without them); else the file is compared with the new text directly,
   and if that fails too, the file is written anew. Cost: a few parses and three template
   builds per save.
 - **Template sync.** Per marked template: a snapshot (depth first: each entity's parent,
