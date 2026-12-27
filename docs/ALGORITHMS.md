@@ -815,6 +815,10 @@ in the same commit (see `CLAUDE.md`).
 - **Input previews** (`InputPreviews`, `plum/ecs/internal/key_fallbacks.hpp`). Functions called for each key
   and character before it is delivered, in the order they were added, until one takes it; a menu
   that was opened but has no popup yet gets its keys so.
+- **Typing to jump to an item** (`widgets/type_search.hpp`; trees, lists, dropdowns). The typed prefix is
+  kept until a second passes without a character; a linear search from the item after the current one
+  (from the current one for a longer prefix), going round, compares it with the texts' starts, ASCII
+  case ignored, without copying them. O(items) per character.
 - **The Mac's menu bar** (`plum/platform/src/system_menu_cocoa.cpp`). `UiSystem` sends the menus
   when they differ from the last ones sent. The platform keeps a tree of its `NSMenuItem`s beside them
   and reconciles by position: an item of the same kind (command, menu, line) is updated, another is

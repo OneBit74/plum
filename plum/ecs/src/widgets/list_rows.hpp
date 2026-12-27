@@ -12,6 +12,8 @@
 
 #include <flecs.h>
 
+#include "plum/ecs/focus.hpp"
+
 namespace plum::detail {
 
 /// Adds or removes a tag when that changes something.
@@ -24,6 +26,9 @@ void setUpListRows(flecs::entity widget, flecs::entity container);
 /// of all rows, 0: as high as the first ones are. Returns whether anything was looked at anew:
 /// then there may be new rows.
 bool updateListRows(flecs::entity widget, float rowHeight);
+
+/// Typing in a list whose items have a text: goes to the next item that starts with it.
+void goToTyped(flecs::entity list, TextInput& input);
 
 /// The rows there are now, in order.
 [[nodiscard]] std::vector<flecs::entity> listRowsOf(flecs::entity widget);

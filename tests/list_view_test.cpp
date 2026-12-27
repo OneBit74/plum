@@ -607,6 +607,53 @@ TEST_F(ListViewTest, SeveralKeysInOneFrameCountEach) {
   EXPECT_THAT(selected(), ElementsAre(3));
 }
 
+TEST_F(ListViewTest, TypingGoesToTheNextItemWhoseTextStartsWithIt) {
+  makeList(SelectionMode::Single);
+  requestFocus(world, row(0));
+  step();
+  type(U"t");
+  EXPECT_TRUE(selected().empty()) << "without a text function typing is nobody's";
+  bindList(
+      list, tasks, [](const Task& t) { return t.id; },
+      [](flecs::entity parent, const State<Task>&) { return spawn(parent, LayoutItem{SizeRule::grow(), SizeRule::fixed(kHeight)}); },
+      &Task::title);
+  tasks.mutate([](std::vector<Task>& v) {
+    v[700].title = "zebra";
+    v[701].title = "Zoo";
+    v[3].title = "\u00C4pfel";
+  });
+  step();
+  requestFocus(world, row(0));
+  step();
+  const auto typed = [this](const std::u32string& text) {
+    std::vector<InputEvent> events;
+    for (const char32_t c : text) {
+      events.emplace_back(TextEvent{c});
+    }
+    seconds += 2.0F;
+    step({}, std::move(events));
+    step();
+  };
+  typed(U"Z");  // out of view: no row yet
+  EXPECT_THAT(selected(), ElementsAre(700));
+  EXPECT_EQ(focused(), row(700));
+  EXPECT_GE(topOf(row(700)), 0.0F);
+  EXPECT_LT(topOf(row(700)), kView);
+  EXPECT_THAT(changes, ElementsAre(700U));
+  typed(U"z");  // the next one
+  EXPECT_THAT(selected(), ElementsAre(701));
+  typed(U"z");  // and round
+  EXPECT_THAT(selected(), ElementsAre(700));
+  typed(U"zo");  // a longer start
+  EXPECT_THAT(selected(), ElementsAre(701));
+  typed(U"\u00C4");
+  EXPECT_THAT(selected(), ElementsAre(3));
+  typed(U"task ");  // the space selects (as a key), it is no part of the search
+  EXPECT_THAT(selected(), ElementsAre(4));
+  typed(U"q");
+  EXPECT_THAT(selected(), ElementsAre(4)) << "nothing starts with it";
+}
+
 TEST_F(ListViewTest, OnAMacCommandTogglesAndGoesToTheEnds) {
   makeList(SelectionMode::Multiple);
   setShortcutStyle(world, ShortcutStyle::Mac);

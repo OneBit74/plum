@@ -4595,6 +4595,8 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
                [](flecs::entity list, plum::State<Item> item) { return makeRow(list, item); });
 ```
 
+- A fifth argument, `text(item)`, lets the user type to go to an item: `&Item::title`, or a function
+  (called for many items: return a reference or a `string_view` where you can).
 - `list` becomes a `ListView` and a column (unless it has a `LayoutContainer`). It may be the
   `ScrollContainer` itself or be anywhere in one, turned or not, with other content before and
   after its rows. Outside a vertical `ScrollContainer` every item gets a row.
@@ -4629,6 +4631,7 @@ out. `isSelected`, `selectItem` and `selectAllItems` work on it anywhere, for li
 | Up, Down, PageUp, PageDown, Home, End | Go and select; with Shift extend; with Ctrl (not on a Mac) only go. Cmd+Up/Down on a Mac: the ends. |
 | Space | Selects the current item; in `Multiple` adds or removes it, with Shift extends. |
 | Ctrl+A (Cmd+A) | Selects all (`Multiple`). |
+| Typing | With `bindList`'s `text`: selects the next item whose text starts with what was typed within a second of each other, ASCII letters in either case. A space selects and is not part of it; typing in a text field in a row stays there. |
 
 The list is one Tab stop; while the focus is in it these keys do not scroll the container.
 Clicks and keys a control in a row handles (a button, a text field) stay the control's.

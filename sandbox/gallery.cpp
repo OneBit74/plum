@@ -754,7 +754,7 @@ void longList(flecs::entity p) {
     bindText(makeLabel(row, "", 13.0F), [item] { return item.get().title; });
     return row;
   };
-  bindList(list, items, [](const TodoItem& i) { return i.id; }, makeRow);
+  bindList(list, items, [](const TodoItem& i) { return i.id; }, makeRow, [](const TodoItem& i) { return std::to_string(i.id); });
   list.observe<ListSelectionChanged>([](flecs::entity self, ListSelectionChanged& changed) {
     report("long list %zu selected, at %zu", self.get<ListView>().selection.keys.size(), changed.index + 1);
   });

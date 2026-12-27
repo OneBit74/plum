@@ -738,6 +738,8 @@ TEST_F(SandboxTest, AListOf10000RowsIsSelectedInByPointerAndKeyboard) {
   frames(60);  // it scrolls there smoothly
   click("LongList");
   expectReport("long list 1 selected, at (499\\d|500\\d)$");
+  type(U"72");  // items are found by their numbers
+  expectReport("long list 1 selected, at 72\\d*$");
   click(at("LongListModes", {-1.0F, 0.0F}) + glm::vec2{8, 0});
   expectReport("long list selection mode 0");
 }

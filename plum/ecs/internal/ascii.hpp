@@ -3,7 +3,9 @@
 // filters, file extensions). Also used by plum/dev.
 #pragma once
 
+#include <algorithm>
 #include <string>
+#include <string_view>
 
 namespace plum::detail {
 
@@ -15,6 +17,12 @@ namespace plum::detail {
     c = lowerAscii(c);
   }
   return text;
+}
+
+/// Whether `text` starts with `lower` (ASCII letters in lower case), whatever the case of its own.
+[[nodiscard]] constexpr bool startsWithLower(std::string_view text, std::string_view lower) {
+  return text.size() >= lower.size() &&
+         std::ranges::equal(text.substr(0, lower.size()), lower, {}, [](char c) { return lowerAscii(c); });
 }
 
 }  // namespace plum::detail
