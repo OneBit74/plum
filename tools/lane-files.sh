@@ -40,6 +40,7 @@ rules='
 ^tests/check_[a-z0-9_]+\.cmake$                            linux asan windows portable
 ^tools/(check|lane-files)\.sh$                              -
 ^tools/tidy\.py$                                            tidy
+^tools/starter-test\.sh$                                    template
 ^\.(githooks|github)/                                      -
 '
 

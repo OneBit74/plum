@@ -33,8 +33,10 @@ grep -q "PLUM_DEV_TOOLS=1" build/debug/compile_commands.json || {
   exit 1
 }
 nix build -L "${override[@]}"
-# The dev build has the Inspector (a text of its window), the released program does not.
-inspector="Select in the application"
+# The dev build has the Inspector, the released program does not. Told by the name of one of its
+# profiling zones, which the program refers to by address: GCC may put a text that is copied, such
+# as a label, into the code in pieces of 16 bytes.
+inspector="Inspector entity tree"
 if ! grep -aq "$inspector" build/debug/my_app; then
   echo "starter: the dev build has no Inspector" >&2
   exit 1
