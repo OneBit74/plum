@@ -2706,12 +2706,13 @@ functions: `plum::field<float>("x", read, write)` with `read(entity) -> float` a
 
 **Animations.** `animate(entity, animation)` starts one; an animation of the same field on
 that entity is replaced (the value stays where it is). Safe in event handlers. Values
-(`to`, `from`, `perSecond`) are a `FieldValue`, made from a float or vector of the field's
+(`to`, `from`, `value`, `perSecond`) are a `FieldValue`, made from a float or vector of the field's
 type.
 
 | Animation | Fields (default) | What it does |
 |---|---|---|
 | `Tween` | `field`, `to`, `from` (the current value), `seconds` (0.25), `delay` (0), `ease` (`ease::inOutCubic`), `repeat` (0; -1 forever), `yoyo` (false) | From `from` to `to` in `seconds` after `delay`, shaped by `ease`; `repeat` more runs, every other one backwards with `yoyo`. An explicit `from` is written at once (also during the delay). Starts with the next `updateAnimations`. Ends exactly on its last value (`to`, or `from` when a yoyo's last run went back) and emits `AnimationFinished`. |
+| `Keyframes` | `field`, `frames`, `seconds` (1), `delay` (0), `repeat` (0; -1 forever), `yoyo` (false) | Through several values in `seconds`: a shake, a pulse with a rest. Each `Keyframe` has `at` (0 at the start, 1 at the end), `value` and `ease` (`ease::inOutCubic`), which shapes the way to it from the one before. The order in the list does not matter; `at` is kept within 0 and 1. Without a frame at 0 it starts at the current value, so a single frame is a tween that rests at its end; without one at 1 the last value is held until the end. Of two frames at the same time the later in the list counts from then on: the value jumps. A frame at 0 is written at once, like a tween's `from`. Repeats, end and event are a `Tween`'s. While the value rests it asks for no frames; without `frames` nothing starts. |
 | `Rate` | `field`, `perSecond` | Adds `perSecond` × the time passed every frame, for as long as it runs (other changes to the value stay). `spin(radiansPerSecond)` is a `Rate` of `Transform2D::rotation`. |
 | `Transition` | `field`, `seconds` (0.25), `ease` (`ease::outCubic`) | Follows changes: when code sets the field (in a handler, through a binding, anywhere), it moves there from the value shown, instead of jumping. A change on the way starts over from where it is. Emits `AnimationFinished` on arrival. |
 | `Spring` | `field`, `stiffness` (170), `damping` (26), `mass` (1), `precision` (0.001) | Follows changes like `Transition`, moved by a damped spring: keeps its speed when the target changes, overshoots when damping is below critical (2 √(stiffness × mass)), and rests on the target (emitting `AnimationFinished`) once value and speed are within `precision`. |
@@ -2742,7 +2743,7 @@ does not write (rotation, scale, colors).
 #### `AnimationFinished`
 
 **event** · on the animated entity · `{field}`: the id of the field (`event.is(field)`
-compares). A `Tween` ended, or a `Transition` or `Spring` arrived. Not for animations that
+compares). A `Tween` or `Keyframes` ended, or a `Transition` or `Spring` arrived. Not for animations that
 were stopped or replaced. A handler may start the next animation (chaining).
 
 #### `Animated`
@@ -4777,7 +4778,7 @@ itself; capture only the other entities the callback changes.
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user moved tab `from` to position `to`, by dragging or by Ctrl+Shift+arrow (labels, pages and selection already follow). |
 | `LinkOpened` | links (`Link`, `TextSpan::url`) | A link was used; bubbles, after the frame's other events. Unless `handled` is set, its `url` opens in the browser (`links.hpp`). |
 | `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a gamepad button going down (likewise), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
-| `AnimationFinished{field}` | field animations | A `Tween` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
+| `AnimationFinished{field}` | field animations | A `Tween` or `Keyframes` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level
 `world.observer<T>().event<E>()` observers do not see them.
@@ -5646,6 +5647,34 @@ more.observe<plum::Click>([fill, size, spinner](plum::Click&) {
 ```
 
 <img src="images/recipe-animation.png" width="288" alt="A window with a spinning square and a progress bar">
+<!-- /guide-example -->
+
+Motion through more than two values is a `Keyframes`. Layout does not write rotations, but it places an
+entity by its top-left corner, around which it would turn; the picture is `Floating` in a holder of its size to
+turn around its middle.
+
+<!-- guide-example: recipe-keyframes -->
+```cpp
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "Doorbell"});
+const flecs::entity row = plum::spawn(window, plum::rowLayout());
+const flecs::entity holder = plum::spawn(row, plum::LayoutItem{plum::SizeRule::fixed(40), plum::SizeRule::fixed(40)});
+const flecs::entity picture = plum::spawn(holder,
+                                          plum::floatingAt({20, 20}),
+                                          plum::ImageVisual{.path = "images/portrait.png", .size = {40, 40}, .cornerRadii = plum::CornerRadii{20}});
+plum::makeButton(row, "Ring").observe<plum::Click>([picture](plum::Click&) {
+  // To both sides, less each time, and back to rest. Without a frame at 0 it starts from where
+  // the picture is: a click while it still swings does not make it jump.
+  plum::animate(picture, plum::Keyframes{.field = plum::field(&plum::Transform2D::rotation),
+                                         .frames = {{.at = 0.15F, .value = 0.5F},
+                                                    {.at = 0.4F, .value = -0.4F},
+                                                    {.at = 0.6F, .value = 0.25F},
+                                                    {.at = 0.8F, .value = -0.1F},
+                                                    {.at = 1.0F, .value = 0.0F}},
+                                         .seconds = 0.8F});
+});
+```
+
+<img src="images/recipe-keyframes.png" width="264" alt="A round picture and a button that lets it swing">
 <!-- /guide-example -->
 
 ### A modal dialog

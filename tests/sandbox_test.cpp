@@ -709,6 +709,17 @@ TEST_F(SandboxTest, TheSlicedFrameIsResizedByItsGrip) {
   expectReport("sliced frame 150 x 58$");
 }
 
+TEST_F(SandboxTest, TheBallMovesByTweenAndKeyframes) {
+  galleryPage(8, "Animation");
+  frame();
+  EXPECT_LE(at("AnimationSpinner", {1.0F, 1.0F}).x, at("GalleryTabs", {1.0F, 1.0F}).x);
+  click("AnimationStops");
+  expectReport("animation keyframes$");
+  expectReport("animation keyframes finished$");
+  click("AnimationTween");
+  expectReport("animation tween finished$");
+}
+
 TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   galleryPage(8, "Animation");
   press(Key::Tab);

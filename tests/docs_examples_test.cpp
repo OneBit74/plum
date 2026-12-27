@@ -522,6 +522,23 @@ TEST_F(RecipeTest, AnimatingValuesFollowsWhatTheHandlerSets) {
   EXPECT_EQ(spinner.get<plum::Transform2D>().rotation, stopped);
 }
 
+TEST_F(RecipeTest, AClickLetsThePictureSwingToBothSides) {
+  build("recipe-keyframes");
+  const flecs::entity picture = first([](flecs::entity e) { return e.has<plum::ImageVisual>(); });
+  const flecs::entity ring = first([](flecs::entity e) { return e.has<plum::Button>(); });
+  click(center(ring));
+  float least = 0.0F;
+  float most = 0.0F;
+  for (int i = 0; i < 100; ++i) {
+    step();
+    least = std::min(least, picture.get<plum::Transform2D>().rotation);
+    most = std::max(most, picture.get<plum::Transform2D>().rotation);
+  }
+  EXPECT_NEAR(most, 0.5F, 0.05F);
+  EXPECT_NEAR(least, -0.4F, 0.05F);
+  EXPECT_EQ(picture.get<plum::Transform2D>().rotation, 0.0F);
+}
+
 TEST_F(RecipeTest, AMenuBarEditsAndShowsACheckMark) {
   build("recipe-menu-bar");
   step();

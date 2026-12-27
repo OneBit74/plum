@@ -417,7 +417,10 @@ in the same commit (see `CLAUDE.md`).
   `AnimationFinished` events come after the entity's tracks, so observers may start or stop
   animations. *Tween*: the time since its first update minus the delay gives the run
   (floor of time / duration) and the fraction in it, reversed on odd runs for a yoyo, then
-  eased and interpolated; past the last run it writes the exact end value. *Rate*: value +=
+  eased and interpolated; past the last run it writes the exact end value. *Keyframes*: runs as a
+  tween's; the frames are sorted by time once (stable), and a binary search finds the pair around
+  the fraction, between which it interpolates with the later one's easing. Between equal values it asks for
+  its next frame when they end. *Rate*: value +=
   rate × (time since its last step). *Transition* and *Spring* follow changes by keeping
   the last value they wrote: a field that differs from it was set by code, which becomes
   the target, and the shown value is written back (exact comparison, since only the code's

@@ -166,6 +166,115 @@ TEST_F(FieldAnimationTest, ATweenRepeatingForeverNeverFinishes) {
   EXPECT_TRUE(finished.empty());
 }
 
+TEST_F(FieldAnimationTest, KeyframesPassThroughTheirValuesInOrderOfTime) {
+  const flecs::entity e = world.entity().set<plum::Transform2D>({.rotation = 9.0F});
+  recordFinished(e);
+  // Not in order, each with the easing of the way to it; one outside 0..1 counts as the end.
+  plum::animate(e, plum::Keyframes{.field = rotationField,
+                                   .frames = {{.at = 1.5F, .value = 0.0F, .ease = plum::ease::linear},
+                                              {.at = 0.0F, .value = 1.0F},
+                                              {.at = 0.5F, .value = 3.0F, .ease = plum::ease::inQuad}},
+                                   .seconds = 2.0F,
+                                   .delay = 1.0F});
+  EXPECT_EQ(rotation(e), 1.0F);  // its first value at once, also during the delay
+  EXPECT_TRUE(plum::animating(e, rotationField));
+  EXPECT_EQ(plum::animationTarget(e, rotationField), glm::vec4(0.0F));
+  EXPECT_EQ(plum::takeFrameDemand(world), 0.0F);
+  plum::updateAnimations(world, 0.0F);
+  EXPECT_FLOAT_EQ(plum::takeFrameDemand(world), 1.0F);
+  plum::updateAnimations(world, 1.5F);
+  EXPECT_FLOAT_EQ(rotation(e), 1.5F);  // a quarter of the way after half the time
+  plum::updateAnimations(world, 2.0F);
+  EXPECT_FLOAT_EQ(rotation(e), 3.0F);
+  plum::updateAnimations(world, 2.5F);
+  EXPECT_FLOAT_EQ(rotation(e), 1.5F);
+  EXPECT_TRUE(finished.empty());
+  (void)plum::takeFrameDemand(world);
+  plum::updateAnimations(world, 3.5F);
+  EXPECT_EQ(rotation(e), 0.0F);
+  EXPECT_EQ(finished, std::vector<std::uint64_t>{rotationField.id()});
+  EXPECT_FALSE(plum::animating(e, rotationField));
+  EXPECT_FALSE(plum::animationTarget(e, rotationField));
+  plum::updateAnimations(world, 4.0F);
+  EXPECT_EQ(finished.size(), 1U);
+  EXPECT_TRUE(std::isinf(plum::takeFrameDemand(world))) << "an ended one asks for no frames";
+}
+
+TEST_F(FieldAnimationTest, KeyframesWithoutStartOrEndBeginAtTheValueAndHoldTheLast) {
+  const flecs::entity e = world.entity().set<plum::Transform2D>({.rotation = 4.0F});
+  recordFinished(e);
+  // A single one: there by a quarter of the time, then it stays.
+  plum::animate(e, plum::Keyframes{.field = rotationField, .frames = {{.at = 0.25F, .value = 8.0F, .ease = plum::ease::linear}}, .seconds = 4.0F});
+  EXPECT_EQ(rotation(e), 4.0F);
+  EXPECT_EQ(plum::animationTarget(e, rotationField), glm::vec4(8, 0, 0, 0));
+  plum::updateAnimations(world, 0.0F);
+  plum::updateAnimations(world, 0.5F);
+  EXPECT_FLOAT_EQ(rotation(e), 6.0F);
+  (void)plum::takeFrameDemand(world);
+  plum::updateAnimations(world, 1.5F);
+  EXPECT_EQ(rotation(e), 8.0F);
+  EXPECT_FLOAT_EQ(plum::takeFrameDemand(world), 2.5F) << "nothing moves until the end: no frames";
+  EXPECT_TRUE(finished.empty());
+  EXPECT_TRUE(plum::animating(e, rotationField));
+  plum::updateAnimations(world, 4.0F);
+  EXPECT_EQ(rotation(e), 8.0F);
+  EXPECT_EQ(finished.size(), 1U);
+  // None at all: nothing happens.
+  plum::animate(e, plum::Keyframes{.field = rotationField});
+  EXPECT_FALSE(plum::animating(e, rotationField));
+}
+
+TEST_F(FieldAnimationTest, KeyframesAtTheSameTimeJump) {
+  const flecs::entity e = world.entity().set<plum::Transform2D>({});
+  plum::animate(e, plum::Keyframes{.field = rotationField,
+                                   .frames = {{.at = 0.5F, .value = 1.0F, .ease = plum::ease::linear},
+                                              {.at = 0.5F, .value = 5.0F},
+                                              {.at = 1.0F, .value = 7.0F, .ease = plum::ease::linear}}});
+  plum::updateAnimations(world, 0.0F);
+  plum::updateAnimations(world, 0.25F);
+  EXPECT_FLOAT_EQ(rotation(e), 0.5F);
+  plum::updateAnimations(world, 0.5F);
+  EXPECT_FLOAT_EQ(rotation(e), 5.0F);
+  plum::updateAnimations(world, 0.75F);
+  EXPECT_FLOAT_EQ(rotation(e), 6.0F);
+}
+
+TEST_F(FieldAnimationTest, KeyframesRepeatAndGoBackAndForth) {
+  const flecs::entity e = world.entity().set<plum::Transform2D>({.rotation = 2.0F});
+  recordFinished(e);
+  const plum::Keyframes there{.field = rotationField,
+                              .frames = {{.at = 0.5F, .value = 4.0F, .ease = plum::ease::linear},
+                                         {.at = 0.75F, .value = 4.0F},
+                                         {.at = 1.0F, .value = 0.0F, .ease = plum::ease::linear}},
+                              .repeat = 1};
+  plum::animate(e, there);
+  plum::updateAnimations(world, 0.0F);
+  plum::updateAnimations(world, 1.25F);  // the second run starts at the same value
+  EXPECT_FLOAT_EQ(rotation(e), 3.0F);
+  plum::updateAnimations(world, 2.0F);
+  EXPECT_EQ(rotation(e), 0.0F);
+  EXPECT_EQ(finished.size(), 1U);
+
+  // Replaces what runs: from the value of then, there and back.
+  plum::animate(e, plum::spin(1.0F));
+  plum::Keyframes back = there;
+  back.yoyo = true;
+  plum::animate(e, back);
+  EXPECT_EQ(plum::animationTarget(e, rotationField), glm::vec4(0.0F));
+  plum::updateAnimations(world, 10.0F);
+  plum::updateAnimations(world, 11.125F);
+  EXPECT_FLOAT_EQ(rotation(e), 2.0F);
+  (void)plum::takeFrameDemand(world);
+  plum::updateAnimations(world, 11.375F);  // rests, on the way back
+  EXPECT_FLOAT_EQ(rotation(e), 4.0F);
+  EXPECT_FLOAT_EQ(plum::takeFrameDemand(world), 0.125F);
+  plum::updateAnimations(world, 11.75F);
+  EXPECT_FLOAT_EQ(rotation(e), 2.0F);
+  plum::updateAnimations(world, 12.0F);
+  EXPECT_EQ(rotation(e), 0.0F);
+  EXPECT_EQ(finished.size(), 2U);
+}
+
 TEST_F(FieldAnimationTest, ARateChangesTheValueByTheTimeThatPassed) {
   const flecs::entity e = world.entity().set<plum::Transform2D>({.rotation = 1.0F});
   plum::updateAnimations(world, 0.0F);

@@ -5,6 +5,7 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **`Keyframes`** (`plum/ecs/animation.hpp`): an animation through several values, for shakes and pulses.
 - **Repeating images:** the edges and middle of nine slices can repeat instead of stretching, and so can a whole
   image (`ImageVisual::repeatX` and `repeatY`; `Image` has them too).
 - **Rounded images:** `ImageVisual::cornerRadii`, for avatars and pictures in cards.

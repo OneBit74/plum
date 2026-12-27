@@ -10,6 +10,7 @@
 #include <type_traits>
 #include <typeinfo>
 #include <utility>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -183,6 +184,30 @@ struct Tween {
   bool yoyo{false};
 };
 
+/// One value on the way of a Keyframes animation.
+struct Keyframe {
+  /// When it is reached, as a fraction of Keyframes::seconds: 0 at the start, 1 at the end.
+  float at{0.0F};
+  FieldValue value{};
+  /// Shapes the way to this frame from the one before it. A constant 0 holds the earlier value and
+  /// jumps at the end.
+  Easing ease{ease::inOutCubic};
+};
+
+/// Through several values in `seconds`, after `delay`: a shake, a pulse with a rest, a path with
+/// corners. The frames may come in any order (sorted by `at`, which is kept within 0 and 1; of two at the
+/// same time the later in the list counts from then on, so the value jumps). Without a frame at 0 it
+/// starts at the field's value when it is added; without one at 1 the last value is held until the end.
+/// `repeat`, `yoyo` and AnimationFinished are a Tween's. Without any frames nothing is started.
+struct Keyframes {
+  AnimatedField field{};
+  std::vector<Keyframe> frames{};
+  float seconds{1.0F};
+  float delay{0.0F};
+  int repeat{0};
+  bool yoyo{false};
+};
+
 /// Changes the field by `perSecond` every second, for as long as it runs.
 struct Rate {
   AnimatedField field{};
@@ -213,7 +238,7 @@ struct Spring {
   float precision{0.001F};
 };
 
-/// Event on the entity: a Tween ended, or a Transition or Spring arrived. Not emitted for
+/// Event on the entity: a Tween or Keyframes ended, or a Transition or Spring arrived. Not emitted for
 /// animations that are stopped or replaced.
 struct AnimationFinished {
   std::uint64_t field{0};
@@ -222,8 +247,9 @@ struct AnimationFinished {
 
 /// Starts animating `e`'s field; an animation of the same field on `e` is replaced (the
 /// value stays where it is). Safe in event handlers. A Tween with an explicit `from` writes
-/// it at once; it starts moving with the next updateAnimations.
+/// it at once; it starts moving with the next updateAnimations. So do Keyframes with a frame at 0.
 void animate(flecs::entity e, Tween tween);
+void animate(flecs::entity e, Keyframes keyframes);
 void animate(flecs::entity e, Rate rate);
 void animate(flecs::entity e, Transition transition);
 void animate(flecs::entity e, Spring spring);
@@ -236,11 +262,11 @@ void stopAnimations(flecs::entity e);
 /// frames; when resumed they continue where they were.
 void pauseAnimations(flecs::entity e, bool paused);
 
-/// Whether `field` on `e` is moving: a Tween or Rate runs, a Transition or Spring has not
+/// Whether `field` on `e` is moving: a Tween, Keyframes or Rate runs, a Transition or Spring has not
 /// arrived yet.
 [[nodiscard]] bool animating(flecs::entity e, const AnimatedField& field);
 
-/// Where `field` on `e` is heading: a Tween's end value, a Transition's or Spring's target.
+/// Where `field` on `e` is heading: a Tween's end value, the last one of Keyframes, a Transition's or Spring's target.
 /// Code that changes a followed value relative to itself reads this, not the field, which
 /// shows the value on its way. Empty without such an animation.
 [[nodiscard]] std::optional<glm::vec4> animationTarget(flecs::entity e, const AnimatedField& field);

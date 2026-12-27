@@ -739,6 +739,29 @@ flecs::entity recipeAnimation(flecs::entity root) {
   return window;
 }
 
+flecs::entity recipeKeyframes(flecs::entity root) {
+  // guide:begin recipe-keyframes
+  const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "Doorbell"});
+  const flecs::entity row = plum::spawn(window, plum::rowLayout());
+  const flecs::entity holder = plum::spawn(row, plum::LayoutItem{plum::SizeRule::fixed(40), plum::SizeRule::fixed(40)});
+  const flecs::entity picture = plum::spawn(holder,
+                                            plum::floatingAt({20, 20}),
+                                            plum::ImageVisual{.path = "images/portrait.png", .size = {40, 40}, .cornerRadii = plum::CornerRadii{20}});
+  plum::makeButton(row, "Ring").observe<plum::Click>([picture](plum::Click&) {
+    // To both sides, less each time, and back to rest. Without a frame at 0 it starts from where
+    // the picture is: a click while it still swings does not make it jump.
+    plum::animate(picture, plum::Keyframes{.field = plum::field(&plum::Transform2D::rotation),
+                                           .frames = {{.at = 0.15F, .value = 0.5F},
+                                                      {.at = 0.4F, .value = -0.4F},
+                                                      {.at = 0.6F, .value = 0.25F},
+                                                      {.at = 0.8F, .value = -0.1F},
+                                                      {.at = 1.0F, .value = 0.0F}},
+                                           .seconds = 0.8F});
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeBindings(flecs::entity root) {
   // guide:begin recipe-bindings
   // The application's state: plain values the UI follows (copies share one value).
@@ -1260,6 +1283,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-snapping", .title = "A wire whose ends snap onto the sockets of two nodes", .build = recipeSnapping},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
       {.name = "recipe-animation", .title = "A window with a spinning square and a progress bar", .build = recipeAnimation},
+      {.name = "recipe-keyframes", .title = "A round picture and a button that lets it swing", .build = recipeKeyframes},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
       {.name = "recipe-file-dialogs", .title = "A note's window with buttons to open and save a file", .build = recipeFileDialogs},

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <string_view>
@@ -39,14 +40,16 @@ std::uint64_t fieldId(std::string_view name) {
   return hash;
 }
 
+using AnimationSpec = std::variant<Tween, Keyframes, Rate, Transition, Spring>;
+
 // One running animation of one field.
 struct AnimationTrack {
   AnimatedField field{};
-  std::variant<Tween, Rate, Transition, Spring> spec{};
-  bool started{false};    // has seen an update (Tween: its start time; Rate/Spring: `last`)
-  double start{0.0};      // Tween, Transition: when the run started (clock seconds)
+  AnimationSpec spec{};
+  bool started{false};    // has seen an update (Tween, Keyframes: its start time; Rate/Spring: `last`)
+  double start{0.0};      // Tween, Keyframes, Transition: when the run started (clock seconds)
   double last{0.0};       // Rate, Spring: the time of the last step
-  glm::vec4 from{0.0F};   // Tween, Transition: where the move started
+  glm::vec4 from{0.0F};   // Tween, Transition: where the move started; Keyframes: the value before the first frame
   glm::vec4 to{0.0F};     // Tween: the end value; Transition, Spring: the target
   glm::vec4 shown{0.0F};  // Transition, Spring: the value last written (or seen)
   glm::vec4 velocity{0.0F};  // Spring
@@ -67,6 +70,7 @@ struct AnimationTracks {
 
 }  // namespace detail
 
+using detail::AnimationSpec;
 using detail::AnimationTrack;
 using detail::AnimationTracks;
 using detail::EntityAnimations;
@@ -167,7 +171,7 @@ const Easing& easingOr(const Easing& easing) {
   return easing ? easing : kLinear;  // NOLINT(bugprone-return-const-ref-from-parameter): called with members only
 }
 
-void add(flecs::entity e, const AnimatedField& field, std::variant<Tween, Rate, Transition, Spring> spec,
+void add(flecs::entity e, const AnimatedField& field, AnimationSpec spec,
          AnimationTrack track = {}) {
   const flecs::world world = e.world();
   AnimationTracks* all = tracksOf(world);
@@ -219,27 +223,87 @@ struct Step {
   float frameIn{-1.0F};  // asks for a frame in this many seconds (< 0: none)
 };
 
-Step stepTween(const Tween& tween, AnimationTrack& track, double time) {
+// Whether the last run goes back, so that the animation ends where it began.
+template <typename Spec>  // Tween or Keyframes
+bool endsAtItsStart(const Spec& spec) {
+  return spec.yoyo && spec.repeat >= 0 && spec.repeat % 2 == 1;
+}
+
+// Where a Tween or Keyframes is: waiting for its delay, in one of its runs, or at the end.
+struct RunPlace {
+  float wait{0.0F};    // seconds until the first run starts
+  bool ended{false};
+  bool back{false};    // a yoyo's run back
+  float along{0.0F};   // 0..1 of the way from the start to the end, whichever way it runs
+};
+
+template <typename Spec>  // Tween or Keyframes
+RunPlace placeInRuns(const Spec& spec, AnimationTrack& track, double time) {
   if (!track.started) {
     track.started = true;
     track.start = time;
   }
-  const auto local = static_cast<float>(time - track.start - std::max(tween.delay, 0.0F));
+  const auto local = static_cast<float>(time - track.start - std::max(spec.delay, 0.0F));
   if (local < 0.0F) {
-    return {.frameIn = -local};
+    return {.wait = -local};
   }
-  const float runs = tween.repeat < 0 ? INFINITY : static_cast<float>(tween.repeat) + 1.0F;
-  const float duration = std::max(tween.seconds, 0.0F);
+  const float runs = spec.repeat < 0 ? INFINITY : static_cast<float>(spec.repeat) + 1.0F;
+  const float duration = std::max(spec.seconds, 0.0F);
   const float run = duration > 0.0F ? std::floor(local / duration) : runs;
   if (run >= runs) {
-    // The end of the last run: `to`, or `from` when a yoyo's last run went back.
-    const bool back = tween.yoyo && std::fmod(runs, 2.0F) == 0.0F;
-    return {.write = back ? track.from : track.to, .done = true, .finished = true};
+    return {.ended = true};
   }
   const float t = (local / duration) - run;
-  const bool back = tween.yoyo && std::fmod(run, 2.0F) == 1.0F;
-  const float eased = easingOr(tween.ease)(back ? 1.0F - t : t);
-  return {.write = glm::mix(track.from, track.to, eased), .frameIn = 0.0F};
+  const bool back = spec.yoyo && std::fmod(run, 2.0F) == 1.0F;
+  return {.back = back, .along = back ? 1.0F - t : t};
+}
+
+Step stepTween(const Tween& tween, AnimationTrack& track, double time) {
+  const RunPlace place = placeInRuns(tween, track, time);
+  if (place.wait > 0.0F) {
+    return {.frameIn = place.wait};
+  }
+  if (place.ended) {
+    return {.write = endsAtItsStart(tween) ? track.from : track.to, .done = true, .finished = true};
+  }
+  return {.write = glm::mix(track.from, track.to, easingOr(tween.ease)(place.along)), .frameIn = 0.0F};
+}
+
+// The value of sorted keyframes at `along` (0..1), and between which times it stays the same (both
+// `along` while it changes). Before the first frame the way starts at `from`.
+struct KeyframesValue {
+  glm::vec4 value{0.0F};
+  float sameFrom{0.0F};
+  float sameTo{0.0F};
+};
+
+KeyframesValue valueAt(const Keyframes& keyframes, glm::vec4 from, float along) {
+  const auto next = std::ranges::upper_bound(keyframes.frames, along, {}, &Keyframe::at);
+  const bool first = next == keyframes.frames.begin();
+  const float startsAt = first ? 0.0F : std::prev(next)->at;
+  const glm::vec4 start = first ? from : std::prev(next)->value.value;
+  if (next == keyframes.frames.end()) {
+    return {start, startsAt, 1.0F};
+  }
+  if (same(start, next->value.value, 4)) {
+    return {start, startsAt, next->at};
+  }
+  const float eased = easingOr(next->ease)((along - startsAt) / (next->at - startsAt));
+  return {glm::mix(start, next->value.value, eased), along, along};
+}
+
+Step stepKeyframes(const Keyframes& keyframes, AnimationTrack& track, double time) {
+  const RunPlace place = placeInRuns(keyframes, track, time);
+  if (place.wait > 0.0F) {
+    return {.frameIn = place.wait};
+  }
+  if (place.ended) {
+    return {.write = valueAt(keyframes, track.from, endsAtItsStart(keyframes) ? 0.0F : 1.0F).value, .done = true, .finished = true};
+  }
+  const KeyframesValue now = valueAt(keyframes, track.from, place.along);
+  // While the value rests, nothing needs to be drawn until it moves again.
+  const float rest = place.back ? place.along - now.sameFrom : now.sameTo - place.along;
+  return {.write = now.value, .frameIn = rest * keyframes.seconds};
 }
 
 Step stepRate(flecs::entity e, const Rate& rate, AnimationTrack& track, double time) {
@@ -343,6 +407,8 @@ void advanceTracks(const flecs::world& world) {
             using Spec = std::decay_t<decltype(spec)>;
             if constexpr (std::is_same_v<Spec, Tween>) {
               return stepTween(spec, track, time);
+            } else if constexpr (std::is_same_v<Spec, Keyframes>) {
+              return stepKeyframes(spec, track, time);
             } else if constexpr (std::is_same_v<Spec, Rate>) {
               return stepRate(e, spec, track, time);
             } else if constexpr (std::is_same_v<Spec, Transition>) {
@@ -404,6 +470,26 @@ void animate(flecs::entity e, Tween tween) {
     field.write(e, track.from);  // shown from now on, also during the delay
   }
   add(e, field, std::move(tween), std::move(track));
+}
+
+void animate(flecs::entity e, Keyframes keyframes) {
+  if (keyframes.frames.empty()) {
+    return;
+  }
+  const AnimatedField field = keyframes.field;
+  for (Keyframe& frame : keyframes.frames) {
+    frame.at = std::clamp(frame.at, 0.0F, 1.0F);
+    frame.value.value = valueFor(frame.value, field);
+  }
+  std::ranges::stable_sort(keyframes.frames, {}, &Keyframe::at);
+  AnimationTrack track;
+  track.from = field.read(e);
+  track.to = keyframes.frames.back().value.value;
+  if (keyframes.frames.front().at <= 0.0F) {
+    track.from = valueAt(keyframes, track.from, 0.0F).value;
+    field.write(e, track.from);  // shown from now on, also during the delay
+  }
+  add(e, field, std::move(keyframes), std::move(track));
 }
 
 void animate(flecs::entity e, Rate rate) {
@@ -477,15 +563,14 @@ std::optional<glm::vec4> animationTarget(flecs::entity e, const AnimatedField& f
   if (track == nullptr || std::holds_alternative<Rate>(track->spec)) {
     return std::nullopt;
   }
-  const bool follower = !std::holds_alternative<Tween>(track->spec);
+  const bool follower = std::holds_alternative<Transition>(track->spec) || std::holds_alternative<Spring>(track->spec);
   if (follower && !same(track->field.read(e), track->shown, track->field.size())) {
     return track->field.read(e);  // set since the last update: that is where it goes
   }
-  if (const auto* tween = std::get_if<Tween>(&track->spec); tween != nullptr && tween->yoyo) {
-    const float runs = static_cast<float>(tween->repeat) + 1.0F;
-    return tween->repeat >= 0 && std::fmod(runs, 2.0F) == 0.0F ? track->from : track->to;
-  }
-  return track->to;
+  const auto* tween = std::get_if<Tween>(&track->spec);
+  const auto* keyframes = std::get_if<Keyframes>(&track->spec);
+  const bool back = (tween != nullptr && endsAtItsStart(*tween)) || (keyframes != nullptr && endsAtItsStart(*keyframes));
+  return back ? track->from : track->to;
 }
 
 void registerAnimationComponents(const flecs::world& world) {

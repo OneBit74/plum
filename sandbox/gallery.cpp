@@ -12,7 +12,7 @@
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
 // check off, delete and sort; kept rows keep their focus; and a list of 10000 rows that
 // makes only those in view (bindList), with the three kinds of selection. Animation: markers following a
-// new value (Transition, Spring), a tween with a chosen easing, a spinner. Paths: a
+// new value (Transition, Spring), a tween with a chosen easing, keyframes, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
 // with sockets joined by curves whose ends snap onto the sockets. Docking: tabs in split
@@ -511,7 +511,7 @@ flecs::entity accessFocus;
 
 // Animations of fields, no callbacks: Move sets a new x that two markers follow, one with a
 // Transition (eased), one with a Spring (overshoots a little); Tween runs a ball across and
-// back with the easing chosen in the dropdown; the square spins at a constant Rate and a
+// back with the easing chosen in the dropdown, Stops with rests on the way (Keyframes); the square spins at a constant Rate and a
 // click pauses it. Arrivals and ends come as AnimationFinished.
 void animationPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
@@ -557,14 +557,18 @@ void animationPage(flecs::entity tabs) {
 
   const flecs::entity tweenRow = spawn(p, rowLayout());
   const flecs::entity run = makeButton(tweenRow, "Tween", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
+  run.set<Anchor>({"AnimationTween"});
   const flecs::entity easing = spawn(
       tweenRow,
       Dropdown{.options = {"Linear", "Out cubic", "In-out cubic", "Out back", "CSS ease"}, .selected = 2, .textSize = 13.0F});
+  const flecs::entity stops = makeButton(tweenRow, "Stops", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
+  compose(stops, Anchor{"AnimationStops"}, Tooltip{"Keyframes: to the middle, a rest, to the end and back"});
   // A square spinning at a constant rate; a click pauses or resumes it.
   const flecs::entity holder = spawn(tweenRow,
                                      LayoutItem{SizeRule::fixed(22), SizeRule::fixed(22)},
                                      Interactive{},
-                                     Tooltip{.text = "Rate: turns at a constant speed; click to pause"});
+                                     Tooltip{.text = "Rate: turns at a constant speed; click to pause"},
+                                     Anchor{"AnimationSpinner"});
   const flecs::entity square = spawn(holder,
                                      floatingAt({11, 11}),
                                      BoxVisual{.size = {14, 14}},
@@ -577,8 +581,23 @@ void animationPage(flecs::entity tabs) {
   });
   const flecs::entity lane = track(20);
   const flecs::entity ball = marker(lane, 3.0F, ThemeColor::Accent);
-  ball.observe<AnimationFinished>([](AnimationFinished&) { report("animation tween finished"); });
-  run.observe<Click>([lane, ball, easing, farEnd](Click&) {
+  const auto runs = std::make_shared<const char*>("");  // what moves the ball
+  ball.observe<AnimationFinished>([runs](AnimationFinished&) { report("animation %s finished", *runs); });
+  // Several values on the way; it starts from where the ball is.
+  stops.observe<Click>([lane, ball, runs, farEnd](Click&) {
+    const glm::vec2 end{farEnd(lane), 3.0F};
+    const glm::vec2 middle{end.x * 0.5F, 3.0F};
+    *runs = "keyframes";
+    animate(ball, Keyframes{.field = field(&Transform2D::position),
+                            .frames = {{.at = 0.25F, .value = middle},
+                                       {.at = 0.45F, .value = middle},
+                                       {.at = 0.7F, .value = end, .ease = ease::outBack},
+                                       {.at = 1.0F, .value = glm::vec2{2.0F, 3.0F}}},
+                            .seconds = 1.8F});
+    report("animation keyframes");
+  });
+  run.observe<Click>([lane, ball, easing, runs, farEnd](Click&) {
+    *runs = "tween";
     const std::array<Easing, 5> curves{ease::linear, ease::outCubic, ease::inOutCubic, ease::outBack,
                                        ease::cubicBezier(0.25F, 0.1F, 0.25F, 1.0F)};
     const int chosen = std::clamp(easing.get<Dropdown>().selected, 0, 4);
