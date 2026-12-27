@@ -6416,7 +6416,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
     upper or lower edge to put it before or after it, also under another parent.
   - *Right click* a row (it is selected) for a menu: **Add child** (Empty, Box, Text, Row,
-    Column, Button: the last child, then selected), **Duplicate**, **Copy**, **Cut**,
+    Column, Button, and in submenus **Controls**: checkbox, switch, radio buttons, slider,
+    number field, text field, dropdown, color picker, progress bar; **Containers**: scroll
+    area, tabs and a split pane, these two with two pages or panes to start with; the last
+    child, then selected), **Duplicate**, **Copy**, **Cut**,
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
     is selected); **Add instance** (of a template), **Make template**, **Make variant** and
@@ -6424,6 +6427,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     Alt+arrows (up and down among the siblings, left out of the parent, right into the sibling before it).
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
+  - Lists and tables are not in the menu: their rows come from your code.
   - Copies are made by `cloneSubtree` (see [Copying an entity with its
     subtree](#copying-an-entity-with-its-subtree)): they have no event handlers. A
     deleted entity is kept, disabled (`flecs::Disabled`), under `plum-dev-deleted` outside
@@ -6542,7 +6546,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     drag selects what is there, the next one steps up). Entities a `LayoutContainer`
     places cannot be moved (layout writes their position; make one `Floating` to move it).
     Windows (the application's root, native windows) are outlined only.
-  While a handle is dragged a label beside the pointer says what comes of it: the position,
+  The pointer's shape says what a handle does: arrows the way it resizes or scales (turned
+  with the entity), a cross on the round handle, the move shape on the area and the pivot, and
+  "not allowed" on a hollow handle. While a handle is dragged a label beside the pointer says what comes of it: the position,
   the angle in degrees, the size layout gives it, or the scale in percent. **Escape**
   cancels the drag: everything is as before it, without an undo step, and the application
   sees nothing of that Escape.
@@ -6663,8 +6669,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select
-    the template's entities, and the handles change the template (at the release of the
-    drag). It is as large as its content (a root that grows has no container to fill
+    the template's entities, and the handles change the template: all its instances
+    follow while you drag, Escape puts them back, and the drag is one undo step. It is as large as its content (a root that grows has no container to fill
     here), and each template is fitted anew. It lives in the application's world, outside its scene, so the application's own
     queries can meet it (`BehaviorsOff` on its parent, `plum-dev-preview`); its behaviors
     do not run, and `Persist`, `NativeWindow` and `Modal` are taken off it.

@@ -589,6 +589,32 @@ TEST_F(DevModeTest, EscapeAndArrowKeysAreTheInspectorsInNativeWindowsToo) {
   EXPECT_EQ(seen, (std::vector<Key>{Key::A, Key::B, Key::Escape, Key::Right}));
 }
 
+TEST_F(DevModeTest, HandlesInANativeWindowGiveItsPointerTheirShape) {
+  const flecs::entity tools = makeNativeWindow(world, {.title = "Tools", .size = {300, 200}});
+  const flecs::entity box =
+      spawn(tools, floatingAt({80, 60}), BoxVisual{.color = {1, 0, 0, 1}}, LayoutContainer{},
+            LayoutItem{SizeRule::fixed(60), SizeRule::fixed(60)}, Interactive{}, PointerCursor{PointerShape::Hand});
+  dev::setEnabled(ui, true);
+  dev::select(ui, box);
+  frame();
+  frame();
+  const auto made = std::ranges::find_if(system.made, [](const auto* window) { return window->config.title == "Tools"; });
+  ASSERT_NE(made, system.made.end());
+  testing_support::FakeWindow& os = **made;
+  const auto shapeAt = [&](glm::vec2 at) {
+    os.pointerState = {.position = at, .inside = true};
+    frame();
+    return os.pointerShape;
+  };
+  const glm::vec2 right = dev::handlePosition(ui, dev::Handle::Right).value();
+  EXPECT_EQ(shapeAt(right), PointerShape::ResizeHorizontal);
+  EXPECT_EQ(ui.pointerShape(), PointerShape::Arrow) << "the main window's is another";
+  EXPECT_EQ(shapeAt({5, 5}), PointerShape::Arrow);
+  dev::setSelectMode(ui, false);
+  EXPECT_EQ(shapeAt(right), PointerShape::ResizeHorizontal);
+  EXPECT_EQ(shapeAt({100, 80}), PointerShape::Hand);
+}
+
 #else
 
 // Without dev tools the calls compile and do nothing (UiSystem has no dev hook at all).

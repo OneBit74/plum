@@ -30,6 +30,7 @@ class AppSelection {
     bool devHolds{false};  // a press that selected is held: the application sees nothing of it
     bool inside{false};
     glm::vec2 position{0.0F};
+    KeyModifiers modifiers{};
     std::vector<InputEvent> events{};  // the window's, without what the Inspector took (this frame's)
   };
 
@@ -46,6 +47,9 @@ class AppSelection {
 
   /// What the application's window whose scene is `windowRoot` gets of `pointer`.
   PointerState takePointer(flecs::entity windowRoot, const PointerState& pointer, PointerUse& use);
+  /// The pointer's shape in the application's window whose scene is `windowRoot` while the
+  /// pointer is the Inspector's there; nullopt: the application says it.
+  [[nodiscard]] std::optional<PointerShape> pointerShape(flecs::entity windowRoot) const;
   [[nodiscard]] bool dragging() const { return drag_.has_value(); }
   /// Everything is as it was before the drag. The button is still down: its release does
   /// nothing then, and the application still sees nothing of the press.
@@ -72,6 +76,7 @@ class AppSelection {
 
  private:
   void endDrag(flecs::entity windowRoot);
+  [[nodiscard]] Handle handleAt(flecs::entity windowRoot, glm::vec2 point) const;
   [[nodiscard]] bool onHandle(flecs::entity windowRoot, glm::vec2 point) const;
 
   InspectorState& state_;

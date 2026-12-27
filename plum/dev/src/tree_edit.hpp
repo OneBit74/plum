@@ -39,8 +39,27 @@ inline constexpr const char* kPreviewName = "plum-dev-preview";
 /// The instances of `templ` in the application, without the preview.
 [[nodiscard]] std::vector<flecs::entity> applicationInstances(flecs::entity templ);
 
-/// What "Add child" makes.
-enum class NewEntity : std::uint8_t { Empty, Box, Text, Row, Column, Button };
+/// What "Add child" makes: its first items, then those of its submenus Controls and
+/// Containers (tree_edit.cpp has the menu). Lists and tables are missing: their rows come
+/// from code.
+enum class NewEntity : std::uint8_t { Empty,
+                                      Box,
+                                      Text,
+                                      Row,
+                                      Column,
+                                      Button,
+                                      Checkbox,
+                                      Switch,
+                                      RadioButtons,
+                                      Slider,
+                                      NumberField,
+                                      TextField,
+                                      Dropdown,
+                                      ColorPicker,
+                                      ProgressBar,
+                                      ScrollArea,
+                                      Tabs,
+                                      SplitPane };
 
 class StructureEditor {
  public:
@@ -152,8 +171,8 @@ class StructureEditor {
 [[nodiscard]] bool isSetAside(flecs::entity entity);
 
 /// The items of the trees' context menu, in the order StructureEditor's callers read
-/// MenuChosen::path: Add child (submenu in NewEntity's order), Add instance (submenu: the
-/// templates), Duplicate, Copy, Cut, Paste, Move up, Move down, Make template, Make
+/// MenuChosen::path: Add child (submenu: the first kinds of NewEntity, then submenus with
+/// the others), Add instance (submenu: the templates), Duplicate, Copy, Cut, Paste, Move up, Move down, Make template, Make
 /// variant (New variant on a template), Edit template, Pin details, Pin render view, Delete (separators between groups).
 enum class TreeMenu : std::uint8_t { AddChild,
                                      AddInstance,

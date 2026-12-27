@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,9 +22,11 @@
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
+#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree.hpp"
 #include "entity_tree_walk.hpp"
@@ -627,7 +630,114 @@ constexpr std::array<int, 19> kMenuRows{static_cast<int>(TreeMenu::AddChild),
                                         static_cast<int>(TreeMenu::EditTemplate), -1,
                                         static_cast<int>(TreeMenu::PinDetails), static_cast<int>(TreeMenu::PinRender), -1,
                                         static_cast<int>(TreeMenu::Delete)};
-constexpr std::array<const char*, 6> kNewNames{"Empty", "Box", "Text", "Row", "Column", "Button"};
+
+struct NewKind {
+  const char* label;
+  NewEntity kind;
+};
+constexpr std::array kNewKinds{NewKind{"Empty", NewEntity::Empty}, NewKind{"Box", NewEntity::Box},
+                               NewKind{"Text", NewEntity::Text}, NewKind{"Row", NewEntity::Row},
+                               NewKind{"Column", NewEntity::Column}, NewKind{"Button", NewEntity::Button}};
+constexpr std::array kControls{
+    NewKind{"Checkbox", NewEntity::Checkbox}, NewKind{"Switch", NewEntity::Switch},
+    NewKind{"Radio buttons", NewEntity::RadioButtons}, NewKind{"Slider", NewEntity::Slider},
+    NewKind{"Number field", NewEntity::NumberField}, NewKind{"Text field", NewEntity::TextField},
+    NewKind{"Dropdown", NewEntity::Dropdown}, NewKind{"Color picker", NewEntity::ColorPicker},
+    NewKind{"Progress bar", NewEntity::ProgressBar}};
+constexpr std::array kContainers{NewKind{"Scroll area", NewEntity::ScrollArea}, NewKind{"Tabs", NewEntity::Tabs},
+                                 NewKind{"Split pane", NewEntity::SplitPane}};
+// The submenus of "Add child", after kNewKinds.
+struct NewGroup {
+  const char* label;
+  std::span<const NewKind> kinds;
+};
+constexpr std::array kNewGroups{NewGroup{"Controls", kControls}, NewGroup{"Containers", kContainers}};
+
+std::vector<MenuItem> newItems(std::span<const NewKind> kinds, bool enabled) {
+  std::vector<MenuItem> items;
+  for (const NewKind& kind : kinds) {
+    items.push_back({.label = kind.label, .enabled = enabled});
+  }
+  return items;
+}
+
+// The kind at `path`, the part of a chosen item's path inside "Add child".
+std::optional<NewEntity> newKindAt(std::span<const int> path) {
+  std::span<const NewKind> kinds = kNewKinds;
+  if (path.size() == 2) {
+    const std::size_t group = static_cast<std::size_t>(path[0]) - kNewKinds.size();
+    if (path[0] < 0 || group >= kNewGroups.size()) {
+      return std::nullopt;
+    }
+    kinds = kNewGroups.at(group).kinds;
+  } else if (path.size() != 1) {
+    return std::nullopt;
+  }
+  const int at = path.back();
+  return at >= 0 && at < static_cast<int>(kinds.size()) ? std::optional{kinds[static_cast<std::size_t>(at)].kind}
+                                                        : std::nullopt;
+}
+
+// A page of new tabs, or a pane of a new split: a column with a text, so that it can be seen.
+flecs::entity makePage(flecs::entity parent, const char* text) {
+  const flecs::entity page = spawn(parent, LayoutContainer{.padding = glm::vec4{8.0F}, .gap = 6.0F});
+  makeLabel(page, text);
+  return page;
+}
+
+// A widget with values that show what it is. On a template's entity no widget runs: it gets
+// what the program sets, and its instances make the parts.
+flecs::entity makeControl(flecs::entity parent, NewEntity kind) {
+  constexpr float kWidth = 160.0F;
+  const LayoutItem fitted{};  // said, or outside a layout it would fill the window
+  flecs::entity made;
+  switch (kind) {
+    case NewEntity::Checkbox:
+      return spawn(parent, Checkbox{.label = "Checkbox"}, fitted);
+    case NewEntity::Switch:
+      return spawn(parent, ToggleSwitch{.label = "Switch"}, fitted);
+    case NewEntity::RadioButtons:
+      return spawn(parent, RadioGroup{.options = {"Option 1", "Option 2"}, .selected = 0}, fitted);
+    case NewEntity::NumberField:
+      return spawn(parent, NumberField{}, fitted);
+    case NewEntity::Dropdown:
+      return spawn(parent, Dropdown{.options = {"Option 1", "Option 2"}, .selected = 0}, fitted);
+    case NewEntity::ColorPicker:
+      return spawn(parent, ColorPicker{}, fitted);
+    case NewEntity::ScrollArea:
+      return spawn(parent, LayoutContainer{.padding = glm::vec4{8.0F}, .gap = 6.0F},
+                   LayoutItem{SizeRule::fixed(200.0F), SizeRule::fixed(120.0F)}, ScrollContainer{});
+    case NewEntity::Tabs:
+      made = spawn(parent, Tabs{.labels = {"Tab 1", "Tab 2"}}, fitted);
+      makePage(made, "Page 1");
+      makePage(made, "Page 2");
+      return made;
+    case NewEntity::SplitPane:
+      made = spawn(parent, SplitPane{}, LayoutItem{SizeRule::fixed(240.0F), SizeRule::fixed(120.0F)});
+      makePage(made, "Pane 1");
+      makePage(made, "Pane 2");
+      return made;
+    case NewEntity::Slider:
+      made = spawn(parent, Slider{}, LayoutItem{SizeRule::fixed(kWidth), SizeRule::fixed(6.0F)});
+      break;
+    case NewEntity::TextField:
+      made = spawn(parent, TextField{.placeholder = "Text"}, LayoutItem{SizeRule::fixed(kWidth), SizeRule::fit()});
+      break;
+    case NewEntity::ProgressBar:
+      made = spawn(parent, ProgressBar{.value = 0.5F}, LayoutItem{SizeRule::fixed(kWidth), SizeRule::fixed(6.0F)});
+      break;
+    default:
+      return {};
+  }
+  if (!parent.has<LayoutContainer>()) {
+    // These have no layout of their own, so outside one nothing would give them their size.
+    made.set<LayoutContainer>({});
+    if (LayoutItem& item = made.ensure<LayoutItem>(); item.height.kind == SizeRule::Kind::Fit) {
+      item.height = SizeRule::fixed(28.0F);  // a container fits its children, not its text
+    }
+  }
+  return made;
+}
 }  // namespace
 
 std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard) {
@@ -646,9 +756,9 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
     }
   }
   const bool holds = StructureEditor::canHoldChildren(selected);
-  std::vector<MenuItem> kinds;
-  for (const char* name : kNewNames) {
-    kinds.push_back({.label = name, .enabled = holds});
+  std::vector<MenuItem> kinds = newItems(kNewKinds, holds);
+  for (const NewGroup& group : kNewGroups) {
+    kinds.push_back({.label = group.label, .enabled = holds, .submenu = newItems(group.kinds, holds)});
   }
   const auto row = [](const char* label, bool enabled, const Shortcut& keys = {}) {
     return MenuItem{.label = label, .enabled = enabled, .shortcut = keys};
@@ -690,10 +800,8 @@ std::optional<TreeCommand> treeMenuCommand(const std::vector<int>& path) {
   if (command != TreeMenu::AddChild) {
     return TreeCommand{.command = command};
   }
-  if (path.size() < 2 || path[1] < 0 || path[1] >= static_cast<int>(kNewNames.size())) {
-    return std::nullopt;
-  }
-  return TreeCommand{.command = command, .kind = static_cast<NewEntity>(path[1])};
+  const std::optional<NewEntity> kind = newKindAt(std::span{path}.subspan(1));
+  return kind ? std::optional{TreeCommand{.command = command, .kind = *kind}} : std::nullopt;
 }
 
 bool StructureEditor::canMove(flecs::entity entity) {
@@ -761,6 +869,9 @@ flecs::entity StructureEditor::add(flecs::entity parent, NewEntity kind) {
                                    .gap = 6.0F});
       break;
     case NewEntity::Button: made = makeButton(parent, "Button"); break;
+    default:
+      made = makeControl(parent, kind);
+      break;
   }
   markLayoutDirty(parent);
   templateChanged(parent);

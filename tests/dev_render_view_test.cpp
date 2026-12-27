@@ -469,6 +469,30 @@ TEST_F(RenderViewTest, AfterAClickArrowKeysMoveTheSelectionAndEscapeCancelsADrag
   EXPECT_EQ(card.get<Transform2D>().position, (glm::vec2{300, 201}));
 }
 
+TEST_F(RenderViewTest, ThePointerShowsWhatAHandleDoesInTheView) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}, .rotation = 0.785F}, BoxVisual{.size = {100, 100}});
+  selectAndShow(card);
+  // The panel says it after the frame that saw the pointer there; the next one shows it.
+  const auto shapeAt = [&](glm::vec2 at) {
+    inView(at, false);
+    EXPECT_LE(UiSystem::nextFrameIn(world), 0.0F);
+    inView(at, false);
+    return system.made.front()->pointerShape;
+  };
+  EXPECT_EQ(shapeAt(viewHandle(dev::Handle::Right)), PointerShape::ResizeDownRight);
+  EXPECT_EQ(shapeAt(viewHandle(dev::Handle::Rotate)), PointerShape::Crosshair);
+  EXPECT_EQ(shapeAt(viewHandle(dev::Handle::Pivot)), PointerShape::Move);
+  const glm::vec2 corner = viewHandle(dev::Handle::BottomRight);
+  EXPECT_EQ(shapeAt(corner), PointerShape::ResizeVertical);
+  inView(corner, true);
+  inView(corner + glm::vec2{0, 20}, true);
+  inView(corner + glm::vec2{0, 20}, true);
+  EXPECT_EQ(system.made.front()->pointerShape, PointerShape::ResizeVertical);
+  inView(corner + glm::vec2{0, 20}, false);
+  inView({5, 5}, false);
+  EXPECT_EQ(system.made.front()->pointerShape, PointerShape::Arrow);
+}
+
 TEST_F(RenderViewTest, TheMiddleButtonAndSpacePanTheViewByADrag) {
   const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
   const flecs::entity inner = spawn(card, Transform2D{.position = {20, 20}}, BoxVisual{.size = {40, 30}, .pivot = {0, 0}});
