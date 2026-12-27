@@ -15,6 +15,7 @@
 
 #include <flecs.h>
 
+#include "selection_trail.hpp"
 #include "template_saving.hpp"
 #include "tree_edit.hpp"
 
@@ -28,9 +29,9 @@ class TemplatePanel {
                 std::function<void(flecs::entity)> select);
 
   /// Once per frame, before the Inspector's update: the application's templates, with
-  /// `selected` marked. `writes`: the Inspector's edits so far (what is unsaved is looked
+  /// `selected` marked (its current one's template is what the buttons are for). `writes`: the Inspector's edits so far (what is unsaved is looked
   /// at again after one, else about twice a second; `seconds`: the frame's time).
-  void refresh(const flecs::world& app, flecs::entity selected, int writes, double seconds);
+  void refresh(const flecs::world& app, const Selection& selected, int writes, double seconds);
   /// The selection was made elsewhere: opens its ancestors in the next refresh.
   void reveal() { reveal_ = true; }
   /// A line below the buttons.
@@ -88,8 +89,8 @@ class TemplatePanel {
   flecs::entity scroll_;
   flecs::entity tree_;
   flecs::entity root_;      // the application's world, through its templates' scope
-  flecs::entity selected_;  // in the application's world
-  flecs::entity current_;   // the template holding it
+  Selection selected_;      // in the application's world
+  flecs::entity current_;   // the template holding its current entity
   flecs::entity named_;     // the template name_ shows
   std::string shownName_;
   std::set<flecs::entity_t> unsaved_;

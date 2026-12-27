@@ -48,6 +48,7 @@ class AssetDrag {
     flecs::entity entity{};     // gets the image or font, or the new child; invalid: nothing happens
     bool child{false};          // a new image in it
     glm::vec2 position{0.0F};   // ... there, in its coordinates
+    std::vector<flecs::entity> others{};  // get it too
     flecs::entity outlined{};   // in the render view
     ViewInteraction* view{nullptr};  // which one
   };

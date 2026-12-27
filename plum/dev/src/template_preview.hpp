@@ -24,6 +24,9 @@ class TemplatePreview {
   /// stands for it in the preview, which is made when needed: laid out with the application
   /// (setDevRoots), without behaviors and what would reach out of it.
   flecs::entity standInFor(UiSystem& ui, flecs::entity target);
+  /// The same for more entities of the template `target` is one of, once standInFor() has made
+  /// its preview: those that have one that stands for them.
+  [[nodiscard]] std::vector<flecs::entity> standInsFor(flecs::entity target, std::span<const flecs::entity> more) const;
   /// The previews of other templates than these go: what no view shows any more.
   void keepOnly(UiSystem& ui, std::span<const flecs::entity> templates);
 

@@ -31,8 +31,11 @@ class EntitiesPanel {
   /// Rebuilds the tree's items from the application's world (expanded entities only; with
   /// a filter, every match). Changes the TreeView only when something differs.
   void refresh();
-  /// Whether the next refresh opens the selection's ancestors (it was selected elsewhere).
+  /// Whether the next refresh opens the ancestors of what is selected (it was selected elsewhere).
   void revealSelection(bool reveal) { reveal_ = reveal; }
+
+  /// A line above the tree, about what could not be done ("": none).
+  void say(const std::string& text) const;
 
   [[nodiscard]] flecs::entity page() const { return page_; }
   [[nodiscard]] flecs::entity tree() const { return tree_; }
@@ -47,6 +50,7 @@ class EntitiesPanel {
   flecs::entity page_;
   flecs::entity scroll_;
   flecs::entity tree_;
+  flecs::entity status_;
   flecs::entity count_;  // how many scene entities the application has
   EntityTreeFilter filter_;
   bool reveal_{false};

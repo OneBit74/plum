@@ -3,6 +3,7 @@
 // access_kinds.hpp). A widget's node is described by its component; its parts are no nodes.
 #include "widget_parts.hpp"
 #include "access_kinds.hpp"
+#include "mixed_number.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -148,7 +149,9 @@ Description describeSlider(flecs::entity e, AccessBuild& /*build*/) {
 Description describeNumberField(flecs::entity e, AccessBuild& /*build*/) {
   const NumberField& number = e.get<NumberField>();
   AccessDescription d = adjustable(e, AccessRole::SpinButton);
-  d.node.number = number.value;
+  if (!e.has<MixedNumber>()) {
+    d.node.number = number.value;
+  }
   if (std::isfinite(number.min)) {
     d.node.minimum = number.min;
   }

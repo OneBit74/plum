@@ -9,8 +9,12 @@
 // the pointer into each handle's own (turned) coordinates.
 
 #include <array>
+#include <cstddef>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -57,7 +61,22 @@ class SelectionOverlay {
   /// gives is in those pixels, and the handles keep their size there.
   void show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer,
             const glm::mat3& view = glm::mat3{1.0F});
-  void hide() { target_ = {}; }
+  /// The same for several: each is outlined (dimmed where a layout places it), with one upright
+  /// frame around all, whose handles move, turn and scale them about its center. `elsewhere`: how
+  /// many more are selected that this window or view does not show. target() is the first one
+  /// then, area() the frame in the pixels the overlay is drawn in.
+  void showGroup(std::span<const flecs::entity> members, std::size_t elsewhere, flecs::entity appRoot,
+                 const IRenderer& renderer, const glm::mat3& view = glm::mat3{1.0F});
+  void hide() {
+    target_ = {};
+    members_.clear();
+  }
+  /// Whether it shows several, and which.
+  [[nodiscard]] bool group() const { return !members_.empty(); }
+  [[nodiscard]] const std::vector<flecs::entity>& members() const { return members_; }
+  [[nodiscard]] std::size_t elsewhere() const { return elsewhere_; }
+  /// The frame of a group as a drag has moved, turned or scaled it; nullopt: around what is there.
+  void carryFrame(const std::optional<glm::mat3>& by) { carried_ = by; }
   /// After show(): a small label beside `at` that says `text` (what a drag does; empty:
   /// none), kept inside `within`.
   void showReadout(const std::string& text, glm::vec2 at, const ClipRect& within, const IRenderer& renderer);
@@ -97,6 +116,10 @@ class SelectionOverlay {
   [[nodiscard]] const glm::mat3& view() const { return view_; }
 
  private:
+  // The frame and the handles on area_, through world_, as rules_ allow.
+  void place();
+  void showOutlines(std::span<const flecs::entity> members, flecs::entity appRoot, const IRenderer& renderer);
+
   static constexpr std::size_t kSizeHandles = 8;
   flecs::entity root_;   // not under the Inspector's root: drawn only by draw()
   flecs::entity frame_;  // the target's world transform
@@ -116,11 +139,24 @@ class SelectionOverlay {
   glm::mat3 view_{1.0F};
   glm::vec2 pivot_{0.0F};
   flecs::entity pivotFor_;  // the target the pivot was placed for
+  // Several: they, an outline each (kept for the next ones), and what a drag did to the frame.
+  std::vector<flecs::entity> members_;
+  std::size_t elsewhere_{0};
+  std::vector<flecs::entity> outlines_;
+  std::optional<glm::mat3> carried_;
 };
+
+/// Those of `entities` a move of all moves: not placed by a layout (HandleRules::move), and not
+/// inside another that moves, which takes them along.
+[[nodiscard]] std::vector<flecs::entity> movable(std::span<const flecs::entity> entities, flecs::entity appRoot);
 
 /// One drag of a handle of the overlay's target. The target's fields are written through
 /// reflection's writeField() as the pointer moves (so the engine's rules apply: layout,
 /// observers); finish() records the whole drag as one undo step.
+///
+/// Of several entities (SelectionOverlay::group()) all move, turn or scale about the frame's
+/// center, one inside another only with that; what a layout places turns and scales in place and
+/// is left out of a move.
 ///
 /// Dragged in the preview of a template, the template's entity gets the values instead, as
 /// they change: the preview follows with all other instances (syncTemplates), and has nothing
@@ -133,6 +169,9 @@ class HandleDrag {
   /// target stands for.
   HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers,
              flecs::entity instead = {});
+  /// The same for a group; `standsFor`: `instead` for each of them.
+  HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, flecs::entity appRoot,
+             const std::function<flecs::entity(flecs::entity)>& standsFor);
 
   /// The pointer is at `point`: moves, turns, scales or resizes the target. Shift keeps the
   /// aspect ratio when scaling and turns in 15-degree steps. A move starts only once the
@@ -146,7 +185,8 @@ class HandleDrag {
   /// start, and nothing is recorded.
   void cancel();
   /// What the drag has made of the target so far, once laid out: its position, its angle in
-  /// degrees, its size, or its scale in percent. Empty before a drag starts and for the pivot.
+  /// degrees, its size, or its scale in percent; of a group how far it went, and how many
+  /// stay where they are. Empty before a drag starts and for the pivot.
   [[nodiscard]] std::string readout() const;
   /// The pointer's shape during the drag, wherever the pointer is.
   [[nodiscard]] PointerShape pointerShape() const { return overlay_->pointerShape(handle_, mode_ == Mode::Scale); }
@@ -156,12 +196,22 @@ class HandleDrag {
   [[nodiscard]] Handle handle() const { return handle_; }
   [[nodiscard]] bool started() const { return started_; }
   /// Whether it changes a template (`instead`).
-  [[nodiscard]] bool ofTemplate() const { return instead_.is_valid(); }
+  [[nodiscard]] bool ofTemplate() const { return instead_.is_valid() || (!members_.empty() && members_.front().ofTemplate()); }
   [[nodiscard]] glm::vec2 startPoint() const { return start_; }
 
  private:
   enum class Mode : std::uint8_t { Move, Turn, Scale, Resize, Pivot };
 
+  // One of a group.
+  HandleDrag(SelectionOverlay& overlay, Handle handle, Mode mode, glm::vec2 point, flecs::entity entity, flecs::entity instead,
+             bool free);
+  // What the entity is at the start of the drag.
+  void remember();
+  void updateGroup(glm::vec2 point, bool inSteps);
+  // Turned by `angle` and scaled by `factor` on screen, where `change` puts its place.
+  void changeInGroup(const glm::mat3& change, float angle, float factor);
+  [[nodiscard]] std::string groupReadout() const;
+  void record(UndoStack& history, const std::string& label);
   // update(), one per mode.
   void move(glm::vec2 point);
   void movePivot(glm::vec2 point) const;
@@ -214,6 +264,13 @@ class HandleDrag {
     std::string written;
   };
   std::vector<TemplateField> templateFields_;
+  std::vector<HandleDrag> members_;  // a group's: only these have an entity_ then
+  bool group_{false};
+  std::size_t placedByLayout_{0};    // how many of a group a move leaves where they are
+  std::size_t elsewhere_{0};
+  glm::vec2 moved_{0.0F};            // a group, on screen
+  float viewScale_{1.0F};
+  float factor_{1.0F};
 };
 
 /// Moves `entity` by `by` window pixels (as they lie on screen, through its parent's turn
@@ -222,5 +279,11 @@ class HandleDrag {
 /// counts, `entity` itself or what stands for it (a template's in its preview). Returns
 /// whether it moved.
 bool nudge(UndoStack& history, flecs::entity entity, flecs::entity shown, glm::vec2 by);
+/// The same for several, as one step (movable() says which).
+struct Nudged {
+  flecs::entity entity;
+  flecs::entity shown;
+};
+bool nudge(UndoStack& history, std::span<const Nudged> entities, glm::vec2 by);
 
 }  // namespace plum::dev

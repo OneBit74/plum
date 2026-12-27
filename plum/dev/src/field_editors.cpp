@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -28,7 +29,9 @@
 #include "ascii.hpp"
 #include "counted_step.hpp"
 #include "entity_tree.hpp"
+#include "mixed_number.hpp"
 #include "panel_parts.hpp"
+#include "several_change.hpp"
 #include "value_json.hpp"
 
 namespace plum::dev {
@@ -43,12 +46,18 @@ struct FieldEditors::Row {
   // is being typed): it is offered again next frame.
   std::function<bool(const std::string&)> show;
   std::optional<std::string> shown;
+  bool mixed{false};  // several entities, whose values differ: show() shows kMixed then
+  // What each had when a mixed value was edited last (writeSeveral()).
+  std::vector<std::string> hadBefore{};
+  // What the row shows of a value, where that is only a part of it.
+  std::function<std::string(const std::string&)> part{};
 };
 
 namespace {
 
 constexpr float kLabelWidth = 112.0F;
 constexpr float kIndent = 12.0F;
+constexpr const char* kMixed = "\xE2\x80\x93";  // U+2013
 
 // A number as people write it: at most two decimals, no trailing zeros.
 std::string compactNumber(double value) {
@@ -302,14 +311,77 @@ FieldEditors::FieldEditors(UndoStack& history, int& writes, float textSize)
 
 FieldEditors::~FieldEditors() = default;
 
-void FieldEditors::reset(flecs::entity target) {
+void FieldEditors::reset(flecs::entity target, std::vector<flecs::entity> others) {
   rows_.clear();
   target_ = target;
+  others_ = std::move(others);
 }
 
-void FieldEditors::refresh() {
+namespace {
+
+// Where the bytes of a field lie in its component, when they are all there is to compare: a
+// number, a bool, an enum or a struct of numbers.
+struct PlainField {
+  std::size_t offset{0};
+  std::size_t size{0};
+};
+std::optional<PlainField> plainField(flecs::entity entity, const FieldAccess& access) {
+  const flecs::world world = access.component.world();
+  // Only looked at: nothing is written through it.
+  void* value = const_cast<void*>(ecs_get_id(world, entity, access.component));  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+  const ecs_type_info_t* whole = ecs_get_type_info(world, access.component);
+  if (value == nullptr || whole == nullptr || access.optionalOf != 0) {
+    return std::nullopt;
+  }
+  const std::optional<ValueLocation> at = locateMember(world, access.component, value, access.field);
+  if (!at) {
+    return std::nullopt;
+  }
+  const flecs::entity type = world.entity(at->type);
+  const EcsPrimitive* primitive = type.try_get<EcsPrimitive>();
+  const bool plain = (primitive != nullptr && (primitive->kind == EcsBool || numeric(primitive->kind))) || type.has<EcsEnum>() ||
+                     type == world.component<glm::vec4>() || type == world.component<glm::vec2>();
+  const ecs_type_info_t* info = ecs_get_type_info(world, at->type);
+  const auto offset = static_cast<const char*>(at->pointer) - static_cast<const char*>(value);
+  if (!plain || info == nullptr || offset < 0 || offset + info->size > whole->size) {
+    return std::nullopt;
+  }
+  return PlainField{.offset = static_cast<std::size_t>(offset), .size = static_cast<std::size_t>(info->size)};
+}
+
+}  // namespace
+
+bool FieldEditors::differs(const Row& row, const std::string& json) const {
+  const flecs::world world = row.access.component.world();
+  const std::optional<PlainField> plain = plainField(target_, row.access);
+  const void* first = plain ? ecs_get_id(world, target_, row.access.component) : nullptr;
+  const std::string shown = row.part ? row.part(json) : json;
+  return std::ranges::any_of(others_, [&](flecs::entity other) {
+    if (!other.is_alive()) {
+      return false;
+    }
+    // Hundreds of entities: most values are the same, and reading them as JSON takes long.
+    if (first != nullptr) {
+      const void* value = ecs_get_id(world, other, row.access.component);
+      if (value != nullptr && std::memcmp(static_cast<const char*>(first) + plain->offset,
+                                          static_cast<const char*>(value) + plain->offset, plain->size) == 0) {
+        return false;
+      }
+    }
+    const std::optional<std::string> value = row.access.read(other);
+    return value && (row.part ? row.part(*value) : *value) != shown;
+  });
+}
+
+void FieldEditors::refresh(bool compare) {
   for (const std::unique_ptr<Row>& row : rows_) {
     std::optional<std::string> value = row->access.read(target_);
+    if (value && compare && !others_.empty()) {
+      if (const bool mixed = differs(*row, *value); mixed != row->mixed) {
+        row->mixed = mixed;
+        row->shown.reset();
+      }
+    }
     if (value && value != row->shown && row->show(*value)) {
       row->shown = std::move(value);
     }
@@ -442,10 +514,10 @@ void FieldEditors::addReadOnly(flecs::entity parent, const FieldAccess& access, 
     const flecs::entity hex = makeLabel(row, "", size_, ThemeColor::Text);
     hex.ensure<TextVisual>().features = "tnum";
     Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = access.field, .editor = swatch, .show = {}, .shown = {}}));
-    r.show = [swatch, hex, app](const std::string& json) {
+    r.show = [swatch, hex, app, &r](const std::string& json) {
       if (const std::optional<glm::vec4> color = parseJson<glm::vec4>(app, json)) {
         setSwatchColor(swatch, *color);
-        setText(hex, colorToHex(*color, color->a < 1.0F));
+        setText(hex, r.mixed ? kMixed : colorToHex(*color, color->a < 1.0F));
       }
       return true;
     };
@@ -455,17 +527,19 @@ void FieldEditors::addReadOnly(flecs::entity parent, const FieldAccess& access, 
                   [app, type, kind](const std::string& json) { return presentValue(app, type, kind, json); });
 }
 
-void FieldEditors::addReadOnlyLine(flecs::entity parent, const FieldAccess& access, const std::string& path,
-                                  const std::string& name, int depth, std::function<std::string(const std::string&)> present) {
+FieldEditors::Row& FieldEditors::addReadOnlyLine(flecs::entity parent, const FieldAccess& access, const std::string& path,
+                                                 const std::string& name, int depth,
+                                                 std::function<std::string(const std::string&)> present) {
   const flecs::entity row = fieldRow(parent, name, depth);
   const flecs::entity value = spawn(row, TextVisual{.size = size_, .features = "tnum", .wrap = true},
                                     Themed{.text = ThemeColor::Text}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                     FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = value, .show = {}, .shown = {}}));
-  r.show = [value, present = std::move(present)](const std::string& json) {
-    setText(value, present(json));
+  r.show = [value, present = std::move(present), &r](const std::string& json) {
+    setText(value, r.mixed ? kMixed : present(json));
     return true;
   };
+  return r;
 }
 
 void FieldEditors::addTransformParts(flecs::entity parent, const FieldAccess& access) {
@@ -473,14 +547,17 @@ void FieldEditors::addTransformParts(flecs::entity parent, const FieldAccess& ac
   const auto parts = [app](const std::string& json) {
     return decomposeAffine2D(parseJson<glm::mat3>(app, json).value_or(glm::mat3{1.0F}));
   };
-  addReadOnlyLine(parent, access, "position", "position", 0, [parts](const std::string& json) {
+  const auto line = [&](const char* name, const std::function<std::string(const std::string&)>& present) {
+    addReadOnlyLine(parent, access, name, name, 0, present).part = present;
+  };
+  line("position", [parts](const std::string& json) {
     const glm::vec2 p = parts(json).translation;
     return compactNumber(p.x) + ", " + compactNumber(p.y);
   });
-  addReadOnlyLine(parent, access, "rotation", "rotation", 0, [parts](const std::string& json) {
+  line("rotation", [parts](const std::string& json) {
     return compactNumber(glm::degrees(parts(json).rotation)) + "\xC2\xB0";  // degree sign
   });
-  addReadOnlyLine(parent, access, "scale", "scale", 0, [parts](const std::string& json) {
+  line("scale", [parts](const std::string& json) {
     const glm::vec2 s = parts(json).scale;
     return compactNumber(s.x) + ", " + compactNumber(s.y);
   });
@@ -507,9 +584,16 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
             FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
   editor.observe<ValueChanged>([this, &r, real](ValueChanged& changed) {
+    if (std::isnan(changed.value)) {  // MixedNumber: Escape ended the drag
+      takeBack(r);
+      return;
+    }
     write(r, real ? numberJson(changed.value) : std::to_string(std::llround(changed.value)), true);
   });
-  r.show = [editor](const std::string& json) {
+  r.show = [editor, &r](const std::string& json) {
+    if (r.mixed != editor.has<MixedNumber>()) {
+      r.mixed ? editor.add<MixedNumber>() : editor.remove<MixedNumber>();
+    }
     const std::optional<double> value = numberFromJson(json);
     if (!value) {
       return true;
@@ -527,10 +611,12 @@ FieldEditors::Row& FieldEditors::checkbox(flecs::entity row, const FieldAccess& 
   const flecs::entity editor = spawn(row, Checkbox{.textSize = size_}, FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = std::move(path), .editor = editor, .show = {}, .shown = {}}));
   editor.observe<Toggled>([this, &r](Toggled& toggled) { write(r, toggled.on ? "true" : "false", false); });
-  r.show = [editor](const std::string& json) {
-    const bool on = trimmed(json) == "true";
-    if (editor.get<Checkbox>().checked != on) {
+  r.show = [editor, &r](const std::string& json) {
+    const bool on = !r.mixed && trimmed(json) == "true";
+    const char* label = r.mixed ? kMixed : "";
+    if (const Checkbox& box = editor.get<Checkbox>(); box.checked != on || box.label != label) {
       editor.ensure<Checkbox>().checked = on;
+      editor.ensure<Checkbox>().label = label;
       editor.modified<Checkbox>();
     }
     return true;
@@ -554,18 +640,33 @@ FieldEditors::Row& FieldEditors::dropdown(flecs::entity row, const FieldAccess& 
       write(r, "\"" + names[static_cast<std::size_t>(changed.index)] + "\"", false);
     }
   });
-  r.show = [editor, names](const std::string& json) {
+  r.show = [editor, names, &r](const std::string& json) {
     const std::string_view name = unquoted(json);
     const auto found = std::ranges::find(names, name);
-    const int index = found != names.end() ? static_cast<int>(found - names.begin()) : -1;
-    if (editor.get<Dropdown>().selected != index) {
+    const int index = found != names.end() && !r.mixed ? static_cast<int>(found - names.begin()) : -1;
+    const char* placeholder = r.mixed ? kMixed : "";
+    if (const Dropdown& list = editor.get<Dropdown>(); list.selected != index || list.placeholder != placeholder) {
       editor.ensure<Dropdown>().selected = index;
+      editor.ensure<Dropdown>().placeholder = placeholder;
       editor.modified<Dropdown>();
     }
     return true;
   };
   return r;
 }
+
+namespace {
+void showText(flecs::entity editor, const std::string& text, bool mixed) {
+  const TextField& field = editor.get<TextField>();
+  const char* placeholder = mixed ? kMixed : "";
+  if (field.text != (mixed ? "" : text) || field.placeholder != placeholder) {
+    TextField& changed = editor.ensure<TextField>();
+    changed.text = mixed ? "" : text;
+    changed.placeholder = placeholder;
+    editor.modified<TextField>();
+  }
+}
+}  // namespace
 
 FieldEditors::Row& FieldEditors::text(flecs::entity row, const FieldAccess& access) {
   const std::string path = joined(access.field, access.member);
@@ -576,14 +677,12 @@ FieldEditors::Row& FieldEditors::text(flecs::entity row, const FieldAccess& acce
   editor.observe<TextChanged>([this, &r, editor, app] {
     write(r, jsonString(app, editor.get<TextField>().text), true);  // as typed: one undo step per burst
   });
-  r.show = [editor, app](const std::string& json) {
+  r.show = [editor, app, &r](const std::string& json) {
     if (editor.has<Focused>()) {
       return false;  // being typed: shown once it loses focus
     }
-    const std::optional<std::string> value = stringFromJson(app, json);
-    if (value && editor.get<TextField>().text != *value) {
-      editor.ensure<TextField>().text = *value;
-      editor.modified<TextField>();
+    if (const std::optional<std::string> value = stringFromJson(app, json)) {
+      showText(editor, *value, r.mixed);
     }
     return true;
   };
@@ -610,13 +709,13 @@ FieldEditors::Row& FieldEditors::color(flecs::entity row, flecs::entity below, c
   picker.observe<ColorChanged>([this, &r, app](ColorChanged& changed) {
     write(r, valueToJson(app, app.component<glm::vec4>(), &changed.color).value_or(""), true);
   });
-  r.show = [swatch, hex, picker, app](const std::string& json) {
+  r.show = [swatch, hex, picker, app, &r](const std::string& json) {
     const std::optional<glm::vec4> value = parseJson<glm::vec4>(app, json);
     if (!value) {
       return true;
     }
     setSwatchColor(swatch, *value);
-    setText(hex, colorToHex(*value, value->a < 1.0F));
+    setText(hex, r.mixed ? kMixed : colorToHex(*value, value->a < 1.0F));
     if (picker.get<ColorPicker>().color != *value) {
       picker.ensure<ColorPicker>().color = *value;
       picker.modified<ColorPicker>();
@@ -636,17 +735,18 @@ FieldEditors::Row& FieldEditors::json(flecs::entity row, const FieldAccess& acce
                                      FieldEditor{access.component.id(), whole.field},
                                      Tooltip{.text = "JSON; Enter applies"});
   Row& r = keep(std::make_unique<Row>(Row{.access = whole, .path = whole.field, .editor = editor, .show = {}, .shown = {}}));
-  const auto apply = [this, &r, editor] { write(r, editor.get<TextField>().text, false); };
+  const auto apply = [this, &r, editor] {
+    if (const std::string& text = editor.get<TextField>().text; !r.mixed || !text.empty()) {
+      write(r, text, false);
+    }
+  };
   editor.observe<TextSubmitted>(apply);
   editor.observe<FocusLost>(apply);
-  r.show = [editor](const std::string& json) {
+  r.show = [editor, &r](const std::string& json) {
     if (editor.has<Focused>()) {
       return false;
     }
-    if (editor.get<TextField>().text != json) {
-      editor.ensure<TextField>().text = json;
-      editor.modified<TextField>();
-    }
+    showText(editor, json, r.mixed);
     return true;
   };
   return r;
@@ -654,6 +754,10 @@ FieldEditors::Row& FieldEditors::json(flecs::entity row, const FieldAccess& acce
 
 void FieldEditors::write(Row& row, std::string_view json, bool mergeable) {
   if (!target_.is_alive()) {
+    return;
+  }
+  if (!others_.empty()) {
+    writeSeveral(row, json, mergeable);
     return;
   }
   const FieldAccess& access = row.access;
@@ -670,6 +774,62 @@ void FieldEditors::write(Row& row, std::string_view json, bool mergeable) {
                   counted<FieldChange>(writes_, target_, access.component, access.field, std::move(*before), std::move(*after)),
                   mergeable);
   }
+}
+
+void FieldEditors::writeSeveral(Row& row, std::string_view json, bool mergeable) {
+  const FieldAccess& access = row.access;
+  std::vector<SeveralChange::Values> values;
+  std::vector<std::string> had;
+  bool changed = false;
+  const auto writeTo = [&](flecs::entity entity) {
+    std::optional<std::string> before = entity.is_alive() ? readField(entity, access.component, access.field) : std::nullopt;
+    if (!before) {
+      return;
+    }
+    had.push_back(*before);
+    (void)access.write(entity, json);
+    std::string after = readField(entity, access.component, access.field).value_or(*before);
+    changed = changed || after != *before;
+    values.push_back({.entity = entity, .before = std::move(*before), .after = std::move(after)});
+  };
+  writeTo(target_);
+  std::ranges::for_each(others_, writeTo);
+  row.shown.reset();
+  if (std::exchange(row.mixed, false)) {
+    row.hadBefore = std::move(had);
+  }
+  if (!changed) {
+    return;
+  }
+  ++writes_;
+  const std::string label = "Change " + std::string{access.component.name().c_str()} + "." + row.path + " of " +
+                            std::to_string(values.size()) + " entities";
+  history_.push(label, counted<SeveralChange>(writes_, access.component, access.field, std::move(values)), mergeable);
+}
+
+void FieldEditors::takeBack(Row& row) {
+  const FieldAccess& access = row.access;
+  std::vector<SeveralChange::Values> values;
+  std::size_t at = 0;
+  const auto giveBack = [&](flecs::entity entity) {
+    std::optional<std::string> now = entity.is_alive() ? readField(entity, access.component, access.field) : std::nullopt;
+    if (!now || at >= row.hadBefore.size()) {
+      return;
+    }
+    const std::string& before = row.hadBefore[at++];
+    (void)writeField(entity, access.component, access.field, before);
+    values.push_back({.entity = entity, .before = std::move(*now), .after = before});
+  };
+  giveBack(target_);
+  std::ranges::for_each(others_, giveBack);
+  row.shown.reset();
+  row.hadBefore.clear();
+  if (values.empty()) {
+    return;
+  }
+  ++writes_;
+  history_.push("Change " + std::string{access.component.name().c_str()} + "." + row.path,
+                counted<SeveralChange>(writes_, access.component, access.field, std::move(values)), true);
 }
 
 }  // namespace plum::dev

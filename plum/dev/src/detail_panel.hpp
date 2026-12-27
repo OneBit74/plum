@@ -33,7 +33,7 @@ class DetailPanel;
 
 /// What a detail panel asks the Inspector to do.
 struct DetailActions {
-  std::function<void(flecs::entity)> select{};
+  std::function<void(const Selection&)> select{};
   /// An instance was chosen in the panel's list of them (its pointedOut()).
   std::function<void(const DetailPanel*)> pointOut{};
   PinButton pin{};
@@ -55,9 +55,12 @@ class DetailPanel {
   DetailPanel& operator=(DetailPanel&&) = delete;
   ~DetailPanel();
 
-  /// Shows `entity` (of the application's world; invalid: nothing).
-  void show(flecs::entity entity);
+  /// Shows an entity of the application's world, or several: the components all of them have,
+  /// with "–" where their values differ; an edit is for all. Nothing for an invalid one.
+  void show(const Selection& selection);
+  /// The current one of several.
   [[nodiscard]] flecs::entity shown() const { return target_; }
+  [[nodiscard]] Selection shownAll() const { return {target_, others_}; }
   /// Once per frame, before the Inspector's update: rebuilds the sections when the entity
   /// gained or lost components, and brings the editors up to the application's values.
   /// `seconds`: the frame's time (the template and what an instance does differently are
@@ -142,8 +145,15 @@ class DetailPanel {
   // Whether the shown entity is an instance's and its template lacks `component`.
   [[nodiscard]] bool isAddedHere(flecs::entity component) const;
   flecs::entity addRemoveButton(flecs::entity parent, flecs::entity component);
-  void addComponent(flecs::entity component);
-  void removeComponent(flecs::entity component);
+  [[nodiscard]] bool several() const { return !others_.empty(); }
+  // Whether the sections no longer fit what the entities have; notes what they have now.
+  bool componentsChanged();
+  // Whether every shown entity has `component`.
+  [[nodiscard]] bool allHave(flecs::id component) const;
+  // What the line below the title says of several entities.
+  void showSeveral();
+  // The nearest entity that all shown ones are inside.
+  [[nodiscard]] flecs::entity commonParent() const;
 
   UndoStack& history_;
   SelectionTrail* trail_;
@@ -211,7 +221,9 @@ class DetailPanel {
   flecs::entity add_;
   std::string lastTitle_;               // of what was shown last (a pinned panel names what was deleted)
   flecs::entity target_;                // in the application's world
-  const void* targetTable_{nullptr};    // its archetype when the sections were built
+  std::vector<flecs::entity> others_;   // shown with it
+  std::vector<const void*> tables_;     // their archetypes when last looked at, target_'s first
+  std::vector<flecs::id_t> common_;     // of several: the components all had when the sections were built
   bool built_{false};
   FieldEditors fields_;
   BehaviorPartRows parts_;  // below the fields of Behaviors

@@ -365,4 +365,61 @@ flecs::entity shownInTree(flecs::entity entity, std::span<const flecs::entity> r
   return shown;
 }
 
+std::optional<ItemSelection> selectionToShow(const TreeView& view, const Selection& selected,
+                                             std::span<const flecs::entity> roots, const EntityTreeFilter& filter) {
+  std::vector<std::uint64_t> keys;
+  const auto add = [&](flecs::entity entity) {
+    if (const flecs::entity shown = shownInTree(entity, roots, filter); shown.is_valid()) {
+      keys.push_back(shown.id());
+    }
+  };
+  add(selected.current);
+  for (const flecs::entity other : selected.others) {
+    add(other);
+  }
+  if (keys.size() < 2 && keys == view.selection.keys) {
+    return std::nullopt;
+  }
+  const std::optional<std::uint64_t> current = keys.empty() ? std::nullopt : std::optional{keys.front()};
+  // Two of them can be shown by the same row.
+  std::unordered_set<std::uint64_t> had;
+  std::erase_if(keys, [&](std::uint64_t key) { return !had.insert(key).second; });
+  if (had.size() == view.selection.keys.size() &&
+      std::ranges::all_of(view.selection.keys, [&](std::uint64_t key) { return had.contains(key); })) {
+    return std::nullopt;
+  }
+  return ItemSelection{.mode = view.selection.mode, .keys = std::move(keys), .current = current, .anchor = current};
+}
+
+std::vector<flecs::entity> outermostInOrder(std::span<const flecs::entity> entities) {
+  if (entities.size() < 2) {
+    return {entities.begin(), entities.end()};
+  }
+  std::unordered_set<flecs::entity_t> wanted;
+  std::unordered_set<flecs::entity_t> around;  // what has some of them inside
+  std::vector<flecs::entity> tops;
+  for (const flecs::entity entity : entities) {
+    wanted.insert(entity.id());
+    flecs::entity e = entity;
+    for (; e.parent().id() != 0 && around.insert(e.parent().id()).second;) {
+      e = e.parent();
+    }
+    if (e.parent().id() == 0 && !std::ranges::contains(tops, e)) {
+      tops.push_back(e);
+    }
+  }
+  std::vector<flecs::entity> found;
+  const auto visit = [&](this const auto& self, flecs::entity e) -> void {
+    if (wanted.contains(e.id())) {
+      found.push_back(e);
+    } else if (around.contains(e.id())) {
+      e.children([&](flecs::entity child) { self(child); });
+    }
+  };
+  for (const flecs::entity top : tops) {
+    visit(top);
+  }
+  return found;
+}
+
 }  // namespace plum::dev

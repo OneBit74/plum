@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -95,6 +96,24 @@ class StructureEditor {
   /// (widget parts and event handlers are passed over); false at the end.
   bool step(flecs::entity entity, int direction);
 
+  // The same for several entities (outermostInOrder(): in the order of the tree, none inside
+  // another), as one undo step. All of them or none: the ...Problem() functions say what keeps
+  // it from being done, "" for nothing.
+
+  [[nodiscard]] static std::string copyProblem(std::span<const flecs::entity> entities);
+  [[nodiscard]] static std::string removeProblem(std::span<const flecs::entity> entities);
+  [[nodiscard]] static std::string pasteProblem(std::span<const flecs::entity> sources, flecs::entity parent);
+  /// About leaving their places; moveProblem() is about where they go too.
+  [[nodiscard]] static std::string placeProblem(std::span<const flecs::entity> entities);
+  [[nodiscard]] static std::string moveProblem(std::span<const flecs::entity> entities, flecs::entity target, TreeDropPlace place);
+  /// A copy of each right after it.
+  std::vector<flecs::entity> duplicate(std::span<const flecs::entity> entities);
+  std::vector<flecs::entity> paste(std::span<const flecs::entity> sources, flecs::entity parent);
+  bool remove(std::span<const flecs::entity> entities);
+  /// They keep their order and end up side by side.
+  bool move(std::span<const flecs::entity> entities, flecs::entity target, TreeDropPlace place);
+  /// Each past the next sibling that is not one of them; those at the end stay.
+  bool step(std::span<const flecs::entity> entities, int direction);
 
   /// An instance of `templ` as the last child of `parent` (an entity of the scene or of a
   /// template); invalid when not allowed.
@@ -128,7 +147,8 @@ class StructureEditor {
   bool setInGroup(flecs::entity version, flecs::entity group, bool in);
   /// The template that keeps `templ` from being deleted by using it, or an invalid entity. A
   /// group's version is used by none: without it the regular one is shown.
-  [[nodiscard]] static flecs::entity userOf(flecs::entity templ);
+  /// `without`: templates that do not count.
+  [[nodiscard]] static flecs::entity userOf(flecs::entity templ, std::span<const flecs::entity> without = {});
   /// Gives a field of an instance its template's value again; false when it has it.
   bool revert(flecs::entity entity, flecs::entity component, const std::string& field);
 
@@ -152,6 +172,9 @@ class StructureEditor {
   bool addComponent(flecs::entity entity, flecs::entity component);
   /// Takes a component away; false when the entity has none.
   bool removeComponent(flecs::entity entity, flecs::entity component);
+  /// The same for all of `entities` that lack it, or have it, as one step.
+  bool addComponent(std::span<const flecs::entity> entities, flecs::entity component);
+  bool removeComponent(std::span<const flecs::entity> entities, flecs::entity component);
 
   /// Whether `entity` can use a file of `kind`: an image anything, a font what has a text.
   [[nodiscard]] static bool canUseAsset(flecs::entity entity, AssetKind kind);
@@ -171,6 +194,8 @@ class StructureEditor {
 /// Whether `entity`, one of a template, is there because the template it is an instance of
 /// has it (a variant's base, a nested instance's template): template files cannot move it.
 [[nodiscard]] bool isInherited(flecs::entity entity);
+/// What to say when somebody tries to move it.
+[[nodiscard]] std::string inheritedProblem(flecs::entity entity);
 /// Whether `entity`, one of a template, was added to an instance in it, or by a variant.
 [[nodiscard]] bool isAddition(flecs::entity entity);
 /// Whether `entity` was deleted by the Inspector and waits for an undo.
@@ -195,6 +220,9 @@ enum class TreeMenu : std::uint8_t { AddChild,
                                      PinRender,
                                      Delete };
 [[nodiscard]] std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard);
+/// The same for several entities: what can be done with all of them, enabled when it can be with
+/// one (choosing it says what is in the way of the others).
+[[nodiscard]] std::vector<MenuItem> treeMenuItemsForSeveral(std::span<const flecs::entity> selected);
 /// The command of a chosen item's path; nullopt for none.
 struct TreeCommand {
   TreeMenu command;

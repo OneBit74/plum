@@ -33,6 +33,11 @@ struct PinnedPanel {
 /// The entity tree's TreeView: an entity in the Inspector's world (tests, tools), invalid
 /// while dev mode is off. Its item keys are the ids of the application's entities.
 [[nodiscard]] flecs::entity entityTree(const UiSystem& ui);
+/// Selects several entities, all of the scene or all of one template; the first is the current
+/// one, which selected() is.
+void selectSeveral(UiSystem& ui, const std::vector<flecs::entity>& entities);
+/// All selected entities, the current one first.
+[[nodiscard]] std::vector<flecs::entity> selectedAll(const UiSystem& ui);
 /// The tree of the Inspector's Templates panel (tests, tools), as entityTree(): select() with
 /// an entity of a template shows it there. The render view then shows an instance of the
 /// template, and what is edited is the template: every instance follows.
@@ -112,6 +117,8 @@ void unpin(UiSystem& ui, flecs::entity entity, PinKind kind);
 
 [[nodiscard]] inline flecs::entity inspectorWindow(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity entityTree(const UiSystem& /*ui*/) { return {}; }
+inline void selectSeveral(UiSystem& /*ui*/, const std::vector<flecs::entity>& /*entities*/) {}
+[[nodiscard]] inline std::vector<flecs::entity> selectedAll(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity templateTree(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity detailEditor(const UiSystem& /*ui*/, flecs::entity /*component*/,
                                                 std::string_view /*path*/, flecs::entity /*pinned*/ = {}) {

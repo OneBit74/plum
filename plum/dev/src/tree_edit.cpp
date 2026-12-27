@@ -643,6 +643,12 @@ bool isInherited(flecs::entity entity) {
   return node.is_alive() && !node.has<Template>();
 }
 
+std::string inheritedProblem(flecs::entity entity) {
+  return "It stays where " + std::string{templateOf(entity).name().c_str()} +
+         " has it: a template file cannot move it. "
+         "Move it there, or leave it out here (Delete) and add another.";
+}
+
 bool isAddition(flecs::entity entity) {
   if (!entity.is_valid() || !entity.is_alive() || entity.has<Template>() || isInherited(entity) ||
       !templateHolding(entity).is_valid()) {
@@ -819,6 +825,23 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
           row("Pin render view", selected.is_valid()),
           MenuItem{.separator = true},
           row("Delete", movable || isTemplate, {.key = Key::Delete, .primary = false})};
+}
+
+std::vector<MenuItem> treeMenuItemsForSeveral(std::span<const flecs::entity> selected) {
+  std::vector<MenuItem> items = treeMenuItems({}, {});
+  const auto enable = [&](TreeMenu command, bool enabled) {
+    const auto at = std::ranges::find(kMenuRows, static_cast<int>(command)) - kMenuRows.begin();
+    items[static_cast<std::size_t>(at)].enabled = enabled;
+  };
+  const bool any = std::ranges::any_of(selected, StructureEditor::canCopy);
+  const bool placeable = std::ranges::any_of(selected, StructureEditor::canPlace);
+  enable(TreeMenu::Duplicate, any);
+  enable(TreeMenu::Copy, any);
+  enable(TreeMenu::Cut, placeable);
+  enable(TreeMenu::MoveUp, placeable);
+  enable(TreeMenu::MoveDown, placeable);
+  enable(TreeMenu::Delete, any);
+  return items;
 }
 
 std::optional<TreeCommand> treeMenuCommand(const std::vector<int>& path) {
@@ -1122,13 +1145,13 @@ bool StructureEditor::setInGroup(flecs::entity version, flecs::entity group, boo
   return true;
 }
 
-flecs::entity StructureEditor::userOf(flecs::entity templ) {
+flecs::entity StructureEditor::userOf(flecs::entity templ, std::span<const flecs::entity> without) {
   flecs::world app = templ.world();
   if (!groupsOfTemplate(templ).empty() && findTemplate(app, templ.name().c_str()).is_valid()) {
     return {};
   }
   for (const flecs::entity other : detail::allTemplatesOf(app)) {
-    if (other != templ && (usesTemplate(other, templ) || detail::usesAnyVersion(other, templ))) {
+    if (other != templ && !std::ranges::contains(without, other) && (usesTemplate(other, templ) || detail::usesAnyVersion(other, templ))) {
       return other;
     }
   }
@@ -1389,6 +1412,211 @@ bool StructureEditor::step(flecs::entity entity, int direction) {
     }
   }
   return false;
+}
+
+// --- Several at once ---
+
+namespace {
+
+std::string countOf(std::size_t count) { return std::to_string(count) + (count == 1 ? " entity" : " entities"); }
+
+// Why `entity` cannot be deleted, copied or moved (canMove()).
+std::string fixedProblem(flecs::entity entity) {
+  if (!entity.is_valid() || !entity.is_alive() || insideDeleted(entity)) {
+    return "One of them is gone.";
+  }
+  const std::string name = entityShortLabel(entity);
+  if (entity.has<WidgetPart>()) {
+    return name + " is part of a widget, which makes it.";
+  }
+  if (entity.has(flecs::Observer)) {
+    return name + " is an event handler.";
+  }
+  return name + (entity.has<Template>()       ? " is a template."
+                 : entity.has<NativeWindow>() ? " is a window: only the program opens and closes those."
+                                              : " is the root of the tree.");
+}
+
+template <typename Allowed>
+std::string firstProblem(std::span<const flecs::entity> entities, Allowed allowed) {
+  const auto at = std::ranges::find_if_not(entities, allowed);
+  return at != entities.end() ? fixedProblem(*at) : std::string{};
+}
+
+}  // namespace
+
+std::string StructureEditor::copyProblem(std::span<const flecs::entity> entities) { return firstProblem(entities, canCopy); }
+
+std::string StructureEditor::removeProblem(std::span<const flecs::entity> entities) {
+  for (const flecs::entity entity : entities) {
+    if (!canCopy(entity)) {
+      return fixedProblem(entity);
+    }
+    if (const flecs::entity user = entity.has<Template>() ? userOf(entity, entities) : flecs::entity{}; user.is_valid()) {
+      return std::string{user.name().c_str()} + " uses " + entity.name().c_str() + ": take it out there first, or delete both.";
+    }
+  }
+  return {};
+}
+
+std::string StructureEditor::placeProblem(std::span<const flecs::entity> entities) {
+  if (std::string problem = firstProblem(entities, canMove); !problem.empty()) {
+    return problem;
+  }
+  const auto inherited = std::ranges::find_if(entities, isInherited);
+  return inherited != entities.end() ? entityShortLabel(*inherited) + ": " + inheritedProblem(*inherited) : std::string{};
+}
+
+std::string StructureEditor::moveProblem(std::span<const flecs::entity> entities, flecs::entity target, TreeDropPlace place) {
+  if (std::string problem = placeProblem(entities); !problem.empty()) {
+    return problem;
+  }
+  const auto stays = std::ranges::find_if_not(entities, [&](flecs::entity e) { return canMoveTo(e, target, place); });
+  if (stays == entities.end()) {
+    return {};
+  }
+  if (!target.is_valid() || !target.is_alive()) {
+    return "The place to move to is gone.";
+  }
+  return entityShortLabel(*stays) + " cannot go " + (place == TreeDropPlace::Inside ? "into " : "beside ") + entityShortLabel(target) +
+         (templateHolding(*stays).is_valid() != templateHolding(target).is_valid()
+              ? ": entities do not move between the scene and a template (copies do)."
+              : ".");
+}
+
+std::string StructureEditor::pasteProblem(std::span<const flecs::entity> sources, flecs::entity parent) {
+  if (std::string problem = copyProblem(sources); !problem.empty()) {
+    return problem;
+  }
+  if (!canHoldChildren(parent)) {
+    return parent.is_valid() && parent.is_alive() ? entityShortLabel(parent) + " cannot have others inside." : "Select where to paste.";
+  }
+  const flecs::entity into = templateHolding(parent);
+  for (const flecs::entity source : sources) {
+    bool inside = false;
+    for (flecs::entity p = parent; p.id() != 0; p = p.parent()) {
+      inside = inside || p == source;
+    }
+    if (inside || (into.is_valid() && (source == into || usesTemplate(source, into) || wouldNest(source, into)))) {
+      return entityShortLabel(source) + " cannot go into itself.";
+    }
+  }
+  return {};
+}
+
+std::vector<flecs::entity> StructureEditor::duplicate(std::span<const flecs::entity> entities) {
+  std::vector<flecs::entity> made;
+  if (!copyProblem(entities).empty()) {
+    return made;
+  }
+  const UndoGroup step{history_, "Duplicate " + countOf(entities.size())};
+  for (const flecs::entity entity : entities) {
+    if (const flecs::entity copy = duplicate(entity); copy.is_valid()) {
+      made.push_back(copy);
+    }
+  }
+  return made;
+}
+
+std::vector<flecs::entity> StructureEditor::paste(std::span<const flecs::entity> sources, flecs::entity parent) {
+  std::vector<flecs::entity> made;
+  if (!pasteProblem(sources, parent).empty()) {
+    return made;
+  }
+  const UndoGroup step{history_, "Paste " + countOf(sources.size())};
+  for (const flecs::entity source : sources) {
+    if (const flecs::entity copy = paste(source, parent); copy.is_valid()) {
+      made.push_back(copy);
+    }
+  }
+  return made;
+}
+
+bool StructureEditor::remove(std::span<const flecs::entity> entities) {
+  if (entities.empty() || !removeProblem(entities).empty()) {
+    return false;
+  }
+  const UndoGroup step{history_, "Delete " + countOf(entities.size())};
+  // A template goes after those that use it.
+  std::vector<flecs::entity> left{entities.begin(), entities.end()};
+  while (!left.empty()) {
+    const auto next = std::ranges::find_if(left, [](flecs::entity e) { return e.is_alive() && (!e.has<Template>() || !userOf(e).is_valid()); });
+    if (next == left.end()) {
+      break;  // what is left went with another one
+    }
+    const flecs::entity entity = *next;
+    left.erase(next);
+    (void)remove(entity);
+  }
+  return true;
+}
+
+bool StructureEditor::move(std::span<const flecs::entity> entities, flecs::entity target, TreeDropPlace place) {
+  if (entities.empty() || !moveProblem(entities, target, place).empty()) {
+    return false;
+  }
+  const UndoGroup step{history_, "Move " + countOf(entities.size())};
+  bool moved = false;
+  flecs::entity beside = target;
+  for (const flecs::entity entity : entities) {
+    moved = move(entity, beside, place) || moved;
+    if (place == TreeDropPlace::After) {
+      beside = entity;
+    }
+  }
+  return moved;
+}
+
+bool StructureEditor::step(std::span<const flecs::entity> entities, int direction) {
+  if (direction == 0 || !placeProblem(entities).empty()) {
+    return false;
+  }
+  const UndoGroup group{history_, "Move " + countOf(entities.size())};
+  std::vector<flecs::entity> order{entities.begin(), entities.end()};
+  if (direction > 0) {
+    std::ranges::reverse(order);  // the last one makes room for the one before it
+  }
+  bool moved = false;
+  std::vector<flecs::entity> stay;  // at the end, or behind one that is
+  for (const flecs::entity entity : order) {
+    const std::vector<flecs::entity> siblings = childrenOf(entity.parent());
+    flecs::entity next;
+    auto at = std::ranges::find(siblings, entity) - siblings.begin() + direction;
+    for (; at >= 0 && at < static_cast<std::ptrdiff_t>(siblings.size()) && !next.is_valid(); at += direction) {
+      const flecs::entity other = siblings[static_cast<std::size_t>(at)];
+      next = other.has<WidgetPart>() || other.has(flecs::Observer) ? flecs::entity{} : other;
+    }
+    if (std::ranges::contains(stay, next) || !step(entity, direction)) {
+      stay.push_back(entity);
+    } else {
+      moved = true;
+    }
+  }
+  return moved;
+}
+
+bool StructureEditor::addComponent(std::span<const flecs::entity> entities, flecs::entity component) {
+  if (entities.size() == 1) {
+    return addComponent(entities.front(), component);
+  }
+  const UndoGroup step{history_, "Add " + componentName(component) + " to " + countOf(entities.size())};
+  bool added = false;
+  for (const flecs::entity entity : entities) {
+    added = addComponent(entity, component) || added;
+  }
+  return added;
+}
+
+bool StructureEditor::removeComponent(std::span<const flecs::entity> entities, flecs::entity component) {
+  if (entities.size() == 1) {
+    return removeComponent(entities.front(), component);
+  }
+  const UndoGroup step{history_, "Remove " + componentName(component) + " from " + countOf(entities.size())};
+  bool removed = false;
+  for (const flecs::entity entity : entities) {
+    removed = removeComponent(entity, component) || removed;
+  }
+  return removed;
 }
 
 }  // namespace plum::dev

@@ -76,6 +76,7 @@ class AppSelection {
 
  private:
   void endDrag(flecs::entity windowRoot);
+  void selectAt(flecs::entity windowRoot, glm::vec2 point);
   [[nodiscard]] Handle handleAt(flecs::entity windowRoot, glm::vec2 point) const;
   [[nodiscard]] bool onHandle(flecs::entity windowRoot, glm::vec2 point) const;
 
@@ -89,6 +90,7 @@ class AppSelection {
   std::unique_ptr<SelectionOverlay> handles_;
   flecs::entity selectionWindow_;  // the window root that shows the selection
   flecs::entity shownSelection_;
+  std::vector<flecs::entity> shownMembers_;  // of several
   std::optional<HandleDrag> drag_;  // a handle being dragged
   flecs::entity_t dragWindow_{0};   // ... in this window
 };

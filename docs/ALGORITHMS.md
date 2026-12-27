@@ -1308,12 +1308,18 @@ in the same commit (see `CLAUDE.md`).
 - **Selection** is an entity of the application's world. Its row is the nearest entity of
   its parent chain that the tree lists (walk from the root down, skipping hidden parts,
   stopping at an internal); selecting from code adds its whole parent chain to the
-  expanded set.
+  expanded set. Of several, the current one is kept apart from the others (a vector, empty for one).
+  The tree gets a selection only when the set of rows it should mark is another one than it has
+  (hash set), so its own current row, which Ctrl+arrows move without selecting, stays.
+  Commands go through them from the top of the tree down: the ancestors of all are collected in a
+  hash set, then a walk from the roots enters only those and stops at a selected entity, which leaves
+  out what is inside another one. O(selected x depth + children of their ancestors).
 - **Back and forward** (`plum/dev/src/selection_trail.cpp`): a vector of the entities selected one
   after the other (at most 100) with a position. The selection is compared with the last one once
   per frame, whoever changed it; a new one cuts off what is ahead and is appended. Steps in a
   row made by arrow keys in a tree replace each other. Dead and set-aside entities are skipped
-  when looking for a target, not removed, as undo may bring them back.
+  when looking for a target, not removed, as undo may bring them back. A step holds all selected
+  entities; a selection of several that shares one with the step before replaces it.
 - **Where a template is used** (`plum/dev/src/template_uses.cpp`): looked up after an edit, else
   twice a second. Variants: depth first over `variantsOf`, then one pass over all `InstanceOf`
   with a hash map from template to count, instead of a pass for each. Templates that use it: a
@@ -1350,6 +1356,15 @@ in the same commit (see `CLAUDE.md`).
   the text differs from what it last showed; a text field with focus is skipped and
   offered again next frame. A write clears the remembered text, so a value the
   component did not take is shown again from the component.
+- **Several entities in the detail panel:** the sections are rebuilt when the set of components all have
+  changes; that set is computed again only when one of the archetypes did. The editors show the
+  current entity's values as above. Whether the others have the same is looked at after an edit, else
+  twice a second (one more frame is asked for, so an idle program ends with a comparison): per field
+  up to the first entity that differs. Numbers, enums and vectors of them are compared as bytes at their offset in the
+  component, found once per field with a meta cursor; only what differs there, and other types, are
+  read as JSON. O(shown fields x selected entities) when all are the same. An edit writes one command
+  with every entity's values before and after (`SeveralChange`), which takes in the next one of the
+  same field and entities: steps of an undo group would not merge.
 - **Select mode picking** is the scene pick (see "Picking") with another filter: every
   entity with a `visualArea` is a candidate, and no modal floor; so draw order, stacking
   contexts, scroll clips and the inverse world transform (the entity's own coordinates,
@@ -1411,6 +1426,18 @@ in the same commit (see `CLAUDE.md`).
   Writes go through `writeField` each frame (the engine's rules: modified, layout dirty);
   at the release the JSON of `Transform2D` (`LayoutItem`, `ImageVisual::size`) from the start and now
   become one undo step of `FieldChange`s in a group.
+- **Handles of several entities** (`SelectionOverlay::showGroup`, `HandleDrag::updateGroup`): the frame is the
+  union of the members' upright bounds in the pixels the overlay is drawn in, C its center; an outline
+  per member (entities kept for the next group). A drag has one change G in those pixels for all: a
+  translation, a rotation about C (the pointer's angle accumulated as for one entity) or a scale about C
+  by dot(p - C, s - C) / |s - C|^2 (s: the press). With P a member's parent matrix, its free position
+  becomes P^-1 G P(pos0); its rotation grows by the angle its x axis turns by under P^-1 G P, plus the whole
+  rounds the pointer went, which is right in turned, scaled and mirrored parents (in one scaled
+  unevenly no rotation is exact: `Transform2D` has no skew); its scale is multiplied. During the
+  drag the frame is the one from the start with G applied, as the union around turning entities would
+  breathe. Members inside another moving member are left out (hash set of ids, walk up the parents),
+  for a move after those a layout places. O(members) per pointer move, and per frame while several
+  are selected.
 - **Handles in the render view:** the same overlay and drag, shown through the view's fit V
   (application window pixels to the Inspector's): the overlay's matrix is V x W, so its
   handles and hit tests are in the Inspector's pixels with their usual size, and a drag

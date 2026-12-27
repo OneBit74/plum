@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include <flecs.h>
 
@@ -20,20 +21,26 @@ namespace plum::dev {
 class TreeCommands {
  public:
   /// `removeTemplate`: deletes a template, or says why it cannot (the Templates panel).
-  /// `picked`: called with a row's entity when it becomes the selection. `refused`: told why
-  /// a move of an entity of a template was refused. `pin`: opens a panel that stays on an entity.
+  /// `picked`: called when rows become the selection. `refused`: told why something was refused,
+  /// "" when what it said is over. `pin`: opens a panel that stays on an entity.
   TreeCommands(InspectorState& state, std::function<void(flecs::entity)> removeTemplate,
-               std::function<void(flecs::entity)> picked, std::function<void(const std::string&)> refused,
+               std::function<void()> picked, std::function<void(const std::string&)> refused,
                std::function<void(flecs::entity, PinKind)> pin)
       : state_(state), removeTemplate_(std::move(removeTemplate)), picked_(std::move(picked)), refused_(std::move(refused)), pin_(std::move(pin)) {}
 
   /// Handles `tree` (a TreeView whose keys are entities of the application) and the menu on
-  /// the scroll area around its rows, for the row a right click selects.
+  /// the scroll area around its rows, for the row a right click selects (a selected one: for
+  /// all of them).
   void connect(flecs::entity tree, flecs::entity scroll, float textSize);
   [[nodiscard]] StructureEditor& editor() { return editor_; }
 
  private:
   void run(const TreeCommand& chosen);
+  // The same with several entities selected or in the clipboard; false when it is not for them.
+  bool runForSeveral(TreeMenu command);
+  void drop(const TreeMoveRequested& dropped);
+  // The tree's selection changed, with the row `key`.
+  void choose(flecs::entity tree, std::uint64_t key);
   void onKey(KeyInput& input);
   // Whether `entity` stays where its template has it; says so.
   bool refuseMove(flecs::entity entity);
@@ -41,11 +48,11 @@ class TreeCommands {
 
   InspectorState& state_;
   std::function<void(flecs::entity)> removeTemplate_;
-  std::function<void(flecs::entity)> picked_;
+  std::function<void()> picked_;
   std::function<void(const std::string&)> refused_;
   std::function<void(flecs::entity, PinKind)> pin_;
   StructureEditor editor_{state_.history, state_.writes};
-  flecs::entity clipboard_;  // copied or cut (application's world)
+  std::vector<flecs::entity> clipboard_;  // copied or cut (application's world)
   bool cut_{false};
 };
 

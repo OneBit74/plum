@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <unordered_set>
 #include <utility>
 
 #include "plum/ecs/behaviors.hpp"
@@ -72,6 +73,31 @@ flecs::entity TemplatePreview::standInFor(UiSystem& ui, flecs::entity target) {
   flecs::entity found;
   for (flecs::entity node = target; !found.is_valid(); node = node.parent()) {
     found = node == templ ? top : findStandIn(top, node);
+  }
+  return found;
+}
+
+std::vector<flecs::entity> TemplatePreview::standInsFor(flecs::entity target, std::span<const flecs::entity> more) const {
+  const flecs::entity templ = templateHolding(target);
+  std::unordered_set<flecs::entity_t> nodes;
+  for (const flecs::entity entity : more) {
+    nodes.insert(entity.id());
+  }
+  std::vector<flecs::entity> found;
+  const flecs::entity top = root(templ);
+  if (nodes.contains(templ.id()) && top.is_valid()) {
+    found.push_back(top);
+  }
+  const auto visit = [&](this const auto& self, flecs::entity e) -> void {
+    e.children([&](flecs::entity child) {
+      if (const InstanceOf* of = child.try_get<InstanceOf>(); of != nullptr && nodes.erase(of->node) > 0) {
+        found.push_back(child);
+      }
+      self(child);
+    });
+  };
+  if (top.is_valid()) {
+    visit(top);
   }
   return found;
 }

@@ -44,9 +44,17 @@ AssetDrag::Drop AssetDrag::dropAt(const std::string& path, AssetKind kind, glm::
     return {.says = file + ": select an entity first"};
   }
   if (onDetails) {
-    const flecs::entity entity = (*details)->shown();
-    if (!StructureEditor::canUseAsset(entity, kind)) {
-      return {.says = file + ": " + entityShortLabel(entity) + " has no text"};
+    const Selection shown = (*details)->shownAll();
+    const std::vector<flecs::entity> all = shown.all();
+    const auto cannot = std::ranges::find_if_not(all, [&](flecs::entity e) { return StructureEditor::canUseAsset(e, kind); });
+    if (cannot != all.end()) {
+      return {.says = file + ": " + entityShortLabel(*cannot) + " has no text"};
+    }
+    const flecs::entity entity = shown.current;
+    if (shown.several()) {
+      return {.says = (kind == AssetKind::Font ? "Font of " : "Image of ") + std::to_string(all.size()) + " entities",
+              .entity = entity,
+              .others = shown.others};
     }
     return {.says = (kind == AssetKind::Font      ? "Font of "
                      : entity.has<ImageVisual>() ? "New image of "
@@ -107,7 +115,12 @@ void AssetDrag::update() {
     return;
   }
   if (!drop.child) {
+    const std::optional<UndoGroup> step =
+        drop.others.empty() ? std::nullopt : std::optional<UndoGroup>{std::in_place, state_.history, drop.says};
     editor_.useAsset(drop.entity, kind, drag->path);
+    for (const flecs::entity other : drop.others) {
+      editor_.useAsset(other, kind, drag->path);
+    }
   } else if (const flecs::entity made = editor_.addImage(drop.entity, drag->path, drop.position); made.is_valid()) {
     const flecs::entity shown = drop.view->view()->root();
     state_.selectQuietly(made);  // the Assets panel stays in front, for the next file

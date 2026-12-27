@@ -282,6 +282,7 @@ struct NumberScrub {
   float last{0.0F};
   double from{0.0};
   double wanted{0.0};
+  bool mixed{false};  // MixedNumber at the press
 };
 struct ProgressBarReady {};
 void setUpTabs(flecs::entity tabs);

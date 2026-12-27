@@ -1,28 +1,33 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "tree_commands.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <vector>
 
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "entity_tree.hpp"
 #include "panel_parts.hpp"
 
 namespace plum::dev {
 
 void TreeCommands::connect(flecs::entity tree, flecs::entity scroll, float textSize) {
   tree.observe<TreeMoveRequested>([this](TreeMoveRequested& dropped) {
-    if (!refuseMove(appEntity(dropped.key))) {
-      editor_.move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
-    }
+    drop(dropped);
   });
   scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .textSize = textSize});
   tree.observe<ContextRequested>([this, tree, scroll](ContextRequested& request) {
     if (const flecs::entity row = treeRowAt(tree, request.position); row.is_valid()) {
-      state_.select(appEntity(row.get<TreeRow>().key));
+      if (const flecs::entity entity = appEntity(row.get<TreeRow>().key); !state_.selectedAll().contains(entity)) {
+        state_.select(entity);
+      }
     }
-    scroll.ensure<ContextMenu>().items = treeMenuItems(state_.selection(), clipboard_);
+    const Selection selected = state_.selectedAll();
+    scroll.ensure<ContextMenu>().items =
+        selected.several() ? treeMenuItemsForSeveral(outermostInOrder(selected.all()))
+                           : treeMenuItems(selected.current, clipboard_.empty() ? flecs::entity{} : clipboard_.front());
     scroll.modified<ContextMenu>();
   });
   scroll.observe<MenuChosen>([this](MenuChosen& chosen) {
@@ -31,10 +36,41 @@ void TreeCommands::connect(flecs::entity tree, flecs::entity scroll, float textS
     }
   });
   tree.observe<KeyInput>([this](KeyInput& input) { onKey(input); });
-  tree.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {
-    state_.selected = flecs::entity{state_.appRoot.world().c_ptr(), changed.key};
-    picked_(state_.selected);
-  });
+  tree.observe<TreeSelectionChanged>([this, tree](TreeSelectionChanged& changed) { choose(tree, changed.key); });
+}
+
+void TreeCommands::choose(flecs::entity tree, std::uint64_t key) {
+  const ItemSelection& chosen = tree.get<TreeView>().selection;
+  Selection selected{appEntity(key)};
+  if (!std::ranges::contains(chosen.keys, key) && chosen.current == key) {  // taken out of the selection
+    selected.current = chosen.keys.empty() ? flecs::entity{} : appEntity(chosen.keys.back());
+  }
+  if (std::ranges::contains(chosen.keys, selected.current.id())) {
+    for (const std::uint64_t other : chosen.keys) {
+      if (other != selected.current.id()) {
+        selected.others.push_back(appEntity(other));
+      }
+    }
+  }
+  state_.selected = std::move(selected);
+  picked_();
+}
+
+void TreeCommands::drop(const TreeMoveRequested& dropped) {
+  const flecs::entity target = appEntity(dropped.target);
+  if (dropped.keys.size() < 2) {
+    const flecs::entity entity = appEntity(dropped.keys.empty() ? dropped.key : dropped.keys.front());
+    if (!refuseMove(entity)) {
+      editor_.move(entity, target, dropped.place);
+    }
+    return;
+  }
+  std::vector<flecs::entity> entities;
+  for (const std::uint64_t key : dropped.keys) {
+    entities.push_back(appEntity(key));
+  }
+  refused_(StructureEditor::moveProblem(entities, target, dropped.place));
+  (void)editor_.move(entities, target, dropped.place);
 }
 
 // The application's entity with id `key` (the tree's keys).
@@ -47,16 +83,89 @@ bool TreeCommands::refuseMove(flecs::entity entity) {
     refused_("");
     return false;
   }
-  const flecs::entity from = templateOf(entity);
-  refused_("It stays where " + std::string{from.name().c_str()} + " has it: a template file cannot move it. "
-           "Move it there, or leave it out here (Delete) and add another.");
+  refused_(inheritedProblem(entity));
+  return true;
+}
+
+bool TreeCommands::runForSeveral(TreeMenu command) {
+  const Selection selected = state_.selectedAll();
+  const bool pastesSeveral = command == TreeMenu::Paste && clipboard_.size() > 1;
+  if (!selected.several() && !pastesSeveral) {
+    return false;
+  }
+  const std::vector<flecs::entity> entities = outermostInOrder(selected.all());
+  std::string problem;
+  Selection next;
+  switch (command) {
+    case TreeMenu::Duplicate:
+      problem = StructureEditor::copyProblem(entities);
+      next = Selection::of(editor_.duplicate(entities));
+      break;
+    case TreeMenu::Copy:
+    case TreeMenu::Cut:
+      problem = command == TreeMenu::Copy ? StructureEditor::copyProblem(entities) : StructureEditor::placeProblem(entities);
+      if (problem.empty()) {
+        clipboard_ = entities;
+        cut_ = command == TreeMenu::Cut;
+      }
+      break;
+    case TreeMenu::Paste:
+      if (selected.several()) {
+        problem = "Select one entity to paste into.";
+      } else if (cut_) {
+        problem = StructureEditor::moveProblem(clipboard_, selected.current, TreeDropPlace::Inside);
+        if (editor_.move(clipboard_, selected.current, TreeDropPlace::Inside)) {
+          next = Selection::of(clipboard_);
+          cut_ = false;  // pasted again, they are copied
+        }
+      } else {
+        problem = StructureEditor::pasteProblem(clipboard_, selected.current);
+        next = Selection::of(editor_.paste(clipboard_, selected.current));
+      }
+      break;
+    case TreeMenu::MoveUp:
+    case TreeMenu::MoveDown:
+      problem = StructureEditor::placeProblem(entities);
+      (void)editor_.step(entities, command == TreeMenu::MoveUp ? -1 : 1);
+      break;
+    case TreeMenu::Delete: {
+      problem = StructureEditor::removeProblem(entities);
+      const flecs::entity first = entities.front();
+      const flecs::entity parent = first.has<Template>() ? flecs::entity{} : first.parent();
+      const bool files = std::ranges::any_of(entities, [](flecs::entity e) { return e.has<TemplateSource>(); });
+      if (editor_.remove(entities)) {
+        if (files) {
+          problem = "The templates' files stay.";
+        }
+        state_.select(parent);
+      }
+      break;
+    }
+    case TreeMenu::AddChild:
+    case TreeMenu::AddInstance:
+    case TreeMenu::MakeTemplate:
+    case TreeMenu::MakeVariant:
+    case TreeMenu::EditTemplate:
+    case TreeMenu::PinDetails:
+    case TreeMenu::PinRender:
+      problem = "Select one entity for this.";
+      break;
+  }
+  refused_(problem);
+  if (next.is_valid()) {
+    state_.select(next);
+  }
   return true;
 }
 
 // A structure edit of the selection (menu or key), then the selection where the edit went.
 void TreeCommands::run(const TreeCommand& chosen) {
   const TreeMenu command = chosen.command;
+  if (runForSeveral(command)) {
+    return;
+  }
   const flecs::entity target = state_.selection();
+  const flecs::entity copied = clipboard_.empty() ? flecs::entity{} : clipboard_.front();
   flecs::entity next;
   switch (command) {
     case TreeMenu::AddChild: next = editor_.add(target, chosen.kind); break;
@@ -78,16 +187,16 @@ void TreeCommands::run(const TreeCommand& chosen) {
     case TreeMenu::Copy:
     case TreeMenu::Cut:
       if (StructureEditor::canCopy(target)) {
-        clipboard_ = target;
+        clipboard_ = {target};
         cut_ = command == TreeMenu::Cut && !refuseMove(target) && StructureEditor::canPlace(target);
       }
       break;
     case TreeMenu::Paste:
-      if (cut_ && editor_.move(clipboard_, target, TreeDropPlace::Inside)) {
-        next = clipboard_;
+      if (cut_ && editor_.move(copied, target, TreeDropPlace::Inside)) {
+        next = copied;
         cut_ = false;  // pasted again, it is copied
       } else if (!cut_) {
-        next = editor_.paste(clipboard_, target);
+        next = editor_.paste(copied, target);
       }
       break;
     case TreeMenu::MoveUp:

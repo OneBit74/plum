@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <memory>
 #include <numbers>
+#include <unordered_set>
 #include <utility>
 
 #include "plum/ecs/layout.hpp"
@@ -19,12 +21,14 @@
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
 #include "pointer_shape.hpp"
+#include "several_change.hpp"
 #include "value_json.hpp"
 
 namespace plum::dev {
 namespace {
 
 constexpr glm::vec4 kOutline{0.30F, 0.62F, 1.0F, 1.0F};
+constexpr glm::vec4 kPlacedOutline{0.30F, 0.62F, 1.0F, 0.45F};  // one of a group that a move leaves out
 constexpr glm::vec4 kHandleFill{1.0F, 1.0F, 1.0F, 1.0F};
 // A size handle whose axes cannot be resized (fit or grow rules): only Alt (scale) works.
 constexpr glm::vec4 kHollowFill{0.12F, 0.13F, 0.16F, 1.0F};
@@ -239,16 +243,15 @@ void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const I
   const WorldTransform2D* world = target.is_alive() ? target.try_get<WorldTransform2D>() : nullptr;
   const std::optional<VisualArea> area = world != nullptr ? visualArea(target, &renderer) : std::nullopt;
   if (!area || !invertible(view * world->matrix)) {
-    target_ = {};
+    hide();
     return;
   }
   target_ = target;
+  members_.clear();
+  showOutlines({}, appRoot, renderer);
   area_ = *area;
   view_ = view;
   world_ = view * world->matrix;
-  handleArea_ = widened(area_, world_);
-  const glm::vec2 sides = sidesOnScreen(area_, world_);
-  pivotCovers_ = std::min(sides.x, sides.y) < kPivotSpan;
   rules_ = handleRules(target, appRoot);
   if (!rules_.move) {
     pivot_ = glm::vec2{0.0F};  // turned about its origin: layout owns its position
@@ -257,6 +260,75 @@ void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const I
     pivot_ = area_.center;  // a new selection: its center
     pivotFor_ = target;
   }
+  place();
+}
+
+void SelectionOverlay::showGroup(std::span<const flecs::entity> members, std::size_t elsewhere, flecs::entity appRoot,
+                                 const IRenderer& renderer, const glm::mat3& view) {
+  std::vector<flecs::entity> shown;
+  std::optional<ClipRect> around;
+  rules_ = {};
+  for (const flecs::entity member : members) {
+    const WorldTransform2D* world = member.is_alive() ? member.try_get<WorldTransform2D>() : nullptr;
+    if (world == nullptr || !invertible(view * world->matrix)) {
+      ++elsewhere;
+      continue;
+    }
+    shown.push_back(member);
+    const HandleRules rules = handleRules(member, appRoot);
+    rules_.move = rules_.move || rules.move;
+    rules_.turn = rules_.turn || rules.turn;
+    if (const std::optional<VisualArea> area = visualArea(member, &renderer)) {
+      const ClipRect bounds =
+          transformedBounds(view * world->matrix, area->center - (area->size * 0.5F), area->center + (area->size * 0.5F));
+      around = around ? ClipRect{glm::min(around->min, bounds.min), glm::max(around->max, bounds.max)} : bounds;
+    }
+  }
+  if (!around) {
+    hide();
+    return;
+  }
+  target_ = shown.front();
+  members_ = std::move(shown);
+  elsewhere_ = elsewhere;
+  view_ = view;
+  world_ = carried_.value_or(glm::mat3{1.0F});
+  if (!carried_) {  // a drag keeps the frame it started with: around turned ones it would breathe
+    area_ = {.center = (around->min + around->max) * 0.5F, .size = around->max - around->min, .radii = CornerRadii{0.0F}};
+  }
+  pivot_ = area_.center;
+  pivotFor_ = {};
+  showOutlines(members_, appRoot, renderer);
+  place();
+}
+
+// Each of a group as it is drawn.
+void SelectionOverlay::showOutlines(std::span<const flecs::entity> members, flecs::entity appRoot, const IRenderer& renderer) {
+  while (outlines_.size() < members.size()) {
+    outlines_.push_back(spawn(root_, Transform2D{}, BorderVisual{}, DrawOrder{.layer = kDevLayer, .z = kZ}, Hidden{}));
+  }
+  for (std::size_t i = 0; i < outlines_.size(); ++i) {
+    const std::optional<VisualArea> area = i < members.size() ? visualArea(members[i], &renderer) : std::nullopt;
+    if (area.has_value() == outlines_[i].has<Hidden>()) {
+      setShown(outlines_[i], area.has_value());
+    }
+    if (!area) {
+      continue;
+    }
+    const glm::mat3 world = view_ * members[i].get<WorldTransform2D>().matrix;
+    const Affine2DParts parts = decomposeAffine2D(world);
+    const float onScreen = std::max(std::sqrt(std::abs(parts.scale.x * parts.scale.y)), 1.0e-3F);
+    outlines_[i].set<Transform2D>({.position = transformPoint(world, area->center - (area->size * 0.5F)),
+                                   .rotation = parts.rotation,
+                                   .scale = parts.scale});
+    outlines_[i].set<BorderVisual>({.size = area->size, .width = 1.5F / onScreen, .color = handleRules(members[i], appRoot).move ? kOutline : kPlacedOutline, .cornerRadii = area->radii});
+  }
+}
+
+void SelectionOverlay::place() {
+  handleArea_ = widened(area_, world_);
+  const glm::vec2 sides = sidesOnScreen(area_, world_);
+  pivotCovers_ = std::min(sides.x, sides.y) < kPivotSpan;
   const Affine2DParts parts = decomposeAffine2D(world_);
   frame_.set<Transform2D>({.position = parts.translation, .rotation = parts.rotation, .scale = parts.scale});
   const float onScreen = std::max(std::sqrt(std::abs(parts.scale.x * parts.scale.y)), 1.0e-3F);
@@ -268,9 +340,9 @@ void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const I
   for (std::size_t i = 0; i < sizes_.size(); ++i) {
     sizes_[i].set<Transform2D>({.position = transformPoint(world_, pointOn(handleArea_, kFractions[i])),
                                 .rotation = parts.rotation});
-    setShown(sizes_[i], rules_.turn);
     // Hollow where a drag would resize nothing (its axes fit or grow).
     const glm::bvec2 along{kFractions[i].x != 0.5F, kFractions[i].y != 0.5F};
+    setShown(sizes_[i], rules_.turn && (!group() || (along.x && along.y)));  // a group keeps its proportions
     const bool resizes = (along.x && rules_.resizable.x) || (along.y && rules_.resizable.y);
     const glm::vec4 fill = rules_.resize && !resizes ? kHollowFill : kHandleFill;
     if (sizes_[i].get<BoxVisual>().color != fill) {
@@ -311,7 +383,7 @@ Handle SelectionOverlay::hit(glm::vec2 point) const {
   if (within(rotate_, point, kHandleReach)) {
     return Handle::Rotate;
   }
-  if (rules_.move && !pivotCovers_ && within(pivotDot_, point, kPivotReach)) {  // only a free target's pivot moves
+  if (rules_.move && !group() && !pivotCovers_ && within(pivotDot_, point, kPivotReach)) {  // only a free target's pivot moves
     return Handle::Pivot;
   }
   // Corners before edge middles, and of each the nearest: on a small entity they overlap.
@@ -388,10 +460,39 @@ std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {
   if (handle == Handle::Pivot) {
     return pivotDot_.get<Transform2D>().position;
   }
-  if (isSizeHandle(handle)) {
+  if (isSizeHandle(handle) && !sizes_.at(sizeIndex(handle)).has<Hidden>()) {
     return sizes_.at(sizeIndex(handle)).get<Transform2D>().position;
   }
   return std::nullopt;
+}
+
+namespace {
+
+bool insideOneOf(flecs::entity entity, const std::unordered_set<flecs::entity_t>& ids) {
+  for (flecs::entity e = entity.parent(); e.id() != 0; e = e.parent()) {
+    if (ids.contains(e.id())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// `entities` without those inside another of them.
+std::vector<flecs::entity> outermostOf(std::vector<flecs::entity> entities) {
+  std::unordered_set<flecs::entity_t> ids;
+  for (const flecs::entity entity : entities) {
+    ids.insert(entity.id());
+  }
+  std::erase_if(entities, [&](flecs::entity entity) { return insideOneOf(entity, ids); });
+  return entities;
+}
+
+}  // namespace
+
+std::vector<flecs::entity> movable(std::span<const flecs::entity> entities, flecs::entity appRoot) {
+  std::vector<flecs::entity> found;
+  std::ranges::copy_if(entities, std::back_inserter(found), [&](flecs::entity e) { return handleRules(e, appRoot).move; });
+  return outermostOf(std::move(found));
 }
 
 HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers,
@@ -414,8 +515,53 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
     imageAxes_ = rules.image;
     beside_ = pointOn(overlay.handleArea(), fractionOf(handle)) - pointOn(area_, fractionOf(handle));
   }
+  remember();
+  if (mode_ == Mode::Turn && invertible(parent_)) {
+    const glm::vec2 at = transformPoint(glm::inverse(parent_), point) - pivotInParent();
+    lastAngle_ = std::atan2(at.y, at.x);
+  }
+  started_ = mode_ != Mode::Move;
+}
+
+HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, Mode mode, glm::vec2 point, flecs::entity entity,
+                       flecs::entity instead, bool free)
+    : overlay_(&overlay), entity_(entity), instead_(instead), handle_(handle), mode_(mode), free_(free), started_(true), start_(point), point_(point) {
+  remember();
+}
+
+HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, flecs::entity appRoot,
+                       const std::function<flecs::entity(flecs::entity)>& standsFor)
+    : overlay_(&overlay), handle_(handle), start_(point), point_(point), area_(overlay.area()), pivot_(overlay.pivot()), group_(true), elsewhere_(overlay.elsewhere()) {
+  mode_ = handle == Handle::Move ? Mode::Move : handle == Handle::Rotate ? Mode::Turn
+                                                                         : Mode::Scale;
+  started_ = mode_ != Mode::Move;
+  viewScale_ = std::max(glm::length(glm::vec2{overlay.view()[0]}), 1.0e-6F);
+  std::vector<flecs::entity> entities;
+  if (mode_ == Mode::Move) {
+    entities = movable(overlay.members(), appRoot);
+    std::unordered_set<flecs::entity_t> moving;
+    for (const flecs::entity entity : entities) {
+      moving.insert(entity.id());
+    }
+    placedByLayout_ = static_cast<std::size_t>(std::ranges::count_if(
+        overlay.members(), [&](flecs::entity e) { return !moving.contains(e.id()) && !insideOneOf(e, moving); }));
+  } else {
+    std::ranges::copy_if(overlay.members(), std::back_inserter(entities),
+                         [&](flecs::entity e) { return handleRules(e, appRoot).turn; });
+    entities = outermostOf(std::move(entities));
+    const glm::vec2 at = point - pivot_;
+    lastAngle_ = std::atan2(at.y, at.x);
+  }
+  members_.reserve(entities.size());
+  for (const flecs::entity entity : entities) {
+    members_.push_back(HandleDrag{overlay, handle, mode_, point, entity, standsFor ? standsFor(entity) : flecs::entity{},
+                                  handleRules(entity, appRoot).move});
+  }
+}
+
+void HandleDrag::remember() {
   transform_ = entity_.get<Transform2D>();
-  world_ = overlay.view() * entity_.get<WorldTransform2D>().matrix;
+  world_ = overlay_->view() * entity_.get<WorldTransform2D>().matrix;
   const glm::mat3 local = affine2D(transform_.position, transform_.rotation, transform_.scale);
   parent_ = invertible(local) ? world_ * glm::inverse(local) : glm::mat3{1.0F};
   if (const LayoutRect* rect = entity_.try_get<LayoutRect>(); rect != nullptr) {
@@ -424,11 +570,7 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
     rectSize_ = image->size;
     rectOrigin_ = image->pivot;
   }
-  pivot_ = overlay.pivot();
-  if (mode_ == Mode::Turn && invertible(parent_)) {
-    const glm::vec2 at = transformPoint(glm::inverse(parent_), point) - pivotInParent();
-    lastAngle_ = std::atan2(at.y, at.x);
-  }
+  pivot_ = overlay_->pivot();
   transformBefore_ = readField<Transform2D>(entity_, "");
   if (const LayoutItem* item = entity_.try_get<LayoutItem>(); mode_ == Mode::Resize && item != nullptr) {
     item_ = *item;
@@ -454,7 +596,6 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
       keep(world.component<ImageVisual>(), "size");
     }
   }
-  started_ = mode_ != Mode::Move;
 }
 
 void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
@@ -462,7 +603,7 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
     return;  // only pressed so far: rounding is no change of a template
   }
   point_ = point;
-  if (!entity_.is_alive() || !invertible(world_) || !invertible(parent_)) {
+  if (!group_ && (!entity_.is_alive() || !invertible(world_) || !invertible(parent_))) {
     return;
   }
   if (!started_) {
@@ -471,6 +612,10 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
     }
     started_ = true;
   }
+  if (group_) {
+    updateGroup(point, modifiers.shift);
+    return;
+  }
   switch (mode_) {
     case Mode::Move: move(point); break;
     case Mode::Pivot: movePivot(point); break;
@@ -478,6 +623,55 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
     case Mode::Scale: scaleTo(point, modifiers.shift); break;
     case Mode::Resize: resizeTo(point, modifiers.shift); break;
   }
+}
+
+// All in the pixels the overlay is drawn in, and from there into each one's parent.
+void HandleDrag::updateGroup(glm::vec2 point, bool inSteps) {
+  glm::mat3 change{1.0F};
+  float angle = 0.0F;
+  if (mode_ == Mode::Move) {
+    moved_ = point - start_;
+    change = affine2D(moved_);
+  } else if (mode_ == Mode::Turn) {
+    if (const glm::vec2 at = point - pivot_; glm::length(at) > 1.0e-3F) {
+      const float now = std::atan2(at.y, at.x);
+      turned_ += wrapAngle(now - lastAngle_);
+      lastAngle_ = now;
+    }
+    angle = inSteps ? std::round(turned_ / kTurnStep) * kTurnStep : turned_;
+    change = rotationAround(pivot_, angle);
+  } else {
+    const glm::vec2 from = start_ - pivot_;
+    const float length = glm::dot(from, from);
+    factor_ = length > 1.0e-6F ? std::max(glm::dot(point - pivot_, from) / length, kSmallestFactor) : 1.0F;
+    change = affine2D(pivot_) * affine2D(glm::vec2{0.0F}, 0.0F, glm::vec2{factor_}) * affine2D(-pivot_);
+  }
+  for (HandleDrag& member : members_) {
+    member.changeInGroup(change, angle, mode_ == Mode::Scale ? factor_ : 1.0F);
+  }
+  overlay_->carryFrame(change);
+}
+
+void HandleDrag::changeInGroup(const glm::mat3& change, float angle, float factor) {
+  if (!entity_.is_alive() || !invertible(parent_)) {
+    return;
+  }
+  const glm::mat3 toParent = glm::inverse(parent_);
+  Transform2D next = transform_;
+  if (free_) {
+    next.position = transformPoint(toParent * change * parent_, transform_.position);
+  }
+  if (angle != 0.0F) {
+    // By as much as its x axis turns in the parent, which may be mirrored or stretched; more
+    // than once round when the pointer went so.
+    const glm::vec2 axis = glm::mat2{toParent * change * parent_} * turn({1.0F, 0.0F}, transform_.rotation);
+    const float once = wrapAngle(std::atan2(axis.y, axis.x) - transform_.rotation);
+    const float wanted = glm::determinant(glm::mat2{parent_}) < 0.0F ? -angle : angle;
+    constexpr float kRound = 2.0F * std::numbers::pi_v<float>;
+    next.rotation += once + (kRound * std::round((wanted - once) / kRound));
+  }
+  next.scale = transform_.scale * factor;
+  writeTransform(next);
 }
 
 void HandleDrag::move(glm::vec2 point) {
@@ -692,6 +886,15 @@ void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) {
 }
 
 void HandleDrag::cancel() {
+  if (group_) {
+    for (HandleDrag& member : members_) {
+      if (started_) {
+        member.cancel();
+      }
+    }
+    overlay_->carryFrame(std::nullopt);
+    return;
+  }
   for (TemplateField& field : templateFields_) {
     passOn(field.component, field.name.c_str(), {}, true);
   }
@@ -717,7 +920,28 @@ void HandleDrag::cancel() {
   }
 }
 
+std::string HandleDrag::groupReadout() const {
+  if (mode_ == Mode::Turn) {
+    const float angle = std::atan2(overlay_->world()[0][1], overlay_->world()[0][0]);  // the frame's
+    return shortNumber(angle * 180.0F / std::numbers::pi_v<float>) + "\xC2\xB0";
+  }
+  if (mode_ == Mode::Scale) {
+    return shortNumber(factor_ * 100.0F) + "%";
+  }
+  std::string text = "by " + shortNumber(moved_.x / viewScale_) + ", " + shortNumber(moved_.y / viewScale_);
+  if (placedByLayout_ > 0) {
+    text += "; " + std::to_string(placedByLayout_) + (placedByLayout_ == 1 ? " stays, placed by its layout" : " stay, placed by their layout");
+  }
+  if (elsewhere_ > 0) {
+    text += "; " + std::to_string(elsewhere_) + (elsewhere_ == 1 ? " is" : " are") + " not shown here";
+  }
+  return text;
+}
+
 std::string HandleDrag::readout() const {
+  if (group_) {
+    return started_ ? groupReadout() : std::string{};
+  }
   if (!started_ || !entity_.is_alive()) {
     return {};
   }
@@ -746,6 +970,19 @@ std::string HandleDrag::readout() const {
 }
 
 bool HandleDrag::finish(UndoStack& history) {
+  if (group_) {
+    overlay_->carryFrame(std::nullopt);
+    if (started_) {
+      const char* verb = mode_ == Mode::Move ? "Move " : mode_ == Mode::Turn ? "Turn "
+                                                                             : "Scale ";
+      const std::string label = verb + std::to_string(members_.size()) + (members_.size() == 1 ? " entity" : " entities");
+      const UndoGroup step{history, label};
+      for (HandleDrag& member : members_) {
+        member.record(history, label);
+      }
+    }
+    return started_;
+  }
   // A template keeps its changes, also when its preview is gone.
   const flecs::entity named = entity_.is_alive() ? entity_ : instead_;
   if (!started_ || !named.is_valid() || !named.is_alive()) {
@@ -756,7 +993,12 @@ bool HandleDrag::finish(UndoStack& history) {
   }
   const char* verb = mode_ == Mode::Move ? "Move" : mode_ == Mode::Turn ? "Turn" : mode_ == Mode::Scale ? "Scale" : "Resize";
   const std::string label = std::string{verb} + " " + entityShortLabel(named);
-  history.beginGroup(label);
+  const UndoGroup step{history, label};
+  record(history, label);
+  return true;
+}
+
+void HandleDrag::record(UndoStack& history, const std::string& label) {
   if (ofTemplate()) {
     for (const TemplateField& field : templateFields_) {
       const std::optional<std::string> after = readField(instead_, field.component, field.name);
@@ -764,40 +1006,72 @@ bool HandleDrag::finish(UndoStack& history) {
         history.push(label, std::make_unique<FieldChange>(instead_, field.component, field.name, field.before, *after));
       }
     }
-    history.endGroup();
-    return true;
+    return;
+  }
+  if (!entity_.is_alive()) {
+    return;
   }
   const flecs::world world = entity_.world();
-  const auto record = [&](flecs::entity component, const std::optional<std::string>& before, const char* field = "") {
+  const auto recordField = [&](flecs::entity component, const std::optional<std::string>& before, const char* field = "") {
     const std::optional<std::string> after = readField(entity_, component, field);
     if (before && after && *before != *after) {
       history.push(label, std::make_unique<FieldChange>(entity_, component, field, *before, *after));
     }
   };
-  record(world.component<Transform2D>(), transformBefore_);
+  recordField(world.component<Transform2D>(), transformBefore_);
   if (layoutBefore_) {
-    record(world.component<LayoutItem>(), layoutBefore_);
+    recordField(world.component<LayoutItem>(), layoutBefore_);
   }
   if (imageBefore_) {
-    record(world.component<ImageVisual>(), imageBefore_, "size");
+    recordField(world.component<ImageVisual>(), imageBefore_, "size");
   }
-  history.endGroup();
-  return true;
 }
 
-bool nudge(UndoStack& history, flecs::entity entity, flecs::entity shown, glm::vec2 by) {
+namespace {
+
+// Where `entity` is in its parent once it moved `by` window pixels.
+std::optional<glm::vec2> nudged(flecs::entity entity, flecs::entity shown, glm::vec2 by) {
   if (!entity.is_alive() || !entity.has<Transform2D>() || !shown.is_alive() || !shown.has<Transform2D>()) {
-    return false;
+    return std::nullopt;
   }
   const WorldTransform2D* world = shown.try_get<WorldTransform2D>();
   const Transform2D& own = shown.get<Transform2D>();
   const glm::mat3 local = affine2D(own.position, own.rotation, own.scale);
   if (world == nullptr || !invertible(world->matrix) || !invertible(local)) {
-    return false;
+    return std::nullopt;
   }
   const glm::mat2 parent{world->matrix * glm::inverse(local)};
-  const glm::vec2 position = entity.get<Transform2D>().position + (glm::inverse(parent) * by);
-  return writeField<Transform2D>(history, "Move " + entityShortLabel(entity), entity, "position", vec2Json(position), true);
+  return entity.get<Transform2D>().position + (glm::inverse(parent) * by);
+}
+
+}  // namespace
+
+bool nudge(UndoStack& history, flecs::entity entity, flecs::entity shown, glm::vec2 by) {
+  const std::optional<glm::vec2> position = nudged(entity, shown, by);
+  return position &&
+         writeField<Transform2D>(history, "Move " + entityShortLabel(entity), entity, "position", vec2Json(*position), true);
+}
+
+bool nudge(UndoStack& history, std::span<const Nudged> entities, glm::vec2 by) {
+  if (entities.size() == 1) {
+    return nudge(history, entities.front().entity, entities.front().shown, by);
+  }
+  std::vector<SeveralChange::Values> values;
+  for (const auto& [entity, shown] : entities) {
+    const std::optional<glm::vec2> position = nudged(entity, shown, by);
+    std::optional<std::string> before = position ? readField<Transform2D>(entity, "position") : std::nullopt;
+    if (before && writeField<Transform2D>(entity, "position", vec2Json(*position))) {
+      std::string after = readField<Transform2D>(entity, "position").value_or(*before);
+      values.push_back({.entity = entity, .before = std::move(*before), .after = std::move(after)});
+    }
+  }
+  if (values.empty()) {
+    return false;
+  }
+  const std::string label = "Move " + std::to_string(values.size()) + " entities";
+  const flecs::entity component = values.front().entity.world().component<Transform2D>();
+  history.push(label, std::make_unique<SeveralChange>(component, "position", std::move(values)), true);
+  return true;
 }
 
 }  // namespace plum::dev

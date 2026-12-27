@@ -6494,6 +6494,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `setEnabled(ui, on)`, `isEnabled(ui)` | Turns dev mode on (the Inspector opens in the next update) or off (it closes). The Inspector's close button turns it off too. Installs with the defaults if needed. |
 | `inspectorWindow(ui)` | The Inspector's `NativeWindow` entity, in the Inspector's own world; invalid while off. |
 | `select(ui, entity)`, `selected(ui)` | Selects an entity of the application's world in the Inspector (its entity tree opens the ancestors and marks the row), or clears the selection with an invalid entity; the selected entity, invalid when none is or it was deleted. The selection is kept while dev mode is off. |
+| `selectSeveral(ui, entities)`, `selectedAll(ui)` | The same for several entities (`plum/dev/inspector_parts.hpp`): the first is the current one, which `selected` returns; all of the scene, or all of one template. For tests and tools. |
 | `entityTree(ui)` | The entity tree's `TreeView` (in the Inspector's world; item keys are the application's entity ids), invalid while off. For tests and tools. |
 | `templateTree(ui)` | The `TreeView` of the Templates panel, as `entityTree`. `select` with a template's entity shows it there. For tests and tools. |
 | `detailEditor(ui, component, path)` | The detail panel's editor of a field of the selected entity (in the Inspector's world): `component` is the application's, `path` as `readField` names it (`"size.x"`; an optional's presence checkbox `"color?"`). Invalid while the field is not shown. For tests and tools. |
@@ -6543,6 +6544,14 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   knob, a tree's rows; the application's entities inside them are listed either way);
   **Observers** shows flecs observers and systems (an entity's `observe` handlers are its
   children). Beside these switches: the number of scene entities.
+- **Several entities:** Ctrl+click (Cmd on a Mac) and Shift+click in the entity tree or the templates'
+  tree select more than one; so do Shift with the arrow keys, Ctrl+Space and Ctrl+A. What the
+  trees' menu and keys do is then done with all of them, as one undo step and in the order of the
+  tree: Delete, Duplicate, Copy, Cut, Paste of several, Move up and Move down, a drag, Alt+arrows. An entity
+  selected together with one it is inside counts once, as a part of that. When one of them does not allow it
+  (a window, a widget's part, a template that another one uses) nothing is done, and a line above the tree says why.
+  Adding children, making templates and pinning are for one entity. The details show what all of
+  them have (see *The detail panel*), and one set of handles moves, turns and scales them (see *Handles*).
 - **Editing the structure** in the entity tree, each change an undo step (`Add Box`,
   `Delete Button`, `Move Column`...):
   - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
@@ -6602,6 +6611,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   the application's groups by name; then application components without a group, under
   "Application"), by name within a group; each section of an
   editable component has a remove button (×).
+  With several entities selected the panel shows the components that all of them have. Where their values
+  differ it says "–"; of a vector each number on its own. An edit is for all, as one undo step: a new `size.x`
+  leaves each its `size.y`. A number that differs is dragged or stepped from the current entity's value, and
+  Escape gives each its own back. **Add component** adds to those that lack it, × removes from all. What an
+  entity does differently from its template, and what counts instead of a field, is shown for one entity only.
 - **Undo:** every edit, addition and removal is a step on the Inspector's undo stack
   (`undoStack(ui)`): the Undo and Redo buttons at the top of the window (their tooltips name the
   step, and they are dimmed without one) and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac) in the
@@ -6630,7 +6644,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   template**, a list, a click in the application), and forward again; so do Ctrl+[ and Ctrl+]
   (Cmd on a Mac) in the Inspector's windows. Their tooltips name where they lead; they are dimmed
   when there is nothing. Going through a tree with the arrow keys counts as one step, and deleted
-  entities are passed over. In a web page use the buttons: the browser may take those keys
+  entities are passed over. Several entities are one step, also while you add some and take others
+  away, and come back together. In a web page use the buttons: the browser may take those keys
   for its own pages.
 - **Pinned panels:** **Pin** in the details or above the render view (also *Pin details* and *Pin
   render view* in the trees' menu) opens another tab that stays on that entity while the others
@@ -6678,6 +6693,13 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     drag selects what is there, the next one steps up). Entities a `LayoutContainer`
     places cannot be moved (layout writes their position; make one `Floating` to move it).
     Windows (the application's root, native windows) are outlined only.
+  - **Several** selected entities are outlined each, with one upright frame around all of them. The area
+    inside it moves them, the round handle turns them about the frame's center (Shift: 15-degree steps) and the
+    corners scale them about it, always in proportion; a group is not resized. The arrow keys move them too.
+    An entity inside another selected one goes along with that. Those a layout places have a dimmer outline: a move
+    leaves them where they are, and the label beside the pointer says how many; turned and scaled they stay in
+    their places. Entities in another window than the current one, or not in the render view, are left out.
+    A click in the frame selects one entity again.
   The pointer's shape says what a handle does: arrows the way it resizes or scales (turned
   with the entity), a cross on the round handle, the move shape on the area and the pivot, and
   "not allowed" on a hollow handle. While a handle is dragged a label beside the pointer says what comes of it: the position,
@@ -6704,7 +6726,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   counts as a click, so a small entity covered by its handles can still be clicked through. The selection's handles are drawn over the view and work as in the
   application's windows: move (by the area inside the outline), resize or scale (Alt,
   Shift), turn (Shift: 15 degrees), the pivot (shared with the application's window),
-  each drag one undo step; the view keeps its fit while a handle is dragged and fits the
+  each drag one undo step; of several entities of the scene the view shows the nearest one around
+  all of them; the view keeps its fit while a handle is dragged and fits the
   result at the release. The entity under the pointer is outlined in the view with its
   label, as in select mode. After a click in the view the arrow keys move the selection as
   above. The wheel pans the view, and so does a drag with the middle button, or with the

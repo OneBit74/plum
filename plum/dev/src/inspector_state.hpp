@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -19,15 +20,18 @@
 
 namespace plum::dev {
 
+struct Nudged;  // handles.hpp
+
 struct InspectorState {
   // --- The application's world ---
   flecs::entity appRoot{};  // its root (its world is the inspected one)
-  flecs::entity selected{};  // as last chosen; it may be gone by now: see selection()
+  /// As last chosen; some may be gone by now: see selection() and selectedAll().
+  Selection selected{};
   /// An instance of the selected template to show in the application (chosen in the detail
   /// panel's list of them): see inApplication().
   flecs::entity pointedOut{};
-  /// Selects an entity as a click does: also brings the tree that lists it to the front.
-  std::function<void(flecs::entity)> select{};
+  /// Selects entities as a click does: also brings the tree that lists it to the front.
+  std::function<void(const Selection&)> select{};
   /// Selects an entity and leaves the panels in front as they are.
   std::function<void(flecs::entity)> selectQuietly{};
   SelectionTrail trail{};  // what was selected before (kept while the window is closed)
@@ -40,19 +44,23 @@ struct InspectorState {
   // --- The Inspector's own world ---
   flecs::entity window{};  // the Inspector's window; invalid while it is closed
 
-  /// The selected entity; invalid when it was deleted.
+  /// The current one of the selected entities (the next one when it was deleted); invalid: none.
   [[nodiscard]] flecs::entity selection() const;
+  /// All selected entities that are there, selection() the current one.
+  [[nodiscard]] Selection selectedAll() const;
   /// What is outlined in the application's windows, with the handles, and moved by arrow keys
   /// there: pointedOut, else the selection.
   [[nodiscard]] flecs::entity inApplication() const;
+  /// All that are outlined there.
+  [[nodiscard]] Selection allInApplication() const;
   /// The Inspector window that shows `panel`: the Inspector's own, or the window its
   /// torn-off tab went into.
   [[nodiscard]] flecs::entity windowOf(flecs::entity panel) const;
 };
 
-/// An arrow key moves `entity` by a pixel, with Shift by ten; a held key is one undo step.
-/// `shown`: see nudge(). Whether it did.
-bool nudgeKey(InspectorState& state, const KeyEvent& key, flecs::entity entity, flecs::entity shown);
+/// An arrow key moves `entities` by a pixel, with Shift by ten; a held key is one undo step.
+/// Whether it did.
+bool nudgeKey(InspectorState& state, const KeyEvent& key, std::span<const Nudged> entities);
 
 /// Draws into the surface of `window`'s OS window, then makes the surface before it current
 /// again (as UiSystem::draw does). False, and nothing drawn: it has no OS window.
