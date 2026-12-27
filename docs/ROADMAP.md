@@ -47,7 +47,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Animating laid-out entities (layout overwrites positions and sizes it places; e.g. a layout transition that eases children to their new places).
    3. *Performance.* (c) is about making instances of templates (collected 2026-12-22, owner; a profile of `instantiate` with `bench/template_bench`, before references were remapped without JSON, 2026-12-23; compare its instruction counts, not times):
       - `P3` (c) Components are set on a copy one by one, each moving the entity to another flecs table: about a third; adding them at once needs the observers to see them in the right order, so only when making instances is too slow (0.2 ms for 12 entities, 2026-12-23).
-      - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).
+      - `P3` Draw-call reduction for speed only if measurements call for it (measured 2026-12-16: not needed; option in "Rendering": a shared box/image shader; reordering by overlap: 8.6, for the drawing order).
       - `P3` Per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").
    4. *Text and input:*
       - `P2` Input methods: typing real Japanese, Pinyin and Korean, dead keys and the candidate list's place by hand, on the Mac and in Safari and Firefox.
@@ -203,5 +203,41 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
 7. **Tutorial: part three** (owner, 2026-12-24):
    - `P3` Lessons on shaders of your own, games, embedding.
+8. **Render path** (review of the way from the scene to the window, and what other UI engines have that PLUM lacks, 2026-12-27; owner: on the roadmap as one group). Times: one Mac, Metal, release, other work running; "probe": a program of its own that is not kept, 3840x2160 pixels. Order of work: 1, then 2, 3 and the images of 5.
+   1. *Found on the way* (small):
+      - `P1` `warnOnce` in `bgfx_renderer.cpp` has one flag for all messages: the first warning silences every other one. One flag per message.
+      - `P1` `computeDamage` compares every changed quad with every unchanged opaque one: 3.6 ms with 2000 of each, 20 ms with 5000, 76 ms with 10000 (probe, a made-up worst case). Idea: look at the largest opaque quads only, or find them by a grid.
+      - `P2` The frame rate limit is 120 by default, so screens with 144 or 240 Hz do not get every frame. Idea: the screen's own rate.
+      - `P2` A lost GPU (driver reset or update): no code for it was found, and a fatal error of bgfx ends the program. To check first: what bgfx reports on each backend.
+      - `P3` A batch's vertices are copied again for each redrawn area it reaches (up to 8). Idea: once per batch, submitted with another scissor.
+   2. *Layers: a subtree drawn as one picture.* A fading panel now needs every color changed, and what overlaps in it shows through:
+      - `P1` Opacity of a subtree. Idea: texture surfaces (they have damage of their own) taken from a pool, only where something in the subtree overlaps.
+      - `P2` Blur of what is behind an element (backdrop), and blur and color filters of a subtree. Damage has to grow by the blur's reach.
+      - `P2` Masks: clipping by a path or an image's alpha (clips are rectangles and rounded rectangles now).
+      - `P3` Blend modes (multiply, screen, ...).
+   3. *Text and fonts:*
+      - `P1` Color emoji: glyphs are loaded as outlines only. To decide: which formats (COLR layers fit Slug; bitmap fonts need the image atlas) and which font programs ship.
+      - `P2` Fonts of the system: finding one by name, and as fallback for scripts a program has no font for.
+      - `P2` Variable fonts: setting their axes (weight, width, optical size).
+   4. *Cost by what changed, not by the size of the scene.* Every drawn frame walks the scene and builds, sorts and hashes the whole draw list. `ui_bench`, CPU per frame, rows that all exist: 0.9 ms with 1516 entities, 4.2 with 7116, 46 with 70116 (of these: draw list 22, pointer 11, world transforms 9). Virtual lists are not affected:
+      - `P2` Skipping subtrees that are out of view, and keeping the draws of those that did not change.
+      - `P2` World transforms only below what moved.
+      - `P2` Picking by a spatial index.
+   5. *Work beside the UI thread* (one UI thread stays the design, see 1.4):
+      - `P1` Images read, decoded and given mipmaps on a worker, with a placeholder until then; now on the UI thread, also in the middle of drawing (`ImageHandle::id()`). 12 megapixels: 36 ms for mipmaps and upload, without decoding (probe).
+      - `P3` A render thread: bgfx runs on the UI thread, so waiting for vsync holds up input there. A larger change; measure the delay from input to picture first.
+   6. *Drawing order:*
+      - `P2` Scene order at equal z. Now boxes, text, path fills and images draw in this order whatever the scene's (guide, `DrawOrder`), and a z for each of 2000 cards makes 6000 draw calls of 3 (`endFrame` 1.3 -> 3.4 ms, probe). Idea: batches chosen by overlap, so that only quads that overlap keep their order. Changes pictures of programs that rely on today's order.
+   7. *Overdraw:*
+      - `P2` Quads fully covered by opaque ones are drawn all the same: about 0.5 ms of GPU time for each opaque layer over the window (probe). The draw list knows the opaque areas already (damage).
+   8. *Colors, gradients and images:*
+      - `P2` Gradients with more than two colors, at any angle, radial and conic (now two colors, across or down).
+      - `P2` New pixels for an existing image (video, camera, plots); now only by removing and adding it.
+      - `P3` Inset shadows.
+      - `P3` Wide gamut (Display P3) and HDR: canvases and windows are RGBA8 in sRGB.
+      - `P3` Compressed textures (BC7, ASTC).
+   9. *Measuring:*
+      - `P2` The text shader on an integrated GPU and a phone (needs hardware). On the Mac 22900 glyphs over the whole window take about 2.6 ms of GPU time (probe). If it is slow there: a glyph atlas for small text.
+      - `P2` A benchmark with limits in the checks, so that a slower render path is noticed (`ui_bench` is run by hand). Counts (draw calls, quads, instructions) rather than times on shared machines.
 
 Out of scope for now: font hinting (small text is fitted to the pixel rows instead, see the notes, "Text"); an asset pipeline.
