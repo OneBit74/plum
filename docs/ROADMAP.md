@@ -163,7 +163,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` No contrast check.
       - `P3` Dragging files onto the application's windows, the entity tree, a path field or a panel in another OS window (now Details and Render in the same window); dropping sounds.
       - `P3` Zooming an image.
-      - `P3` Sample texts for five scripts only (no glyph table; icon fonts show boxes).
+      - `P3` No glyph table of a font (a font that no sample text fits shows its first 40 characters).
    5. *Structure editing and detail panel* (chunks 11b, 7, 16):
       - `P3` The Inspector's panels from templates (chunk 16).
       - `P3` Moves keep the local `Transform2D` (no option to keep the place on screen).

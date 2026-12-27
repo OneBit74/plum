@@ -6696,7 +6696,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     over checkered squares that show where it is translucent; `name.png` and `name@2x.png`
     are one row, and the preview tells the size of both;
   - a **font** (TTF, OTF) as sample lines of 12 to 56 px in a script it has (Latin, Hebrew,
-    Arabic, Greek or Cyrillic), or the text typed into the field above them;
+    Arabic, Greek, Cyrillic, Japanese, Chinese or Korean; for any other font, such as one of icons,
+    the first characters it has), or the text typed into the field above them;
   - a **text** (any file that is UTF-8: `.txt`, `.plum`, `.json`...), its first 200 lines or
     16 KB;
   - other files have no preview, and a file that cannot be read says so.

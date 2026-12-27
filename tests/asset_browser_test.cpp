@@ -724,6 +724,54 @@ TEST_F(AssetBrowserTest, AFontShowsSampleLinesInAScriptItHasOrTheTypedText) {
   EXPECT_FALSE(says("Hamburg"));
 }
 
+TEST_F(AssetBrowserTest, AJapaneseChineseAndKoreanFontShowsAllThree) {
+  // The file has neither Latin letters nor a space.
+  fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / "fonts" / "NotoSansCJK-Regular.otf", folder / "fonts" / "cjk.otf");
+  registerCaches();
+  open();
+  select("fonts/cjk.otf");
+  EXPECT_FALSE(says("quick brown fox"));
+  EXPECT_TRUE(says("日本語の文字、简体中文、한국어"));
+}
+
+// Copies a TrueType font with another character table: `count` characters from `first` on, and "A".
+void copyWithCharacters(const fs::path& from, const fs::path& to, std::uint32_t first, std::uint32_t count) {
+  std::ifstream in{from, std::ios::binary};
+  std::string bytes{std::istreambuf_iterator<char>{in}, {}};
+  const auto number = [](std::uint32_t value, int size) {
+    std::string big;
+    for (int shift = 8 * (size - 1); shift >= 0; shift -= 8) {
+      big += static_cast<char>((value >> shift) & 0xFFU);
+    }
+    return big;
+  };
+  // One subtable for Windows, full Unicode (3, 10), of format 12: groups of first, last, glyph.
+  const std::string table = number(0, 2) + number(1, 2) + number(3, 2) + number(10, 2) + number(12, 4) +  //
+                            number(12, 2) + number(0, 2) + number(16 + 2 * 12, 4) + number(0, 4) + number(2, 4) +
+                            number('A', 4) + number('A', 4) + number(1, 4) +  //
+                            number(first, 4) + number(first + count - 1, 4) + number(2, 4);
+  const std::size_t entry = bytes.find("cmap");  // tag, checksum, offset, length
+  ASSERT_LT(entry, 12U + 16U * 64U);
+  bytes.resize((bytes.size() + 3) / 4 * 4);
+  bytes.replace(entry + 8, 8, number(static_cast<std::uint32_t>(bytes.size()), 4) + number(static_cast<std::uint32_t>(table.size()), 4));
+  std::ofstream{to, std::ios::binary} << bytes << table;
+}
+
+TEST_F(AssetBrowserTest, AFontNoSampleFitsShowsItsFirstCharacters) {
+  const fs::path hebrew = folder / "fonts" / "hebrew.ttf";
+  copyWithCharacters(hebrew, folder / "fonts" / "icons.ttf", 0xE000, 3);
+  copyWithCharacters(hebrew, folder / "fonts" / "many.ttf", 0xF0000, 60);
+  registerCaches();
+  open();
+  select("fonts/icons.ttf");
+  EXPECT_FALSE(says("quick brown fox"));
+  EXPECT_TRUE(says("\uE000\uE001\uE002A")) << "ASCII last";
+  select("fonts/many.ttf");
+  EXPECT_TRUE(says("\U000F0000\U000F0001"));
+  EXPECT_TRUE(says("\U000F0027"));
+  EXPECT_FALSE(says("\U000F0028")) << "no more than 40";
+}
+
 TEST_F(AssetBrowserTest, ATextFileShowsItsStart) {
   registerCaches();
   std::string longText;
