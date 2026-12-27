@@ -17,6 +17,8 @@ patch version (0.2.1) does not.
 - **`FocusMovesToNextRow`** (`plum/ecs/focus.hpp`): a tag for the container of `bindEach`, a list or a table:
   the focus of a removed row goes to the next one.
 - **Split panes** cut off what does not fit into a pane; it lay over the next one before.
+- **Tooltips** of something larger than the scroll container around it appear below the part that shows; they
+  were at the end of the content before.
 - **Docking:** a window torn off a `DockSpace` takes other tabs beside its own, and where windows overlap, the
   one in front gets the dropped tab.
 - **Programs for macOS:** with the macOS SDK, `plum_package` makes an application in a `.dmg`, and the program has

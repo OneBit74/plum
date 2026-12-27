@@ -12,6 +12,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/render/affine2d.hpp"
 
 namespace plum {
@@ -38,6 +39,16 @@ std::optional<ClipRect> screenBounds(flecs::entity e) {
     return transformedBounds(world->matrix, lo, lo + box->size);
   }
   return std::nullopt;
+}
+
+// The part of screenBounds() that the containers around the entity show (a scroll list may
+// hold far more than it shows); nullopt when that is nothing.
+std::optional<ClipRect> shownBounds(flecs::entity e) {
+  std::optional<ClipRect> bounds = screenBounds(e);
+  if (const std::optional<ClipRect> clip = visibleClip(e); bounds && clip) {
+    bounds = intersect(*bounds, *clip);
+  }
+  return bounds && !bounds->empty() ? bounds : std::nullopt;
 }
 
 flecs::entity tooltipOwner(flecs::entity hovered) {
@@ -106,11 +117,11 @@ void updateTooltips(const flecs::world& world, const IRenderer& renderer) {
     }
   });
   updateLayout(state.popup, glm::vec2{0.0F}, renderer);
-  if (tip.followPointer) {
+  if (const std::optional<ClipRect> bounds = tip.followPointer ? std::nullopt : shownBounds(owner)) {
+    placePopup(state.popup, {bounds->min.x, bounds->max.y + kGap}, {bounds->min.x, bounds->min.y - kGap}, renderer);
+  } else {
     const glm::vec2 at = world.get<PointerPosition>().position;
     placePopup(state.popup, {at.x, at.y + kBelowPointer}, {at.x, at.y - kGap}, renderer);
-  } else if (const std::optional<ClipRect> bounds = screenBounds(owner)) {
-    placePopup(state.popup, {bounds->min.x, bounds->max.y + kGap}, {bounds->min.x, bounds->min.y - kGap}, renderer);
   }
 }
 

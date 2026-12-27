@@ -571,7 +571,9 @@ struct MenuBarTitle {
 /// something inside it: the innermost Tooltip around the hovered entity counts) for
 /// `delay` seconds. Hides when the pointer leaves and on a press (until the pointer leaves
 /// and comes back) and on Escape (hideTooltip). Hover needs Interactive entities, so put it on a button, a row or an
-/// icon that is Interactive. Time comes from the animation clock (updateAnimations()).
+/// icon that is Interactive. Below the entity means below the part of it that the containers
+/// around it show (scroll containers, ClipsChildren); when nothing of the entity itself shows,
+/// the popup is at the pointer. Time comes from the animation clock (updateAnimations()).
 struct Tooltip {
   std::string text{};
   float delay{0.6F};  // seconds
