@@ -11,15 +11,15 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/theme.hpp"
-#include "text_spans.hpp"
 
 namespace plum {
 namespace {
 
 struct Piece {
   detail::TextLinkPart part;
-  glm::vec4 area;  // x, y, width, height in the text's coordinates
+  TextArea area;
   const std::string* url;
 };
 
@@ -57,7 +57,7 @@ void placeLinksOf(flecs::entity text) {
       continue;
     }
     std::uint32_t count = 0;
-    for (const glm::vec4& area : detail::textAreas(text, span.begin, span.end)) {
+    for (const TextArea& area : textAreas(text, span.begin, span.end)) {
       pieces.push_back({{span.begin, span.end, count++}, area, &span.url});
     }
   }
@@ -84,8 +84,7 @@ void placeLinksOf(flecs::entity text) {
     if (const Link* link = part.try_get<Link>(); link == nullptr || link->url != *piece.url) {
       part.set<Link>({*piece.url});
     }
-    const glm::vec2 position{piece.area.x, piece.area.y};
-    const glm::vec2 size{piece.area.z, piece.area.w};
+    const auto& [position, size] = piece.area;
     if (const BoxVisual* box = part.try_get<BoxVisual>();
         box == nullptr || box->size != size || part.get<Transform2D>().position != position) {
       part.set<Transform2D>({.position = position});

@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <span>
 #include <memory>
+#include <numbers>
 #include <numeric>
 #include <string>
 #include <string_view>
@@ -387,12 +388,15 @@ void openAbout(flecs::entity root);
 // font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
+  std::vector<flecs::entity> directed;  // what the checkbox "RTL" below turns around
   for (const auto& [name, align] : {std::pair{"Start", TextAlign::Start}, std::pair{"Center", TextAlign::Center},
                                     std::pair{"End", TextAlign::End}}) {
     const flecs::entity box = spawn(p,
                                     LayoutContainer{.padding = {6, 3, 6, 3}},
                                     surface(ThemeColor::Field, ThemeRadius::Control));
-    makeLabel(box, name, kTextSize).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().align = align;
+    const flecs::entity label = makeLabel(box, name, kTextSize);
+    label.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().align = align;
+    directed.push_back(label);
   }
   spawn(p,
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
@@ -429,17 +433,28 @@ void textPage(flecs::entity tabs) {
   };
   const flecs::entity styledLabel = makeLabel(narrow, styled, kTextSize);
   compose(styledLabel, Anchor{"StyledText"}, Interactive{});
+  directed.push_back(styledLabel);
   TextVisual& parts = styledLabel.ensure<TextVisual>();
   parts.wrap = true;
   parts.spans = {part("colored", ThemeColor::Accent, false), part("underlined", std::nullopt, true),
                  part("both at once", ThemeColor::Accent, true), part("code()", std::nullopt, false)};
   parts.spans.back().fontPath = kCodeFont;
   styledLabel.modified<TextVisual>();  // loads the font
-  // A click tells the part it hit.
+  // A click tells the part it hit and marks it, on each line it is on.
   styledLabel.observe<Click>([styledLabel](Click& click) {
     const TextVisual& shown = styledLabel.get<TextVisual>();
     const std::optional<std::size_t> at = textOffsetAt(styledLabel, click.position);
     const auto hit = std::ranges::find_if(shown.spans, [at](const TextSpan& s) { return at && *at >= s.begin && *at < s.end; });
+    styledLabel.children([](flecs::entity child) {
+      if (child.has<BoxVisual>()) {  // the last marks; handlers are children too
+        child.destruct();
+      }
+    });
+    if (hit != shown.spans.end()) {
+      for (const TextArea& area : textAreas(styledLabel, hit->begin, hit->end)) {
+        spawn(styledLabel, floatingAt(area.min), BoxVisual{.size = area.size, .color = {0.95F, 0.75F, 0.2F, 0.3F}, .pivot = {0.0F, 0.0F}});
+      }
+    }
     report("text part \"%s\"", hit != shown.spans.end() ? shown.text.substr(hit->begin, hit->end - hit->begin).c_str() : "");
   });
   spawn(narrow, ResizeHandle{.min = {90.0F, 0.0F}, .max = {250.0F, 0.0F}})
@@ -473,12 +488,21 @@ void textPage(flecs::entity tabs) {
   // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
   // right-to-left line, so Start is the right edge.
   const flecs::entity fonts = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
-  const flecs::entity otf = makeLabel(fonts, "Inter .otf (fontPath)", kTextSize);
+  const flecs::entity otf = makeLabel(fonts, "Inter .otf", kTextSize);
   otf.ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
   otf.modified<TextVisual>();  // loads it
   const flecs::entity hebrew = makeLabel(fonts, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize);
   hebrew.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().fontPath = "fonts/NotoSansHebrew-Regular.ttf";
   hebrew.modified<TextVisual>();
+  // The direction of paragraphs, given instead of taken from their letters: Start is the right edge
+  // then, and full stops stand on the left.
+  spawn(fonts, Checkbox{.label = "RTL", .textSize = kTextSize}, Anchor{"TextRightToLeft"})
+      .observe<Toggled>([directed](Toggled& toggled) {
+        for (const flecs::entity label : directed) {
+          label.ensure<TextVisual>().direction = toggled.on ? TextDirection::RightToLeft : TextDirection::Auto;
+        }
+        report("text direction %s", toggled.on ? "right to left" : "by its letters");
+      });
   // Where the links are once the page shows (for the browser test).
   tabs.observe<SelectionChanged>([p](flecs::entity self, SelectionChanged& changed) {
     if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Text") {
@@ -903,7 +927,8 @@ void updateAccessView(flecs::entity root, const IAccessibility& access, float co
 // links (ChainVisual, every other link edge-on), a rope (an image bent along it) or dots
 // (zero-length dashes with round caps); Move animates the dashes, links and rope along
 // it. The zigzag is half transparent with the chosen join (each pixel covered once); the
-// blob is a closed spline, filled and outlined.
+// blob is a closed spline, filled and outlined. Curve, zigzag and blob take the pointer where
+// they are drawn: it is a hand there, and a click is reported.
 void pathsPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   const flecs::entity controls = spawn(p, rowLayout());
@@ -915,6 +940,28 @@ void pathsPage(flecs::entity tabs) {
                                    Dropdown{.options = {"Miter", "Round", "Bevel"}, .selected = 0, .textSize = 13.0F},
                                    Anchor{"PathsJoin"});
   const flecs::entity move = spawn(controls, Checkbox{.label = "Move", .textSize = 13.0F}, Anchor{"PathsMove"});
+  // A drawing among widgets takes the room of its path: a click makes it larger, and the row
+  // makes room.
+  const auto star = [](float size) {
+    Path path;
+    for (int i = 0; i < 10; ++i) {
+      const float angle = static_cast<float>(i) * std::numbers::pi_v<float> / 5.0F;
+      const float radius = size * (i % 2 == 0 ? 0.5F : 0.22F);
+      const glm::vec2 point = glm::vec2{size * 0.5F} + (glm::vec2{std::sin(angle), -std::cos(angle)} * radius);
+      i == 0 ? path.moveTo(point) : path.lineTo(point);
+    }
+    return path.close();
+  };
+  const flecs::entity starIcon = spawn(controls,
+                                       PathVisual{.path = star(14.0F), .fill = themeOf(p.world())[ThemeColor::Accent]},
+                                       Interactive{},
+                                       PointerCursor{PointerShape::Hand},
+                                       Anchor{"PathsStar"});
+  starIcon.observe<Click>([star](flecs::entity self, Click&) {
+    const bool large = self.get<PathVisual>().path.controlBounds().second.x < 18.0F;
+    self.ensure<PathVisual>().path = star(large ? 22.0F : 14.0F);
+    report("paths star %s", large ? "large" : "small");
+  });
   const flecs::entity canvas = spawn(p,
                                      LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
                                      surface(ThemeColor::Field, ThemeRadius::Control),
@@ -949,6 +996,18 @@ void pathsPage(flecs::entity tabs) {
                                        Anchor{"PathsHandle" + std::to_string(i)});
     handle.observe<DragEnd>([i](DragEnd& end) { report("paths handle %zu at %.0f %.0f", i, end.position.x, end.position.y); });
     handles.push_back(handle);
+  }
+
+  // A text without layout is hit where its letters stand, turned as it is.
+  const flecs::entity turned = spawn(canvas,
+                                     Floating{},
+                                     Transform2D{.position = {232, 132}, .rotation = -std::numbers::pi_v<float> / 2.0F},
+                                     TextVisual{.text = "a turned text", .size = 13.0F},
+                                     Themed{.text = ThemeColor::Text});
+
+  for (const auto& [shape, name] : {std::pair{turned, "text"}, std::pair{curve, "curve"}, std::pair{zigzag, "zigzag"}, std::pair{blob, "blob"}}) {
+    compose(shape, Interactive{}, PointerCursor{PointerShape::Hand});
+    shape.observe<Click>([name](Click&) { report("paths clicked %s", name); });
   }
 
   // The control polygon and the spline run through the handles (PathThrough): they follow

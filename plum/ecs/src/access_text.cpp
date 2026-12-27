@@ -75,9 +75,9 @@ class LineRuns {
 
   void add(const TextLine& line, std::size_t index) {
     const std::string_view text = shown_.substr(line.start, line.end - line.start);
-    const std::shared_ptr<const ShapedRun> shaped = field_.state.fontData->shape(text, field_.options.features);
+    const std::shared_ptr<const ShapedRun> shaped = field_.state.fontData->shape(text, field_.options.features, {}, line.order());
     const FontMetrics& metrics = field_.state.fontData->data().metrics;
-    const float start = textFieldLineStart(field_, text);
+    const float start = textFieldLineStart(field_, text, line.order());
     const float top = static_cast<float>(index) * textFieldLineHeight(field_.options, field_.size, field_.state.fontData->data());
     const float bottom = top + ((metrics.ascender - metrics.descender) * field_.size);
     const std::vector<Character> characters = charactersOf(*shaped);
@@ -180,12 +180,6 @@ std::size_t offsetOf(const AccessText& text, const AccessTextPosition& position)
   return offset;
 }
 
-bool sameLines(const std::vector<TextLine>& a, const std::vector<TextLine>& b) {
-  return std::ranges::equal(a, b, [](const TextLine& x, const TextLine& y) {
-    return x.start == y.start && x.end == y.end && x.width == y.width;
-  });
-}
-
 }  // namespace
 
 std::shared_ptr<const AccessText> makeAccessText(FieldView field, const AccessText* before) {
@@ -233,7 +227,7 @@ const std::shared_ptr<const AccessText>& AccessTexts::of(flecs::entity entity, F
   Kept& kept = kept_[entity.id()];
   const std::string_view shown = textFieldDisplayText(field);
   std::vector<TextLine> lines = textFieldLines(field);
-  const bool current = kept.text != nullptr && kept.shown == shown && sameLines(kept.lines, lines) &&
+  const bool current = kept.text != nullptr && kept.shown == shown && kept.lines == lines &&
                        kept.font == field.state.fontData && kept.size == field.size && kept.wrapWidth == field.state.wrapWidth &&
                        kept.features == field.options.features && kept.align == field.options.align;
   if (!current) {

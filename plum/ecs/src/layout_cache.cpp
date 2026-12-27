@@ -33,8 +33,10 @@ struct LayoutInputs {
   FontId textFont{kNoFont};
   std::vector<detail::SpanFont> spanFonts;
   std::string textFeatures;
+  TextDirection textDirection{TextDirection::Auto};
   bool wrap{false};
   std::optional<glm::vec2> imageSize;
+  std::optional<glm::vec2> pathSize;
   bool hasScroll{false};
   glm::vec2 scrollOffset{0.0F};
   bool scrollVertical{false};
@@ -47,6 +49,7 @@ struct LayoutInputs {
   float fieldSize{0.0F};
   FontId fieldFont{kNoFont};
   std::string fieldFeatures;
+  TextDirection fieldDirection{TextDirection::Auto};
   bool multiline{false};
   int rows{0};
   glm::vec2 padding{0.0F};
@@ -59,7 +62,7 @@ std::atomic<std::uint64_t> processMismatches{0};
 // The cached query that compares inputs (a world singleton).
 struct LayoutInputsQuery {
   flecs::query<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
-               const ImageVisual*, const ScrollContainer*, const ScrollState*, const TextField*, const DrawOrder*>
+               const ImageVisual*, const PathVisual*, const ScrollContainer*, const ScrollState*, const TextField*, const DrawOrder*>
       query;
 };
 
@@ -76,7 +79,7 @@ float sizeIn(const TextField& field, float themeSize) { return field.textSize > 
 glm::vec2 offsetOf(const ScrollState* scrolled) { return scrolled != nullptr ? scrolled->offset : glm::vec2{0.0F}; }
 
 bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
-          const ImageVisual* image, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
+          const ImageVisual* image, const PathVisual* path, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
           const DrawOrder* order, float themeSize) {
   if (in.item.has_value() != (item != nullptr) || (item != nullptr && *in.item != *item)) {
     return false;
@@ -87,10 +90,15 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
   if (in.hasText != (text != nullptr) ||
       (text != nullptr && (in.text != text->text || in.textSize != text->size || in.textFont != text->font.id() ||
                            in.textFeatures != text->features || in.wrap != text->wrap ||
+                           in.textDirection != text->direction ||
                            !detail::sameSpanFonts(in.spanFonts, text->spans)))) {
     return false;
   }
   if (in.imageSize.has_value() != (image != nullptr) || (image != nullptr && *in.imageSize != image->size)) {
+    return false;
+  }
+  // The path keeps its bounds: nothing goes through its points here.
+  if (in.pathSize.has_value() != (path != nullptr) || (path != nullptr && *in.pathSize != detail::pathSize(*path, item))) {
     return false;
   }
   if (in.hasScroll != (scroll != nullptr) ||
@@ -103,11 +111,12 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
          (field == nullptr || (in.placeholder == field->placeholder && in.readOnlyText.has_value() == field->readOnly &&
                                (!field->readOnly || *in.readOnlyText == field->text) && in.fieldSize == sizeIn(*field, themeSize) &&
                                in.fieldFont == field->font.id() && in.fieldFeatures == field->features &&
+                               in.fieldDirection == field->direction &&
                                in.multiline == field->multiline && in.rows == field->rows && in.padding == field->padding));
 }
 
 LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
-                     const ImageVisual* image, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
+                     const ImageVisual* image, const PathVisual* path, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
                      const DrawOrder* order, float themeSize) {
   LayoutInputs in;
   if (item != nullptr) {
@@ -127,10 +136,14 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
       }
     }
     in.textFeatures = text->features;
+    in.textDirection = text->direction;
     in.wrap = text->wrap;
   }
   if (image != nullptr) {
     in.imageSize = image->size;
+  }
+  if (path != nullptr) {
+    in.pathSize = detail::pathSize(*path, item);
   }
   if (scroll != nullptr) {
     in.hasScroll = true;
@@ -149,6 +162,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
     in.fieldSize = sizeIn(*field, themeSize);
     in.fieldFont = field->font.id();
     in.fieldFeatures = field->features;
+    in.fieldDirection = field->direction;
     in.multiline = field->multiline;
     in.rows = field->rows;
     in.padding = field->padding;
@@ -158,7 +172,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
 
 LayoutInputs capture(flecs::entity e) {
   return capture(e.try_get<LayoutItem>(), e.try_get<LayoutContainer>(), e.try_get<TextVisual>(),
-                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<ScrollState>(), e.try_get<TextField>(), e.try_get<DrawOrder>(),
+                 e.try_get<ImageVisual>(), e.try_get<PathVisual>(), e.try_get<ScrollContainer>(), e.try_get<ScrollState>(), e.try_get<TextField>(), e.try_get<DrawOrder>(),
                  themeOf(e.world()).textSize);
 }
 
@@ -224,10 +238,10 @@ void detectLayoutChanges(const flecs::world& world) {
   // and reads exactly these values.
   const float themeSize = themeOf(world).textSize;
   inputs->query.each([&](flecs::entity e, LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container,
-                         const TextVisual* text, const ImageVisual* image, const ScrollContainer* scroll,
+                         const TextVisual* text, const ImageVisual* image, const PathVisual* path, const ScrollContainer* scroll,
                          const ScrollState* scrolled, const TextField* field, const DrawOrder* order) {
-    if (!same(in, item, container, text, image, scroll, scrolled, field, order, themeSize)) {
-      in = capture(item, container, text, image, scroll, scrolled, field, order, themeSize);
+    if (!same(in, item, container, text, image, path, scroll, scrolled, field, order, themeSize)) {
+      in = capture(item, container, text, image, path, scroll, scrolled, field, order, themeSize);
       changed.push_back(e);
     }
   });
@@ -372,7 +386,7 @@ void registerLayoutCache(const flecs::world& world) {
   world.component<LayoutInputsQuery>();
   world.set<LayoutInputsQuery>(
       {world.query_builder<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
-                           const ImageVisual*, const ScrollContainer*, const ScrollState*, const TextField*, const DrawOrder*>()
+                           const ImageVisual*, const PathVisual*, const ScrollContainer*, const ScrollState*, const TextField*, const DrawOrder*>()
            .cached()
            .build()});
   // Structure changes that values cannot show: children added or removed, and what makes
@@ -395,6 +409,7 @@ void registerLayoutCache(const flecs::world& world) {
   structural(world.component<LayoutContainer>());
   structural(world.component<TextVisual>());
   structural(world.component<ImageVisual>());
+  structural(world.component<PathVisual>());
   structural(world.component<ScrollContainer>());
 }
 

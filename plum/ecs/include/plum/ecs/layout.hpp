@@ -53,7 +53,8 @@ struct LayoutItem {
   SizeRule height{};
   /// Smallest size per axis. Negative (default) = automatic: text and images keep their
   /// content size; text fields one em plus padding wide and their fit height; containers
-  /// what their items' minimums need (only padding along an axis they scroll); boxes 0.
+  /// what their items' minimums need (only padding along an axis they scroll); boxes 0;
+  /// paths theirs, or 0 along a fixed size.
   glm::vec2 minSize{-1.0F};
   glm::vec2 maxSize{std::numeric_limits<float>::infinity()};
   float shrink{1.0F};  // weight for giving up space; 0 = never shrink below the fit size

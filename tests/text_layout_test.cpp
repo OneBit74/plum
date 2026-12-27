@@ -549,6 +549,83 @@ TEST_F(FallbackTest, WrappingRightToLeftTextUsesPositiveWidths) {
   EXPECT_EQ(wrapped[1].start, kShalom.size() + 1);
 }
 
+TEST_F(FallbackTest, AParagraphTakesTheDirectionItIsGiven) {
+  using plum::TextDirection;
+  // The full stop stands at the end of the line, which is on the left in right-to-left text.
+  EXPECT_EQ(clustersOf(*font->shape("ab.")), (std::vector<std::uint32_t>{0, 1, 2}));
+  const auto run = font->shape("ab.", {}, {}, {TextDirection::RightToLeft});
+  EXPECT_TRUE(run->rtl);
+  EXPECT_EQ(clustersOf(*run), (std::vector<std::uint32_t>{2, 0, 1}));
+  EXPECT_TRUE(font->shape("12", {}, {}, {TextDirection::RightToLeft})->rtl);
+  EXPECT_TRUE(font->shape("", {}, {}, {TextDirection::RightToLeft})->rtl);
+  const std::string hebrewFirst = std::string{kShalom} + " ab";
+  const auto forced = font->shape(hebrewFirst, {}, {}, {TextDirection::LeftToRight});
+  EXPECT_FALSE(forced->rtl);
+  EXPECT_EQ(clustersOf(*forced), (std::vector<std::uint32_t>{6, 4, 2, 0, 8, 9, 10}));
+  EXPECT_TRUE(font->shape(hebrewFirst)->rtl) << "kept apart in the cache";
+  // For every line of a text.
+  const auto quads = plum::layoutText(*font, "ab.\nab.", {0, 0}, 20.0F, 1.0F, {}, {}, {}, {TextDirection::RightToLeft});
+  ASSERT_EQ(quads.size(), 6U);
+  EXPECT_EQ(quads[0].cluster, 2U);
+  EXPECT_EQ(quads[3].cluster, 6U);
+  EXPECT_FLOAT_EQ(plum::measureText(*font, "ab.", 20.0F, {}, {}, TextDirection::RightToLeft).width, run->width * 20.0F);
+}
+
+TEST_F(FallbackTest, WrappedLinesKeepTheOrderOfTheirParagraph) {
+  using plum::TextDirection;
+  const std::string shalom{kShalom};
+  const std::string olam{kOlam};
+  const std::vector<std::string> texts{
+      shalom + " one two three. four 12 " + olam + ", five",
+      "one " + shalom + " 12 " + olam + " (" + shalom + ") two " + olam + " three!",
+      "12 34, 56 - 78 " + shalom,
+      "one two three four five six",
+      "one\n" + shalom + " two three four " + olam,
+  };
+  for (const std::string& text : texts) {
+    for (const TextDirection direction : {TextDirection::Auto, TextDirection::LeftToRight, TextDirection::RightToLeft}) {
+      for (float width = 20.0F; width < 300.0F; width += 13.0F) {
+        for (const plum::TextLine& line : plum::wrapLines(*font, text, 20.0F, width, {}, {}, direction)) {
+          const std::size_t start = line.start == 0 ? 0 : text.rfind('\n', line.start - 1) + 1;  // npos + 1 is 0
+          const std::string_view paragraphText = std::string_view{text}.substr(start, text.find('\n', start) - start);
+          const auto paragraph = font->shape(paragraphText, {}, {}, {direction});
+          const std::string_view visible = plum::withoutTrailingSpaces(std::string_view{text}.substr(line.start, line.end - line.start));
+          const auto run = font->shape(visible, {}, {}, line.order());
+          EXPECT_EQ(line.rtl, paragraph->rtl) << text << " at " << width;
+          EXPECT_EQ(run->rtl, paragraph->rtl) << text << " at " << width;
+          if (paragraph->levels.empty()) {
+            EXPECT_EQ(line.direction, direction) << "keys as without a direction";
+            EXPECT_TRUE(line.levels.empty());
+            continue;
+          }
+          const auto levelAt = [](const plum::ShapedRun& of, std::size_t byte) {
+            const auto character = std::ranges::lower_bound(of.boundaries, byte) - of.boundaries.begin();
+            return of.levels.empty() ? 0 : static_cast<int>(of.levels[static_cast<std::size_t>(character)]);
+          };
+          for (std::size_t i = 0; i + 1 < run->boundaries.size(); ++i) {
+            EXPECT_EQ(levelAt(*run, run->boundaries[i]), levelAt(*paragraph, line.start - start + run->boundaries[i]))
+                << text << " at " << width << ", line from " << line.start << ", byte " << run->boundaries[i];
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_F(FallbackTest, WrappingLeftToRightTextShapesNoLineTwice) {
+  const std::string text = "one two three four";
+  const auto lines = plum::wrapLines(*font, text, 20.0F, 60.0F);
+  ASSERT_GT(lines.size(), 1U);
+  for (const plum::TextLine& line : lines) {
+    (void)font->shape(std::string_view{text}.substr(line.start, line.end - line.start));
+  }
+  font->resetShapeCacheStats();
+  for (const plum::TextLine& line : lines) {
+    (void)font->shape(std::string_view{text}.substr(line.start, line.end - line.start), {}, {}, line.order());
+  }
+  EXPECT_EQ(font->shapeCacheStats().misses, 0U);
+}
+
 TEST_F(TextLayoutTest, CaretsFollowTheShapedAdvances) {
   const auto run = font->shape("AVA");
   float pen = 0.0F;

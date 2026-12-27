@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
 #include "plum/render/renderer.hpp"
 
 namespace plum::detail {
@@ -126,6 +128,16 @@ class LayoutStore {
   std::vector<flecs::entity_t> eraseLater_;
   bool running_{false};
 };
+
+/// The size a path takes: from the entity's origin, where drawing starts, to the far end of
+/// its control points, plus half its stroke. None on an axis with a fixed size (`item` may be
+/// null): that is the room the program gives the drawing, however far it reaches.
+[[nodiscard]] inline glm::vec2 pathSize(const PathVisual& path, const LayoutItem* item) {
+  const float stroke = path.stroke && !path.path.empty() ? widestWidth(*path.stroke) * 0.5F : 0.0F;
+  const glm::vec2 size = glm::max(path.path.controlBounds().second + stroke, 0.0F);
+  const auto fixed = [](const SizeRule& rule) { return rule.kind == SizeRule::Kind::Fixed; };
+  return item == nullptr ? size : glm::vec2{fixed(item->width) ? 0.0F : size.x, fixed(item->height) ? 0.0F : size.y};
+}
 
 /// Lays `root` out, reusing what `store` holds for subtrees that did not change.
 void layOut(flecs::entity root, glm::vec2 available, const IRenderer& renderer, LayoutStore& store);

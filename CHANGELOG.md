@@ -5,6 +5,18 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **Paths take the pointer:** an `Interactive` entity with a `PathVisual`, and no box, image or layout, is hit where
+  its fill and stroke are drawn; thin strokes are at least 6 pixels wide to grab. `hitsPath`
+  (`plum/render/stroke.hpp`) is the test itself.
+- **Texts take the pointer** without a layout too: an `Interactive` entity with a `TextVisual`, and no box or
+  image, is hit within its lines.
+- **`textAreas(entity, begin, end)`** (`plum/ecs/scene.hpp`): the rectangles a part of a text covers.
+- **Paragraph direction:** `direction` of `TextVisual`, `TextField` and `Text` (`TextDirection`) sets it where the
+  first letter does not tell, for numbers and names in a right-to-left UI.
+- The lines a paragraph wraps to all have its direction and order: a line of Latin words in a Hebrew
+  paragraph stood at the left before.
+- **Paths take room in a layout:** a `PathVisual` in a row or column was 0 pixels large and now has the size of its
+  path. Add `Floating` to one that is only drawn over the others, or give it a fixed `LayoutItem`.
 - **`Keyframes`** (`plum/ecs/animation.hpp`): an animation through several values, for shakes and pulses.
 - **Repeating images:** the edges and middle of nine slices can repeat instead of stretching, and so can a whole
   image (`ImageVisual::repeatX` and `repeatY`; `Image` has them too).

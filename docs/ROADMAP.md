@@ -48,13 +48,10 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Input methods: Fcitx 5 offers XIM's composed text only when told to in its settings; talking to it over D-Bus would do without (and serve Wayland).
       - `P2` Input methods: a check with a screen reader on the web (the textarea speaks for the field).
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
-      - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.
-      - `P3` Hit areas for text runs.
+      - `P3` Explicit bidi controls (RLE, LRI, ...): `Shaper::bidiLevels` ignores them; its levels already reach the lines of a wrapped paragraph.
       - `P2` Touch: the on-screen keyboard for text fields on phones.
       - `P3` Touch: two fingers (zooming a canvas), a long press for the context menu, `detail::FingerDrags` for programs, touch screens on the desktop (GLFW reports none; not looked at).
    5. *Paths:*
-      - `P3` Hit tests on strokes and fills (a `PathVisual` does not take the pointer yet).
-      - `P3` Layout measuring a `PathVisual` (now it needs a size given).
       - `P3` A self-intersecting translucent stroke blends twice where it crosses.
       - `P3` Antialiased edges for bent images (the strip uses the image's own edges).
       - `P3` A browser-test step for the Gallery's Paths page.

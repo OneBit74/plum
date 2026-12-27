@@ -543,7 +543,7 @@ class BgfxRenderer : public IRenderer {
     const VerticalFit fit = isTranslation(text.transform)
                                 ? fitVertically(font.metrics(), text.size, current().contentScale, text.transform[2][1])
                                 : VerticalFit{};
-    std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position, text.size, scale, text.features, fit, ranges);
+    std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position, text.size, scale, text.features, fit, ranges, {text.direction, text.levels});
     if (text.colors.empty()) {
       addColored(font, glyphs, ranges, text, text.color, scale);
       return;

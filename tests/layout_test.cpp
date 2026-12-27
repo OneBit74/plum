@@ -193,6 +193,31 @@ TEST_F(LayoutTest, TextItemsAreSizedByTheirMeasuredText) {
   EXPECT_FLOAT_EQ(size(row).x, m.width + 12);
 }
 
+TEST_F(LayoutTest, PathsAreSizedFromTheOriginToTheirFarEnd) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 5});
+  row.set<LayoutItem>({});
+  plum::Path path;
+  path.moveTo({10, 5}).lineTo({30, 20});
+  const flecs::entity drawn = item(row, {}).set<plum::PathVisual>({.path = path, .stroke = plum::Stroke{.width = 4}});
+  const flecs::entity after = fixed(row, 10, 10);
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(32, 22));
+  EXPECT_EQ(position(after).x, 37.0F);
+  // A given size counts instead; without a stroke, and with none of it past the origin.
+  drawn.set<LayoutItem>({SizeRule::fixed(12), SizeRule::fixed(8)});
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(12, 8));  // however far it draws
+  EXPECT_EQ(drawn.get<plum::LayoutRect>().contentMin, glm::vec2(0, 0));
+  drawn.set<LayoutItem>({}).set<plum::PathVisual>({.path = path, .fill = glm::vec4{1}});
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(30, 20));
+  plum::Path before;
+  before.moveTo({-30, -20}).lineTo({-10, 6});
+  drawn.set<plum::PathVisual>({.path = before, .stroke = plum::Stroke{.widths = {{0, 2}, {1, 6}}}});
+  layout(row, {500, 500});
+  EXPECT_EQ(size(drawn), glm::vec2(0, 9));
+}
+
 TEST_F(LayoutTest, TextIsMeasuredWithItsFeatures) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({});
@@ -376,6 +401,7 @@ struct DrawnText {
   std::string text;
   glm::vec2 position{};
   std::vector<plum::TextColorRange> colors;
+  plum::TextDirection direction{};
 };
 
 class TextSpansTest : public LayoutTest {
@@ -383,7 +409,7 @@ class TextSpansTest : public LayoutTest {
   void SetUp() override {
     LayoutTest::SetUp();
     ON_CALL(renderer, drawText(_)).WillByDefault([this](const plum::Text& t) {
-      texts.push_back({std::string{t.utf8}, t.position, {t.colors.begin(), t.colors.end()}});
+      texts.push_back({std::string{t.utf8}, t.position, {t.colors.begin(), t.colors.end()}, t.direction});
     });
     ON_CALL(renderer, drawBox(_)).WillByDefault([this](const plum::Box& b) { boxes.push_back(b); });
   }
@@ -515,6 +541,86 @@ TEST_F(TextOffsetTest, FindsTheCharacterOfARightToLeftText) {
   EXPECT_EQ(plum::textOffsetAt(label, {299.0F, 5.0F}), 0U);  // starts at the right edge
   EXPECT_EQ(plum::textOffsetAt(label, {301.0F - width, 5.0F}), 6U);
   EXPECT_EQ(plum::textOffsetAt(label, {299.0F - width, 5.0F}), std::nullopt);
+}
+
+TEST_F(TextOffsetTest, AllLinesOfAParagraphStartOnItsSide) {
+  inter.setFallbacks({cache->load("fonts/NotoSansHebrew-Regular.ttf")});
+  const std::string shalom = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";
+  // The second line has Latin words only, and its full stop stands on the left, at its end.
+  const std::string text = shalom + " Hello Cancel.";
+  const float width = widthOf(shalom + " Hello") + 5.0F;
+  const flecs::entity label = draw({.font = inter, .text = text, .size = 20, .wrap = true}, width);
+  const std::vector<plum::TextArea> second = plum::textAreas(label, 15, text.size());
+  ASSERT_EQ(second.size(), 1U);
+  EXPECT_NEAR(second[0].min.x + second[0].size.x, width, 0.5F);
+  EXPECT_NEAR(plum::textAreas(label, text.size() - 1, text.size()).at(0).min.x, second[0].min.x, 1e-3F);
+  ASSERT_EQ(texts.size(), 2U);
+  EXPECT_EQ(texts[1].direction, plum::TextDirection::RightToLeft);
+  // Given for a text that cannot tell; End is the other side.
+  const flecs::entity number = draw({.font = inter, .text = "12", .size = 20, .direction = plum::TextDirection::RightToLeft}, 300.0F);
+  EXPECT_NEAR(plum::textAreas(number).at(0).min.x, 300.0F - widthOf("12"), 0.5F);
+  const flecs::entity atEnd =
+      draw({.font = inter, .text = "12", .size = 20, .align = plum::TextAlign::End, .direction = plum::TextDirection::RightToLeft}, 300.0F);
+  EXPECT_NEAR(plum::textAreas(atEnd).at(0).min.x, 0.0F, 1e-3F);
+}
+
+TEST_F(TextOffsetTest, AreasCoverAPartOnEachOfItsLines) {
+  const flecs::entity label = draw({.font = inter, .text = "Hello Cancel Hello", .size = 20, .wrap = true}, widthOf("Hello Cancel ") + 1.0F);
+  const plum::TextMetrics m = plum::measureText(*font, "Hello", 20);
+  const std::vector<plum::TextArea> areas = plum::textAreas(label, 6, 16);  // "Cancel Hel"
+  ASSERT_EQ(areas.size(), 2U);
+  EXPECT_NEAR(areas[0].min.x, widthOf("Hello "), 0.5F);
+  EXPECT_NEAR(areas[0].size.x, widthOf("Cancel"), 0.5F);
+  EXPECT_NEAR(areas[0].min.y, 0.0F, 1e-3F);
+  EXPECT_NEAR(areas[1].min.x, 0.0F, 1e-3F);
+  EXPECT_NEAR(areas[1].min.y, m.lineHeight, 1e-3F);
+  EXPECT_NEAR(areas[1].size.x, widthOf("Hel"), 0.5F);
+  EXPECT_EQ(plum::textAreas(label).size(), 2U) << "all of it";
+  EXPECT_TRUE(plum::textAreas(label, 3, 3).empty());
+  EXPECT_TRUE(plum::textAreas(world.entity()).empty());
+}
+
+TEST_F(TextOffsetTest, APartAcrossAChangeOfDirectionHasSeveralAreas) {
+  inter.setFallbacks({cache->load("fonts/NotoSansHebrew-Regular.ttf")});
+  // "abc " and four Hebrew letters: from "c" to the second of them, which stand at the right end.
+  const flecs::entity label = draw({.font = inter, .text = "abc \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", .size = 20});
+  const std::vector<plum::TextArea> areas = plum::textAreas(label, 2, 8);
+  ASSERT_EQ(areas.size(), 2U);
+  EXPECT_NEAR(areas[0].min.x, widthOf("ab"), 0.5F);
+  EXPECT_GT(areas[1].min.x, areas[0].min.x + areas[0].size.x);
+  EXPECT_NEAR(areas[1].min.x + areas[1].size.x, widthOf(label.get<plum::TextVisual>().text), 0.5F);
+}
+
+TEST_F(TextOffsetTest, AnInteractiveTextIsHitWithoutALayout) {
+  plum::registerInteractionComponents(world);
+  const flecs::entity root = world.entity().set<Transform2D>({});
+  const flecs::entity label = world.entity()
+                                  .child_of(root)
+                                  .set<Transform2D>({.position = {100, 100}, .rotation = std::numbers::pi_v<float> / 2, .scale = {2, 2}})
+                                  .set<plum::TextVisual>({.font = inter, .text = "Hello Cancel\nHello", .size = 20})
+                                  .add<plum::Interactive>();
+  const auto pickAt = [&](glm::vec2 point) {
+    plum::updateWorldTransforms(root);
+    return plum::pick(root, point);
+  };
+  // Turned by a quarter, the text runs down from its pen, its second line to the left.
+  const float length = 2.0F * widthOf("Hello Cancel");
+  EXPECT_EQ(pickAt({110, 100 + (length * 0.9F)}), label);
+  EXPECT_EQ(pickAt({60, 100 + (length * 0.9F)}), label) << "beside the second line, within the block";
+  EXPECT_FALSE(pickAt({110, 105 + length}).is_valid());
+  EXPECT_FALSE(pickAt({100 + (length * 0.9F), 95}).is_valid()) << "where it would be upright";
+  EXPECT_EQ(pickAt({110, 100 + (length * 0.9F)}), plum::pickVisual(root, {110, 100 + (length * 0.9F)}));
+  // Centered around its pen; right-to-left text ends there.
+  label.set<Transform2D>({.position = {100, 100}}).set<plum::TextVisual>({.font = inter, .text = "Hello", .size = 20, .align = plum::TextAlign::Center});
+  EXPECT_EQ(pickAt({100 - (widthOf("Hello") * 0.4F), 95}), label);
+  EXPECT_FALSE(pickAt({100 + (widthOf("Hello") * 0.6F), 95}).is_valid());
+  inter.setFallbacks({cache->load("fonts/NotoSansHebrew-Regular.ttf")});
+  label.set<plum::TextVisual>({.font = inter, .text = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", .size = 20});
+  EXPECT_EQ(pickAt({95, 95}), label);
+  EXPECT_FALSE(pickAt({105, 95}).is_valid());
+  // Without a font nothing is drawn.
+  label.set<plum::TextVisual>({.text = "Hello"});
+  EXPECT_FALSE(pickAt({105, 95}).is_valid());
 }
 
 TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {
@@ -1150,6 +1256,11 @@ TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
       }
       return result;
     };
+    const auto line = [&] {
+      plum::Path path;
+      path.moveTo({0, 0}).lineTo({static_cast<float>(pick(80)), static_cast<float>(pick(60))});
+      return plum::PathVisual{.path = path, .stroke = plum::Stroke{.width = static_cast<float>(pick(5))}};
+    };
     const flecs::entity root = container({}, {.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch});
     std::vector<flecs::entity> all{root};
     const auto grow = [&] {
@@ -1167,6 +1278,8 @@ TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
         }
       } else if (chance(70)) {
         e.set<plum::TextVisual>({.text = words[pick(words.size())], .wrap = chance(50)});
+      } else if (chance(50)) {
+        e.set<plum::PathVisual>(line());
       }
       all.push_back(e);
     };
@@ -1178,7 +1291,12 @@ TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
     for (int step = 0; step < 250; ++step) {
       for (std::size_t changes = 1 + pick(3); changes > 0; --changes) {
         const flecs::entity e = all[pick(all.size())];
-        switch (pick(12)) {
+        switch (pick(13)) {
+          case 11:
+            if (e.has<plum::PathVisual>()) {
+              chance(80) ? e.set<plum::PathVisual>(line()) : e.remove<plum::PathVisual>();
+            }
+            break;
           case 0:
             grow();
             break;

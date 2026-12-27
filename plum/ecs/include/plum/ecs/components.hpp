@@ -160,8 +160,9 @@ struct MaterialVisual {
   ImageHandle image{};
 };
 
-/// Horizontal text alignment. Start and End follow the paragraph's direction: Start is the
-/// left edge for left-to-right text and the right edge for right-to-left text.
+/// Horizontal text alignment. Start and End follow the paragraph's direction (TextDirection,
+/// the same for all lines it wraps to): Start is the left edge for left-to-right text and the
+/// right edge for right-to-left text.
 enum class TextAlign : std::uint8_t { Start, Left, Center, Right, End };
 
 /// Where a line of `lineWidth` starts inside `boxWidth` (pixels) for `align`.
@@ -208,6 +209,10 @@ struct TextVisual {
   /// Laid out (LayoutRect): each line aligned inside the rect; otherwise around the pen
   /// (Center centers on it, Right/End-in-LTR end at it).
   TextAlign align{TextAlign::Start};
+  /// Of every paragraph. Auto: that of its first letter with one. Set it where the text cannot
+  /// tell: a number, a Latin name in a right-to-left UI, a sentence that starts with a word of the
+  /// other direction.
+  TextDirection direction{TextDirection::Auto};
   /// Laid out only: break lines to fit the rect's width (at spaces; overlong words split).
   /// Layout then sizes the text by its wrapped height; its minimum width is its widest word.
   bool wrap{false};
@@ -219,9 +224,10 @@ struct TextVisual {
 /// A Path (render/path.hpp: lines, Beziers, B-splines, circles) drawn in the entity's own
 /// coordinates (from its origin: a laid-out entity's top-left corner), its inside filled
 /// and/or its outline stroked (see PathDraw; the stroke draws over the fill). Drawn after
-/// the entity's box and image, before its text. It does not make the entity hit by the
-/// pointer and layout does not measure it: give the entity a size (LayoutItem, BoxVisual)
-/// when it needs one. Replace the component (set) to change the path.
+/// the entity's box and image, before its text. On an Interactive entity without a
+/// LayoutRect, box or image it takes the pointer where it is drawn (see Interactive). Layout
+/// gives it the room from the origin to the far end of its control points, plus half the
+/// stroke. Replace the component (set) to change the path.
 struct PathVisual {
   Path path{};
   std::optional<glm::vec4> fill{};   // straight RGBA
@@ -295,7 +301,7 @@ struct AtlasPageVisual {
 /// draw as one unit relative to other stacking contexts on the same layer, all in front of
 /// or all behind another context's content, ordered by `order` (higher in front). Inside,
 /// z orders things as usual; the entities' own DrawOrder layers are replaced by the
-/// outermost context's layer. Its hit area (LayoutRect, else BoxVisual or ImageVisual)
+/// outermost context's layer. Its hit area (as of an Interactive entity)
 /// blocks the pointer: what lies behind cannot be hovered, pressed, dropped on or
 /// wheel-scrolled through it. With `raiseOnPress`, pressing anything inside brings it to
 /// the front of its siblings (see bringToFront()).

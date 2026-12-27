@@ -582,6 +582,56 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, TextsStartOnTheSideOfTheirDirection) {
+  galleryPage(3, "Text");
+  frame();
+  EXPECT_LE(at("TextRightToLeft", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
+  const auto startOf = [this](std::string_view wanted) {
+    float x = -1.0F;
+    world.each([&](flecs::entity e, const TextVisual& text) {
+      if (text.text == wanted) {
+        x = textAreas(e).at(0).min.x;
+      }
+    });
+    return x;
+  };
+  EXPECT_NEAR(startOf("Start"), 0.0F, 0.01F);
+  EXPECT_GT(startOf("End"), 20.0F);
+  click("TextRightToLeft");
+  expectReport("text direction right to left$");
+  frame();
+  EXPECT_GT(startOf("Start"), 20.0F);
+  EXPECT_NEAR(startOf("End"), 0.0F, 0.01F);
+}
+
+TEST_F(SandboxTest, PathsAreClickedWhereTheyAreDrawn) {
+  galleryPage(9, "Paths");
+  frame();
+  const glm::vec2 canvas = at("PathsCanvas", {-1.0F, -1.0F});
+  click(canvas + glm::vec2{149, 38});  // the zigzag's first stroke
+  expectReport("paths clicked zigzag$");
+  click(canvas + glm::vec2{170, 115});
+  expectReport("paths clicked blob$");
+  click(canvas + glm::vec2{228, 110});
+  expectReport("paths clicked text$");
+  click(canvas + glm::vec2{205, 20});  // within the zigzag's bounds, beside it
+  click(canvas + glm::vec2{12, 120});  // a handle, on the curve's end
+  EXPECT_EQ(std::ranges::count_if(reports, [](const std::string& line) { return line.contains("paths clicked"); }), 3);
+}
+
+TEST_F(SandboxTest, ADrawingInARowTakesTheRoomOfItsPath) {
+  galleryPage(9, "Paths");
+  frame();
+  const auto width = [this] { return at("PathsStar", {1.0F, 0.0F}).x - at("PathsStar", {-1.0F, 0.0F}).x; };
+  const float small = width();
+  EXPECT_LE(at("PathsStar", {1.0F, 0.0F}).x, at("PathsCanvas", {1.0F, 0.0F}).x);
+  click("PathsStar");
+  expectReport("paths star large$");
+  frame();
+  EXPECT_NEAR(width() / small, 22.0F / 14.0F, 0.05F);
+  EXPECT_LE(at("PathsStar", {1.0F, 0.0F}).x, at("PathsCanvas", {1.0F, 0.0F}).x);
+}
+
 TEST_F(SandboxTest, TheAddressHasTheGallerysPage) {
   galleryPage(3, "Text");
   EXPECT_EQ(address.fragment(), "Text");
@@ -652,6 +702,19 @@ TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {
   expectReport("text part \"\"$");
   click(at("StyledText", {-1.0F, -1.0F}) + glm::vec2{130.0F, 8.0F});
   expectReport("text part \"colored\"$");
+  const auto marks = [this] {
+    int count = 0;
+    world.each([&](flecs::entity label, const sandbox::Anchor& anchor) {
+      if (anchor.name == "StyledText") {
+        label.children([&](flecs::entity child) { count += child.has<BoxVisual>() ? 1 : 0; });
+      }
+    });
+    return count;
+  };
+  EXPECT_EQ(marks(), 1);
+  click(at("StyledText", {-1.0F, -1.0F}) + glm::vec2{4.0F, 8.0F});
+  expectReport("text part \"\"$");
+  EXPECT_EQ(marks(), 0);
   const glm::vec2 grip = at("WrappedText", {1.0F, 1.0F}) - glm::vec2{5.0F, 5.0F};
   drag(grip, grip - glm::vec2{100.0F, 0.0F});
   expectReport("wrapped text 150 wide");

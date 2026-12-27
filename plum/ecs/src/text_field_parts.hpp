@@ -63,8 +63,9 @@ void syncText(FieldEdit field);
 [[nodiscard]] std::optional<glm::vec4> textFieldCaretRect(FieldView field, glm::vec2 rectSize);
 
 /// Where a visual line of the field starts, in pixels from the left of the text area (its
-/// alignment; 0 for lines wider than the field). Needs the field's font (after an update).
-[[nodiscard]] float textFieldLineStart(FieldView field, std::string_view line);
+/// alignment; 0 for lines wider than the field). `order`: the line's (TextLine::order()). Needs
+/// the field's font (after an update).
+[[nodiscard]] float textFieldLineStart(FieldView field, std::string_view line, LineOrder order = {});
 
 /// Distance between baselines of a field's lines, in pixels.
 [[nodiscard]] float textFieldLineHeight(const TextField& options, float size, const SlugFontData& font);

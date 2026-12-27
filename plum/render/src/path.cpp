@@ -5,24 +5,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 
 namespace plum {
 namespace {
 
 constexpr float kKappa = 0.5522847498F;  // cubic control distance for a quarter circle
-
-float cross(glm::vec2 a, glm::vec2 b) { return (a.x * b.y) - (a.y * b.x); }
-
-// The direction a quadratic leaves p0 (at = 0) or arrives at p2 (at = 1), robust to a
-// control point on an end.
-glm::vec2 endTangent(const QuadCurve& q, int at) {
-  const glm::vec2 chord = q.p2 - q.p0;
-  if (at == 0) {
-    return normalizeOr(q.p1 - q.p0, normalizeOr(chord, {1.0F, 0.0F}));
-  }
-  return normalizeOr(q.p2 - q.p1, normalizeOr(chord, {1.0F, 0.0F}));
-}
 
 float angleBetween(glm::vec2 a, glm::vec2 b) { return std::atan2(std::abs(cross(a, b)), glm::dot(a, b)); }
 
@@ -53,22 +40,24 @@ Path& Path::moveTo(glm::vec2 p) {
   return *this;
 }
 
-Path& Path::lineTo(glm::vec2 p) {
-  current().segments.push_back({.kind = PathSegment::Kind::Line, .p = {cursor_, p}});
-  cursor_ = p;
+Path& Path::add(const PathSegment& segment) {
+  current().segments.push_back(segment);
+  for (const glm::vec2 p : segment.points()) {
+    lo_ = glm::min(lo_, p);
+    hi_ = glm::max(hi_, p);
+  }
+  cursor_ = segment.end();
   return *this;
 }
 
+Path& Path::lineTo(glm::vec2 p) { return add({.kind = PathSegment::Kind::Line, .p = {cursor_, p}}); }
+
 Path& Path::quadTo(glm::vec2 control, glm::vec2 p) {
-  current().segments.push_back({.kind = PathSegment::Kind::Quadratic, .p = {cursor_, control, p}});
-  cursor_ = p;
-  return *this;
+  return add({.kind = PathSegment::Kind::Quadratic, .p = {cursor_, control, p}});
 }
 
 Path& Path::cubicTo(glm::vec2 control1, glm::vec2 control2, glm::vec2 p) {
-  current().segments.push_back({.kind = PathSegment::Kind::Cubic, .p = {cursor_, control1, control2, p}});
-  cursor_ = p;
-  return *this;
+  return add({.kind = PathSegment::Kind::Cubic, .p = {cursor_, control1, control2, p}});
 }
 
 Path& Path::close() {
@@ -209,23 +198,6 @@ Path& Path::addRoundedRect(glm::vec2 min, glm::vec2 max, float radius) {
     cubicTo({lo.x, lo.y + k}, {lo.x + k, lo.y}, {lo.x + r, lo.y});
   }
   return close();
-}
-
-std::pair<glm::vec2, glm::vec2> Path::controlBounds() const {
-  glm::vec2 lo{std::numeric_limits<float>::max()};
-  glm::vec2 hi{std::numeric_limits<float>::lowest()};
-  bool any = false;
-  for (const Subpath& subpath : subpaths_) {
-    for (const PathSegment& segment : subpath.segments) {
-      const int count = segment.kind == PathSegment::Kind::Line ? 2 : segment.kind == PathSegment::Kind::Quadratic ? 3 : 4;
-      for (int i = 0; i < count; ++i) {
-        lo = glm::min(lo, segment.p[i]);
-        hi = glm::max(hi, segment.p[i]);
-        any = true;
-      }
-    }
-  }
-  return any ? std::pair{lo, hi} : std::pair{glm::vec2{0.0F}, glm::vec2{0.0F}};
 }
 
 std::vector<FlatSubpath> flattenPath(const Path& path, float tolerance) {

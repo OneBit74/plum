@@ -1580,6 +1580,7 @@ baseline sits below the rect's top-left corner. Holds its font alive.
 | `color` | color | white | Replaced by `Themed::text` when set. |
 | `features` | `std::string` | empty | OpenType features, comma-separated: `"tnum"` (equal-width digits), `"-calt"` (no contextual alternates), `"ss01"`... |
 | `align` | `TextAlign` | `Start` | `Start`, `Left`, `Center`, `Right`, `End`. `Start`/`End` follow the paragraph direction, so right-to-left text aligns right by default. Places each line inside the `LayoutRect`, or around the pen when not laid out. |
+| `direction` | `TextDirection` | `Auto` | Of its paragraphs: `Auto` (their first letter's), `LeftToRight` or `RightToLeft`; see [Paragraph direction](#paragraph-direction). |
 | `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width, [where the text allows it](#line-breaking). Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
 | `spans` | `std::vector<TextSpan>` | empty | Parts with their own color, underline or font, see below. |
 
@@ -1608,7 +1609,23 @@ are as high as the highest font needs. Bold and italic are fonts of their own.
 
 `textOffsetAt(entity, point)` (`ecs/scene.hpp`) gives the character under a window point, as the
 byte offset where it starts, or nothing beside the text: with `Click::position` it tells which
-span was clicked.
+span was clicked. The other way round, `textAreas(entity, begin, end)` gives the rectangles a
+part of the text covers, as `TextArea{min, size}` in the entity's own coordinates: one per line,
+and more where left-to-right and right-to-left words meet in the part. Without `begin` and `end`
+it is all of the text. Floating children there mark a word or stand beside it:
+
+```cpp
+for (const plum::TextArea& area : plum::textAreas(label, from, to)) {
+  plum::spawn(label, plum::floatingAt(area.min),
+              plum::BoxVisual{.size = area.size, .color = {1, 0.8F, 0.2F, 0.3F}, .pivot = {0, 0}});
+}
+```
+
+Both use the text as it was last laid out, so call them from a handler or after the frame's update,
+again after the text or its width changed.
+
+An `Interactive` text takes the pointer within its `LayoutRect`; one that is not laid out within
+the block of its lines, turned and scaled as it is.
 
 Changing `text` leaves the spans where they are, so set both. After changing spans or
 `fontPath` in place, call `entity.modified<TextVisual>()`: that loads fonts and makes links. Without the ECS, `Text::colors`
@@ -1620,9 +1637,18 @@ and `Text::fonts` do the same for one `drawText`.
 
 A `Path` (lines, Beziers, B-splines, circles; see [Drawing without the
 ECS](#drawing-without-the-ecs)) drawn in the entity's own coordinates, from its origin (a
-laid-out entity's top-left corner). It does not make the entity hit by the pointer, and
-layout does not measure it: give the entity a size (`LayoutItem`, `BoxVisual`) when it
-needs one. Replace the component (`set`) to change the path.
+laid-out entity's top-left corner). Laid out, it takes the room from there to the far end of
+its control points plus half its stroke (what lies left of or above the origin has none); images
+along it do not count. A fixed size is kept even when the path reaches further, unlike with
+text and images. Replace the component (`set`) to change the path.
+
+On an `Interactive` entity without a `LayoutRect`, box or image, the path takes the pointer
+where it is drawn, turned and scaled as it is: a wire can be clicked, and what lies within its
+bounds but beside it can be, too. The inside of a `fill` counts whatever its color (a
+transparent one makes the whole inside of an outline react), and so does the stroke with its
+widths, joins and caps, the gaps between dashes included. A thin stroke is taken at least 6
+window pixels across. A `PathImageVisual` or `ChainVisual` on the path counts as wide as its
+images. With a box or a layout, that rectangle counts instead.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -1929,7 +1955,8 @@ dropdown popups. An entity that becomes `Floating` loses the `LayoutRect` layout
 
 #### Sizing rules
 
-Content sizes for `fit`: text = measured text; image = `ImageVisual::size`; container =
+Content sizes for `fit`: text = measured text; image = `ImageVisual::size`; path = from
+the entity's origin to the far end of its control points, plus half its stroke; container =
 children + gaps + padding; text field = placeholder width (multi-line: at most 12 em) and
 `rows` lines (never its content). Sizes are then clamped to `minSize`..`maxSize`.
 
@@ -1995,7 +2022,7 @@ tags and emits the pointer events (see [Events](#events)).
 
 | Tag | Kind | Meaning |
 |---|---|---|
-| `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle. |
+| `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle, else the block of its `TextVisual`'s lines and its [`PathVisual`](#pathvisual) where it is drawn. |
 | `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released, modifiers}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
 | `TakesWheel` | tag | The wheel over the entity is its own: it gets `WheelTurned{steps, position, local, modifiers}` instead of a scroll container around it scrolling (zoomable canvases, maps, views that pan). Needs `Interactive`. See [What scrolls a container](#what-scrolls-a-container). |
 | `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
@@ -2052,7 +2079,7 @@ while dragged and returns to it (or to its new slot if you reordered it) afterwa
 | `threshold` | `float` | `3` | Pointer movement before the drag starts; less is still a click, more suppresses the click. |
 | `dropKind` | `std::string` | empty | Non-empty: the drag can be dropped on `DropTarget`s that accept this kind. |
 | `returnUnlessDropped` | `bool` | `false` | Put the target back at its start position when no `DropTarget` took it. |
-| `confine` | `bool` | `false` | Keep the target's shape inside its parent's rect (the parent's `LayoutRect`, else its `ClipsChildren` size). The shape is the target's `LayoutRect`, else `BoxVisual`, else `ImageVisual`, turned and scaled as it is; the limits narrow so that its upright extent stays inside (a turned box stops with its outermost corner at the edge). Combined with `min`/`max`. A target larger than the parent keeps its left and top edges inside. Snapping skips points that would put it outside. |
+| `confine` | `bool` | `false` | Keep the target's shape inside its parent's rect (the parent's `LayoutRect`, else its `ClipsChildren` size). The shape is the target's `LayoutRect`, else `BoxVisual`, else `ImageVisual`, else the bounds of its text or path, turned and scaled as it is; the limits narrow so that its upright extent stays inside (a turned box stops with its outermost corner at the edge). Combined with `min`/`max`. A target larger than the parent keeps its left and top edges inside. Snapping skips points that would put it outside. |
 
 #### `DropTarget`
 
@@ -2153,7 +2180,7 @@ point, by the same rules but whether it is `Interactive` or not, and behind a mo
 renderer)`: a `VisualArea{center, size, radii}` in the entity's own coordinates: its
 `LayoutRect` (laid-out containers without a visual too), else its box, image, gradient or
 border, a text by its lines (needs the renderer for its font), a path by its control
-points plus half its stroke.
+points plus half its stroke. Picking tests a path itself, not these bounds.
 
 A drag updates the target's `WorldTransform2D` in the same frame (through
 `updateWorldTransforms(entity, parentWorld)`, which recomputes one subtree), so dragged
@@ -2470,6 +2497,7 @@ by `rows` lines, never the typed text (a read-only field fits its text). `text` 
 | `scrollbarColor` | `optional<vec4>` | unset | Multi-line scrollbar thumb; unset: theme `Scrollbar`. |
 | `features` | `std::string` | empty | OpenType features for text and placeholder, as in `TextVisual`. |
 | `align` | `TextAlign` | `Start` | Line alignment inside the field, as in `TextVisual` (right-to-left text starts at the right edge). Lines wider than the field start at the left and scroll. |
+| `direction` | `TextDirection` | `Auto` | Of its paragraphs and the placeholder, as in `TextVisual`. An empty right-to-left field has its caret at the right edge. |
 | `maxLength` | `size_t` | `0` | At most this many characters (code points); pastes are cut to fit. `0`: no limit. |
 | `accepts` | `std::function<bool(char32_t)>` | empty (all) | Filter for typed and pasted characters; others are dropped. Presets: `plum::textFilters::digits`, `decimal`, `hexDigits`. |
 | `password` | `bool` | `false` | One bullet per character; copy and cut are refused. Forces single-line. |
@@ -6071,6 +6099,9 @@ transparent strokes stay even at corners and along curves; where a path crosses 
 the crossing parts do blend over each other. For walking along a path yourself,
 `flattenPath(path)` gives each subpath as quadratic pieces with their arc lengths and
 `samplePath(subpath, distance)` the point and unit tangent at a distance along it.
+`hitsPath(path, fill, &stroke, point, grabWidth, transform)` tells whether a point (path
+units) is on the fill or the stroke; `grabWidth` is the least width of the stroke in window
+pixels (what `transform` maps to), for the pointer.
 
 **Chains along a path** (`render/path_chain.hpp`). `placeAlongPath(path, AlongPath{spacing,
 offset, fitClosed, chord})` returns a `PathPlacement{position, direction, rotation,
@@ -6315,15 +6346,23 @@ next build.
   take HarfBuzz feature strings, comma separated: `"tnum"` (tabular digits: numbers that
   change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),
   `"ss01"`, `"cv05=2"`; measuring, layout and editing use them too.
-- **Right-to-left text (bidi):** each line is ordered for display by the implicit part of
-  the Unicode Bidirectional Algorithm: a line starting with Hebrew or Arabic runs right to
-  left, Latin words and numbers inside it keep their order, and right-to-left words inside
+- **Right-to-left text (bidi):** each paragraph (up to its `\n`) is ordered for display by the
+  implicit part of the Unicode Bidirectional Algorithm: one starting with Hebrew or Arabic runs
+  right to left, Latin words and numbers inside it keep their order, and right-to-left words inside
   left-to-right text are reversed in place. Carets sit on a character's leading edge
   (right edge in right-to-left runs), clicks pick the nearest caret, and selections across
   direction changes are drawn as several boxes (`ShapedRun::spans`). Arrow keys move
   logically (through the text order), as in most editors. Not supported: explicit
-  direction controls (RLE, LRI and friends), a forced paragraph direction, and
-  right-aligning right-to-left paragraphs (text starts at the left like all text).
+  direction controls (RLE, LRI and friends).
+- <a id="paragraph-direction"></a>**Paragraph direction:** with `TextDirection::Auto` a paragraph has the
+  direction of its first letter that has one; `LeftToRight` and `RightToLeft` set it for all
+  paragraphs of a text (`TextVisual::direction`, `TextField::direction`, `Text::direction`).
+  It orders the parts of a line (in `RightToLeft`, "Save." shows its full stop on the left) and tells
+  `TextAlign::Start` and `End` their sides: `Start` is the right edge of a right-to-left
+  paragraph. Set it where the text cannot tell, such as numbers, Latin names and mixed sentences in
+  a Hebrew or Arabic UI. All lines a paragraph wraps to have its direction, also one with Latin words
+  only. If you draw the lines of `wrapLines` yourself, pass each line's `order()` on (`Text::direction`
+  and `levels` take `TextLine::direction` and `levels`), or it is ordered as a paragraph of its own.
 - <a id="line-breaking"></a>**Line breaking:** wrapped text (`TextVisual::wrap`, multi-line
   fields, `wrapLines`) breaks by Unicode's rules (UAX #14), whatever the font: behind spaces,
   hyphens and slashes, and between Chinese, Japanese and Korean characters, but not before

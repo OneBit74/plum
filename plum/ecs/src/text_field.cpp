@@ -102,7 +102,7 @@ std::vector<TextLine> currentLines(FieldView field) {
     return {TextLine{0, shown.size(), 0.0F}};
   }
   return wrapLines(*field.state.fontData, shown, field.size,
-                   field.options.multiline && !field.options.password ? field.state.wrapWidth : 0.0F, field.options.features);
+                   field.options.multiline && !field.options.password ? field.state.wrapWidth : 0.0F, field.options.features, {}, field.options.direction);
 }
 
 std::string_view lineText(FieldView field, const TextLine& line) {
@@ -114,8 +114,8 @@ float caretXInLine(FieldView field, const std::vector<TextLine>& lines) {
   const std::size_t shown = textFieldShownCaret(field);
   const TextLine& line = lines[textFieldCaretLine(field, lines)];
   const std::string_view text = lineText(field, line);
-  return textFieldLineStart(field, text) +
-         caretX(*field.state.fontData, text, field.size, shown - line.start, field.options.features);
+  return textFieldLineStart(field, text, line.order()) +
+         caretX(*field.state.fontData, text, field.size, shown - line.start, field.options.features, line.order());
 }
 
 bool wrapsAfter(const std::vector<TextLine>& lines, std::size_t index) {
@@ -134,8 +134,8 @@ void moveOnLine(FieldEdit field, const std::vector<TextLine>& lines, std::size_t
 std::size_t offsetInLine(FieldView field, const TextLine& line, float x) {
   const std::string_view text = lineText(field, line);
   return textFieldFromDisplay(
-      field, line.start + offsetAtX(*field.state.fontData, text, field.size, x - textFieldLineStart(field, text),
-                                    field.options.features));
+      field, line.start + offsetAtX(*field.state.fontData, text, field.size, x - textFieldLineStart(field, text, line.order()),
+                                    field.options.features, line.order()));
 }
 
 // End of a visual line for End: before the space a soft wrap broke after, so the caret
@@ -563,13 +563,13 @@ std::size_t textFieldFromDisplay(FieldView field, std::size_t offset) {
   return text.size();
 }
 
-float textFieldLineStart(FieldView field, std::string_view line) {
+float textFieldLineStart(FieldView field, std::string_view line, LineOrder order) {
   if (field.state.fontData == nullptr) {
     return 0.0F;
   }
   const std::string_view whole = line;
   line = withoutTrailingSpaces(line);  // spaces a wrap broke after do not count for alignment
-  const auto run = field.state.fontData->shape(line, field.options.features);
+  const auto run = field.state.fontData->shape(line, field.options.features, {}, order);
   const float width = run->width * field.size;
   if (width > field.state.wrapWidth) {
     return 0.0F;
@@ -580,7 +580,7 @@ float textFieldLineStart(FieldView field, std::string_view line) {
   }
   // Right to left, those spaces stand left of the text: the line starts that much earlier. A
   // single line shows them (the caret is there), so it does not start outside the field.
-  const float spaces = (field.state.fontData->shape(whole, field.options.features)->width * field.size) - width;
+  const float spaces = (field.state.fontData->shape(whole, field.options.features, {}, order)->width * field.size) - width;
   return field.options.multiline ? start - spaces : std::max(start - spaces, 0.0F);
 }
 

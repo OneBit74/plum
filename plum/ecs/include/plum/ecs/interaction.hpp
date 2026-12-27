@@ -19,8 +19,11 @@
 
 namespace plum {
 
-/// Tag: the entity's BoxVisual rectangle (or ImageVisual, if it has no box) reacts to the
-/// pointer (pick, hover, click).
+/// Tag: the entity reacts to the pointer (pick, hover, click) within its LayoutRect, else its
+/// BoxVisual, else its ImageVisual. Without any of them its TextVisual takes the pointer
+/// within the block of its lines, and its PathVisual where it is drawn: the inside of a fill,
+/// whatever its color, and the stroke, gaps between dashes included and at least 6 window pixels
+/// across.
 struct Interactive {};
 /// Tag maintained by PointerInteraction: the pointer is over this entity (topmost only).
 struct Hovered {};
@@ -126,10 +129,10 @@ struct Draggable {
   float threshold{3.0F};    // logical pixels the pointer moves before a drag starts
   std::string dropKind{};   // what is dragged, for DropTarget::accepts; empty = no dropping
   bool returnUnlessDropped{false};  // back to the start position when no target took it
-  /// Keeps the target's shape (its LayoutRect, else BoxVisual, else ImageVisual, turned
-  /// and scaled as it is) inside its parent's rect (the parent's LayoutRect, else its
-  /// ClipsChildren size): the limits narrow so that the shape's upright extent stays
-  /// inside, whatever the rotation. Combined with `min`/`max`; a target larger than the
+  /// Keeps the target's shape (its LayoutRect, else BoxVisual, else ImageVisual, else the
+  /// bounds of its text or path, turned and scaled as it is) inside its parent's rect (the parent's
+  /// LayoutRect, else its ClipsChildren size): the limits narrow so that the shape's upright
+  /// extent stays inside, whatever the rotation. Combined with `min`/`max`; a target larger than the
   /// parent keeps its left and top edges inside. No effect without a parent rect.
   bool confine{false};
 };
@@ -139,8 +142,8 @@ struct Dragging {};
 struct BeingDragged {};
 
 /// Receives drops of Draggables whose `dropKind` it accepts (`accepts` empty = any
-/// non-empty kind). Hit like Interactive entities (LayoutRect, else BoxVisual, else
-/// ImageVisual), but does not need to be Interactive; the dragged subtree is skipped.
+/// non-empty kind). Hit like Interactive entities, but does not need to be one; the
+/// dragged subtree is skipped.
 struct DropTarget {
   std::string accepts{};
 };
@@ -336,7 +339,7 @@ struct VisualArea {
 /// The area of whatever `entity` draws: its LayoutRect when it is laid out (containers
 /// without a visual too), else its box, image, gradient or border; a text by its lines
 /// (needs `renderer` for the font: nullopt without it), a path by the bounds of its
-/// control points (strokes widen it). nullopt for an entity that draws nothing measurable.
+/// control points (strokes widen it; picking tests the path itself). nullopt for an entity that draws nothing measurable.
 [[nodiscard]] std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* renderer = nullptr);
 
 /// The upright window-pixel rectangle around what `entity` and its subtree draw: the union
@@ -348,7 +351,7 @@ struct VisualArea {
 
 /// The topmost entity drawn at `point` (logical pixels) below `root`: like pick() (draw
 /// order, stacking contexts, scroll clips, each entity's own turned and scaled
-/// coordinates), but every entity with a visualArea() counts, Interactive or not, and
+/// coordinates), but every entity with a visualArea() counts (a path where it is drawn), Interactive or not, and
 /// what lies behind a modal too. For tools (the Inspector's select mode); invalid when
 /// nothing is drawn there.
 [[nodiscard]] flecs::entity pickVisual(flecs::entity root, glm::vec2 point, const IRenderer* renderer = nullptr);

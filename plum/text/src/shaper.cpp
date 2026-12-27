@@ -2,6 +2,7 @@
 #include "shaper.hpp"
 #include "plum/core/profiling.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <vector>
 
@@ -151,20 +152,18 @@ bool strong(BidiClass c) { return c == BidiClass::L || c == BidiClass::R || c ==
 
 }  // namespace
 
-std::vector<std::uint8_t> Shaper::bidiLevels(std::u32string_view text, bool& rtlParagraph) {
+std::vector<std::uint8_t> Shaper::bidiLevels(std::u32string_view text, TextDirection direction, bool& rtlParagraph) {
   PLUM_ZONE_SCOPED_N("Bidi levels");
   const std::size_t n = text.size();
   std::vector<BidiClass> types(n);
   for (std::size_t i = 0; i < n; ++i) {
     types[i] = classify(text[i]);
   }
-  // P2/P3: the paragraph takes the direction of its first strong character.
-  rtlParagraph = false;
-  for (const BidiClass t : types) {
-    if (strong(t)) {
-      rtlParagraph = t != BidiClass::L;
-      break;
-    }
+  // P2/P3: the paragraph takes the direction of its first strong character, unless given one.
+  rtlParagraph = direction == TextDirection::RightToLeft;
+  if (direction == TextDirection::Auto) {
+    const auto first = std::ranges::find_if(types, strong);
+    rtlParagraph = first != types.end() && *first != BidiClass::L;
   }
   const BidiClass sos = rtlParagraph ? BidiClass::R : BidiClass::L;
   // W1: marks take the type of what precedes them.
@@ -194,7 +193,7 @@ std::vector<std::uint8_t> Shaper::bidiLevels(std::u32string_view text, bool& rtl
   }
   // N1/N2: runs of neutrals take the direction around them when both sides agree (digits
   // count as R), else the paragraph's.
-  const auto direction = [](BidiClass t) { return t == BidiClass::L ? BidiClass::L : BidiClass::R; };
+  const auto sideOf = [](BidiClass t) { return t == BidiClass::L ? BidiClass::L : BidiClass::R; };
   for (std::size_t i = 0; i < n;) {
     if (types[i] != BidiClass::WS && types[i] != BidiClass::ON) {
       ++i;
@@ -204,8 +203,8 @@ std::vector<std::uint8_t> Shaper::bidiLevels(std::u32string_view text, bool& rtl
     while (end < n && (types[end] == BidiClass::WS || types[end] == BidiClass::ON)) {
       ++end;
     }
-    const BidiClass before = i == 0 ? sos : direction(types[i - 1]);
-    const BidiClass after = end == n ? sos : direction(types[end]);
+    const BidiClass before = i == 0 ? sos : sideOf(types[i - 1]);
+    const BidiClass after = end == n ? sos : sideOf(types[end]);
     const BidiClass resolved = before == after ? before : sos;
     for (std::size_t j = i; j < end; ++j) {
       types[j] = resolved;
@@ -223,11 +222,14 @@ std::vector<std::uint8_t> Shaper::bidiLevels(std::u32string_view text, bool& rtl
       levels[i] = (t == BidiClass::L || t == BidiClass::EN || t == BidiClass::AN) ? 2 : 1;
     }
   }
-  // L1: trailing whitespace goes back to the paragraph level.
-  for (std::size_t i = n; i > 0 && classify(text[i - 1]) == BidiClass::WS; --i) {
-    levels[i - 1] = base;
-  }
+  resetTrailingSpaces(text, rtlParagraph, levels);
   return levels;
+}
+
+void Shaper::resetTrailingSpaces(std::u32string_view line, bool rtlParagraph, std::span<std::uint8_t> levels) {
+  for (std::size_t i = line.size(); i > 0 && classify(line[i - 1]) == BidiClass::WS; --i) {
+    levels[i - 1] = rtlParagraph ? 1 : 0;
+  }
 }
 
 }  // namespace plum

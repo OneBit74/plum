@@ -683,7 +683,7 @@ class Layouter {
   };
 
   // What the entity's own content needs: its layout children (for containers), or its
-  // text or image. Boxes have no content size of their own.
+  // text, image or path. Boxes have no content size of their own.
   // Records the automatic minimum (see LayoutItem::minSize) in `sizes`.
   glm::vec2 contentSize(flecs::entity entity, LayoutNode& node, MeasuredSizes& sizes) {
     Needs needs;
@@ -695,6 +695,10 @@ class Layouter {
     }
     if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
       needs.include({.size = image->size, .minimum = image->size});
+    }
+    if (const PathVisual* path = entity.try_get<PathVisual>()) {
+      const glm::vec2 size = detail::pathSize(*path, entity.try_get<LayoutItem>());
+      needs.include({.size = size, .minimum = size});
     }
     if (const TextField* field = entity.try_get<TextField>()) {
       needs.include(fieldNeeds(*field, detail::fieldTextSize(entity.world(), *field), node));
@@ -799,7 +803,7 @@ class Layouter {
     }
     // Shaped like drawing; builds the glyphs it needs (measures real glyphs, not .notdef).
     const std::vector<FontRange> fonts = detail::spanFonts(text, renderer_, &node.transient);
-    const TextMetrics metrics = measureText(*font, text.text, text.size, text.features, fonts);
+    const TextMetrics metrics = measureText(*font, text.text, text.size, text.features, fonts, text.direction);
     const glm::vec2 natural{metrics.width, metrics.height};
     if (!text.wrap) {
       return {.size = natural, .minimum = natural};
@@ -807,10 +811,10 @@ class Layouter {
     node.wraps = true;
     // It can get as narrow as its widest word; with a width from the last arrange pass, its
     // height is that of the wrapped lines.
-    Needs needs{.size = natural, .minimum = {narrowestWrap(*font, text.text, text.size, text.features, fonts), natural.y}};
+    Needs needs{.size = natural, .minimum = {narrowestWrap(*font, text.text, text.size, text.features, fonts, text.direction), natural.y}};
     if (pass_ == 1) {
       const float width = std::max(node.trialWidth, needs.minimum.x);
-      const auto lines = wrapLines(*font, text.text, text.size, width, text.features, fonts);
+      const auto lines = wrapLines(*font, text.text, text.size, width, text.features, fonts, text.direction);
       needs.size = {std::min(width, metrics.width), static_cast<float>(lines.size()) * metrics.lineHeight};
       needs.minimum.y = needs.size.y;
     }
@@ -821,13 +825,13 @@ class Layouter {
   // pass gave it a width.
   Needs readOnlyNeeds(const TextField& field, float size, SlugFont& font, LayoutNode& node) const {
     const std::string& shown = field.text.empty() ? field.placeholder : field.text;
-    const float width = measureText(font, shown, size, field.features).width + 1.0F;  // the caret at the end
+    const float width = measureText(font, shown, size, field.features, {}, field.direction).width + 1.0F;  // the caret at the end
     const auto rows = static_cast<std::size_t>(field.multiline ? std::max(field.rows, 1) : 1);
     std::size_t lines = rows;
     if (field.multiline) {
       node.wraps = true;
       const float inner = pass_ == 1 ? std::max(node.trialWidth - (2.0F * field.padding.x), 1.0F) : 0.0F;  // 0: no wrapping
-      lines = std::max(rows, wrapLines(font, shown, size, inner, field.features).size());
+      lines = std::max(rows, wrapLines(font, shown, size, inner, field.features, {}, field.direction).size());
     }
     // With less room it scrolls.
     const float lineHeight = detail::textFieldLineHeight(field, size, font.data());
@@ -847,7 +851,7 @@ class Layouter {
     if (field.readOnly && !field.password) {
       return readOnlyNeeds(field, size, *font, node);
     }
-    float placeholder = measureText(*font, field.placeholder, size, field.features).width;
+    float placeholder = measureText(*font, field.placeholder, size, field.features, {}, field.direction).width;
     if (field.multiline) {
       placeholder = std::min(placeholder, 12.0F * size);  // it wraps
     }
