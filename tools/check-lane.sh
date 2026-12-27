@@ -213,9 +213,17 @@ case "$lane" in
       # Wine reads that when its desktop starts, which wineboot has just done.
       "$(dirname "$PLUM_WINE")/wineserver" -k || true
       "$(dirname "$PLUM_WINE")/wineserver" -w
-      # Started here, not by the first tests: its programs would keep the output of those open
-      # while other tests use Wine, and ctest waits for that, on a busy machine until its limit.
-      "$PLUM_WINE" cmd /c exit >/dev/null 2>&1 </dev/null
+      # Wine starts programs of its own when they are first needed: its desktop with the first
+      # window, rpcss with the first file dialog. Started by a test they would keep the output of
+      # that one open while others use Wine, and ctest waits for that, up to the test limit. So
+      # they start here, and a window (shown nowhere) keeps the desktop until the tests are done.
+      "$PLUM_WINE" net start rpcss >/dev/null 2>&1 </dev/null || true
+      "$PLUM_WINE" notepad >/dev/null 2>&1 </dev/null &
+      trap "\"$(dirname "$PLUM_WINE")/wineserver\" -k || true" EXIT
+      for _ in $(seq 20); do
+        if "$PLUM_WINE" cmd /c tasklist 2>/dev/null </dev/null | grep "^explorer.exe" >/dev/null; then break; fi
+        sleep 0.5
+      done
       ctest --preset windows -j 4'
     count_files windows windows
     ;;
