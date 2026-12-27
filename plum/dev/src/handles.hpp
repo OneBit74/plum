@@ -78,6 +78,9 @@ class SelectionOverlay {
   [[nodiscard]] const HandleRules& rules() const { return rules_; }
   /// The target's drawn area in its own coordinates, as last shown.
   [[nodiscard]] const VisualArea& area() const { return area_; }
+  /// Where the handles lie, in the target's own coordinates: on area(), but around it, with
+  /// room between them, where the target is small on screen.
+  [[nodiscard]] const VisualArea& handleArea() const { return handleArea_; }
   [[nodiscard]] flecs::entity root() const { return root_; }  // tests
   /// The point turns go about, in the target's own coordinates: the area's center for a
   /// free target until it is dragged elsewhere (kept while the same entity is selected),
@@ -103,6 +106,8 @@ class SelectionOverlay {
   flecs::entity target_;
   HandleRules rules_;
   VisualArea area_;
+  VisualArea handleArea_;
+  bool pivotCovers_{false};  // the target is so small that its pivot would leave nothing to move it by
   glm::mat3 world_{1.0F};  // the target's, as shown (view x world transform)
   glm::mat3 view_{1.0F};
   glm::vec2 pivot_{0.0F};
@@ -169,6 +174,7 @@ class HandleDrag {
   bool started_{false};
   glm::vec2 start_{0.0F};
   glm::vec2 point_{0.0F};
+  glm::vec2 beside_{0.0F};  // from the target's edge to the size handle, own coordinates (handleArea())
   Transform2D transform_{};    // at the start
   glm::mat3 world_{1.0F};      // its world transform at the start
   glm::mat3 parent_{1.0F};     // the parent's part of it

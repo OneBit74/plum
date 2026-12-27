@@ -477,7 +477,9 @@ TEST_F(AssetDragTest, InAContainerLayoutPlacesTheImage) {
   frame();
   const std::optional<glm::vec2> corner = dev::renderViewHandlePosition(*ui, dev::Handle::BottomRight);
   ASSERT_TRUE(corner.has_value());
-  const glm::vec2 to = inView(transformPoint(made.get<WorldTransform2D>().matrix, glm::vec2{60, 30}));
+  // The image is small: its handles stand off it, and the distance dragged counts.
+  const glm::mat3 image = made.get<WorldTransform2D>().matrix;
+  const glm::vec2 to = *corner + inView(transformPoint(image, {60, 30})) - inView(transformPoint(image, {4, 2}));
   pointer(*corner, false);
   pointer(*corner, true);
   pointer(to, true);

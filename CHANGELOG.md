@@ -36,7 +36,8 @@ patch version (0.2.1) does not.
   - saves a template from the details, where you changed it or applied a change to it;
   - has fewer buttons in the Templates tab: Duplicate and Delete are in the menu and on the keys, what
     there is for template groups folds away, and Save stands out while there is something to save;
-  - says which number of a vector is which, and shows the keys in the trees' menu.
+  - says which number of a vector is which, and shows the keys in the trees' menu;
+  - puts the handles around a small entity, not onto it.
 
 ## 0.2.0 (2026-12-26)
 

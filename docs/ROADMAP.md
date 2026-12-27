@@ -203,7 +203,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` An entity sized by its visual (`BoxVisual::size`, no `LayoutRect`; images excepted) can only be scaled, not resized.
       - `P3` Fit and grow axes cannot be resized by handles, except an image's fit axes (a rule's kind is never changed automatically, owner 2026-12-21; a hollow handle shows it, the detail panel changes the rule).
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
-      - `P1` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). 4, then 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, and 5, the README, the files for contributors and their CI, are done).
    4. *Getting PLUM* (owner: nix with a binary cache, and prebuilt SDKs):

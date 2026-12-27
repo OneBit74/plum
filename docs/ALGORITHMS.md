@@ -1309,14 +1309,16 @@ in the same commit (see `CLAUDE.md`).
   to that surface's list), then the main surface is begun again.
 - **Selection handles** (`plum/dev/src/handles.cpp`): a second overlay scene like the hover
   outline (same decomposed frame and border), plus handles placed directly in window
-  coordinates (the target's world matrix applied to the area's corners and edge middles),
+  coordinates (the target's world matrix applied to the corners and edge middles of the
+  *handle area*: the target's area, each side widened about its center to at least 44 px on
+  screen, i.e. to 44 / |W's column| in own coordinates; the outline is the area itself),
   turned with the target but never scaled, so they keep their size on screen; the rotate
   handle sits 24 px beyond the top edge along the drawn "up" (the direction from the
   bottom edge's middle to the top edge's). Hit tests map the pointer into each handle's
   own coordinates (inverse of its world transform, a 14 px square), rotate first, then
   corners, then edge middles, then the move area (the target's area in its own
-  coordinates). Of the corners within reach the nearest one, then of the edge middles: on
-  a small entity they overlap. A press found by `buttonTransitions` on a handle starts a drag before the
+  coordinates). Of the corners within reach the nearest one, then of the edge middles.
+  A target with a side under 20 px on screen has no presses on its pivot: they move it. A press found by `buttonTransitions` on a handle starts a drag before the
   select-mode pick sees it. A drag keeps the target's `Transform2D`, world matrix W, and
   parent matrix P = W x inverse(local) from its start:
   - move: position += P^-1(pointer) - P^-1(start), after a 3 px threshold;
@@ -1327,7 +1329,8 @@ in the same commit (see `CLAUDE.md`).
     pivot stays (a laid-out one's pivot is its origin, c = 0);
   - pivot: the pointer mapped by W^-1, or the nearest of the eight handles and the center
     when one is within 6 px on screen; kept by the overlay per selected entity;
-  - scale: q = W^-1(pointer) in the start's own coordinates; per axis the handle moves
+  - scale: q = W^-1(pointer) - b in the start's own coordinates, b from the area's corner or
+    edge to the handle (0 unless the handle area is wider; a proportional resize does the same); per axis the handle moves
     factor = (q - A) / (H - A) of its span from the opposite handle A (Shift: the
     projection of q - A on H - A for corners), clamped to at least 0.01; a free target's
     position is then set so that A maps to the same parent point:

@@ -206,7 +206,7 @@ TEST_F(HandleTest, ResizingKeepsTheKindOfEachRule) {
       spawn(root, Transform2D{.position = {100, 100}}, LayoutContainer{}, LayoutItem{SizeRule::fixed(400), SizeRule::fixed(300)});
   const flecs::entity percent = spawn(column, BoxVisual{}, LayoutItem{SizeRule::percent(25), SizeRule::fixed(40)});
   const flecs::entity grow = spawn(column, BoxVisual{}, LayoutItem{SizeRule::grow(), SizeRule::fixed(40)});
-  const flecs::entity fit = spawn(column, BoxVisual{}, LayoutContainer{.padding = glm::vec4{15.0F}});  // fit: 30 x 30
+  const flecs::entity fit = spawn(column, BoxVisual{}, LayoutContainer{.padding = glm::vec4{30.0F}});  // fit: 60 x 60
 
   // A percent rule stays a percent: 100 px of 400 become 150 px, 37.5 percent.
   selectAndShow(percent);
@@ -278,7 +278,7 @@ TEST_F(HandleTest, AFreeEntityTurnsAboutItsPivotWhichCanBeDragged) {
   EXPECT_NEAR(glm::distance(handle(dev::Handle::TopLeft), glm::vec2{200, 200}), 0.0F, 1.0e-3F);
 
   // An entity a layout places turns about its origin: its pivot stays there.
-  const flecs::entity item = spawn(panel, BoxVisual{}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)});
+  const flecs::entity item = spawn(panel, BoxVisual{}, LayoutItem{SizeRule::fixed(60), SizeRule::fixed(50)});
   dev::select(ui, item);
   frame();
   frame();
@@ -548,6 +548,52 @@ TEST_F(HandleTest, InSelectModeArrowKeysMoveTheSelectionByScreenPixels) {
   frame();
   EXPECT_EQ(placed.get<Transform2D>().position, (glm::vec2{0, 0}));
   EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+}
+
+// On a small entity the handles lie around it, with room between them; the outline stays on
+// it, and dragging one by d changes the entity by d, from where it is.
+TEST_F(HandleTest, HandlesLieAroundASmallTurnedAndScaledEntityAndDoNotJump) {
+  const float angle = 0.5F;
+  const flecs::entity parent = spawn(root, Transform2D{.position = {300, 250}, .rotation = angle, .scale = {2.0F, 2.0F}});
+  const flecs::entity dot = spawn(parent, Transform2D{}, BoxVisual{.size = {8, 5}});  // 16 x 10 on screen
+  selectAndShow(dot);
+  const glm::vec2 topLeft = handle(dev::Handle::TopLeft);
+  EXPECT_NEAR(glm::distance(topLeft, handle(dev::Handle::TopRight)), 44.0F, 1.0e-2F);
+  EXPECT_NEAR(glm::distance(topLeft, handle(dev::Handle::BottomLeft)), 44.0F, 1.0e-2F);
+  EXPECT_NEAR(glm::distance((topLeft + handle(dev::Handle::BottomRight)) * 0.5F, glm::vec2(300, 250)), 0.0F, 1.0e-2F)
+      << "about the entity's center";
+  EXPECT_NEAR(glm::distance(topLeft, glm::vec2(300, 250) + turned({-22, -22}, angle)), 0.0F, 1.0e-2F) << "turned with it";
+
+  // Alt or not, a box scales. A tiny drag is a tiny change (a jump would nearly triple it).
+  const glm::vec2 right = handle(dev::Handle::Right);
+  drag(right, right + turned({1.6F, 0}, angle));
+  EXPECT_NEAR(dot.get<Transform2D>().scale.x, 1.1F, 1.0e-3F);
+  EXPECT_NEAR(dot.get<Transform2D>().scale.y, 1.0F, 1.0e-3F);
+  dev::undoStack(ui)->undo();
+  frame();
+  const glm::vec2 corner = handle(dev::Handle::BottomRight);
+  drag(corner, corner + turned({8, 5}, angle), {.shift = true});  // half as large again
+  EXPECT_NEAR(dot.get<Transform2D>().scale.x, 1.5F, 1.0e-3F);
+  EXPECT_NEAR(dot.get<Transform2D>().scale.y, 1.5F, 1.0e-3F);
+}
+
+TEST_F(HandleTest, ASmallEntityIsMovedByItsMiddle) {
+  const flecs::entity dot =
+      spawn(root, Transform2D{.position = {300, 250}, .rotation = 0.7F}, BoxVisual{.size = {10, 10}});
+  selectAndShow(dot);
+  drag({300, 250}, {330, 240});  // on the pivot, which would leave nothing to press
+  EXPECT_NEAR(dot.get<Transform2D>().position.x, 330.0F, 1.0e-2F);
+  EXPECT_NEAR(dot.get<Transform2D>().position.y, 240.0F, 1.0e-2F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Move Box");
+}
+
+TEST_F(HandleTest, ResizingASmallPanelWithShiftStartsAtItsSize) {
+  const flecs::entity panel =
+      spawn(root, floatingAt({200, 200}), LayoutContainer{}, BoxVisual{}, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(10)});
+  selectAndShow(panel);
+  const glm::vec2 corner = handle(dev::Handle::BottomRight);
+  drag(corner, corner + glm::vec2{20, 10}, {.shift = true});
+  EXPECT_EQ(panel.get<LayoutRect>().size, glm::vec2(40, 20));
 }
 
 TEST_F(HandleTest, HandlesWorkOutsideSelectModeAndWindowsHaveNone) {

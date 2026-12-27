@@ -6500,12 +6500,15 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 - **Handles:** the selection is outlined in the application's window that shows it, turned
   and scaled as it is drawn, with handles as large on screen however it is scaled; drawn on
   `kDevLayer` from the Inspector's world, so no pick, focus or screen reader of the
-  application sees them and dragging one never changes the selection. In select mode and
+  application sees them and dragging one never changes the selection. Around an entity
+  with a side shorter than 44 px on screen they stand off it, so they neither cover it nor each other;
+  the outline stays on it, and a drag starts from its size as always. In select mode and
   outside it a press on a handle is the Inspector's (the application sees nothing of it):
   - the **round handle** above the top edge turns the entity about the **pivot** (the
     ring; `Transform2D::rotation`, and for a free entity the position that keeps the pivot
     where it is); **Shift** turns in 15-degree steps. The pivot starts at a free entity's
-    center; in select mode it can be dragged anywhere and snaps to the handles and the
+    center; in select mode it can be dragged anywhere (not on an entity under 20 px on
+    screen: a press there moves the entity) and snaps to the handles and the
     center within 6 px. It is the Inspector's, not part of the entity: it is kept while the
     entity stays selected and takes no undo step. An entity a layout places turns about
     its origin (layout owns its position), where its pivot stays;

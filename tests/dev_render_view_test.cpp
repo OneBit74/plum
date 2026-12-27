@@ -229,8 +229,8 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) 
   EXPECT_EQ(dev::selected(ui), card);
 
   // As select mode in the application: the topmost visual, and on the same place again
-  // the parent, up to the view's root (the card), where it stays. The dot is small: its
-  // handles cover it, and clicks on them still count.
+  // the parent, up to the view's root (the card), where it stays. Clicks on a
+  // handle count too.
   const glm::vec2 onDot = shown(transformPoint(dot.get<WorldTransform2D>().matrix, {0, 0}));
   clickInView(onDot + glm::vec2{30, 30});  // elsewhere first
   clickInView(onDot);
