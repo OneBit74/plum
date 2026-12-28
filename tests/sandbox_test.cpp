@@ -841,6 +841,45 @@ TEST_F(SandboxTest, TheBallMovesByTweenAndKeyframes) {
   expectReport("animation tween finished$");
 }
 
+TEST_F(SandboxTest, NothingAsksForFramesWithoutDemoMotion) {
+  // Whether frames are asked for all the time, once what a click began is over.
+  const auto draws = [this] {
+    frames(240);
+    (void)UiSystem::nextFrameIn(world);
+    int asked = 0;
+    for (int i = 0; i < 20; ++i) {
+      frame();
+      asked += UiSystem::nextFrameIn(world) < 0.1F ? 1 : 0;
+    }
+    return asked > 10;  // (a line of numbers asks for one a second)
+  };
+  galleryPage(8, "Animation");
+  EXPECT_TRUE(draws());
+  click("DemoMotion");
+  expectReport("demo motion off$");
+  EXPECT_FALSE(draws()) << "Animation";
+  click("AnimationSpinner");  // by hand it turns all the same
+  expectReport("animation spinner running$");
+  EXPECT_TRUE(draws());
+  click("AnimationSpinner");
+  expectReport("animation spinner paused$");
+  EXPECT_FALSE(draws());
+  const std::vector<std::string> pages = {
+      "Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates"};
+  for (std::size_t i = 1; i < pages.size(); ++i) {
+    galleryPage(static_cast<int>(i), pages[i]);
+    EXPECT_FALSE(draws()) << pages[i];
+  }
+  galleryPage(14, "Code");
+  EXPECT_FALSE(draws()) << "Code";
+  focusWidgetTabs();
+  for (const std::string name : {"Progress", "Lists", "Tree", "Table"}) {
+    press(Key::Right);
+    expectReport("tab " + name + "$");
+    EXPECT_FALSE(draws()) << name;
+  }
+}
+
 TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   galleryPage(8, "Animation");
   press(Key::Tab);

@@ -641,10 +641,11 @@ void animationPage(flecs::entity tabs) {
                                      BoxVisual{.size = {14, 14}},
                                      Themed{.box = ThemeColor::Accent, .radius = ThemeRadius::Control});
   animate(square, spin(3.0F));
-  holder.observe<Click>([square, paused = std::make_shared<bool>(false)](Click&) {
-    *paused = !*paused;
-    pauseAnimations(square, *paused);
-    report("animation spinner %s", *paused ? "paused" : "running");
+  pauseMotion(square, !demoMotion());
+  holder.observe<Click>([square](Click&) {
+    const bool paused = !square.get<DemoMotion>().paused;
+    pauseMotion(square, paused);
+    report("animation spinner %s", paused ? "paused" : "running");
   });
   const flecs::entity lane = track(20);
   const flecs::entity ball = marker(lane, 3.0F, ThemeColor::Accent);

@@ -230,13 +230,26 @@ void updateMirror(const flecs::world& world) {
 
 bool demoMotion() { return motionSwitch.is_valid() && motionSwitch.is_alive() && motionSwitch.get<ToggleSwitch>().on; }
 
+void pauseMotion(flecs::entity e, bool paused) {
+  e.set<DemoMotion>({.paused = paused});
+  pauseAnimations(e, paused);
+  if (e.has<Animated>()) {
+    e.ensure<Animated>().paused = paused;
+  } else if (e.has<ProgressBar>()) {  // one that sweeps rests as an empty one
+    e.ensure<ProgressBar>().indeterminate = !paused;
+    e.modified<ProgressBar>();
+  }
+}
+
 void setDemoMotion(bool on) {
   if (!motionSwitch.is_valid() || !motionSwitch.is_alive()) {
     return;
   }
-  const flecs::world world = motionSwitch.world();
-  world.query_builder<Animated>().with<DemoMotion>().build().each([on](Animated& animated) { animated.paused = !on; });
-  world.query_builder().with<DemoMotion>().build().each([on](flecs::entity e) { pauseAnimations(e, !on); });
+  std::vector<flecs::entity> moving;
+  motionSwitch.world().query_builder().with<DemoMotion>().build().each([&moving](flecs::entity e) { moving.push_back(e); });
+  for (const flecs::entity e : moving) {
+    pauseMotion(e, !on);
+  }
   motionSwitch.ensure<ToggleSwitch>().on = on;
   motionSwitch.modified<ToggleSwitch>();
   report("demo motion %s", on ? "on" : "off");
@@ -259,7 +272,7 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   motionSwitch = spawn(window,
                        ToggleSwitch{.on = true, .label = "Demo motion"},
                        Anchor{"DemoMotion"},
-                       Tooltip{.text = "Off: nothing moves by itself, so frames are drawn only on input"});
+                       Tooltip{.text = "Off: nothing moves by itself but the shaders on the Materials page, so frames are drawn only on input"});
   motionSwitch.observe<Toggled>([](Toggled& t) { setDemoMotion(t.on); });
   // The main window in full screen (macOS: a Space of its own); kept between runs with
   // the window's place (setSettings' main window key).

@@ -142,15 +142,19 @@ void backgroundWork(flecs::entity page) {
 void progressPage(flecs::entity page) {
   const flecs::entity percent = makeLabel(page, "Download 0 %", 14.0F, ThemeColor::TextDim);
   percent.ensure<TextVisual>().features = "tnum";
-  spawn(page,
-        ProgressBar{},
-        Animated{[percent](flecs::entity self, const AnimationTime& time) {
-          const float value = time.phase(6.0F);
-          self.ensure<ProgressBar>().value = value;
-          percent.ensure<TextVisual>().text = "Download " + std::to_string(static_cast<int>(value * 100.0F)) + " %";
-        }});
+  const flecs::entity download = spawn(
+      page,
+      ProgressBar{},
+      Animated{[percent](flecs::entity self, const AnimationTime& time) {
+        const float value = time.phase(6.0F);
+        self.ensure<ProgressBar>().value = value;
+        percent.ensure<TextVisual>().text = "Download " + std::to_string(static_cast<int>(value * 100.0F)) + " %";
+      }});
   makeLabel(page, "Waiting for the server", 14.0F, ThemeColor::TextDim);
-  spawn(page, ProgressBar{.indeterminate = true});
+  const flecs::entity waiting = spawn(page, ProgressBar{.indeterminate = true});
+  for (const flecs::entity moving : {download, waiting}) {
+    pauseMotion(moving, !demoMotion());
+  }
 #if !defined(__EMSCRIPTEN__)
   backgroundWork(page);
 #endif

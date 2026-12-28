@@ -68,7 +68,9 @@ struct ClickCounter {
 
 // Decorative motion that the Settings window's "Demo motion" switch pauses (paused
 // Animated components and animations ask for no frames, so the UI can go idle).
-struct DemoMotion {};
+struct DemoMotion {
+  bool paused{false};
+};
 
 // A bundle (see spawn): placed by hand at `position`, drawn at `z` on `layer`. Used for the
 // freely placed content outside the windows: spawn(root, placedAt({40, 60}, 2), BoxVisual{...}).
@@ -139,6 +141,8 @@ void showMenuState();
 // settings.cpp: whether the decorative motion runs (the Settings window's Demo motion switch).
 bool demoMotion();
 void setDemoMotion(bool on);
+// Pauses or resumes what `e` has that moves by itself, and marks it for the switch.
+void pauseMotion(flecs::entity e, bool paused);
 // screen_window.cpp, a UI in a texture: opened from the Settings window as well; and the
 // window's input passed on to it, each frame before UiSystem::update.
 void openScreen(flecs::entity root);
