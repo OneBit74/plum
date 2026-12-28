@@ -5,7 +5,6 @@
 
 #include <flecs.h>
 
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "split_host.hpp"

@@ -5,8 +5,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <limits>
@@ -16,13 +14,11 @@
 #include <utility>
 #include <vector>
 
-#include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"
@@ -30,7 +26,6 @@
 #include "plum/ecs/table_view.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "plum/settings/settings_store.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "ui_fixture.hpp"

@@ -10,9 +10,7 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
-#include "plum/ecs/animation.hpp"
 #include "plum/ecs/ui.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "ui_fixture.hpp"
 
 namespace {

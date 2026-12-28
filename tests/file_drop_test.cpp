@@ -4,7 +4,6 @@
 
 #include <filesystem>
 #include <numbers>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>

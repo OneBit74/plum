@@ -2,7 +2,6 @@
 // hitsPath: what the pointer takes of a path is what drawPath draws of it.
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -13,7 +12,6 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/render/path.hpp"

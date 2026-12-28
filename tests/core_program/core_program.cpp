@@ -6,10 +6,7 @@
 // the installed package.
 #include <cstdio>
 #include <exception>
-#include <optional>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -21,7 +18,6 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/settings/settings_store.hpp"

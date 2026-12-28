@@ -11,7 +11,6 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/focus.hpp"
-#include "plum/ecs/scene.hpp"
 #include "glfw_keys.hpp"
 
 namespace {

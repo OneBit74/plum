@@ -11,7 +11,6 @@
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
-#include "plum/ecs/modal.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"

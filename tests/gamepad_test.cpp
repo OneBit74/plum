@@ -7,7 +7,6 @@
 
 #include <initializer_list>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "gamepads.hpp"
@@ -16,8 +15,6 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
 #include "plum/platform/gamepad.hpp"
 #include "plum/platform/host_input.hpp"
 

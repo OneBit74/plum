@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // cloneSubtree: values, children, references inside the copy, widgets set up again.
 #include <gtest/gtest.h>
-#include <gmock/gmock.h>
 
 #include <string>
 #include <vector>

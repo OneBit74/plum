@@ -4,7 +4,6 @@
 #include <glm/gtc/constants.hpp>
 
 #include <limits>
-#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -15,7 +14,6 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/render/affine2d.hpp"
 #include "mocks.hpp"

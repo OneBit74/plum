@@ -35,7 +35,6 @@
 #include "plum/text/slug_font_data.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
-#include "handles.hpp"
 #include "panel_parts.hpp"
 #include "tree_edit.hpp"
 #include "watched_directory.hpp"

@@ -30,7 +30,6 @@
 #include "plum/assets/image_cache.hpp"
 #include "plum/assets/library_assets.hpp"
 #include "plum/ecs/interaction.hpp"
-#include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/widgets.hpp"

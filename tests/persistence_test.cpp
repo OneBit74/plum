@@ -14,7 +14,6 @@
 
 #include "persist_kinds.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/persistence.hpp"

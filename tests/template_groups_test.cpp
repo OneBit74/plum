@@ -24,7 +24,6 @@
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/themes.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "plum/settings/settings_store.hpp"
 #include "ui_fixture.hpp"
 

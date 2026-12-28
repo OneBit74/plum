@@ -9,7 +9,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <optional>
 #include <string>
 
 #include <flecs.h>
@@ -18,7 +17,6 @@
 #include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "gpu_app.hpp"

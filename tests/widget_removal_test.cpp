@@ -21,7 +21,6 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/table_view.hpp"
-#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "ui_fixture.hpp"
 

@@ -20,7 +20,6 @@
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/behaviors.hpp"
-#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/links.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"

@@ -15,7 +15,6 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
-#include "plum/text/utf8.hpp"
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
 #include "mocks.hpp"

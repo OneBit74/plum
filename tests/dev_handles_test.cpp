@@ -3,7 +3,6 @@
 // by them and by the arrow keys.
 #if PLUM_DEV_TOOLS
 
-#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <cmath>

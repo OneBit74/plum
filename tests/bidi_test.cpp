@@ -20,7 +20,6 @@
 
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/text_editor.hpp"
-#include "plum/text/text_layout.hpp"
 #include "plum/text/utf8.hpp"
 
 namespace {

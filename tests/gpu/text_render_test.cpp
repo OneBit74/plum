@@ -13,7 +13,6 @@
 #include <functional>
 #include <numbers>
 #include <optional>
-#include <stdexcept>
 #include <string_view>
 #include <vector>
 

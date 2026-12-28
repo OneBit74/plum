@@ -13,11 +13,9 @@
 #include <utility>
 #include <vector>
 
-#include "access_text.hpp"
 #include "accessibility_fixture.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"

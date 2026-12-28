@@ -12,7 +12,6 @@
 #include <memory>
 #include <string>
 #include <thread>
-#include <utility>
 
 #include <flecs.h>
 #include <fruit/fruit.h>

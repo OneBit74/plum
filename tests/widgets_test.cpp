@@ -5,14 +5,11 @@
 #include <string>
 #include <vector>
 
-#include "plum/ecs/animation.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/frames.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"

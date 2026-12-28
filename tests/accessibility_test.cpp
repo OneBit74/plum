@@ -20,7 +20,6 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "accessibility_fixture.hpp"
-#include "ui_fixture.hpp"
 
 namespace {
 

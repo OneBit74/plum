@@ -2,14 +2,11 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
-#include <limits>
 #include <vector>
 
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/frames.hpp"
-#include "plum/ecs/scene.hpp"
 
 namespace {
 

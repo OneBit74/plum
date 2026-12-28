@@ -17,7 +17,6 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"

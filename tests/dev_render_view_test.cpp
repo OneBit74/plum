@@ -16,21 +16,17 @@
 #include <string_view>
 #include <vector>
 
-#include "plum/assets/font_cache.hpp"
 #include "plum/core/ids.hpp"
 #include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
-#include "plum/ecs/templates.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/settings/settings_store.hpp"
 #include "dev_mode_fixture.hpp"
-#include "entity_tree.hpp"
-#include "handles.hpp"
 
 namespace plum {
 namespace {

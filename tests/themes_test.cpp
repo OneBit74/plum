@@ -3,14 +3,11 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <memory>
 #include <string>
 #include <vector>
 
-#include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/themes.hpp"
 #include "plum/ecs/ui.hpp"
 

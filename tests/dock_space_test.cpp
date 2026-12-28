@@ -10,7 +10,6 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/spawn.hpp"
-#include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "ui_fixture.hpp"

@@ -6,7 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"

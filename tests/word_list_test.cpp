@@ -3,7 +3,6 @@
 // know, where lines break with them, and moving by those words.
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>

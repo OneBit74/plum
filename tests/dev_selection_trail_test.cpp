@@ -16,7 +16,6 @@
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
 #include "selection_trail.hpp"
-#include "tree_edit.hpp"
 
 namespace plum {
 namespace {

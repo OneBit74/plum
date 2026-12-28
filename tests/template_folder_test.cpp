@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "plum/core/file.hpp"
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
@@ -27,8 +26,6 @@
 #include "plum/ecs/template_folder.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
-#include "plum/ecs/ui_thread.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "template_file_types.hpp"
 #include "watched_directory.hpp"
 #include "testTemplates.hpp"

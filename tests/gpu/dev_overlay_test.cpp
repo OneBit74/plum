@@ -9,7 +9,6 @@
 // the other GPU tests (label "gpu").
 #include <gtest/gtest.h>
 
-#include <cstdint>
 #include <cstdio>
 #include <optional>
 
@@ -18,7 +17,6 @@
 #include "plum/dev/dev_mode.hpp"
 #include "plum/dev/inspector_parts.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "gpu_app.hpp"
 

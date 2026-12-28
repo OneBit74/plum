@@ -11,17 +11,9 @@
 #include <sstream>
 #include <string>
 
-#include "plum/ecs/animation.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
-#include "plum/ecs/text_field.hpp"
-#include "plum/ecs/theme.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "guide_examples.hpp"
 #include "guide_snippets.hpp"
 #include "mocks.hpp"

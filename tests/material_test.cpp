@@ -7,20 +7,16 @@
 
 #include <array>
 #include <cmath>
-#include <optional>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include <fruit/fruit.h>
 
-#include "plum/ecs/frames.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
-#include "plum/ecs/theme.hpp"
 #include "plum/render/material.hpp"
 #include "test_image_cache.hpp"
 #include "ui_fixture.hpp"

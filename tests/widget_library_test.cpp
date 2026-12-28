@@ -24,9 +24,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
-#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "plum/testing/ui_test.hpp"
 
 namespace {

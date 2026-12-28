@@ -5,8 +5,6 @@
 #include <numbers>
 #include <vector>
 
-#include <glm/gtc/constants.hpp>
-
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/spawn.hpp"

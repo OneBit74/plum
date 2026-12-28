@@ -6,7 +6,6 @@
 #include <utility>
 #include <vector>
 
-#include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/clone.hpp"
 #include "plum/ecs/focus.hpp"

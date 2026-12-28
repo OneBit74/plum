@@ -4,7 +4,6 @@
 // serves screen readers in its own window without touching the main window's tree, opens on
 // the dev layer where there are no OS windows, and reads the application's world. Without
 // PLUM_DEV_TOOLS the same calls compile and do nothing.
-#include <gmock/gmock.h>
 #include "plum/dev/dev_mode.hpp"
 
 #include <gmock/gmock.h>
@@ -27,14 +26,12 @@
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/settings/settings_store.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
-#include "handles.hpp"
 
 namespace plum {
 namespace {

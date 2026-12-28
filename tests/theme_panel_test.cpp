@@ -20,7 +20,6 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
-#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/themes.hpp"

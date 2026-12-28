@@ -9,11 +9,9 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/spawn.hpp"
-#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "plum/render/affine2d.hpp"
 #include "fake_windows.hpp"
 #include "ui_fixture.hpp"
 

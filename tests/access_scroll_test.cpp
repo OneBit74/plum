@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "accessibility_fixture.hpp"
-#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/list_view.hpp"

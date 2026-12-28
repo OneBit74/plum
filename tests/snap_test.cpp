@@ -10,7 +10,6 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/interaction.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
 #include "mocks.hpp"
 
