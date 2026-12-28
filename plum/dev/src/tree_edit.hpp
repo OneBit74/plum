@@ -71,15 +71,13 @@ class StructureEditor {
   /// Whether `entity` may be deleted, moved, cut or copied: not a root of the tree (the
   /// application's root, a window), not a native window, not a widget's part.
   [[nodiscard]] static bool canMove(flecs::entity entity);
-  /// Whether `entity` may be moved to another place: as canMove(), but not what an instance
-  /// or a variant inside a template has from its own template (isInherited()).
-  [[nodiscard]] static bool canPlace(flecs::entity entity);
   /// Whether `entity` may be copied or duplicated: what may be moved, and templates.
   [[nodiscard]] static bool canCopy(flecs::entity entity);
   /// Whether entities may be added under `entity` (not a widget's part, not disabled).
   [[nodiscard]] static bool canHoldChildren(flecs::entity entity);
   /// Whether `entity` may go `place` of `target` (TreeView terms): allowed entities, not
-  /// into its own subtree, Before/After only beside a target that is not a root.
+  /// into its own subtree, Before/After only beside a target that is not a root, what an
+  /// instance or a variant in a template has from its own only inside of that.
   [[nodiscard]] static bool canMoveTo(flecs::entity entity, flecs::entity target, TreeDropPlace place);
 
   /// A new entity of `kind` as the last child of `parent`; invalid when not allowed.
@@ -187,15 +185,20 @@ class StructureEditor {
   flecs::entity addImage(flecs::entity parent, const std::string& path, glm::vec2 position);
 
  private:
+  /// Puts what an instance moved where the template has it; false when it cannot go there.
+  bool putBack(flecs::entity entity);
+  /// The same for what an instance moved into `added`, which it has of its own.
+  bool putBackFrom(flecs::entity added);
+
   UndoStack& history_;
   int& writes_;
 };
 
 /// Whether `entity`, one of a template, is there because the template it is an instance of
-/// has it (a variant's base, a nested instance's template): template files cannot move it.
+/// has it (a variant's base, a nested instance's template).
 [[nodiscard]] bool isInherited(flecs::entity entity);
-/// What to say when somebody tries to move it.
-[[nodiscard]] std::string inheritedProblem(flecs::entity entity);
+/// What to say when somebody tries to move it out of that instance or variant; else empty.
+[[nodiscard]] std::string leavingProblem(flecs::entity entity, flecs::entity target, TreeDropPlace place);
 /// Whether `entity`, one of a template, was added to an instance in it, or by a variant.
 [[nodiscard]] bool isAddition(flecs::entity entity);
 /// Whether `entity` was deleted by the Inspector and waits for an undo.

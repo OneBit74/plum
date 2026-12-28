@@ -60,9 +60,7 @@ void TreeCommands::drop(const TreeMoveRequested& dropped) {
   const flecs::entity target = appEntity(dropped.target);
   if (dropped.keys.size() < 2) {
     const flecs::entity entity = appEntity(dropped.keys.empty() ? dropped.key : dropped.keys.front());
-    if (!refuseMove(entity)) {
-      editor_.move(entity, target, dropped.place);
-    }
+    (void)move(entity, target, dropped.place);
     return;
   }
   std::vector<flecs::entity> entities;
@@ -78,13 +76,9 @@ flecs::entity TreeCommands::appEntity(std::uint64_t key) const {
   return state_.appRoot.is_valid() ? flecs::entity{state_.appRoot.world().c_ptr(), key} : flecs::entity{};
 }
 
-bool TreeCommands::refuseMove(flecs::entity entity) {
-  if (!isInherited(entity)) {
-    refused_("");
-    return false;
-  }
-  refused_(inheritedProblem(entity));
-  return true;
+bool TreeCommands::move(flecs::entity entity, flecs::entity target, TreeDropPlace place) {
+  refused_(leavingProblem(entity, target, place));
+  return editor_.move(entity, target, place);
 }
 
 bool TreeCommands::runForSeveral(TreeMenu command) {
@@ -188,11 +182,11 @@ void TreeCommands::run(const TreeCommand& chosen) {
     case TreeMenu::Cut:
       if (StructureEditor::canCopy(target)) {
         clipboard_ = {target};
-        cut_ = command == TreeMenu::Cut && !refuseMove(target) && StructureEditor::canPlace(target);
+        cut_ = command == TreeMenu::Cut && StructureEditor::canMove(target);
       }
       break;
     case TreeMenu::Paste:
-      if (cut_ && editor_.move(copied, target, TreeDropPlace::Inside)) {
+      if (cut_ && move(copied, target, TreeDropPlace::Inside)) {
         next = copied;
         cut_ = false;  // pasted again, it is copied
       } else if (!cut_) {
@@ -201,9 +195,7 @@ void TreeCommands::run(const TreeCommand& chosen) {
       break;
     case TreeMenu::MoveUp:
     case TreeMenu::MoveDown:
-      if (!refuseMove(target)) {
-        editor_.step(target, command == TreeMenu::MoveUp ? -1 : 1);
-      }
+      editor_.step(target, command == TreeMenu::MoveUp ? -1 : 1);
       break;
     case TreeMenu::PinDetails:
     case TreeMenu::PinRender:

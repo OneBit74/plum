@@ -21,7 +21,7 @@ struct SourceNode {
     Fixed,      // node("title"...: the arguments every call of its kind starts with
     Field,      // .gap = 4: one part, the value
     Attribute,  // of an entity, in no particular order: components, with, link, at, without
-    Child,      // of an entity, in order: node, use, before
+    Child,      // of an entity, in order: node, use, before, move, and what changes a part's name
     Element,    // of a list, in order; the value of a field
   };
   Role role{Role::Element};

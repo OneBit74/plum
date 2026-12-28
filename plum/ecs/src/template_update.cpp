@@ -87,6 +87,11 @@ class Matcher {
         pair(m, found->second);
       }
     });
+    eachBelow(existing_, [&](flecs::entity e) {
+      if (const flecs::entity holding = isInherited(e) ? detail::instanceHolding(e) : flecs::entity{}; holding.is_valid()) {
+        inherited_[holding.id()].emplace(originOf(e), e);
+      }
+    });
     match(made_);
   }
 
@@ -159,8 +164,20 @@ class Matcher {
       }
     }
   }
+  // One of a nested instance that the instance has put elsewhere, or had.
+  void matchMoved(flecs::entity made) {
+    const flecs::entity holding = detail::instanceHolding(made);
+    const auto pairOf = holding.is_valid() ? targets_.find(holding.id()) : targets_.end();
+    const auto parts = pairOf != targets_.end() ? inherited_.find(pairOf->second.id()) : inherited_.end();
+    if (parts == inherited_.end()) {
+      return;
+    }
+    if (const auto found = parts->second.find(originOf(made)); found != parts->second.end() && fits(made, found->second)) {
+      pair(made, found->second);
+    }
+  }
   // The children of matched parents: those of nested instances by the entity they come
-  // from, then by part, by equal contents (renamed, or without a name with others added
+  // from (wherever that is in the instance), then by part, by equal contents (renamed, or without a name with others added
   // before them), and what has no name by its place.
   void match(flecs::entity made) {
     const std::vector<flecs::entity> children = childrenOf(made);
@@ -185,6 +202,9 @@ class Matcher {
       pass([](flecs::entity m, flecs::entity e) { return partName(m).empty() && partName(e).empty(); });
     }
     for (const flecs::entity child : children) {
+      if (!targets_.contains(child.id()) && isInherited(child)) {
+        matchMoved(child);
+      }
       match(child);
     }
   }
@@ -221,6 +241,8 @@ class Matcher {
   std::unordered_map<flecs::entity_t, flecs::entity> targets_;  // new -> existing
   std::unordered_set<flecs::entity_t> taken_;                   // existing ones paired
   std::unordered_map<flecs::entity_t, std::string> contents_;
+  // Existing entities of nested instances: by the instance, then by what they come from.
+  std::unordered_map<flecs::entity_t, std::unordered_map<flecs::entity_t, flecs::entity>> inherited_;
 };
 
 class Updater {

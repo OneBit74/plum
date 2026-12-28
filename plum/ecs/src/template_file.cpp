@@ -195,6 +195,52 @@ void TemplateBuilder::place(const Place& place) {
   ecs_set_child_order(world_, place.parent, order.data(), static_cast<std::int32_t>(order.size()));
 }
 
+void TemplateBuilder::move(flecs::entity instance, const std::string& path, const std::string& parent) {
+  const flecs::entity moved = failed_ ? flecs::entity{} : at(instance, path);
+  const flecs::entity into = failed_ ? flecs::entity{} : at(instance, parent);
+  if (!failed_) {
+    moveInto(path, moved, into, {});
+  }
+}
+
+void TemplateBuilder::moveBefore(flecs::entity instance, const std::string& path, const std::string& sibling) {
+  if (!failed_ && sibling.empty()) {
+    fail("moveBefore(\"" + path + "\", \"\") names no part to stand before");
+  }
+  const flecs::entity moved = failed_ ? flecs::entity{} : at(instance, path);
+  const flecs::entity next = failed_ ? flecs::entity{} : at(instance, sibling);
+  if (!failed_) {
+    moveInto(path, moved, next.parent(), next);
+  }
+}
+
+void TemplateBuilder::moveInto(const std::string& path, flecs::entity entity, flecs::entity parent, flecs::entity next) {
+  if (path.empty()) {
+    fail("move(\"\") names no part");
+    return;
+  }
+  if (const flecs::entity node = nodeOf(entity); !node.is_valid() || node.has<Template>()) {
+    fail("the part '" + path + "' is not from the template: write it where it belongs");
+    return;
+  }
+  if (entity == next) {
+    fail("the part '" + path + "' cannot stand before itself");
+    return;
+  }
+  if (isWithin(parent, entity)) {
+    const Part* into = parent.try_get<Part>();
+    fail("the part '" + path + "' cannot go into itself" +
+         (parent != entity && into != nullptr ? " ('" + into->name + "' is inside of it)" : ""));
+    return;
+  }
+  if (const flecs::entity holding = instanceHolding(entity); holding.is_valid() && !canHoldPartsOf(parent, holding)) {
+    fail("the part '" + path + "' belongs to an instance of '" + templateOf(entity).name().c_str() + "' and cannot leave it");
+    return;
+  }
+  putInto(entity, parent, next);
+  recordPlace(entity);
+}
+
 flecs::entity TemplateBuilder::node(flecs::entity parent, const std::string& part) {
   const flecs::entity made = spawn(parent).add(flecs::OrderedChildren);
   if (!part.empty()) {
@@ -324,12 +370,14 @@ struct Item {
                                    With,
                                    Without,
                                    Before,
+                                   Move,
+                                   MoveBefore,
                                    Link,
                                    Groups };
   Kind kind{Kind::Node};
   int line{0};
   std::string name;  // node: part, use: template, variant: its own; else a path
-  std::string part;  // use; variant: its base
+  std::string part;  // use; variant: its base; move: the new parent, or the next sibling
   flecs::entity component{};  // component, with, link; without: none for a whole part
   std::size_t offset{0};  // with, link
   bool list{false};       // link
@@ -607,7 +655,7 @@ class Parser {
         }
       }
     }
-    fail(name.empty() ? "expected a component, node, use, at, with or link" : "no component '" + name + "'");
+    fail(name.empty() ? "expected a component, node, use, at, with, move or link" : "no component '" + name + "'");
   }
   Field fieldNamed(flecs::entity type, const std::string& name) {
     if (const EcsStruct* description = type.try_get<EcsStruct>()) {
@@ -636,6 +684,15 @@ class Parser {
     Field field = fieldNamed(component, member.substr(split + 2));
     expect(">");
     return field;
+  }
+
+  static bool isMove(const Item& item) { return item.kind == Item::Kind::Move || item.kind == Item::Kind::MoveBefore; }
+  [[nodiscard]] bool isPartName(flecs::entity component) const { return component == world_.component<Part>(); }
+  // An attribute that means something else in another place.
+  static void inOrder(SourceNode& node) {
+    node.role = Role::Child;
+    node.head = node.key;
+    node.name = node.key;
   }
 
   // The rest of a call's arguments and its ')', after a first argument.
@@ -698,6 +755,16 @@ class Parser {
           })) {
         fail("before() takes node() and use()");
       }
+    } else if (name == "move" || name == "moveBefore") {
+      made.kind = name == "move" ? Item::Kind::Move : Item::Kind::MoveBefore;
+      node.role = Role::Child;  // what is done before and after it matters
+      expect("(");
+      made.name = argument("path");
+      node.head = "move " + made.name;  // with either word: one is replaced by the other
+      node.name = node.head;
+      expect(",");
+      made.part = argument("to");
+      expect(")");
     } else if (name == "without") {
       made.kind = Item::Kind::Without;
       if (accept("<")) {
@@ -708,6 +775,10 @@ class Parser {
       made.name = string();
       expect(")");
       node.key = "without " + (made.component.is_valid() ? cppName(made.component) : "") + " " + made.name;
+      // Behind a move it may be what the part was in, and a name is of use until it goes.
+      if (made.component.is_valid() ? isPartName(made.component) : std::ranges::any_of(in.items, isMove)) {
+        inOrder(node);
+      }
     } else if (name == "with") {
       made.kind = Item::Kind::With;
       const Field field = memberArgument(made.component);
@@ -720,6 +791,9 @@ class Parser {
       made.value = std::make_shared<ScratchValue>(world_, field.type);
       value(field.type, made.value->get(), false, Role::Fixed);
       expect(")");
+      if (isPartName(made.component)) {
+        inOrder(node);  // the paths before it have the old name
+      }
     } else if (name == "groups") {
       made.kind = Item::Kind::Groups;
       node.key = name;
@@ -1113,6 +1187,12 @@ void build(detail::TemplateBuilder& builder, const flecs::world& world, flecs::e
         builder.place(place);
         break;
       }
+      case Item::Kind::Move:
+        builder.move(entity, child.name, child.part);
+        break;
+      case Item::Kind::MoveBefore:
+        builder.moveBefore(entity, child.name, child.part);
+        break;
       case Item::Kind::Without:
         child.component.is_valid() ? builder.without(entity, child.name, child.component)
                                    : builder.without(entity, child.name);

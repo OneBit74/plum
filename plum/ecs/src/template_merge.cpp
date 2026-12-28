@@ -498,7 +498,9 @@ class Merger {
     const Node* base{nullptr};  // what it was before
   };
 
-  static bool isEntity(const Node& node) { return node.role == Role::Child && !node.head.starts_with("before "); }
+  static bool isEntity(const Node& node) {
+    return node.role == Role::Child && (node.head == "node" || node.head.starts_with("use "));
+  }
   template <class F>
   static void eachEntityIn(const Node& node, const F& each) {
     for (const Node& part : node.parts) {

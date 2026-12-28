@@ -20,6 +20,7 @@
 #include "clone_detail.hpp"
 #include "entity_tree_walk.hpp"
 #include "template_nodes.hpp"
+#include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/behaviors.hpp"
@@ -82,13 +83,21 @@ struct KnownOrder {
 };
 using KnownOrders = std::unordered_map<flecs::entity_t, std::vector<KnownOrder>>;  // by the template's entity
 
-// Singleton: the snapshots, the templates marked changed, what is parked and the orders of
-// children known, by instance.
+// An entity that an instance inside a template had put into `parent`, which the version shown
+// now lacks (or lacks the entity): it goes there again with a version that has both.
+struct Displaced {
+  flecs::entity entity;
+  flecs::entity parent;
+};
+
+// Singleton: the snapshots, the templates marked changed, what is parked, the orders of
+// children known and what lost its own place, by instance.
 struct TemplateRegistry {
   std::unordered_map<flecs::entity_t, TemplateSnapshot> snapshots;
   std::vector<flecs::entity_t> changed;
   std::unordered_map<flecs::entity_t, ParkedParts> parked;
   std::unordered_map<flecs::entity_t, KnownOrders> orders;
+  std::unordered_map<flecs::entity_t, std::vector<Displaced>> displaced;
 };
 
 }  // namespace detail
@@ -110,19 +119,25 @@ namespace {
 using detail::childrenOf;
 using detail::ComponentSnapshot;
 using detail::Copies;
+using detail::Displaced;
 using detail::dropOverrides;
 using detail::ensureSnapshot;
 using detail::FieldSnapshot;
+using detail::forgetPlace;
 using detail::InstanceMap;
 using detail::isInstanceRoot;
+using detail::isWithin;
 using detail::KnownOrder;
 using detail::KnownOrders;
 using detail::mapInstance;
 using detail::nodeOf;
 using detail::NodeSnapshot;
 using detail::nodesOf;
+using detail::ownsPlace;
 using detail::ParkedPart;
 using detail::ParkedParts;
+using detail::placedParts;
+using detail::recordPlace;
 using detail::TemplateRegistry;
 using detail::templateRootOf;
 using detail::TemplateSnapshot;
@@ -289,14 +304,25 @@ detail::InstanceMap detail::mapInstance(flecs::entity instance, flecs::entity ro
                                         const std::unordered_set<flecs::entity_t>& nodes) {
   InstanceMap map;
   map.emplace(root.id(), instance);
+  // Of two made from the same entity (a copy, or one from another instance) the one where the
+  // template has it, else the first.
+  const auto isInItsPlace = [&map](flecs::entity entity, flecs::entity node) {
+    const auto parent = node.is_alive() ? map.find(node.parent().id()) : map.end();
+    return parent != map.end() && parent->second == entity.parent();
+  };
   const auto visit = [&](this const auto& self, flecs::entity entity) -> void {
     entity.children([&](flecs::entity child) {
       const InstanceOf* of = child.try_get<InstanceOf>();
       if (of != nullptr && of->node == root.id()) {
         return;  // another instance of the same template, inside this one
       }
-      if (of != nullptr && nodes.contains(of->node) && !map.contains(of->node)) {
-        map.emplace(of->node, child);
+      if (of != nullptr && nodes.contains(of->node)) {
+        if (const auto [at, first] = map.emplace(of->node, child); !first) {
+          const flecs::entity node{child.world().c_ptr(), of->node};
+          if (isInItsPlace(child, node) && !isInItsPlace(at->second, node)) {
+            at->second = child;
+          }
+        }
       }
       self(child);
     });
@@ -467,6 +493,14 @@ void detail::dropOverrides(flecs::entity entity, flecs::entity_t component, std:
 }
 
 namespace {
+constexpr std::string_view kPlace = "place";
+}  // namespace
+
+bool detail::ownsPlace(flecs::entity entity) { return hasOverride(entity, flecs::ChildOf, kPlace); }
+void detail::recordPlace(flecs::entity entity) { addOverride(entity, flecs::ChildOf, kPlace); }
+void detail::forgetPlace(flecs::entity entity) { dropOverrides(entity, flecs::ChildOf, kPlace); }
+
+namespace {
 
 // What a template's entity is in an instance: the instance's own, none when it lacks it;
 // others stay the same.
@@ -534,18 +568,20 @@ flecs::entity copyNode(flecs::entity node, flecs::entity parent, const std::func
 }
 
 // `children` of an entity inside a template, with those from its own template in the order
-// `wanted` and each added one before the inherited sibling that followed it, else at the
-// end: what a template file says. `before`: the inherited ones that were there before the
-// change; newer ones stand at the end until they are put in order.
+// `wanted` and each other one (added, or placed by the instance itself) before the inherited
+// sibling that followed it, else at the end: what a template file says. `before`: the
+// inherited ones that were there before the change; newer ones and those that `arrived` stand
+// at the end until they are put in order.
 std::vector<flecs::entity> anchoredOrder(const std::vector<flecs::entity>& children,
                                          const std::vector<flecs::entity>& wanted,
-                                         const std::vector<flecs::entity_t>& before) {
+                                         const std::vector<flecs::entity_t>& before,
+                                         const std::unordered_set<flecs::entity_t>& arrived) {
   std::unordered_map<flecs::entity_t, std::vector<flecs::entity>> added;  // by what follows them
   std::vector<flecs::entity> waiting;
   for (const flecs::entity child : children) {
     if (!std::ranges::contains(wanted, child)) {
       waiting.push_back(child);
-    } else if (std::ranges::contains(before, child.get<InstanceOf>().node)) {
+    } else if (!arrived.contains(child.id()) && std::ranges::contains(before, child.get<InstanceOf>().node)) {
       added.emplace(child.id(), std::exchange(waiting, {}));
     }
   }
@@ -569,16 +605,78 @@ void setOrder(flecs::entity parent, const std::vector<flecs::entity_t>& order) {
   markLayoutDirty(parent);  // no event tells layout, and it keeps what is laid out inside an instance
 }
 
+// Those of `now` that are not in the order of `wanted`, which has them all: the fewest that,
+// put elsewhere, leave the others in it (what is not in a longest increasing subsequence).
+std::unordered_set<flecs::entity_t> outOfOrder(const std::vector<flecs::entity_t>& now,
+                                               const std::vector<flecs::entity_t>& wanted) {
+  auto next = wanted.begin();
+  if (std::ranges::all_of(now, [&](flecs::entity_t id) {
+        next = std::find(next, wanted.end(), id);
+        return next != wanted.end() && next++ != wanted.end();
+      })) {
+    return {};  // nearly always
+  }
+  std::unordered_map<flecs::entity_t, std::size_t> places;
+  for (std::size_t i = 0; i < wanted.size(); ++i) {
+    places.emplace(wanted[i], i);
+  }
+  std::vector<std::size_t> ends;                   // of the best run of each length, as indices in `now`
+  std::vector<std::optional<std::size_t>> before(now.size());  // the one before it in its run
+  for (std::size_t i = 0; i < now.size(); ++i) {
+    const auto at = std::ranges::lower_bound(ends, places.at(now[i]), {}, [&](std::size_t k) { return places.at(now[k]); });
+    if (at != ends.begin()) {
+      before[i] = *std::prev(at);
+    }
+    if (at == ends.end()) {
+      ends.push_back(i);
+    } else {
+      *at = i;
+    }
+  }
+  std::unordered_set<flecs::entity_t> out{now.begin(), now.end()};
+  for (std::optional<std::size_t> i = ends.back(); i; i = before[*i]) {
+    out.erase(now[*i]);
+  }
+  return out;
+}
+
+// Records which children of an instance's `parent` it put elsewhere among the others itself:
+// `templateChildren` are those of the template's entity, or were when the instance last
+// followed. Not looked at: what `arrived` just now, and parents that keep no order.
+void recordOrder(flecs::entity parent, const std::vector<flecs::entity>& children,
+                 const std::vector<flecs::entity_t>& templateChildren, const InstanceMap& map,
+                 const std::unordered_set<flecs::entity_t>& arrived) {
+  if (!parent.has(flecs::OrderedChildren)) {
+    return;
+  }
+  std::vector<flecs::entity_t> now;
+  for (const flecs::entity child : children) {
+    const InstanceOf* of = child.try_get<InstanceOf>();
+    if (of == nullptr || arrived.contains(child.id()) || ownsPlace(child) || !std::ranges::contains(templateChildren, of->node)) {
+      continue;
+    }
+    if (const auto at = map.find(of->node); at != map.end() && at->second == child) {
+      now.push_back(of->node);
+    }
+  }
+  for (const flecs::entity_t node : outOfOrder(now, templateChildren)) {
+    recordPlace(map.at(node));
+  }
+}
+
 // Puts the instance's children made from the template's children of `node` in the
-// template's order. In the scene they take the places they hold among the instance's
-// children (children the application added keep theirs); in a template see anchoredOrder().
+// template's order, without those the instance placed itself. In the scene they take the places
+// they hold among the instance's children (the others keep theirs); in a template see
+// anchoredOrder(). `arrived`: what was put into the instance's entities just now.
 bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateChildren,
-             const std::vector<flecs::entity_t>& before, const InstanceMap& map) {
+             const std::vector<flecs::entity_t>& before, const InstanceMap& map,
+             const std::unordered_set<flecs::entity_t>& arrived) {
   std::vector<flecs::entity> children = childrenOf(parent);
+  recordOrder(parent, children, before, map, arrived);
   std::vector<flecs::entity> wanted;
   for (const flecs::entity_t node : templateChildren) {
     const auto at = map.find(node);
-    if (at != map.end() && at->second.is_alive() && at->second.parent() == parent) {
+    if (at != map.end() && at->second.is_alive() && at->second.parent() == parent && !ownsPlace(at->second)) {
       wanted.push_back(at->second);
     }
   }
@@ -591,7 +689,7 @@ bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateC
   }
   const std::vector<flecs::entity> now = children;
   if (parent.has(flecs::Prefab)) {
-    children = anchoredOrder(children, wanted, before);
+    children = anchoredOrder(children, wanted, before, arrived);
   } else {
     for (std::size_t i = 0; i < slots.size(); ++i) {
       children[slots[i]] = wanted[i];
@@ -816,9 +914,11 @@ void rememberOrders(const flecs::world& world, flecs::entity instance, const Tem
     }
     KnownOrder order{.templateChildren = n.children, .children = {}};
     bool added = false;
-    for (const flecs::entity child : childrenOf(at->second)) {
+    const std::vector<flecs::entity> children = childrenOf(at->second);
+    recordOrder(at->second, children, n.children, map, {});
+    for (const flecs::entity child : children) {
       order.children.push_back(child.id());
-      added = added || std::ranges::none_of(n.children, [&](flecs::entity_t node) {
+      added = added || ownsPlace(child) || std::ranges::none_of(n.children, [&](flecs::entity_t node) {
                 const auto made = map.find(node);
                 return made != map.end() && made->second == child;
               });
@@ -841,7 +941,7 @@ void rememberOrders(const flecs::world& world, flecs::entity instance, const Tem
   }
 }
 
-// After a switch: puts what was added to `parent` before what it stood before when the
+// After a switch: puts what was added to `parent`, or placed there by the instance, before what it stood before when the
 // template's entity had the children it has now, or nearly (it was edited meanwhile).
 // `left`: that entity's children in the version just left; none: it is another one's.
 bool recallOrder(const flecs::world& world, flecs::entity instance, flecs::entity parent, const NodeSnapshot& node,
@@ -877,7 +977,7 @@ bool recallOrder(const flecs::world& world, flecs::entity instance, flecs::entit
   }
   std::unordered_set<flecs::entity_t> ofTemplate;
   for (const flecs::entity_t child : node.children) {
-    if (const auto at = map.find(child); at != map.end()) {
+    if (const auto at = map.find(child); at != map.end() && !ownsPlace(at->second)) {
       ofTemplate.insert(at->second.id());
     }
   }
@@ -923,7 +1023,12 @@ void park(const flecs::world& world, flecs::entity instance, const std::vector<f
     ParkedPart part{.entity = {}, .holder = {}, .node = *known->second};
     if (const auto at = map.find(node); at != map.end() && at->second.is_alive() && at->second != instance) {
       part.entity = at->second;
-      if (!gone.contains(part.entity.parent().id())) {
+      const auto parent = map.find(part.node.parent);
+      const bool placed = ownsPlace(part.entity) || parent == map.end() || part.entity.parent() != parent->second;
+      if (placed) {
+        registry(world).displaced[instance.id()].push_back({.entity = part.entity, .parent = part.entity.parent()});
+      }
+      if (placed || !gone.contains(part.entity.parent().id())) {
         part.holder = world.prefab();
         part.node.parent = 0;  // moves to its place when it comes back
         part.entity.child_of(part.holder);
@@ -932,6 +1037,109 @@ void park(const flecs::world& world, flecs::entity instance, const std::vector<f
     }
     parked.insert_or_assign(node, std::move(part));
   }
+}
+
+// The entities of an instance, made from its template, that stay although they are inside of
+// one that goes (`removed`): the topmost ones.
+std::vector<flecs::entity> stayingInside(const flecs::world& world, const std::vector<flecs::entity_t>& removed,
+                                         const InstanceMap& map) {
+  std::vector<flecs::entity> found;
+  std::unordered_set<flecs::entity_t> going;
+  for (const flecs::entity_t node : removed) {
+    if (const auto at = map.find(node); at != map.end() && at->second.is_alive()) {
+      going.insert(at->second.id());
+    }
+  }
+  const auto look = [&](this const auto& self, flecs::entity entity) -> void {
+    entity.children([&](flecs::entity child) {
+      if (going.contains(child.id())) {
+        return;  // looked into by itself
+      }
+      const InstanceOf* of = child.try_get<InstanceOf>();
+      if (const auto at = of != nullptr ? map.find(of->node) : map.end(); at != map.end() && at->second == child) {
+        found.push_back(child);
+      } else {
+        self(child);
+      }
+    });
+  };
+  for (const flecs::entity_t id : going) {
+    look(world.entity(id));
+  }
+  return found;
+}
+
+// An entity of an instance that is to follow the template to another parent.
+struct Following {
+  flecs::entity entity;
+  flecs::entity_t parent{0};  // the template's
+};
+
+// Moves them, each once its new parent is not inside of it: another one may have to leave
+// first. Where the instance moved things itself, it can stay so; then the instance's place wins
+// and the entity stays where it is. Whether any moved; `into`, `arrived`: which and where.
+bool follow(std::vector<Following> moves, flecs::entity instance, flecs::entity root, const InstanceMap& map,
+            std::unordered_set<flecs::entity_t>& into, std::unordered_set<flecs::entity_t>& arrived) {
+  bool changed = false;
+  for (bool progress = true; progress && !moves.empty();) {
+    const std::size_t count = std::erase_if(moves, [&](const Following& move) {
+      const auto parent = map.find(move.parent);
+      if (parent == map.end() || !parent->second.is_alive()) {
+        return true;  // the instance lacks it: the entity stays
+      }
+      if (isWithin(parent->second, move.entity)) {
+        return false;
+      }
+      moveTo(move.entity, parent->second);
+      into.insert(parent->second.id());
+      arrived.insert(move.entity.id());
+      changed = true;
+      return true;
+    });
+    progress = count > 0;
+  }
+  const auto name = [](flecs::entity entity) {
+    const Part* part = entity.try_get<Part>();
+    return part != nullptr && !part->name.empty() ? "'" + part->name + "'" : std::string{"an entity without a Part"};
+  };
+  for (const Following& move : moves) {
+    recordPlace(move.entity);
+    const flecs::entity parent = map.at(move.parent);
+    const std::string where = instance.has<Template>() ? instance.name().c_str() : "an instance";
+    detail::say(MessageLevel::Warning, "templates", "%s does not move into %s in %s, as %s has it: there it is around it",
+                name(move.entity).c_str(), name(parent).c_str(), where.c_str(), root.name().c_str());
+  }
+  return changed;
+}
+
+// What a switch before took from its own place, back to it where this version has both again.
+bool returnDisplaced(const flecs::world& world, flecs::entity instance, std::unordered_set<flecs::entity_t>& into,
+                     std::unordered_set<flecs::entity_t>& arrived) {
+  auto& all = registry(world).displaced;
+  const auto known = all.find(instance.id());
+  if (known == all.end()) {
+    return false;
+  }
+  bool changed = false;
+  std::erase_if(known->second, [&](const Displaced& displaced) {
+    if (!displaced.entity.is_alive() || !displaced.parent.is_alive()) {
+      return true;
+    }
+    if (!isWithin(displaced.entity, instance) || !isWithin(displaced.parent, instance) ||
+        isWithin(displaced.parent, displaced.entity)) {
+      return false;
+    }
+    moveTo(displaced.entity, displaced.parent);
+    recordPlace(displaced.entity);
+    into.insert(displaced.parent.id());
+    arrived.insert(displaced.entity.id());
+    changed = true;
+    return true;
+  });
+  if (known->second.empty()) {
+    all.erase(known);
+  }
+  return changed;
 }
 
 // Brings one instance of `root` up to date, from `before` to `now`; `known`: what differs
@@ -990,22 +1198,38 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
   if (keepsOrder) {
     rememberOrders(world, instance, *switched->original, map);
   }
-  // Entities that stay but move out of one that goes: not deleted with it.
-  if (!diff.removed.empty()) {
-    std::unordered_set<flecs::entity_t> going;
-    for (const flecs::entity_t removed : diff.removed) {
-      if (const auto at = map.find(removed); at != map.end()) {
-        going.insert(at->second.id());
-      }
+  std::unordered_set<flecs::entity_t> arrived;  // what was moved
+  // What goes to another parent with the template: not what the instance put elsewhere itself.
+  std::vector<Following> moves;
+  for (const NodeChange& change : diff.changed) {
+    const auto at = map.find(change.now->node);
+    if (change.old == nullptr || change.old->parent == change.now->parent || at == map.end() || !at->second.is_alive()) {
+      continue;
     }
-    for (const NodeChange& change : diff.changed) {
-      const auto at = map.find(change.now->node);
-      if (change.old == nullptr || at == map.end() || !at->second.is_alive()) {
+    if (change.old->parent != 0) {  // 0: comes back from where it was parked
+      const auto parent = map.find(change.old->parent);
+      if (ownsPlace(at->second) || parent == map.end() || at->second.parent() != parent->second) {
+        const auto wanted = map.find(change.now->parent);
+        if (switched != nullptr || wanted == map.end() || at->second.parent() != wanted->second) {
+          recordPlace(at->second);
+        }
         continue;
       }
-      if (going.contains(at->second.parent().id())) {
-        moveTo(at->second, instance);
+    }
+    moves.push_back({.entity = at->second, .parent = change.now->parent});
+  }
+  // What stays although it is inside of one that goes: where the template has it, also when
+  // the instance had put it there.
+  if (!diff.removed.empty()) {
+    for (const flecs::entity entity : stayingInside(world, diff.removed, map)) {
+      if (!std::ranges::contains(moves, entity, &Following::entity)) {
+        if (keepsOrder) {
+          registry(world).displaced[instance.id()].push_back({.entity = entity, .parent = entity.parent()});
+        }
+        moves.push_back({.entity = entity, .parent = world.entity(entity.get<InstanceOf>().node).parent().id()});
       }
+      forgetPlace(entity);
+      moveTo(entity, instance);
     }
   }
   // Removed template entities: their copies go (with what the application put into them).
@@ -1041,7 +1265,13 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
     changed = true;
   }
   pointIntoInstance(added, map, nodes);
-  // Moved ones, renamed ones and component changes.
+  if (!moves.empty()) {
+    changed = follow(std::move(moves), instance, root, map, movedInto, arrived) || changed;
+  }
+  if (keepsOrder) {
+    changed = returnDisplaced(world, instance, movedInto, arrived) || changed;
+  }
+  // Renamed ones and component changes.
   const FieldMapper mapped{root, map, switched != nullptr ? switched->from : flecs::entity{}};
   for (const NodeChange& change : diff.changed) {
     const NodeSnapshot& n = *change.now;
@@ -1050,14 +1280,6 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
       continue;
     }
     const flecs::entity entity = at->second;
-    if (change.old->parent != n.parent) {
-      const auto parent = map.find(n.parent);
-      if (parent != map.end() && parent->second.is_alive()) {
-        moveTo(entity, parent->second);
-        movedInto.insert(parent->second.id());
-        changed = true;
-      }
-    }
     if (change.old->name != n.name && entity != instance && !n.name.empty() &&
         !entity.parent().lookup(n.name.c_str()).is_valid()) {
       entity.set_name(n.name.c_str());
@@ -1072,7 +1294,7 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
     if ((change.old != nullptr && change.old->children == n.children) || at == map.end() || !at->second.is_alive()) {
       continue;
     }
-    changed = reorder(at->second, n.children, change.old != nullptr ? change.old->children : n.children, map) || changed;
+    changed = reorder(at->second, n.children, change.old != nullptr ? change.old->children : n.children, map, arrived) || changed;
     movedInto.erase(at->second.id());
     if (keepsOrder) {
       const std::vector<flecs::entity_t>* left = switched->pairs.empty() && change.old != nullptr ? &change.old->children : nullptr;
@@ -1080,12 +1302,14 @@ bool applyToInstance(const flecs::world& world, flecs::entity root, const Templa
     }
   }
   // Entities that came back as they were left (parked), and what was moved out of them
-  // meanwhile with them.
-  if (keepsOrder && !movedInto.empty()) {
+  // meanwhile with them; those that got something back which the instance had put elsewhere.
+  if (!movedInto.empty()) {
     for (const NodeSnapshot& n : now.nodes) {
       if (const auto at = map.find(n.node); at != map.end() && movedInto.contains(at->second.id())) {
-        changed = reorder(at->second, n.children, n.children, map) || changed;
-        changed = recallOrder(world, instance, at->second, n, nullptr, map) || changed;
+        changed = reorder(at->second, n.children, n.children, map, arrived) || changed;
+        if (keepsOrder) {
+          changed = recallOrder(world, instance, at->second, n, nullptr, map) || changed;
+        }
       }
     }
   }
@@ -1279,12 +1503,10 @@ flecs::entity nodeAt(flecs::entity entity, int level) {
 // the nested template's), and how many steps from its InstanceOf that is.
 std::pair<flecs::entity, int> nestedNode(flecs::entity entity, flecs::entity source, bool sourceCounts) {
   for (int level = 0; level < 64 && nodeAt(entity, level).is_valid(); ++level) {
+    const flecs::entity root = templateRootOf(nodeAt(entity, level));
     for (flecs::entity a = entity; a != source || sourceCounts; a = a.parent()) {
-      const flecs::entity node = nodeAt(a, level);
-      if (!node.is_valid()) {
-        break;
-      }
-      if (node.has<Template>()) {
+      // In between can be what the instance added, if it moved the entity in there.
+      if (const flecs::entity node = nodeAt(a, level); node.is_valid() && node == root) {
         return {nodeAt(entity, level), level};
       }
       if (a == source) {
@@ -1437,7 +1659,8 @@ flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent) {
   return detail::copyIntoTemplate(source, parent, copies);
 }
 
-flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity parent, Copies& copies) {
+flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity parent, Copies& copies,
+                                       const std::function<bool(flecs::entity)>& include) {
   if (!source.is_valid() || !source.is_alive() || !parent.is_valid() || !parent.is_alive()) {
     return {};
   }
@@ -1469,7 +1692,7 @@ flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity paren
     });
   };
   collect(into);
-  detail::SubtreeCopy options{.prefab = false, .nameRoot = false, .leaveOut = 0, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
+  detail::SubtreeCopy options{.prefab = false, .nameRoot = false, .leaveOut = 0, .includeChild = include, .copied = [&](flecs::entity from, flecs::entity to) {
                                 copies.emplace_back(from, to);
                                 leaveOutGiven(from, to);
                               }};
@@ -1629,6 +1852,7 @@ bool detail::switchInstances(const flecs::world& world, const std::vector<ShownV
     return true;
   });
   std::erase_if(registry(world).orders, [&](const auto& entry) { return !world.is_alive(entry.first); });
+  std::erase_if(registry(world).displaced, [&](const auto& entry) { return !world.is_alive(entry.first); });
   std::vector<flecs::entity_t> roots;
   for (const ShownVersion& version : versions) {
     for (const flecs::entity other : version.others) {
@@ -1765,6 +1989,15 @@ void detail::moveParked(flecs::entity from, flecs::entity to, const std::functio
     moved.key() = to.id();
     orders.insert(std::move(moved));
   }
+  auto& displaced = registry(world).displaced;
+  displaced.erase(to.id());
+  if (auto moved = displaced.extract(from.id()); !moved.empty()) {
+    for (Displaced& one : moved.mapped()) {
+      one = {.entity = target(one.entity), .parent = target(one.parent)};
+    }
+    moved.key() = to.id();
+    displaced.insert(std::move(moved));
+  }
   auto& parked = registry(world).parked;
   if (auto moved = parked.extract(from.id()); !moved.empty()) {
     if (const auto old = parked.find(to.id()); old != parked.end()) {
@@ -1790,16 +2023,157 @@ flecs::entity templateOf(flecs::entity entity) {
 }
 
 flecs::entity instanceRoot(flecs::entity entity) {
-  for (flecs::entity e = entity; e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
+  const flecs::entity made = entity.is_valid() && entity.is_alive() ? nodeOf(entity) : flecs::entity{};
+  if (!made.is_valid()) {
+    return {};
+  }
+  if (made.has<Template>()) {
+    return entity;
+  }
+  // Around it can be others: the instance may have moved it into what was added to it.
+  const flecs::entity root = templateRootOf(made);
+  flecs::entity nearest;  // one of another template, with nothing added in between
+  bool added = false;
+  for (flecs::entity e = entity.parent(); e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
     const flecs::entity node = nodeOf(e);
-    if (!node.is_valid()) {
-      return {};
-    }
-    if (node.has<Template>()) {
-      return e;
+    added = added || !node.is_valid();
+    if (node.is_valid() && node.has<Template>()) {
+      if (node == root) {
+        return e;
+      }
+      nearest = nearest.is_valid() || added ? nearest : e;
     }
   }
-  return {};
+  return nearest;
+}
+
+flecs::entity detail::instanceHolding(flecs::entity entity) {
+  const flecs::entity instance = instanceRoot(entity);
+  return instance != entity ? instance : flecs::entity{};
+}
+
+bool detail::canHoldPartsOf(flecs::entity parent, flecs::entity holding) {
+  const flecs::entity root = nodeOf(holding);
+  for (flecs::entity e = parent; e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e == holding) {
+      return true;
+    }
+    if (nodeOf(e) == root) {
+      return false;
+    }
+  }
+  return false;
+}
+
+void detail::putInto(flecs::entity entity, flecs::entity parent, flecs::entity next) {
+  moveTo(entity, parent);
+  std::vector<flecs::entity_t> order;
+  for (const flecs::entity child : childrenOf(parent)) {
+    if (child == entity) {
+      continue;
+    }
+    if (child == next) {
+      order.push_back(entity.id());
+    }
+    order.push_back(child.id());
+  }
+  if (!std::ranges::contains(order, entity.id())) {
+    order.push_back(entity.id());
+  }
+  setOrder(parent, order);
+}
+
+void detail::notePlace(flecs::entity entity) {
+  forgetPlace(entity);
+  const flecs::entity instance = instanceHolding(entity);
+  if (!instance.is_valid()) {
+    return;
+  }
+  // Of siblings in another order, any can be the one that seems to have moved: it is this one.
+  if (std::ranges::any_of(placedParts(instance, nodeOf(instance)), [&](flecs::entity placed) {
+        return placed == entity || (placed.parent() == entity.parent() && !ownsPlace(placed));
+      })) {
+    recordPlace(entity);
+  }
+}
+
+namespace {
+
+// Whether an instance may have put something elsewhere, without a map of it: `node` is what
+// `entity` was made from, if anything.
+bool mayHavePlaced(flecs::entity entity, flecs::entity node) {
+  const flecs::world world = entity.world();
+  bool found = false;
+  std::vector<flecs::entity_t> here;
+  entity.children([&](flecs::entity child) {
+    const flecs::entity made = found ? flecs::entity{} : nodeOf(child);
+    if (made.is_valid() && !made.has<Template>()) {
+      found = ownsPlace(child) || made.parent() != node;
+      here.push_back(made.id());
+    }
+    found = found || mayHavePlaced(child, made);
+  });
+  if (found || here.size() < 2 || !entity.has(flecs::OrderedChildren)) {
+    return found;
+  }
+  std::vector<flecs::entity_t> wanted;
+  node.children([&wanted](flecs::entity child) { wanted.push_back(child.id()); });
+  auto next = wanted.begin();
+  return !std::ranges::all_of(here, [&](flecs::entity_t id) {
+    next = std::find(next, wanted.end(), id);
+    return next != wanted.end() && next++ != wanted.end();
+  });
+}
+
+}  // namespace
+
+std::vector<flecs::entity> detail::placedParts(flecs::entity instance, flecs::entity root, std::vector<flecs::entity>* copies) {
+  std::vector<flecs::entity> found;
+  if (!mayHavePlaced(instance, root)) {
+    return found;
+  }
+  const std::unordered_set<flecs::entity_t> nodes = nodesOf(root);
+  const InstanceMap map = mapInstance(instance, root, nodes);
+  const auto visit = [&](this const auto& self, flecs::entity entity) -> void {
+    const auto nodeIn = [&](flecs::entity e) {
+      const InstanceOf* of = e.try_get<InstanceOf>();
+      const auto at = of != nullptr ? map.find(of->node) : map.end();
+      return at != map.end() && at->second == e ? nodeOf(e) : flecs::entity{};
+    };
+    const flecs::entity node = nodeIn(entity);
+    const std::vector<flecs::entity> children = childrenOf(entity);
+    std::vector<flecs::entity_t> here;
+    std::unordered_set<flecs::entity_t> placed;  // the template's
+    for (const flecs::entity child : children) {
+      if (const flecs::entity made = nodeIn(child); !made.is_valid()) {
+        continue;
+      } else if (ownsPlace(child) || made.parent() != node) {
+        placed.insert(made.id());
+      } else {
+        here.push_back(made.id());
+      }
+    }
+    if (here.size() > 1 && entity.has(flecs::OrderedChildren)) {
+      std::vector<flecs::entity_t> wanted;
+      node.children([&wanted](flecs::entity child) { wanted.push_back(child.id()); });
+      placed.merge(outOfOrder(here, wanted));
+    }
+    for (const flecs::entity child : children) {
+      if (const flecs::entity made = nodeIn(child); made.is_valid() && placed.contains(made.id())) {
+        found.push_back(child);
+      } else if (const InstanceOf* of = child.try_get<InstanceOf>(); of != nullptr && !made.is_valid()) {
+        if (of->node == root.id()) {
+          continue;  // another instance of it
+        }
+        if (copies != nullptr && nodes.contains(of->node)) {
+          copies->push_back(child);
+        }
+      }
+      self(child);
+    }
+  };
+  visit(instance);
+  return found;
 }
 
 flecs::entity part(flecs::entity instance, std::string_view path) {
@@ -2069,7 +2443,7 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
       before.push_back(child.id());
     }
   }
-  (void)reorder(into, order, before, map);
+  (void)reorder(into, order, before, map, {made.id()});
   // What refers to it in the template does here again.
   for (const Reference& reference : following) {
     if (Targets wanted = mappedTargets(world, reference.targets, map, nodes);
@@ -2081,6 +2455,35 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
   templateChanged(instance);
   detail::checkBehaviorsAround(instance);  // one may have waited for the part
   return made;
+}
+
+bool restorePlace(flecs::entity entity) {
+  const flecs::entity instance = entity.is_valid() && entity.is_alive() ? detail::instanceHolding(entity) : flecs::entity{};
+  if (!instance.is_valid()) {
+    return false;
+  }
+  const flecs::entity node = nodeOf(entity);
+  const flecs::entity root = nodeOf(instance);
+  const InstanceMap map = mapInstance(instance, root, nodesOf(root));
+  const auto parent = map.find(node.parent().id());
+  if (parent == map.end() || isWithin(parent->second, entity)) {
+    return false;
+  }
+  forgetPlace(entity);
+  detail::putInto(entity, parent->second);
+  std::vector<flecs::entity_t> order;
+  std::vector<flecs::entity_t> before;
+  for (const flecs::entity child : childrenOf(node.parent())) {
+    order.push_back(child.id());
+    if (child != node) {
+      before.push_back(child.id());
+    }
+  }
+  (void)reorder(parent->second, order, before, map, {entity.id()});
+  markLayoutDirty(instance);
+  templateChanged(instance);
+  detail::checkBehaviorsAround(instance);
+  return true;
 }
 
 namespace {
@@ -2156,8 +2559,20 @@ std::vector<TemplateChange> changesOf(flecs::entity instance) {
     return components;
   };
   using Kind = TemplateChange::Kind;
+  std::unordered_set<flecs::entity_t> placed;
+  for (const flecs::entity entity : placedParts(whole, templ)) {
+    placed.insert(entity.id());
+  }
+  const auto fromTemplate = [&map](flecs::entity entity) {
+    const InstanceOf* of = entity.try_get<InstanceOf>();
+    const auto at = of != nullptr ? map.find(of->node) : map.end();
+    return at != map.end() && at->second == entity;
+  };
   const auto visit = [&](this const auto& self, flecs::entity entity) -> void {
     const flecs::entity node = nodeOf(entity);
+    if (placed.contains(entity.id())) {
+      changes.push_back({.kind = Kind::EntityMoved, .entity = entity});
+    }
     for (const flecs::entity component : authored(entity)) {
       if (!node.has(component)) {
         if (!detail::isAsGivenByWidget(entity, component)) {
@@ -2182,13 +2597,22 @@ std::vector<TemplateChange> changesOf(flecs::entity instance) {
     for (const flecs::entity missing : missingChildren(node, map)) {
       changes.push_back({.kind = Kind::EntityRemoved, .entity = entity, .node = missing});
     }
+    // What the instance moved into something it has of its own.
+    const auto inside = [&](this const auto& look, flecs::entity added) -> void {
+      for (const flecs::entity child : childrenOf(added)) {
+        fromTemplate(child) ? self(child) : look(child);
+      }
+    };
     for (const flecs::entity child : childrenOf(entity)) {
-      const InstanceOf* of = child.try_get<InstanceOf>();
-      const auto mapped = of != nullptr ? map.find(of->node) : map.end();
-      if (mapped != map.end() && mapped->second == child) {
+      if (fromTemplate(child)) {
         self(child);
-      } else if (!child.has<WidgetPart>() && !isMadeAnew(entity, child)) {
+        continue;
+      }
+      if (!child.has<WidgetPart>() && !isMadeAnew(entity, child)) {
         changes.push_back({.kind = Kind::EntityAdded, .entity = child});
+      }
+      if (!placed.empty()) {
+        inside(child);
       }
     }
   };

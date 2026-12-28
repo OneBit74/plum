@@ -61,6 +61,7 @@ add_executable(plum_tests
   list_view_test.cpp
   table_view_test.cpp
   clone_test.cpp
+  template_moves_test.cpp
   templates_test.cpp
   behaviors_test.cpp
   template_file_test.cpp
