@@ -1,8 +1,13 @@
 // PLUM template 1
 // A variant of the Gallery's card (gallery_card.plum): it follows every change of the card
-// except for its color, its title and the mark it adds.
+// except for its color, its title, the marks it adds and where the title is.
 variant("GalleryWarningCard", "GalleryCard",
   with<&LayoutItem::width>("", SizeRule::fixed(96)),
   with<&Themed::box>("", ThemeColor::Danger),
   with<&TextVisual::text>("title", "Warning"),
-  before("title", node("mark", TextVisual{.text = "!", .size = 13}, Themed{.text = ThemeColor::Text})))
+  before("title", node("mark", TextVisual{.text = "!", .size = 13}, Themed{.text = ThemeColor::Text})),
+  node("lines",
+    LayoutContainer{.direction = LayoutDirection::Column, .gap = 1},
+    node("advice", TextVisual{.text = "take care", .size = 10}, Themed{.text = ThemeColor::Text})),
+  // The card's own title, into the lines: it stays there wherever the card has it.
+  moveBefore("title", "advice"))

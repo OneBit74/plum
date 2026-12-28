@@ -37,6 +37,10 @@ bool syncTemplatesExcept(const flecs::world& world, flecs::entity apart);
 /// and syncs.
 flecs::entity applyAddition(const TemplateChange& change);
 
+/// Puts the template's entity where the instance has moved its own to: the same parent, before the
+/// next sibling that has not moved. The caller has checked applyProblem() and syncs.
+void applyMove(const TemplateChange& change);
+
 /// Calls `apply` for each change, in an order in which one does not wait for a later one,
 /// and again for those it returned false for while others succeed. Returns what is left.
 std::vector<TemplateChange> applyInOrder(std::vector<TemplateChange> changes,

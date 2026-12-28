@@ -29,7 +29,9 @@
 // - components added to or removed from a template entity are added to (with its value) or
 //   removed from the instances' entities;
 // - template entities added, removed, moved or reordered are added to, removed from, moved
-//   or reordered in each instance. Entities the application added to an instance stay.
+//   or reordered in each instance. Entities the application added to an instance stay, and so
+//   does an entity of the template that the instance has moved to another parent or among its
+//   siblings: that place is its own, whatever the template does with it.
 //
 // Templates nest: instantiate() into a template's entity puts an instance of another
 // template into it. Changes then travel on: the inner template's change updates the instance
@@ -80,7 +82,8 @@ struct OverriddenField {
 };
 
 /// On an entity of an instance: its fields recorded as overridden, i.e. that kept their
-/// own value when the template's value changed. See isOverridden().
+/// own value when the template's value changed. See isOverridden(). That the entity keeps its
+/// place in the tree is recorded as the field "place" of flecs::ChildOf.
 struct TemplateOverrides {
   std::vector<OverriddenField> fields;
 };
@@ -191,6 +194,11 @@ bool revertOverride(flecs::entity entity, flecs::entity component, std::string_v
 /// is there already or its parent is missing.
 flecs::entity restorePart(flecs::entity instance, flecs::entity node);
 
+/// Puts `entity`, which an instance (or a variant) has from its template and moved, where the
+/// template has it, and forgets that the place was its own: it follows the template again.
+/// False when the parent it had is missing here, or is inside of `entity` now.
+bool restorePlace(flecs::entity entity);
+
 /// One thing an instance or a variant does differently from its template.
 struct TemplateChange {
   enum class Kind : std::uint8_t {
@@ -199,6 +207,7 @@ struct TemplateChange {
     ComponentRemoved,  // `entity` lacks a `component` the template's has
     EntityAdded,       // `entity` is not from the template (with all below it)
     EntityRemoved,     // `entity` lacks the template's entity `node` among its children
+    EntityMoved,       // `entity`, from the template, has another parent or place among its siblings
   };
   Kind kind{Kind::Field};
   flecs::entity entity;

@@ -5,6 +5,12 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **Parts moved in a variant or an instance are kept:** template files have `move("part", "parent")` and
+  `moveBefore("part", "sibling")` for parts of a base that a variant (or `use`) has elsewhere, and the Inspector no
+  longer refuses to move them. Their place wins over the template's, in instances in the scene too: until now a
+  move in the template took such a part along. `restorePlace` puts one back. `TemplateChange::Kind` has a
+  new value, `EntityMoved`, which a `switch` over it has to handle.
+- A variant that gives a part of its base another name can be saved.
 - **Paths take the pointer:** an `Interactive` entity with a `PathVisual`, and no box, image or layout, is hit where
   its fill and stroke are drawn; thin strokes are at least 6 pixels wide to grab. `hitsPath`
   (`plum/render/stroke.hpp`) is the test itself.

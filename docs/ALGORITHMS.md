@@ -1132,7 +1132,7 @@ in the same commit (see `CLAUDE.md`).
   the same for an observer per component), so it was not used. `syncTemplates` costs one
   empty-list check per call when nothing is marked.
 - **Template files** (`template_file.hpp`, `template_file.cpp`, `template_writer.cpp`). One
-  text, two readers. Compiled: `node`, `use`, `variant`, `at`, `with`, `without`, `before`, `link` are function templates
+  text, two readers. Compiled: `node`, `use`, `variant`, `at`, `with`, `without`, `before`, `move`, `moveBefore`, `link` are function templates
   that return tuples of their arguments, applied to entities by overload resolution.
   Parsed: recursive descent with the reflection (flecs meta) as its type information, into
   a tree of items whose values are written straight into default-constructed components (not
@@ -1144,7 +1144,13 @@ in the same commit (see `CLAUDE.md`).
   fits in 100 columns). Nested instances and variants are written as their differences from the
   template: what is removed first (`without`, by the paths of the template, which are the
   ones that hold when the file is applied), then recorded or differing fields, added
-  components and children, these by the inherited child that follows them (`before`).
+  components and children, these by the inherited child that follows them (`before`). Last come
+  the parts that stand elsewhere (`placedParts`, see the sync below), in the order of the final
+  tree, so parents go first and none can go into itself on the way: before the next sibling that
+  has not moved (`moveBefore`), else at the end (`move`). `Writer::Moves` follows the paths
+  meanwhile, since a part's path changes with what it is in. After them what is removed once
+  a part has left it, and new part names, since every other path uses the template's: a name
+  somebody still has waits until that one got its own.
 - **Saving into a template file** (`template_merge.cpp`). The parser can record where in the
   text everything it reads stands (`SourceNode`, a tree of nodes, components, fields and
   values with their brackets and a normal form of what they say). Three texts are parsed so:
@@ -1152,7 +1158,8 @@ in the same commit (see `CLAUDE.md`).
   three trees are walked together. What says the same before and after is copied from the
   file; an atom that differs is replaced by the writer's text; between brackets the parts are
   matched and each goes on on its own. Components, fields and the like are matched by key.
-  Children and list elements are matched by content, then by part name, then by content
+  `move`, `moveBefore`, a `without` behind one and changes of a part's name count as children:
+  their order matters. Children and list elements are matched by content, then by part name, then by content
   without the name (renamed), then as the neighbor behind the last match. Entities that went
   to another parent are paired first, over the whole tree and only when nothing else can be
   meant: by a part name (without one: content) that one entity before and one now has; then,
@@ -1179,15 +1186,27 @@ in the same commit (see `CLAUDE.md`).
   `EcsQueryMatchPrefab`, so instances inside other templates count, grouped by the templates
   marked in that round and made only when one of them did change) and each is mapped template entity -> instance entity by a
   walk below its root that stops at other instances of the same template. Per instance, in
-  this order: entities that stay but move out of a removed one are put aside; entities of removed template entities are deleted; added template entities
+  this order: it is noted which entities follow a move of the template; entities that stay but are inside of a removed one are put aside; entities of removed template entities are deleted; added template entities
   are copied under their parent's instance entity (with their new descendants only), and
   what they refer to elsewhere in the template becomes the instance's (`pointIntoInstance`;
   added components likewise);
-  moved ones are reparented; renames applied; component changes applied; children whose
+  moved ones are reparented, each once its new parent is not inside of it (rounds until none is
+  left or none can go; those are a cycle with what the instance moved itself: they stay, and a warning says so); renames applied; component changes applied; children whose
   template order changed are put in it within the slots the template's entities occupy
   (so the application's own children keep their places), then `ecs_set_child_order`. In an
   instance that is itself part of a template, an added child instead stays before the
   inherited sibling that followed it, else at the end (`anchoredOrder`): what a file says.
+  Place rule: an entity whose parent is not what the template's old parent is in the instance, or
+  that is out of order among its siblings there, was placed by the instance: it keeps its place, is left out of the ordering
+  like an added one, and when the template moved it too, the place is recorded (the field
+  "place" of `flecs::ChildOf` in `TemplateOverrides`, so copies, undo and updates treat it as
+  other overrides; files and the Inspector record it at once). Out of order are the fewest
+  that, put back, bring all into the template's order: what is not in a longest increasing
+  subsequence (`outOfOrder`, O(n log n), after a linear check that nearly always says none). When the
+  parent goes, the entity gets the template's place and the record goes. `placedParts` lists such entities for
+  the writer, `changesOf` and the Inspector, after a walk without a map that finds none in most
+  instances. Of two entities made from the same one, the instance's is the one in the template's place, else the
+  first (`mapInstance`).
   Field rule: unchanged in the template -> nothing; recorded override -> nothing; the
   instance's value equals the new one -> nothing; equals the old one -> written with
   `writeField` (observers, layout); anything else -> recorded in `TemplateOverrides`.
@@ -1234,7 +1253,9 @@ in the same commit (see `CLAUDE.md`).
   (`syncTemplatesExcept`), which is like the template already. Undo in the Inspector
   takes the template's entity back and syncs the same way: the template's old value reaches the
   others and the left-out instance keeps its own without a recorded override.
-  Several changes: removals, added entities, added components, fields, then again what
+  A moved entity: the template's goes into the template's entity of its parent, before that of the
+  next sibling that has not moved.
+  Several changes: removals, added entities, moved ones, added components, fields, then again what
   failed while something succeeds (`applyInOrder`), since one may refer to what another adds.
   Cost: a snapshot of the template and a pass over the world's instances per change.
 - **Template groups** (`template_groups.cpp`; `switchInstances` in `templates.cpp`). Every
@@ -1259,7 +1280,9 @@ in the same commit (see `CLAUDE.md`).
   among such an instance's children stands before the inherited sibling that followed it,
   which the other version may lack: so the order is remembered (`KnownOrder`, by template
   entity and the children that had), and when the template's entity has these children again,
-  or the most of them, additions go before what followed them then. Templates in which
+  or the most of them, additions go before what followed them then. What the instance had moved goes
+  back to its own place in the same way: when a version lacks the entity or that parent, both are noted (`Displaced`),
+  and the next version that has both puts them together again. Templates in which
   something changed over are synced with the same rules before the next one is looked at.
   Definitions are read (`writeTemplate`, copies) while the instances in templates are changed
   back to the regular versions (`RegularTemplates`): the same switch, restricted to prefabs,
@@ -1274,7 +1297,7 @@ in the same commit (see `CLAUDE.md`).
   it. Pairing, new entity -> existing one, only between two plain entities or two instances
   of the same template: first named parts by their `part()` path anywhere in the tree, then
   top-down among the children of paired parents: a nested instance's entities by the
-  template entity they come from; equal part names; equal contents (the subtree's
+  template entity they come from, there first, then anywhere in the paired instance (moved ones); equal part names; equal contents (the subtree's
   components as text, without part names and references: finds renamed entities and unnamed
   ones that others were inserted before); at last unnamed ones in order. References are
   pointed at the paired entities; entities get their new parents, parents first (so an

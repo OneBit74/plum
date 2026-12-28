@@ -340,6 +340,13 @@ class TemplateEditTest : public StructureEditTest {
     frame();
     frame();
   }
+  // Drops `what` in the Templates tab's tree.
+  void drag(flecs::entity what, flecs::entity target, TreeDropPlace place) {
+    const flecs::entity tree = dev::templateTree(ui);
+    inInspector(ui, [&] { tree.emit<TreeMoveRequested>({.key = what.id(), .target = target.id(), .place = place}); });
+    frame();
+    frame();
+  }
   // Unfolds what the Templates tab has for template groups.
   void openGroups() {
     const flecs::entity title = findInInspector<TextVisual>(ui, [](const TextVisual& t) { return t.text.starts_with("Template groups") && !t.text.contains("enables"); });
@@ -1074,21 +1081,32 @@ TEST_F(TemplateEditTest, AVariantIsArrangedAroundWhatItsBaseHas) {
   EXPECT_THAT(writeTemplate(variant).lost, ::testing::IsEmpty());
   EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("before(\"title\""));
 
-  // What the base has stays where it has it, by keys, drags and Cut.
+  // What the base has too: by keys, drags and Cut.
+  const flecs::entity instance = instantiate(panel, variant);
   chooseInTree(bar);
   keyInTree(Key::Up, {.alt = true});
+  EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, bar, title}));
+  EXPECT_EQ(shownChildren(instance)[1], part(instance, "bar"));
+  EXPECT_THAT(writeTemplate(variant).lost, ::testing::IsEmpty());
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("moveBefore(\"bar\", \"title\")"));
+  undo();
   EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, title, bar}));
-  EXPECT_TRUE(says("It stays where Card has it"));
-  const flecs::entity tree = dev::templateTree(ui);
-  inInspector(ui, [&] {
-    tree.emit<TreeMoveRequested>({.key = bar.id(), .target = title.id(), .place = TreeDropPlace::Before});
-  });
-  frame();
-  EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, title, bar}));
+  EXPECT_FALSE(bar.has<TemplateOverrides>()) << "nothing of it left";
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::Not(::testing::HasSubstr("move")));
+  redo();
+  EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, bar, title}));
+  drag(bar, title, TreeDropPlace::After);  // back by hand: the base's place
+  EXPECT_FALSE(bar.has<TemplateOverrides>());
+  drag(bar, added, TreeDropPlace::Inside);
+  EXPECT_EQ(bar.parent(), added);
+  undo();
+  chooseInTree(bar);
   keyInTree(Key::X, primary());
   chooseInTree(added);
   keyInTree(Key::V, primary());
-  EXPECT_EQ(bar.parent(), variant);
+  EXPECT_EQ(bar.parent(), added);
+  undo();
+  EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, title, bar}));
 
   // It can be left out, and comes back.
   chooseInTree(title);
@@ -1098,6 +1116,25 @@ TEST_F(TemplateEditTest, AVariantIsArrangedAroundWhatItsBaseHas) {
   EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("without(\"title\")"));
   undo();
   EXPECT_EQ(part(variant, "title"), title);
+}
+
+TEST_F(TemplateEditTest, APartStaysInsideOfItsInstanceInATemplate) {
+  const flecs::entity screen = makeTemplate(world, "Screen", LayoutContainer{});
+  const flecs::entity box = spawn(screen, LayoutContainer{}, Part{"box"});
+  const flecs::entity nested = instantiate(screen, card, Part{"first"});
+  const flecs::entity other = instantiate(screen, card, Part{"second"});
+  const flecs::entity title = part(nested, "title");
+  frame();
+  frame();
+  for (const flecs::entity target : {box, other}) {
+    drag(title, target, TreeDropPlace::Inside);
+    EXPECT_EQ(title.parent(), nested);
+    EXPECT_TRUE(says("It is a part of this instance of Card and stays inside of it"));
+  }
+  drag(title, part(nested, "bar"), TreeDropPlace::Inside);
+  EXPECT_EQ(title.parent(), part(nested, "bar"));
+  EXPECT_FALSE(says("stays inside of it"));
+  EXPECT_THAT(writeTemplate(screen).lost, ::testing::IsEmpty());
 }
 
 // The detail panel's lists of where a template is used.
@@ -1348,7 +1385,8 @@ class ChangesListTest : public TemplateEditTest {
   [[nodiscard]] flecs::entity list() const {
     flecs::entity found;
     dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& text) {
-      if (text.text.starts_with("Changes to ") || text.text.starts_with("Not here, ")) {
+      if (text.text.starts_with("Changes to ") || text.text.starts_with("Not here, ") ||
+          text.text.starts_with("Unlike in ")) {
         found = e.parent().parent().parent();  // the title is in a row in the section's header
       }
     });
@@ -1581,6 +1619,85 @@ TEST_F(ChangesListTest, EveryChangeOfAVariantIsListedAndTakenBackAsAStep) {
   undo();
   frame();
   EXPECT_THAT(rows(), ::testing::UnorderedElementsAreArray(all));
+}
+
+TEST_F(ChangesListTest, AMovedPartIsListedPutBackAndAppliedAsAStep) {
+  const flecs::entity box = spawn(card, LayoutContainer{}, Part{"box"});
+  templateChanged(card);
+  frame();
+  const flecs::entity variant = makeVariant(world, "Red", card);
+  const flecs::entity instance = instantiate(panel, variant);
+  const flecs::entity title = part(variant, "title");
+  const std::vector<flecs::entity> before = shownChildren(variant);
+  drag(title, part(variant, "box"), TreeDropPlace::Inside);
+  chooseInTree(variant);
+  EXPECT_THAT(rows(), ElementsAre("title: moved into box [Put back]"));
+  EXPECT_EQ(part(instance, "title").parent(), part(instance, "box"));
+  chooseInTree(title);
+  EXPECT_TRUE(says("Unlike in Card (1)"));
+  EXPECT_THAT(rows(), ElementsAre("title: moved into box [Put back]"));
+  chooseInTree(variant);
+  press(0);
+  EXPECT_THAT(rows(), ElementsAre());
+  EXPECT_EQ(shownChildren(variant), before);
+  EXPECT_EQ(part(instance, "title").parent(), instance);
+  undo();
+  frame();
+  EXPECT_THAT(rows(), ElementsAre("title: moved into box [Put back]"));
+
+  pressIt(applyOf("title: moved"));
+  EXPECT_THAT(rows(), ElementsAre());
+  EXPECT_EQ(part(card, "title").parent(), box);
+  EXPECT_EQ(part(one, "title").parent(), part(one, "box"));
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Apply the place of " + dev::entityShortLabel(title) + " to Card");
+  undo();
+  frame();
+  EXPECT_EQ(shownChildren(card).front(), part(card, "title"));
+  EXPECT_EQ(shownChildren(one).front(), part(one, "title"));
+  EXPECT_EQ(title.parent(), part(variant, "box"));
+  EXPECT_THAT(rows(), ElementsAre("title: moved into box [Put back]"));
+  redo();
+  frame();
+  EXPECT_EQ(part(card, "title").parent(), box);
+  EXPECT_THAT(rows(), ElementsAre());
+  undo();
+  frame();
+
+  // Among its siblings, and into something the variant adds.
+  drag(title, part(variant, "bar"), TreeDropPlace::After);
+  chooseInTree(variant);
+  EXPECT_THAT(rows(), ElementsAre("title: moved before box [Put back]"));
+  const flecs::entity group = spawn(variant, LayoutContainer{}, Part{"group"});
+  drag(title, group, TreeDropPlace::Inside);
+  chooseInTree(card);
+  chooseInTree(variant);
+  EXPECT_THAT(rows(), ::testing::UnorderedElementsAre("+ group [Remove]", "title: moved into group [Put back]"));
+  EXPECT_THAT(applyOf("title").get<Tooltip>().text, ::testing::HasSubstr("it is in \"group\" here, which Card does not have"));
+  // Without the group, what was moved there goes back; all of it, too.
+  const auto removeGroup = [&] {
+    const auto shown = rowsAndButtons();
+    pressIt(std::ranges::find_if(shown, [](const auto& row) { return row.first == "+ group"; })->second);
+  };
+  removeGroup();
+  EXPECT_THAT(rows(), ElementsAre());
+  EXPECT_EQ(shownChildren(variant), before);
+  undo();
+  EXPECT_EQ(title.parent(), group);
+  pressButton("Revert all");
+  EXPECT_EQ(shownChildren(variant), before);
+  undo();
+  frame();
+  EXPECT_EQ(title.parent(), group);
+  pressButton("Apply all");
+  EXPECT_THAT(rows(), ElementsAre());
+  EXPECT_EQ(part(card, "title").parent(), part(card, "group"));
+  EXPECT_EQ(part(one, "title").parent(), part(one, "group"));
+  undo();
+  frame();
+  EXPECT_FALSE(part(card, "group").is_valid());
+  EXPECT_EQ(part(card, "title").parent(), card);
+  EXPECT_EQ(part(one, "title").parent(), one);
+  EXPECT_EQ(title.parent(), group);
 }
 
 TEST_F(ChangesListTest, ARowSelectsItsEntityWhichSaysWhatIsGoneFromIt) {

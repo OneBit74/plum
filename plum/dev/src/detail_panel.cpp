@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <utility>
@@ -30,9 +31,11 @@
 #include "counted_step.hpp"
 #include "describe.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 #include "field_overrides.hpp"
 #include "panel_parts.hpp"
 #include "template_apply.hpp"
+#include "template_nodes.hpp"
 #include "template_saving.hpp"
 
 namespace plum::dev {
@@ -884,10 +887,12 @@ void DetailPanel::refreshChanges() {
     found = changesOf(target_);
   }
   if (!whole) {
-    // An entity in an instance: what is gone from it, which no other row shows.
+    // An entity in an instance: what is gone from it, or that it was moved, which no other row
+    // shows.
     std::erase_if(found, [this](const TemplateChange& change) {
       return change.entity != target_ || (change.kind != TemplateChange::Kind::ComponentRemoved &&
-                                          change.kind != TemplateChange::Kind::EntityRemoved);
+                                          change.kind != TemplateChange::Kind::EntityRemoved &&
+                                          change.kind != TemplateChange::Kind::EntityMoved);
     });
   }
   std::vector<ChangeRow> rows;
@@ -897,8 +902,11 @@ void DetailPanel::refreshChanges() {
     std::string problem = applyProblem(change);
     return ChangeRow{.change = std::move(change), .text = std::move(text), .color = value.color, .problem = std::move(problem), .button = {}, .apply = {}};
   });
+  const bool missing = std::ranges::any_of(rows, [](const ChangeRow& row) { return row.change.kind != TemplateChange::Kind::EntityMoved; });
   const std::string title =
-      (whole ? "Changes to " : "Not here, unlike in ") + (from.is_valid() ? std::string{from.name().c_str()} : "") +
+      (whole ? "Changes to " : missing ? "Not here, unlike in "
+                                       : "Unlike in ") +
+      (from.is_valid() ? std::string{from.name().c_str()} : "") +
       " (" + std::to_string(rows.size()) + ")";
   const auto same = [](const ChangeRow& a, const ChangeRow& b) {
     return a.text == b.text && a.problem == b.problem && a.change.kind == b.change.kind && a.change.entity == b.change.entity &&
@@ -936,6 +944,22 @@ std::string DetailPanel::changeText(const TemplateChange& change, const std::str
     case Kind::ComponentRemoved: return "\xE2\x88\x92 " + where + nameOf(change.component);  // U+2212
     case Kind::EntityAdded: return "+ " + entityName(change.entity);
     case Kind::EntityRemoved: return "\xE2\x88\x92 " + where + entityName(change.node);
+    case Kind::EntityMoved: {
+      // "title: moved into box, before label"; "title: moved to the end".
+      const flecs::entity parent = change.entity.parent();
+      const flecs::entity before = detail::nodeOf(change.entity).parent();  // the template's
+      const bool elsewhere = detail::nodeOf(parent) != before;
+      const std::vector<flecs::entity> siblings = detail::childrenOf(parent);
+      const auto next = std::next(std::ranges::find(siblings, change.entity));
+      std::string text = entityName(change.entity) + ": moved";
+      if (elsewhere) {
+        text += parent == instanceRoot(change.entity) ? " out of " + entityName(before) : " into " + entityName(parent);
+      }
+      if (next != siblings.end()) {
+        return text + (elsewhere ? ", before " : " before ") + entityName(*next);
+      }
+      return text + (elsewhere ? "" : " to the end");
+    }
   }
   return {};
 }
@@ -999,10 +1023,13 @@ void DetailPanel::buildChanges(bool whole) {
     const Kind kind = row.change.kind;
     const bool added = kind == Kind::ComponentAdded || kind == Kind::EntityAdded;
     const bool given = kind == Kind::ComponentAdded && detail::valueGivenByWidget(row.change.entity, row.change.component);
-    row.button = compose(makeButton(line, kind == Kind::Field || given ? "Revert" : added ? "Remove"
+    const bool moved = kind == Kind::EntityMoved;
+    row.button = compose(makeButton(line, kind == Kind::Field || given ? "Revert" : moved ? "Put back"
+                                                                                : added   ? "Remove"
                                                                                           : "Restore",
                                     small),
                          Tooltip{.text = kind == Kind::Field ? "Gives it the template's value again"
+                                         : moved             ? "Puts it where the template has it"
                                          : given             ? "Makes it what the widget gives it again"
                                          : added             ? "Takes it away: the template has none"
                                                              : "Brings it back as the template has it"});

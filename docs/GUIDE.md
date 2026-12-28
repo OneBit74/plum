@@ -3083,9 +3083,10 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `makeVariant(world, name, base, components...)` | A [variant](#variants-a-template-based-on-another) of the template `base`, with `components` on its root. Invalid when the name is taken or `base` is no template. |
 | `makeVariantFrom(instance, name)` | A variant with what `instance` (an instance's root in the scene) changed, added and removed; the instance becomes its first one, in place, keeping its handlers, state, position and part name. |
 | `baseOf(template)`, `variantsOf(template)` | The template a variant is based on (invalid for others); the direct variants of a template. |
-| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added or removed. What a widget gives the entity it is on (a slider's `Interactive`) is none until somebody changes it. For tools: it compares every field. |
+| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added, removed or moved. What a widget gives the entity it is on (a slider's `Interactive`) is none until somebody changes it. For tools: it compares every field. |
 | `applyChange(change)`, `applyChanges(instance)`, `applyProblem(change)` | [Apply to template](#apply-to-template-a-change-becomes-the-templates): passes one change, or all, on to the template; why one cannot be. |
 | `removedParts(entity)`, `restorePart(instance, node)` | The template's children an entity of an instance (or variant) lacks; puts one back in its place. |
+| `restorePlace(entity)` | Puts an entity that an instance (or variant) has from its template and moved back where the template has it; it follows the template again. False when the parent it had is missing here, or is inside of the entity now. |
 | `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
 | `renameTemplate(template, name)` | Another name; false when empty or taken. Instances and templates that use it follow, `findTemplate("old name")` in code does not. |
 | `instancesOf(template)`, `usesTemplate(template, other)` | The instances in the scene; whether a template is or contains `other`. |
@@ -3110,6 +3111,12 @@ What a sync does, per template entity and instance entity:
 - **Entities** added to, removed from, moved within or reordered in the template are added,
   removed (with what the application put under them), moved or reordered in every
   instance; entities the application added to an instance stay where they are.
+- **Entities an instance (or a variant) moved** itself, to another parent or among their siblings,
+  stay there: its place wins over the template's, as its values do (`changesOf` lists it,
+  `restorePlace` ends it). They still get the template's values, and go when the template's
+  entity goes. When the parent they were moved to goes, they return to the template's place. A
+  move in the template that would put an entity into itself in one instance (where the
+  two are the other way round) is not made there, and a [message](#messages-of-the-engine) says so.
 - **Nested templates:** an instance inside a template is part of that template; a change of
   the inner template reaches it, which counts as a change of the outer one, whose instances
   follow in the same sync. The outer template's values for the inner instance (a toolbar's
@@ -3136,7 +3143,7 @@ for (const plum::TemplateChange& change : plum::applyChanges(card)) {  // or app
   variant to its base, from an instance inside a template to the template it was made from. Apply
   again there to go on.
 - **All kinds** of `TemplateChange`: a field's value, a component added or removed, an entity
-  added or removed. An added entity stays what it is, with its handlers, and becomes the
+  added, removed or moved. An added entity stays what it is, with its handlers, and becomes the
   instance's entity of the template's new one, which stands in the same place; a part name
   the template has already gets a number, in both. Other instances get copies, without the handlers.
 - The other instances follow as after any change of the template: except where they have a
@@ -3144,7 +3151,8 @@ for (const plum::TemplateChange& change : plum::applyChanges(card)) {  // or app
   instance it came from counts as unchanged there and follows the template again.
 - References to the instance's entities become references to the template's.
 - **Not applied**, with a sentence from `applyProblem`: what refers to an entity the template
-  does not have (apply that one first, or all at once), an entity that would put the template
+  does not have, or was moved into one (apply that one first, or all at once), the removal of an
+  entity that something was moved out of here (apply the move first), an entity that would put the template
   into itself, `Persist` (every instance would be saved under one key), and what an instance
   has because of where it is used: `Transform2D`, `Floating` and `Part` on its root.
 - Like every change of a template it lasts until the program ends, unless the template is saved:
@@ -3361,7 +3369,8 @@ variant("DangerButton", "Button",                     // its name, and its base'
   without<Tooltip>("label"),                          // leaves out a component of a part
   with<&Themed::box>("", ThemeColor::Danger),         // changes a field
   before("label", node("mark", TextVisual{.text = "!"})),  // more entities, before a part
-  node("badge", BoxVisual{.size = {8, 8}}))           // more entities, at the end
+  node("badge", BoxVisual{.size = {8, 8}}),           // more entities, at the end
+  move("label", ""))                                  // a part of the base elsewhere: here last in the root
 ```
 
 Compiled in, the file costs no parsing and needs no file at run time (nor on the web), and
@@ -3369,7 +3378,7 @@ the compiler reports a misspelled field or a wrong type at its line in the file:
 
 ```cpp
 using namespace plum;
-using namespace plum::template_file;  // node, use, variant, at, with, without, before, link, groups, infinity
+using namespace plum::template_file;  // node, use, variant, at, with, without, before, move, moveBefore, link, groups, infinity
 const auto card = defineTemplate(world,
 #include "card.plum"
 );
@@ -3394,6 +3403,8 @@ if (!card) {
 | `at("part", ...)` | Components and children for a part inside that instance. |
 | `without("part")`, `without<C>("part")` | Leaves out a part of that instance with all below it, or the component `C` of one (`""`: of the root). |
 | `before("part", node(...), use(...)...)` | Adds entities beside a part, before it; those written without `before` come last. |
+| `move("part", "parent")` | Puts a part of that instance into another part of it, as its last child; `""` is the instance's root. The part keeps this place whatever its template does with it. |
+| `moveBefore("part", "sibling")` | Puts it beside another part, before it: another parent, another order, or both. |
 | `link<&C::field>("part")` | Points an entity field (`Draggable::target`, `StateFrom::source`, `Button::label`...) at a part of the template, or a list of them (`PathThrough::points`) at several; `""` is the template's root. Written after the component. |
 
 | Function | Meaning |
@@ -3402,6 +3413,14 @@ if (!card) {
 | `readTemplate(world, text)` | Makes the template a text describes. |
 | `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. A variant can get another base, or become a template of its own and back (entities from the old base are then replaced). The name must stay the same, and whether it has `groups`; which ones can change. |
 | `writeTemplate(template)` | `TemplateText{text, lost}`: the template as a file, with the fields that differ from their defaults, and one sentence for everything the file does not hold. |
+
+What a file says is done in its order, and a path means what is there by then: to keep a part
+of something the variant leaves out, `move` it out before the `without`. `move` and `moveBefore`
+are refused, like the name of a missing part, when they would put a part into itself, out of
+the instance it belongs to, or into another instance of the same template inside of
+that one (nothing could tell their parts apart). A base that changes later can make a variant's
+file wrong: when a part it names is gone or has another name there, reading it is an error
+with the line, and a variant that is running stays as it is.
 
 Both makers return `std::expected<flecs::entity, TemplateFileError>` (`{line, message}`; line
 0 for compiled files): a taken name, a missing template or part, and for texts everything a
@@ -3422,8 +3441,8 @@ What a file may hold, so that both ways accept it:
 
 `writeTemplate` does not keep comments. It lists as lost: components nobody described, event
 handlers, entity names (parts are named by `Part`), references out of the template, and what
-an instance or variant did with entities that have no `Part` to name them by (changed or
-removed one, put something before it) or moved to another place. For the former
+an instance or variant did with entities that have no `Part` to name them by (changed, moved or
+removed one, put something before it), or whose name another part beside them has, too. For the former
 `TemplateText::unnamed` has the entities, of the template they come from: with a `Part` there
 (and that template saved too) nothing is lost. A variant is written as its
 differences from the base only. Entities that others refer to and that have
@@ -7043,20 +7062,22 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     becomes: try it out in the real screen, then keep it. **Duplicate** of a variant is
     another variant of the same base. A variant is listed after its base as
     `Danger : Button` and edited like any template: change values, add children or
-    instances, drag what you added before or after what the base has, delete what it should
+    instances, drag what you added and what the base has where it should be, delete what it should
     leave out. In its rows, and in those of instances inside templates, what is as in the
     base is dimmed, what differs is highlighted, and `+` marks what was added. **Edit base**
     goes to the same entity of the base.
   - **Changes to Card (4)**, above the components when the root of a variant or an instance is
     selected, lists everything it does differently: a field with its value (`164 px`, `End`, a
     color with its swatch; only lists are JSON), `+` for added and
-    `−` for removed components and entities. **Revert**, **Remove** or **Restore** takes one of
+    `−` for removed components and entities, and what was moved (`title: moved into box, before
+    label`). **Revert**, **Remove**, **Restore** or **Put back** takes one of
     them back, **Revert all** all in one undo step; **Apply** and **Apply all**
     give them to the template instead; a click on a row selects the
-    entity. An entity inside an instance that lacks something shows only that (*Not here,
+    entity. An entity inside an instance that lacks something or was moved shows only that (*Not here,
     unlike in Card*).
-  - What a variant or a nested instance has from its template stays where it is: a file could
-    not hold it moved, so drags, Alt+arrows and Cut are refused with a note.
+  - What a variant or a nested instance has from its template can be moved like anything else (drags,
+    Alt+arrows, Cut and Paste) and keeps that place from then on. It cannot leave the
+    variant or the instance: such a drop is refused with a note.
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select

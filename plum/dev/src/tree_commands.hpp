@@ -42,8 +42,8 @@ class TreeCommands {
   // The tree's selection changed, with the row `key`.
   void choose(flecs::entity tree, std::uint64_t key);
   void onKey(KeyInput& input);
-  // Whether `entity` stays where its template has it; says so.
-  bool refuseMove(flecs::entity entity);
+  // Moves `entity`, or says why it cannot leave the instance it is a part of.
+  bool move(flecs::entity entity, flecs::entity target, TreeDropPlace place);
   [[nodiscard]] flecs::entity appEntity(std::uint64_t key) const;
 
   InspectorState& state_;
