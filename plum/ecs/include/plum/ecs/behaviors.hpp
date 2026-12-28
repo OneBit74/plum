@@ -54,8 +54,6 @@
 
 #include <flecs.h>
 
-#include "plum/ecs/linked.hpp"
-
 namespace plum {
 
 /// Another name for a part: where a behavior asks for `name`, it gets the part `part`.

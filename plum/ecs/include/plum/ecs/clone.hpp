@@ -19,8 +19,6 @@
 
 #include <flecs.h>
 
-#include "plum/ecs/linked.hpp"
-
 namespace plum {
 
 /// Copies `source` and its subtree as the last child of `parent` (see above). Returns the

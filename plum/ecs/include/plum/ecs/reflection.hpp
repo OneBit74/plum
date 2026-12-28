@@ -28,8 +28,6 @@
 
 #include <flecs.h>
 
-#include "plum/ecs/linked.hpp"
-
 namespace plum {
 
 /// What a component is to tools.

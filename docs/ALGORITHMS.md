@@ -552,8 +552,8 @@ in the same commit (see `CLAUDE.md`).
   is one fixed sequence. Those of its steps that belong to widgets and templates it calls through
   two tables of functions, null when the program does not link them, each named at its place
   (templates and behaviors to their instances first in the frame and after the events; the widgets
-  after each layout). The tables reach the core before `main()`, from a variable in each of the
-  program's object files that includes `ui.hpp`, `reflection.hpp`, `clone.hpp` or a template header.
+  after each layout). The tables reach the core before `main()`, from a variable in an object
+  file of each library (`widgets_linked.cpp`, `templates_linked.cpp`) that CMake links into the program itself.
 - **Several windows** (`ui.cpp`, `native_window_host.cpp`). The main window's root and each `NativeWindow` entity
   are window roots. `UiSystem::update` runs the world-wide steps once (posted functions,
   animations, bindings, modals, queued actions) and the per-window ones for each window

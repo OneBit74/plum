@@ -218,6 +218,9 @@ target_link_libraries(ui_core_program PRIVATE plum_ui_core)
 target_link_libraries(ui_widgets_program PRIVATE plum_widgets)
 target_link_libraries(ui_templates_program PRIVATE plum_templates)
 target_link_libraries(ui_all_program PRIVATE plum_ecs)
+target_compile_definitions(ui_widgets_program PRIVATE PLUM_WITH_WIDGETS)
+target_compile_definitions(ui_templates_program PRIVATE PLUM_WITH_TEMPLATES)
+target_compile_definitions(ui_all_program PRIVATE PLUM_WITH_WIDGETS PLUM_WITH_TEMPLATES)
 # The same when the UiSystem is made in a library that links the core alone.
 add_library(ui_split_program_host STATIC core_program/split_host.cpp)
 target_link_libraries(ui_split_program_host PUBLIC plum_ui_core)
@@ -227,6 +230,17 @@ target_link_libraries(ui_split_program PRIVATE ui_split_program_host plum_widget
 plum_target_defaults(ui_split_program)
 if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
   add_test(NAME ui_split_program COMMAND ui_split_program)
+endif()
+# The other way round: the widgets are linked by a library, privately, and the program that
+# makes the UiSystem knows the core alone.
+add_library(ui_private_program_widgets STATIC core_program/private_widgets.cpp)
+target_link_libraries(ui_private_program_widgets PUBLIC plum_ui_core PRIVATE plum_widgets)
+plum_target_defaults(ui_private_program_widgets)
+add_executable(ui_private_program core_program/private_program.cpp)
+target_link_libraries(ui_private_program PRIVATE ui_private_program_widgets)
+plum_target_defaults(ui_private_program)
+if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
+  add_test(NAME ui_private_program COMMAND ui_private_program)
 endif()
 if(CMAKE_NM)
   add_test(NAME ui_core_program_contents

@@ -56,7 +56,6 @@
 
 #include <flecs.h>
 
-#include "plum/ecs/linked.hpp"
 #include "plum/ecs/spawn.hpp"
 
 namespace plum {

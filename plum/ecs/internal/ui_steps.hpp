@@ -51,7 +51,12 @@ struct TemplateSteps {
   bool (*updateBehaviors)(const flecs::world& world);
 };
 
-/// For linkWidgets() and linkTemplates(); the tables live as long as the program.
+/// Tell the core that they are there; again changes nothing. In plum_widgets and plum_templates,
+/// called by widgets/widgets_linked.cpp and templates_linked.cpp.
+bool linkWidgets() noexcept;
+bool linkTemplates() noexcept;
+
+/// For the two above; the tables live as long as the program.
 void setLinked(const WidgetSteps& steps) noexcept;
 void setLinked(const TemplateSteps& steps) noexcept;
 

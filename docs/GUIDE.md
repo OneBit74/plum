@@ -758,8 +758,8 @@ The code is the same: `UiSystem ui(world, clipboard)` runs the steps of what the
 in the same order, and `registerReflection` describes that much. Neither widgets nor templates
 need the other. Things to know:
 
-- Link the targets through CMake (they carry the compile definitions that tell `UiSystem` what
-  is there), and do not link `Plum::plum` or `Plum::dev` beside them: those bring everything.
+- Link the targets through CMake (they bring the object files that tell `UiSystem` what
+  is there, whatever your sources include), and do not link `Plum::plum` or `Plum::dev` beside them: those bring everything.
 - The headers of all three are always there; what a program uses without linking it is an
   undefined symbol when it is linked, such as `plum::makeButton`.
 - Without `plum_widgets` a control is made of components: `Interactive`, `Focusable`, `BoxVisual`

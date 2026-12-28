@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// Uses widgets with a UiSystem from a library that links plum_ui_core alone: including a
-// widget's header is enough for that UiSystem to know them (plum/ecs/linked.hpp).
+// Uses widgets with a UiSystem from a library that links plum_ui_core alone:
+// linking plum_widgets is enough for that UiSystem to know them (plum/ecs/linked.hpp).
 #include <cstdio>
 
 #include <flecs.h>

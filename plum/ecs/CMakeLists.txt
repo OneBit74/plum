@@ -88,7 +88,6 @@ add_library(plum_widgets STATIC
   src/widgets/widgets_persistence.cpp
   src/widgets/widgets_reflection.cpp)
 target_link_libraries(plum_widgets PUBLIC plum_ui_core)
-target_compile_definitions(plum_widgets INTERFACE PLUM_WITH_WIDGETS)
 
 add_library(plum_templates STATIC
   src/behaviors.cpp
@@ -103,9 +102,18 @@ add_library(plum_templates STATIC
   src/templates.cpp
   src/templates_reflection.cpp)
 target_link_libraries(plum_templates PUBLIC plum_ui_core)
-target_compile_definitions(plum_templates INTERFACE PLUM_WITH_TEMPLATES)
 
-foreach(target plum_ui_core plum_widgets plum_templates)
+# Object files on the link line of each program that links the library, also through another
+# library that links it privately: they tell the core what is there. TARGET_NAME: so that the
+# installed package names Plum::widgets_linked.
+add_library(plum_widgets_linked OBJECT src/widgets/widgets_linked.cpp)
+add_library(plum_templates_linked OBJECT src/templates_linked.cpp)
+foreach(library plum_widgets plum_templates)
+  target_link_libraries(${library}_linked PRIVATE plum_ui_core)
+  target_link_libraries(${library} INTERFACE $<TARGET_OBJECTS:$<TARGET_NAME:${library}_linked>>)
+endforeach()
+
+foreach(target plum_ui_core plum_widgets plum_templates plum_widgets_linked plum_templates_linked)
   target_include_directories(${target} PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   # Helpers shared with plum_dev and the tests; not installed.
   target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/internal)

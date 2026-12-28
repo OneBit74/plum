@@ -6,11 +6,10 @@
 // registerReflection() describes it, so a program says it once, in its CMake file. Nothing in
 // here is for applications.
 //
-// plum_widgets and plum_templates give what links them a compile definition (PLUM_WITH_...),
-// with which the variables below tell the core so before main(). They are the program's, not
-// the libraries': the headers whose functions depend on the answer include this one, so an
-// object file that calls such a function brings the variables itself, and no linker can leave
-// them out as it does with those of an archive's member that nothing names.
+// plum_widgets and plum_templates tell the core so before main(): each brings an object file
+// (widgets/widgets_linked.cpp, templates_linked.cpp) that CMake puts on the link line of the
+// program itself, whatever its sources include and whichever library links them. In the archive
+// the linker would leave it out, as nothing names it.
 
 namespace plum::detail {
 
@@ -23,16 +22,5 @@ struct LinkedModules {
   const TemplateSteps* templates{nullptr};
 };
 [[nodiscard]] LinkedModules linkedModules() noexcept;
-
-/// Tell the core that they are there; again changes nothing. In plum_widgets and plum_templates.
-bool linkWidgets() noexcept;
-bool linkTemplates() noexcept;
-
-#ifdef PLUM_WITH_WIDGETS
-inline const bool kWidgetsLinked = linkWidgets();
-#endif
-#ifdef PLUM_WITH_TEMPLATES
-inline const bool kTemplatesLinked = linkTemplates();
-#endif
 
 }  // namespace plum::detail

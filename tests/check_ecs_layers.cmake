@@ -26,7 +26,7 @@ set(widgets widgets in_page_windows list_view mixed_number selection table_view)
 set(templates
   behaviors behaviors_detail template_apply template_file template_folder template_groups template_merge template_nodes template_places template_source template_types template_versions
   template_update template_writer templates templates_detail
-  template_steps templates_reflection)
+  template_steps templates_linked templates_reflection)
 set(frame native_window_host surface_scope ui ui_texture_host)
 
 set(core_uses core)
@@ -81,6 +81,9 @@ foreach(target IN LISTS targets)
     message(FATAL_ERROR "plum/ecs/CMakeLists.txt has no add_library(${target} STATIC ...)")
   endif()
   string(REGEX MATCHALL "[^ \t\r\n]+" sources "${CMAKE_MATCH_1}")
+  if(cmake_lists MATCHES "add_library\\(${target}_linked OBJECT ([^)]*)\\)")
+    list(APPEND sources ${CMAKE_MATCH_1})  # the object file it brings (linked.hpp)
+  endif()
   foreach(source IN LISTS sources)
     get_filename_component(name ${source} NAME_WE)
     set(layer "${layer_of_${name}}")
