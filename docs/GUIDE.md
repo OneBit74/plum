@@ -6624,6 +6624,10 @@ What to know:
   (in the function given to `Application::run` that is always so). Everything that shows
   the image is drawn again, in all windows; what does not show it is not. While you do not call it,
   the image costs nothing.
+- **Draw into your frame buffers within the frame** (in the function given to `Application::run`),
+  and call `setViewFrameBuffer` each time you draw, not once at the start: when the window has a new
+  size, bgfx takes the frame buffers from all views, at `beginFrame()`. What was submitted before
+  is then lost. Updating a texture has no such limit.
 - Everything an image can do works: `cornerRadii`, `tint`, `uv`, turning, clipping,
   [materials](#materials-shaders-of-your-own), images along paths.
 - **Do not call `bgfx::frame()`**, `reset` or `shutdown`: PLUM does.

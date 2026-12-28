@@ -192,17 +192,20 @@ TEST_F(ExternalImageTest, AFrameBufferStandsTheRightWayUpAndIsDrawnBeforeTheUi) 
   EXPECT_EQ(views.count, 2);
   const bgfx::FrameBufferHandle buffer = bgfx::createFrameBuffer(kSide, kSide, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
   const ImageId image = wrap(bgfx::getTexture(buffer), true);
+  std::optional<std::pair<glm::vec4, glm::vec4>> next;  // to draw into it: within the frame, see reserveViews()
   const Draws draws = [&] {
+    if (next) {
+      fill(buffer, views, next->first, next->second);
+      renderer->imageChanged(image);
+      next.reset();
+    }
     show(image);
     renderer->drawImage({.image = image, .center = {150, 50}, .size = {64, 64}, .uv = {0, 0, 1, 0.5F}});  // the upper half
   };
   // Each time the UI has the picture drawn in the same frame, not the last one.
   for (const auto& [upper, lower] : {std::pair{kRed, kBlue}, std::pair{kGreen, kRed}, std::pair{kBlue, kGreen}}) {
-    const Screenshot shot = [&] {
-      fill(buffer, views, upper, lower);
-      renderer->imageChanged(image);
-      return capture(draws);
-    }();
+    next = {upper, lower};
+    const Screenshot shot = capture(draws);
     EXPECT_EQ(pixel(shot, {50, 30}), rgb(upper));
     EXPECT_EQ(pixel(shot, {50, 70}), rgb(lower));
     EXPECT_EQ(pixel(shot, {150, 30}), rgb(upper));
@@ -213,6 +216,30 @@ TEST_F(ExternalImageTest, AFrameBufferStandsTheRightWayUpAndIsDrawnBeforeTheUi) 
   EXPECT_EQ(renderer->reserveViews(0).count, 0);
   EXPECT_EQ(pixel(capture(draws), {50, 30}), rgb(kBlue));
   EXPECT_THROW((void)renderer->reserveViews(0xFFFF), std::invalid_argument);
+  renderer->removeImage(image);
+  frame([] {});
+  bgfx::destroy(buffer);
+}
+
+// A new size of the window makes bgfx forget the frame buffers of all views, at beginFrame().
+TEST_F(ExternalImageTest, AFrameBufferDrawnWhileTheWindowChangesItsSizeIsShown) {
+  const ViewRange views = renderer->reserveViews(2);
+  const bgfx::FrameBufferHandle buffer = bgfx::createFrameBuffer(kSide, kSide, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
+  const ImageId image = wrap(bgfx::getTexture(buffer), true);
+  const FramebufferSize whole = window->framebufferSize();
+  FramebufferSize size = whole;
+  for (const auto& [upper, lower] : {std::pair{kRed, kBlue}, std::pair{kGreen, kRed}}) {
+    size.width -= 20;
+    window->pollEvents();
+    renderer->beginFrame(size, window->contentScale());
+    fill(buffer, views, upper, lower);
+    renderer->imageChanged(image);
+    show(image);
+    renderer->endFrame();
+    const Screenshot shot = capture([&] { show(image); });
+    EXPECT_EQ(pixel(shot, {50, 30}), rgb(upper));
+    EXPECT_EQ(pixel(shot, {50, 70}), rgb(lower));
+  }
   renderer->removeImage(image);
   frame([] {});
   bgfx::destroy(buffer);

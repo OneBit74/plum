@@ -36,7 +36,7 @@ xwayland disable
 output * mode 1600x1000 scale 1
 default_border none
 default_floating_border none
-for_window [title="^(wayland main|partial redraw test|path render test|texture surface test|linear blending test|material test)$"] floating enable
+for_window [title="^(wayland main|partial redraw test|path render test|texture surface test|linear blending test|material test|external image test)$"] floating enable
 for_window [title="^main$"] floating enable, move absolute position 40 60
 for_window [title="^(tool|wayland tool|material test 2)$"] floating enable, move absolute position 640 60
 for_window [title="^wayland elsewhere$"] floating enable, move container to workspace elsewhere

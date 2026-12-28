@@ -95,8 +95,10 @@ class IRenderer {
   /// or removed ids and for images that are not external.
   virtual bool imageChanged(ImageId image) = 0;
   /// Experimental. Gives the program bgfx's views 0 to count - 1, for drawing into frame buffers
-  /// of its own that external images show: they run before all of the renderer's. Not between
-  /// beginFrame() and endFrame(). Another call changes the number. Throws std::invalid_argument
+  /// of its own that external images show: they run before all of the renderer's. Draw into them
+  /// between beginFrame() and endFrame(), and set a view's frame buffer each time: when the
+  /// main window has a new size, beginFrame() resets bgfx, which takes the frame buffers from all
+  /// views. This call itself belongs outside of a frame; another one changes the number. Throws std::invalid_argument
   /// for more than half of bgfx's views, and std::runtime_error for an embedded renderer, whose
   /// host has divided the views itself.
   virtual ViewRange reserveViews(std::uint16_t count) = 0;
