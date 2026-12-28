@@ -7,7 +7,7 @@ project(LibraryCheck VERSION 1.0 LANGUAGES CXX)
 
 add_subdirectory(${PLUM_SOURCE_DIR}/widget-template widget-template)
 add_library(test_notes INTERFACE)
-plum_widget_library(test_notes ALIAS Test::notes PLUM 0.2 ASSETS notes/assets NOTICES notes/COPYING)
+plum_widget_library(test_notes ALIAS Test::notes PLUM 0.3 ASSETS notes/assets NOTICES notes/COPYING)
 target_link_libraries(test_notes INTERFACE My::widgets)
 
 add_executable(library_check main.cpp)

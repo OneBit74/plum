@@ -1,12 +1,20 @@
 # Changelog
 
-What changed for programs that use PLUM. Until 1.0, a new minor version (0.3) may change the API, and a new
-patch version (0.2.1) does not.
+What changed for programs that use PLUM. Until 1.0, a new minor version (0.4) may change the API, and a new
+patch version (0.3.1) does not.
 
 ## Unreleased
 
+- **Linking `Plum::widgets` or `Plum::templates`** is enough for `UiSystem` to know them, whatever a program includes,
+  also through a library that links them privately. The definitions `PLUM_WITH_WIDGETS` and `PLUM_WITH_TEMPLATES`,
+  which nothing documented, are gone.
+
+## 0.3.0 (2026-12-28)
+
 **What you may have to change** in a program written for 0.2:
 
+- *The version asked for:* `find_package(Plum 0.3 REQUIRED)` in `CMakeLists.txt` (0.2 does not accept 0.3), `PLUM 0.3`
+  in a library's `plum_widget_library`, and `github:OneBit74/plum/v0.3.0` in `flake.nix`.
 - *It may not compile:* a class of your own that implements `IFontCache` needs `loadWords` and `unloadWords`; a
   `switch` over `TemplateChange::Kind` needs `EntityMoved`.
 - *It may look or behave otherwise:*
@@ -99,9 +107,6 @@ patch version (0.2.1) does not.
   one in front gets the dropped tab.
 - **Programs for macOS:** with the macOS SDK, `plum_package` makes an application in a `.dmg`, and the program has
   its assets beside it. `plum_sign_mac_app` signs it if you want that; PLUM signs nothing by itself.
-- **Linking `Plum::widgets` or `Plum::templates`** is enough for `UiSystem` to know them, whatever a program includes,
-  also through a library that links them privately. The definitions `PLUM_WITH_WIDGETS` and `PLUM_WITH_TEMPLATES`,
-  which nothing documented, are gone.
 - **The SDK** has all licences in one place, `share/doc/plum`.
 - **The Inspector:**
   - goes back to what was selected before, and forward again: arrow buttons, Ctrl+[ and Ctrl+] (Cmd on a Mac);

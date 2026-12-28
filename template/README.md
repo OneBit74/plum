@@ -84,7 +84,7 @@ title, description, maintainer), `flake.nix` (`pname`, `my_app` in the program p
 
 PLUM is the flake input `plum`, a [release](https://github.com/OneBit74/plum/releases) named in
 `flake.nix`. For a newer one, read what changed in its notes, put its version there
-(`github:OneBit74/plum/v0.2.0`) and refresh the dev shell. Without a version
+(`github:OneBit74/plum/v0.3.0`) and refresh the dev shell. Without a version
 (`github:OneBit74/plum`) you get the newest commit, which may change the API and may not be in the
 binary cache yet; `nix flake update plum` then fetches a newer one.
 
@@ -125,7 +125,7 @@ Studio's compiler does not fit. In PowerShell:
     cmake --build --preset debug
     .\build\debug\my_app.exe
 
-On a PC with an ARM processor (Windows on ARM; SDKs newer than 0.2.0) take the SDK `windows-arm64`,
+On a PC with an ARM processor (Windows on ARM; SDKs since 0.3.0) take the SDK `windows-arm64`,
 `llvm-mingw-20260616-ucrt-aarch64.zip` and the toolchain file `windows-arm64.cmake` instead.
 
 `assets/` is copied next to `my_app.exe`, which opens no console window and carries the icon.
@@ -137,8 +137,8 @@ CMake remembers the options, so later only the last two commands are needed. The
 
 For Linux without nix, build with PLUM's portable Linux package (`plum-sdk-...tar.gz`) and
 its toolchain; `cpack` in the build directory then makes a `.deb` and a `.tar.gz` for Debian
-12 and newer. With PLUM's Windows package it makes a `.zip`, and with the macOS SDK (newer than
-0.2.0) a `.dmg` with the program as an application. PLUM does not sign that by itself: call
+12 and newer. With PLUM's Windows package it makes a `.zip`, and with the macOS SDK (since
+0.3.0) a `.dmg` with the program as an application. PLUM does not sign that by itself: call
 `plum_sign_mac_app(my_app)` above `plum_package` before you give it to others. The commands are in PLUM's user
 guide, "Packages of your own program". Set `MAINTAINER` in `CMakeLists.txt` first.
 

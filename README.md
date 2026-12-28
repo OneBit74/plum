@@ -14,9 +14,9 @@ games. The same code runs on macOS, Linux and Windows, and in the browser.
   [examples](https://onebit74.github.io/plum/examples/) are small programs. Both run in your browser.
 - **New to UI programming?** The [tutorial](https://onebit74.github.io/plum/) takes you from an empty window
   to a finished app, with running examples. You need to know C++, nothing else. It is itself made with PLUM;
-  you can also [read it here](https://github.com/OneBit74/plum/blob/v0.2.0/tutorial/lessons/01-what-a-ui-is.md).
-- **Looking something up?** The [guide](https://github.com/OneBit74/plum/blob/v0.2.0/docs/GUIDE.md) has every component, and recipes to copy.
-- **Want to see code?** That of the [examples](https://github.com/OneBit74/plum/tree/v0.2.0/examples) is short and complete.
+  you can also [read it here](https://github.com/OneBit74/plum/blob/v0.3.0/tutorial/lessons/01-what-a-ui-is.md).
+- **Looking something up?** The [guide](https://github.com/OneBit74/plum/blob/v0.3.0/docs/GUIDE.md) has every component, and recipes to copy.
+- **Want to see code?** That of the [examples](https://github.com/OneBit74/plum/tree/v0.3.0/examples) is short and complete.
 
 ## What it looks like in code
 
@@ -71,7 +71,7 @@ How it compares:
 
 ## How far it is
 
-PLUM is young. The version is 0.2, and until 1.0 a new minor version may change the API
+PLUM is young. The version is 0.3, and until 1.0 a new minor version may change the API
 ([what stays compatible](docs/GUIDE.md#what-stays-compatible)). Embedding, UI in textures, custom shaders
 and native Wayland are experimental.
 
@@ -99,7 +99,7 @@ cmake --preset debug && cmake --build --preset debug
 ./build/debug/my_app
 ```
 
-[Lesson 2](https://github.com/OneBit74/plum/blob/v0.2.0/tutorial/lessons/02-first-window.md) of the tutorial explains each step, and how to download PLUM
+[Lesson 2](https://github.com/OneBit74/plum/blob/v0.3.0/tutorial/lessons/02-first-window.md) of the tutorial explains each step, and how to download PLUM
 compiled from its [binary cache](template/README.md#plums-binary-cache). Without that, Nix compiles it. For ways without Nix, see
 the [template's README](template/README.md).
 
