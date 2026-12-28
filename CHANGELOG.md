@@ -5,6 +5,21 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+**What you may have to change** in a program written for 0.2:
+
+- *It may not compile:* a class of your own that implements `IFontCache` needs `loadWords` and `unloadWords`; a
+  `switch` over `TemplateChange::Kind` needs `EntityMoved`.
+- *It may look or behave otherwise:*
+  - `SizeRule::fit()` for a table column fits the content; it counted as `minWidth`.
+  - A `PathVisual` in a row or column takes the room of its path; it took none. Add `Floating` to one that is only
+    drawn over the others.
+  - `Interactive` paths and texts without a box, image or layout take the pointer where they are drawn.
+  - A template's part that your code moved within an instance stays there when the template moves it.
+  - A tree with `Persist` keeps which items are expanded.
+- *Remove* your own `SUFFIX`, WebGL and `--shell-file` settings for the web; `plum_program` sets them.
+
+**What is new:**
+
 - **Parts moved in a variant or an instance are kept:** template files have `move("part", "parent")` and
   `moveBefore("part", "sibling")` for parts of a base that a variant (or `use`) has elsewhere, and the Inspector no
   longer refuses to move them. Their place wins over the template's, in instances in the scene too: until now a
