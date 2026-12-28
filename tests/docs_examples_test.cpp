@@ -683,9 +683,18 @@ TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
 
   // Its × removes the item and only its row; the others are the same entities.
   const flecs::entity remove = all(before[0].parent(), [](flecs::entity e) { return e.has<plum::Button>(); }).front();
+  const glm::vec2 first = center(before[0]);
+  const glm::vec2 second = center(before[1]);
   click(center(remove));
   const std::vector<flecs::entity> after = checks();
   ASSERT_EQ(after.size(), 3U);
+  // The row below moves up into its place.
+  EXPECT_GT(center(after[0]).y, first.y + 1.0F);
+  EXPECT_LE(center(after[0]).y, second.y);
+  for (int i = 0; i < 30; ++i) {
+    step();
+  }
+  EXPECT_NEAR(center(after[0]).y, first.y, 0.01F);
   EXPECT_FALSE(before[0].is_alive());
   EXPECT_EQ(after[0], before[1]);
   EXPECT_EQ(after[1], before[2]);

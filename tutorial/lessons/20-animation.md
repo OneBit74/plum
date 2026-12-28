@@ -77,6 +77,10 @@ The binding knows nothing about it. Press the button twice quickly: the color tu
 The place and size of things in a container belong to the layout. It would set them again in the next
 frame. Animate what the layout does not touch: `scale`, `rotation` and colors.
 
+When the layout itself moves things, for example the rows below one that you remove, it can do so step by step.
+Give the container a `plum::LayoutTransition{}`, and what is in it moves to its new place in a quarter of a
+second instead of jumping.
+
 The colors of `Themed` belong to the theme in the same way. That is why the box above has a color in
 numbers.
 

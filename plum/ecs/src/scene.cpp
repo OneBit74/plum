@@ -8,6 +8,7 @@
 #include "plum/ecs/frames.hpp"
 
 #include "clipping.hpp"
+#include "layout_transition.hpp"
 #include "stacking.hpp"
 #include "text_field_parts.hpp"
 #include "ui_steps.hpp"
@@ -326,6 +327,17 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
     entity.set<WorldTransform2D>({world});
   }
   entity.children([&world](flecs::entity child) { updateSubtree(child, world); });
+}
+
+// The same while children are on their way to where layout put them (LayoutTransition). Apart, so
+// that no entity is asked for it otherwise.
+void updateMovingSubtree(flecs::entity entity, const glm::mat3& parent, const detail::LayoutTransitions& moving) {
+  glm::mat3 world = parent;
+  if (const Transform2D* local = entity.try_get<Transform2D>()) {
+    world = parent * affine2D(local->position + moving.offsetOf(entity.id()), local->rotation, local->scale);
+    entity.set<WorldTransform2D>({world});
+  }
+  entity.children([&](flecs::entity child) { updateMovingSubtree(child, world, moving); });
 }
 
 // The parts of a text in other colors, with the theme's looked up.
@@ -1030,11 +1042,15 @@ std::optional<std::filesystem::path> assetRoot(const flecs::world& world) {
 
 void updateWorldTransforms(flecs::entity root) {
   PLUM_ZONE_SCOPED;
-  updateSubtree(root, glm::mat3{1.0F});
+  updateWorldTransforms(root, glm::mat3{1.0F});
 }
 
 void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld) {
-  updateSubtree(entity, parentWorld);
+  if (const detail::LayoutTransitions* moving = detail::runningTransitions(entity.world())) {
+    updateMovingSubtree(entity, parentWorld, *moving);
+  } else {
+    updateSubtree(entity, parentWorld);
+  }
 }
 
 namespace {

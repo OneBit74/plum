@@ -7,10 +7,10 @@
 // @2x file and a nine-slice frame of any size. Text:
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
-// tags that wrap into lines, percentage widths and a button pushed to the end. Screen
+// tags that wrap into lines (a clicked one goes first, the others ease aside), percentage widths and a button pushed to the end. Screen
 // reader: what VoiceOver sees (the focused node), a described image and a hidden decoration.
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
-// check off, delete and sort; kept rows keep their focus; and a list of 10000 rows that
+// check off, delete and sort; kept rows keep their focus and ease to their places; and a list of 10000 rows that
 // makes only those in view (bindList), with the three kinds of selection. Animation: markers following a
 // new value (Transition, Spring), a tween with a chosen easing, keyframes, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
@@ -343,7 +343,7 @@ void windowsPage(flecs::entity tabs) {
 void layoutPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   p.ensure<LayoutContainer>().align = LayoutAlign::Start;
-  hint(p, "Drag the grip: tags wrap into lines, bars keep their shares.");
+  hint(p, "Drag the grip: tags wrap into lines, bars keep their shares. A clicked tag goes first.");
   const flecs::entity box = spawn(p,
                                   LayoutContainer{.padding = {6, 6, 6, 14}, .gap = 6, .align = LayoutAlign::Stretch},
                                   LayoutItem{SizeRule::fixed(240), SizeRule::fit()},
@@ -358,11 +358,20 @@ void layoutPage(flecs::entity tabs) {
     button.observe<Click>([name](Click&) { report("layout %s", name); });
   }
   const flecs::entity tags = spawn(box,
-                                   LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
+                                   LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true},
+                                   LayoutTransition{.seconds = 0.4F});  // the grip's changes are there at once
   for (const char* name : {"red", "green", "blue", "cyan", "magenta", "yellow", "black", "white"}) {
-    makeButton(tags, name, {.role = ThemeColor::Raised, .textSize = 12.0F, .padding = {6, 1, 6, 1},
-                            .radius = ThemeRadius::Round})
-        .observe<Click>([name](Click&) { report("tag %s", name); });
+    makeButton(tags, name, {.role = ThemeColor::Raised, .textSize = 12.0F, .padding = {6, 1, 6, 1}, .radius = ThemeRadius::Round})
+        .set<Anchor>({std::string{"Tag-"} + name})
+        .observe<Click>([name, tags](flecs::entity self, Click&) {
+          report("tag %s", name);
+          // The others make room for it; a click on the way hits what is seen there.
+          afterEvents(tags.world(), [tags, tag = flecs::entity{tags.world(), self.id()}] {
+            flecs::entity first;
+            tags.children([&](flecs::entity c) { first = first.is_valid() || !c.has<Button>() ? first : c; });
+            placeBefore(tag, first);
+          });
+        });
   }
   const flecs::entity bars = spawn(box, LayoutContainer{.direction = LayoutDirection::Row});
   for (const auto& [share, role] : {std::pair{25.0F, ThemeColor::Accent}, std::pair{50.0F, ThemeColor::Raised},
@@ -793,7 +802,8 @@ void todoList(flecs::entity p) {
                                    LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
                                    ScrollContainer{},
                                    surface(ThemeColor::Field, ThemeRadius::Control),
-                                   FocusMovesToNextRow{});  // Enter on one × after the other
+                                   FocusMovesToNextRow{},  // Enter on one × after the other
+                                   LayoutTransition{});    // sorted, added and removed rows move there
   bindEach(list, items, [](const TodoItem& i) { return i.id; }, [items](flecs::entity parent, const State<TodoItem>& item) {
     const flecs::entity row = spawn(parent, rowLayout(6));
     const flecs::entity check = spawn(row, Checkbox{.textSize = 13.0F}, LayoutItem{SizeRule::grow(), SizeRule::fit()});

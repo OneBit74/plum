@@ -44,7 +44,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` `effectiveDrawOrder()` including the drag lift (only the draw pass applies it, also for plain drags).
       - `P3` A `SnapFollowed` event if app logic needs to react to being carried along (left out on purpose, 2026-12-18: `Snapped`/`Unsnapped` cover the logic, `PathThrough` the drawing).
    2. *Animation:*
-      - `P3` Animating laid-out entities (layout overwrites positions and sizes it places; e.g. a layout transition that eases children to their new places).
+      - `P3` Layout transitions of sizes: `LayoutTransition` eases positions only, a child's new size is there at once (a growing panel, a right-aligned label whose text gets longer).
+      - `P3` Layout transitions between containers: a child moved to another container is in its place at once (a card dragged to another column).
    3. *Performance.* (c) is about making instances of templates (collected 2026-12-22, owner; a profile of `instantiate` with `bench/template_bench`, before references were remapped without JSON, 2026-12-23; compare its instruction counts, not times):
       - `P3` (c) Components are set on a copy one by one, each moving the entity to another flecs table: about a third; adding them at once needs the observers to see them in the right order, so only when making instances is too slow (0.2 ms for 12 entities, 2026-12-23).
       - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).

@@ -1033,7 +1033,7 @@ asks for to keep its CPU line current):
   `requestFrame(world, inSeconds)` (`ecs/frames.hpp`) asks for one; the engine does for
   what moves on its own: `Animated` callbacks and animations (`animate`) that are not paused
   and not inside a `Hidden` subtree (every frame while they move; a tween's delay asks for
-  the frame it ends), materials that use the time, while visible, smooth scrolling and auto-scroll, indeterminate progress bars,
+  the frame it ends), children on their way to a new place (`LayoutTransition`), materials that use the time, while visible, smooth scrolling and auto-scroll, indeterminate progress bars,
   a sliding switch knob,
   the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
   from your own code when something changes without input (a timer, a network reply);
@@ -1077,6 +1077,8 @@ plum::updateWidgets(world, renderer);                   //    widgets: knobs, ha
                                                           //    (2 again while widgets made new parts)
                                                           //    (with setSettings: applyPendingScrolls,
                                                           //    and step 2 again if one was applied)
+plum::updateLayoutTransitions(world, renderer);         //    LayoutTransition: only with updateLayoutIfChanged
+                                                          //    above (and detectLayoutChanges before it)
 plum::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
@@ -1087,7 +1089,8 @@ plum::updateAnimationTargets(world);                    //    followed fields se
                                                           //    shown where they were, then moving
 // 8. after frames with input (keys, text, buttons, the wheel, a held button, queued
 //    actions, bindings that ran) and if handlers changed what layout reads: step 2 again (layout,
-//    widgets, layout... until stable) and updateWorldTransforms, so draw() shows it
+//    widgets, layout... until stable), updateLayoutTransitions and updateWorldTransforms, so
+//    draw() shows it
 plum::updateSnapAttachments(world);                     // 9. snapped items onto their points
                                                           //    (also after each step 3)
 plum::updatePathsThrough(world);                        // 10. PathThrough paths to their points
@@ -1317,7 +1320,7 @@ layout components and widgets add it themselves; set it to place an entity by ha
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `matrix` | `mat3` | identity | The parent's world matrix × this entity's local transform. Entities without `Transform2D` pass the parent's matrix through. |
+| `matrix` | `mat3` | identity | The parent's world matrix × this entity's local transform. Entities without `Transform2D` pass the parent's matrix through. On the way to a new place ([`LayoutTransition`](#layouttransition)) it is where the entity is seen. |
 
 `toLocal(entity, point)` (`ecs/scene.hpp`) takes a point of the window, such as `Click::position`, into the
 entity's own coordinates, also when the entity is turned or scaled: from `(0, 0)` at its corner to its
@@ -1900,6 +1903,7 @@ Other changes layout depends on call `markLayoutDirty(entity)` with the entity t
 changed (its siblings are not looked at); `updateLayoutIfChanged` is the cached form of
 `updateLayout`, which always lays out everything. Positions layout writes stay until the
 item's container is laid out again: move laid-out items through their sizing rules, not their `Transform2D`.
+With a [`LayoutTransition`](#layouttransition) on the container they ease to their new places.
 `LayoutCacheStats` (world singleton) counts roots laid out and reused, and the entities
 `measured` and `arranged` in them; with `verify` (or `PLUM_VERIFY_LAYOUT=1`, which the
 tests use) every reused or partly reused layout is compared with one from scratch and a difference is printed as `layout cache: stale ...`.
@@ -2801,7 +2805,47 @@ deleted entity's animations go with it.
 the size of laid-out boxes) whenever it lays out their root, which undoes an animation of
 those fields. Animate entities that are `Floating` or not inside a `LayoutContainer` (as
 the sandbox's markers and [Animating values](#animating-values) do), or fields layout
-does not write (rotation, scale, colors).
+does not write (rotation, scale, colors). For the moves layout itself makes there is
+`LayoutTransition`.
+
+#### `LayoutTransition`
+
+**data** · `ecs/animation.hpp`
+
+On a `LayoutContainer`: when layout moves its children (one was added, removed, shown, hidden or
+reordered, one got another size, the gap or the direction changed), they ease to their new places
+instead of jumping.
+
+```cpp
+plum::spawn(window, plum::LayoutContainer{.gap = 4}, plum::LayoutTransition{});
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `seconds` | `float` | `0.25` | How long a move takes. `0`: no transition. |
+| `ease` | `Easing` | `ease::outCubic` | Its curve (see above). In template files and the Inspector there is only `seconds`. |
+
+It works with rows, columns, wrapped lines and grids, with the rows of [`bindEach`](#lists-bindeach), and in
+containers inside each other. A change on the way starts over from where each child is seen, without a jump.
+Only positions ease: a child that gets another size has it at once.
+
+`Transform2D::position` is the new place from the start. What is drawn is on the way: `WorldTransform2D`, and
+with it everything that goes by it, such as the pointer, `toLocal`, screen readers, and popups and tooltips at
+an entity. Scrolling to an entity (`scrollIntoView`, the focus) goes to its new place.
+
+**Not eased:**
+
+- The first place of a child: a new one, one that was `Hidden`, one that comes from another container. What
+  changes while the container is hidden is in its place when it is shown.
+- Scrolling. For a list that scrolls put the component on the entity with the `ScrollContainer`. If the rows
+  are in a container inside it, put it on both: when rows go at the end of the list, the scroll container
+  moves its content, and that is a move of its child.
+- A child while it is dragged. Let go, it eases to its place from there, as after a drop in
+  [`ReorderableChildren`](#reorderablechildren).
+- What another size of the window or of the container moves, such as tags that wrap to other lines while the
+  window is resized. A container that grows because of what is in it is not meant.
+
+It needs the time `UiInput::seconds` gives; frames are asked for only while something moves.
 
 #### `AnimationFinished`
 
@@ -4932,7 +4976,8 @@ On a container: its laid-out children (also ones added later) become `Draggable`
 `DropTarget` of `kind`. A drop puts the dragged child before or after the target (by
 which half of it the pointer is over, along the container's direction) and emits
 `Reordered{moved}` on the container. A dragged child keeps its slot and draws above the
-others.
+others. With a [`LayoutTransition`](#layouttransition) on the container the children ease to their new places
+after the drop.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -6063,7 +6108,8 @@ bar.observe<plum::MenuChosen>([text, count](flecs::entity self, plum::MenuChosen
 ### A list kept in a State
 
 The rows follow the list by key: adding an item makes one row, checking an item off
-changes only its row, and sorting moves the rows instead of rebuilding them. See
+changes only its row, and sorting moves the rows instead of rebuilding them. With the
+[`LayoutTransition`](#layouttransition) the rows below a removed one move up instead of jumping. See
 [Lists: `bindEach`](#lists-bindeach).
 
 <!-- guide-example: recipe-list -->
@@ -6087,7 +6133,8 @@ field.observe<plum::TextSubmitted>([field, errands, nextId] {
 const flecs::entity list = plum::spawn(
     window,
     plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch},
-    plum::FocusMovesToNextRow{});  // a removed row's focus goes to the next one
+    plum::FocusMovesToNextRow{},  // a removed row's focus goes to the next one
+    plum::LayoutTransition{});    // and the rows below it move up
 plum::bindEach(list, errands, [](const Errand& e) { return e.id; }, [errands](flecs::entity rows, const plum::State<Errand>& errand) {
   const flecs::entity row = plum::spawn(rows, plum::rowLayout(6));
   const flecs::entity check = plum::spawn(row,
@@ -7147,7 +7194,7 @@ or `Accessible::name`. So a test also shows what a screen reader can tell apart.
 | `click(name, role)`, `click(entity)`, `click(point)` | Presses and releases the pointer in its middle (`center(entity)`: turned and scaled as it is drawn); what lies over it gets the click. Throws `std::runtime_error` when it is not there or hidden; for a name, with a list of what there is. |
 | `type(text)`, `press(key, modifiers)` | Text and keys for what has the focus. `Key::Tab` moves it. |
 | `focused()`, `focusedName()` | What has the focus, invalid when nothing has; its name, empty when nothing has. |
-| `wait(seconds)` | Lets time pass, 60 frames a second, without waiting for it: for animations, tooltips and key repeat. |
+| `wait(seconds)` | Lets time pass, 60 frames a second, without waiting for it: for animations, tooltips and key repeat. Before a click on something that is moving (`LayoutTransition`), let it arrive. |
 | `frame(count)` | Updates and draws that many times. |
 | `movePointer(point)`, `pointerDown()`, `pointerUp()` | A frame each: for drags and for what happens under the pointer. |
 | `accessNode(entity)`, `request(entity, action, number)` | What screen readers were told about it in the last frame, `nullopt` when it is no node of its own; asks for an `AccessAction` as one does (a frame). |

@@ -112,6 +112,23 @@ in the same commit (see `CLAUDE.md`).
   its end. From scratch: the first layout of a root, another content scale, and
   `updateLayout` by hand (which also drops what was kept for that root). A node goes with
   its entity (observer on `LayoutInputs`).
+- **Layout transitions** (`layout_transition.cpp`, `LayoutTransition`). World transforms are
+  parent × (offset + local), where the offset of a child decays: offset at the start ×
+  (1 - ease(time passed / seconds)). The offsets are in a hash map by entity id beside the
+  world; while it is empty the scene pass runs the function that does not look. When layout
+  is stable (`updateLayoutTransitions`), and only in frames that laid something out, each
+  container with the component goes through its children and compares their positions with
+  those of its last look, kept in child order (a cursor finds them; a hash map is built only
+  after the first one out of order): O(children). A move is the old position, less what
+  scrolling moved, minus the new one, if above half a physical pixel; the offset starts at
+  the move plus what was left of the last one, so what is seen does not jump. It is eased
+  if the container was measured since (its `LayoutNode` tells: something inside changed),
+  the window's size and scale are the same, and on both axes the size it got is the same or
+  the size of its content changed too. Where something wraps, one axis leads (the width; in
+  a wrapping column the height): there the size of the trial arrange and the content of the
+  first measure count. Scrolling is the difference of the snapped offsets, but nothing on an
+  axis whose offset was cut to a new, smaller end. What a look did not come by (another
+  parent, hidden, deleted) is dropped by a round number.
 - **Verification** (`LayoutCacheStats::verify`) lays every root out again in a store of its
   own and compares positions and rects; the kept nodes stay in use, so long chains of
   partial layouts are checked.

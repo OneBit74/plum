@@ -142,6 +142,9 @@ class LayoutStore {
 /// Lays `root` out, reusing what `store` holds for subtrees that did not change.
 void layOut(flecs::entity root, glm::vec2 available, const IRenderer& renderer, LayoutStore& store);
 
+/// What the world keeps for `entity`; null: not laid out yet, or not by updateLayoutIfChanged().
+[[nodiscard]] const LayoutNode* keptLayoutNode(flecs::entity entity);
+
 /// Drops what the world keeps for `root`, everything it lays out and its ancestors.
 void dropKeptLayout(flecs::entity root);
 

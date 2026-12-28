@@ -27,6 +27,8 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "../layout_transition.hpp"
+
 namespace plum::detail {
 
 /// Stands for slots without rows: as high as their rows with the gaps between them.
@@ -191,6 +193,7 @@ class RowPool {
     } else if (!spare_.empty()) {
       row = spare_.back();
       spare_.pop_back();
+      forgetLayoutPlace(row);  // it does not ease from another item's place
     }
     return row;
   }
