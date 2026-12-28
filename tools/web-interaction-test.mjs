@@ -1002,9 +1002,11 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const [x, y] = named.GalleryZoomPad;
     lines.length = 0;
     if ((await evaluate('document.activeElement.id')) !== 'plum-text-input') throw new Error('the field lost the focus');
-    await touch('touchStart', [x - 20, y]);
-    await frames();
+    await fingerTap(x, y);
     if ((await evaluate('document.activeElement.id')) === 'plum-text-input') throw new Error('a press beside the field leaves the keyboard');
+    lines.length = 0;
+    // The second finger at once: one that rests for 0.35 s, a few slow frames, opens the menu.
+    await touch('touchStart', [x - 20, y]);
     await touch('touchStart', [x - 20, y], [x + 20, y]);
     for (let i = 1; i <= 8; ++i) {
       await touch('touchMove', [x - 20 - (i * 5), y], [x + 20 + (i * 5), y]);
