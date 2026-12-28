@@ -100,9 +100,9 @@ flecs::entity cellAtPoint(flecs::entity row, glm::vec2 point) {
     if (found.is_valid() || !cell.has<TableCellPart>() || cell.has<Hidden>()) {
       return;  // (frozen columns come first: they hide what is under them)
     }
-    const LayoutRect* rect = cell.try_get<LayoutRect>();
-    const std::optional<glm::vec2> local = rect != nullptr ? toLocal(cell, point) : std::nullopt;
-    if (local && glm::all(glm::greaterThanEqual(*local, glm::vec2{0.0F})) && glm::all(glm::lessThan(*local, rect->size))) {
+    const std::optional<glm::vec2> size = seenSize(cell);
+    const std::optional<glm::vec2> local = size ? toLocal(cell, point) : std::nullopt;
+    if (local && glm::all(glm::greaterThanEqual(*local, glm::vec2{0.0F})) && glm::all(glm::lessThan(*local, *size))) {
       found = cell;
     }
   });

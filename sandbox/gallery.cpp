@@ -12,7 +12,7 @@
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
 // check off, delete and sort; kept rows keep their focus and ease to their places; and a list of 10000 rows that
 // makes only those in view (bindList), with the three kinds of selection. Animation: markers following a
-// new value (Transition, Spring), a tween with a chosen easing, keyframes, a spinner. Paths: a
+// new value (Transition, Spring), a tween with a chosen easing, keyframes, a spinner, a panel that grows. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
 // with sockets joined by curves whose ends snap onto the sockets. Docking: tabs in split
@@ -576,7 +576,8 @@ flecs::entity accessFocus;
 // Animations of fields, no callbacks: Move sets a new x that two markers follow, one with a
 // Transition (eased), one with a Spring (overshoots a little); Tween runs a ball across and
 // back with the easing chosen in the dropdown, Stops with rests on the way (Keyframes); the square spins at a constant Rate and a
-// click pauses it. Arrivals and ends come as AnimationFinished.
+// click pauses it. Arrivals and ends come as AnimationFinished. A panel grows and shrinks by a
+// LayoutTransition.
 void animationPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   constexpr float kMarker = 14.0F;
@@ -670,6 +671,29 @@ void animationPage(flecs::entity tabs) {
                         .from = glm::vec2{2.0F, 3.0F}, .seconds = 0.8F,
                         .ease = curves[static_cast<std::size_t>(chosen)], .repeat = 1, .yoyo = true});
     report("animation tween %s", easing.get<Dropdown>().options[static_cast<std::size_t>(chosen)].c_str());
+  });
+
+  // Layout's own changes: a click opens the panel, which grows and uncovers its text, and the line
+  // below makes room. The number at its right edge gets longer to the left.
+  const flecs::entity fold = spawn(p,
+                                   LayoutContainer{.gap = 6, .align = LayoutAlign::Stretch},
+                                   LayoutTransition{.seconds = 0.4F});
+  const flecs::entity panel = spawn(fold,
+                                    LayoutContainer{.padding = {8, 3, 8, 3}, .align = LayoutAlign::Stretch},
+                                    surface(ThemeColor::Raised, ThemeRadius::Control),
+                                    Interactive{},
+                                    Anchor{"AnimationPanel"});
+  const flecs::entity head = spawn(panel, rowLayout(), LayoutTransition{.seconds = 0.4F});
+  makeLabel(head, "Panel", 13.0F).set<LayoutItem>({.width = SizeRule::grow()});
+  const flecs::entity number = makeLabel(head, "9", 13.0F);
+  const flecs::entity details = spawn(panel, LayoutContainer{.padding = {0, 4, 0, 4}, .align = LayoutAlign::Stretch}, Hidden{});
+  hint(details, "Its text is laid out at once and uncovered.");
+  hint(fold, "Click the panel: it grows, and this makes room.");
+  panel.observe<Click>([details, number](Click&) {
+    const bool open = details.has<Hidden>();
+    open ? details.remove<Hidden>() : details.add<Hidden>();
+    number.ensure<TextVisual>().text = open ? "10000" : "9";
+    report("animation panel %s", open ? "open" : "closed");
   });
 }
 
@@ -1537,7 +1561,7 @@ void materialsPage(flecs::entity tabs) {
   ripple.observe<Click>([](flecs::entity self, Click& click) {
     // Where it was clicked, in its own coordinates.
     const glm::vec2 local = toLocal(self, click.position).value_or(glm::vec2{0});
-    const glm::vec2 from = local / self.get<LayoutRect>().size;
+    const glm::vec2 from = local / seenSize(self).value_or(glm::vec2{1});
     MaterialVisual& material = self.ensure<MaterialVisual>();
     material.p0.x = from.x;
     material.p0.y = from.y;

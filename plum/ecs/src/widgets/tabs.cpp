@@ -173,12 +173,12 @@ constexpr float kDetachDistance = 40.0F;
 // pixels like upright ones.
 bool tornOff(flecs::entity bar, glm::vec2 point) {
   const WorldTransform2D* world = bar.try_get<WorldTransform2D>();
-  const LayoutRect* rect = bar.try_get<LayoutRect>();
+  const std::optional<glm::vec2> size = seenSize(bar);
   const std::optional<glm::vec2> local = toLocal(bar, point);
-  if (rect == nullptr || !local) {
+  if (!size || !local) {
     return false;
   }
-  const glm::vec2 nearest = transformPoint(world->matrix, glm::clamp(*local, glm::vec2{0.0F}, rect->size));
+  const glm::vec2 nearest = transformPoint(world->matrix, glm::clamp(*local, glm::vec2{0.0F}, *size));
   return glm::distance(point, nearest) > kDetachDistance;
 }
 
@@ -210,11 +210,11 @@ std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
     int at = 0;
     for (const flecs::entity tab : tabsIn(bar)) {
       const WorldTransform2D* tabWorld = tab.try_get<WorldTransform2D>();
-      const LayoutRect* tabRect = tab.try_get<LayoutRect>();
-      if (tabWorld == nullptr || tabRect == nullptr) {
+      const std::optional<glm::vec2> tabSize = seenSize(tab);
+      if (tabWorld == nullptr || !tabSize) {
         continue;
       }
-      const glm::vec2 middle{toBar * tabWorld->matrix * glm::vec3{tabRect->size * 0.5F, 1.0F}};
+      const glm::vec2 middle{toBar * tabWorld->matrix * glm::vec3{*tabSize * 0.5F, 1.0F}};
       if ((t.vertical ? point->y > middle.y : point->x > middle.x)) {
         ++at;
       }

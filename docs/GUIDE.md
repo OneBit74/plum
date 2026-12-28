@@ -1325,6 +1325,8 @@ layout components and widgets add it themselves; set it to place an entity by ha
 `toLocal(entity, point)` (`ecs/scene.hpp`) takes a point of the window, such as `Click::position`, into the
 entity's own coordinates, also when the entity is turned or scaled: from `(0, 0)` at its corner to its
 `LayoutRect::size`. It returns a `std::optional`: empty for an entity scaled to nothing or not updated yet.
+`seenSize(entity)` is the size to compare it with: `LayoutRect::size`, or on the way to it with a
+[`LayoutTransition`](#layouttransition); empty for an entity that is not laid out.
 `PointerHeld`, `Drop` and `WheelTurned` bring their point along as `local`.
 
 #### `DrawOrder`
@@ -1903,7 +1905,7 @@ Other changes layout depends on call `markLayoutDirty(entity)` with the entity t
 changed (its siblings are not looked at); `updateLayoutIfChanged` is the cached form of
 `updateLayout`, which always lays out everything. Positions layout writes stay until the
 item's container is laid out again: move laid-out items through their sizing rules, not their `Transform2D`.
-With a [`LayoutTransition`](#layouttransition) on the container they ease to their new places.
+With a [`LayoutTransition`](#layouttransition) on the container they ease to their new places and sizes.
 `LayoutCacheStats` (world singleton) counts roots laid out and reused, and the entities
 `measured` and `arranged` in them; with `verify` (or `PLUM_VERIFY_LAYOUT=1`, which the
 tests use) every reused or partly reused layout is compared with one from scratch and a difference is printed as `layout cache: stale ...`.
@@ -2812,8 +2814,8 @@ does not write (rotation, scale, colors). For the moves layout itself makes ther
 
 **data** · `ecs/animation.hpp`
 
-On a `LayoutContainer`: when layout moves its children (one was added, removed, shown, hidden or
-reordered, one got another size, the gap or the direction changed), they ease to their new places
+On a `LayoutContainer`: when layout moves or resizes its children (one was added, removed, shown, hidden or
+reordered, one got another size, the gap or the direction changed), they ease to their new places and sizes
 instead of jumping.
 
 ```cpp
@@ -2823,15 +2825,25 @@ plum::spawn(window, plum::LayoutContainer{.gap = 4}, plum::LayoutTransition{});
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `seconds` | `float` | `0.25` | How long a move takes. `0`: no transition. |
-| `ease` | `Easing` | `ease::outCubic` | Its curve (see above). In template files and the Inspector there is only `seconds`. |
+| `ease` | `Easing` | `ease::outCubic` | Its curve (see above); only from code, not in template files and the Inspector. |
+| `sizes` | `bool` | `true` | `false`: only places ease, and a child that gets another size has it at once. It then lies over its neighbours until they have made room. |
 
 It works with rows, columns, wrapped lines and grids, with the rows of [`bindEach`](#lists-bindeach), and in
-containers inside each other. A change on the way starts over from where each child is seen, without a jump.
-Only positions ease: a child that gets another size has it at once.
+containers inside each other. A change on the way starts over from where, and how large, each child is seen,
+without a jump. The gap between a child that grows and the next one stays the same all the way.
 
-`Transform2D::position` is the new place from the start. What is drawn is on the way: `WorldTransform2D`, and
-with it everything that goes by it, such as the pointer, `toLocal`, screen readers, and popups and tooltips at
-an entity. Scrolling to an entity (`scrollIntoView`, the focus) goes to its new place.
+`Transform2D::position` and `LayoutRect::size` are the new ones from the start. What is on the way is what is
+seen: `WorldTransform2D` and `seenSize(entity)`, and with them everything that goes by them, such as the
+pointer, `toLocal`, screen readers, the focus ring, and popups and tooltips at an entity. Scrolling to an
+entity (`scrollIntoView`, the focus) goes to its new place, and how far something scrolls is known at once.
+
+What is **in** a child that changes its size is laid out once, for the new size, and does not move in it. A
+panel that grows uncovers it: until then it is cut off at the edges that are still coming, though the panel
+does not clip otherwise. An image fills what is seen of its entity. The entity's own text stands in its place
+at once when the entity is as wide as its text, so a number at the right edge that gets longer is uncovered
+from the right to the left; in an entity with room of its own it keeps to the edges that are seen.
+
+To compare the pointer with an entity in your own code, use `seenSize(entity)`, not `LayoutRect::size`.
 
 **Not eased:**
 
@@ -2844,6 +2856,9 @@ an entity. Scrolling to an entity (`scrollIntoView`, the focus) goes to its new 
   [`ReorderableChildren`](#reorderablechildren).
 - What another size of the window or of the container moves, such as tags that wrap to other lines while the
   window is resized. A container that grows because of what is in it is not meant.
+- What the user resizes with a `ResizeHandle` or the divider of a `SplitPane`: it stays under the pointer. For
+  a grip of your own, call `skipLayoutTransitions(world)` where you set the size: what the next layout changes
+  is in its place at once.
 
 It needs the time `UiInput::seconds` gives; frames are asked for only while something moves.
 

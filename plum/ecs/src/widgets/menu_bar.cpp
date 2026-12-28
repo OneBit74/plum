@@ -574,11 +574,11 @@ std::vector<MenuItem> blockedMenus(std::vector<MenuItem> menus) {
 
 std::optional<std::pair<glm::vec2, glm::vec2>> menuBarAnchor(flecs::entity menu) {
   const WorldTransform2D* world = menu.try_get<WorldTransform2D>();
-  const LayoutRect* rect = menu.try_get<LayoutRect>();
-  if (!menu.has<MenuBarTitle>() || world == nullptr || rect == nullptr) {
+  const std::optional<glm::vec2> size = seenSize(menu);
+  if (!menu.has<MenuBarTitle>() || world == nullptr || !size) {
     return std::nullopt;
   }
-  return std::pair{glm::vec2{world->matrix * glm::vec3{0.0F, rect->size.y, 1.0F}},
+  return std::pair{glm::vec2{world->matrix * glm::vec3{0.0F, size->y, 1.0F}},
                    glm::vec2{world->matrix * glm::vec3{0.0F, 0.0F, 1.0F}}};
 }
 

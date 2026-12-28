@@ -195,7 +195,7 @@ DockZone dockZoneAt(flecs::entity from, glm::vec2 screen) {
         continue;
       }
       // The nearest edge within its outer quarter, else the middle.
-      const glm::vec2 u = *point / glm::max(stack.get<LayoutRect>().size, glm::vec2{1.0F});
+      const glm::vec2 u = *point / glm::max(*seenSize(stack), glm::vec2{1.0F});
       const float edges[4] = {u.x, 1.0F - u.x, u.y, 1.0F - u.y};
       const DockSide sides[4] = {DockSide::Left, DockSide::Right, DockSide::Top, DockSide::Bottom};
       DockSide side = DockSide::Center;

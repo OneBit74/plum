@@ -67,7 +67,7 @@ std::optional<float> distanceTo(const ClipRect& from, const ClipRect& to, FocusD
 bool shows(flecs::entity entity, ClipRect bounds, flecs::entity scope, flecs::entity from) {
   bool sliding = slidesUnder(entity);
   for (flecs::entity e = entity.parent(); alive(e) && e != scope; e = e.parent()) {
-    const std::optional<glm::vec2> size = childClipSize(e);
+    const std::optional<glm::vec2> size = childClipSize(e, nullptr);  // as large as it will be: more of it comes into view
     const WorldTransform2D* world = e.try_get<WorldTransform2D>();
     if (size && world != nullptr && !isWithin(from, e)) {
       bounds = intersect(bounds, transformedBounds(world->matrix, childClipStart(e, sliding), *size));
@@ -157,8 +157,8 @@ flecs::entity requestFocusInRow(flecs::entity row, std::size_t place) {
 }
 
 std::optional<glm::vec4> focusArea(flecs::entity entity) {
-  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
-    return glm::vec4{0.0F, 0.0F, rect->size};
+  if (const std::optional<glm::vec2> size = seenSize(entity)) {
+    return glm::vec4{0.0F, 0.0F, *size};
   }
   if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
     return glm::vec4{localCenter(*box) - (box->size * 0.5F), box->size};

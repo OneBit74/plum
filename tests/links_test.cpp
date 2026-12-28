@@ -12,6 +12,7 @@
 #include "plum/assets/font_cache.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/advanced.hpp"
+#include "plum/ecs/animation.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/links.hpp"
@@ -125,6 +126,35 @@ TEST_F(LinksTest, AWrappedLinkIsOneTabStopAndCanBeClickedOnEachLine) {
   click(middle(pieces.back()));
   EXPECT_THAT(opener.opened, ElementsAre("https://a.example"));
   EXPECT_EQ(std::ranges::count_if(pieces, [](flecs::entity e) { return !e.has<OutOfTabOrder>(); }), 1);
+}
+
+// A text at the right edge that gets longer stands in its place at once, with its links, and is
+// uncovered from the left (LayoutTransition).
+TEST_F(LinksTest, LinksOfATextOnTheWayToItsSizeAreWhereItsWordsAreSeen) {
+  const flecs::entity bar = spawn(root, Transform2D{.position = {100, 100}, .rotation = 0.5F}, LayoutContainer{.direction = LayoutDirection::Row},
+                                  LayoutItem{.width = SizeRule::fixed(300)}, LayoutTransition{.seconds = 1.0F, .ease = ease::linear});
+  spawn(bar, LayoutItem{.width = SizeRule::grow()});
+  const flecs::entity text = spawn(bar, TextVisual{.text = "none", .size = 20});
+  uiSeconds = 0.0F;
+  frame();
+  text.set<TextVisual>({.text = "guide and source", .size = 20, .spans = {linkSpan(0, 5, "https://a.example"), linkSpan(10, 16, "https://b.example")}});
+  uiSeconds = 1.0F;
+  frame();
+  uiSeconds = 1.4F;
+  frame();
+  ASSERT_EQ(parts(text).size(), 2U);
+  const glm::vec2 guide = middle(parts(text)[0]);
+  const glm::vec2 source = middle(parts(text)[1]);
+  EXPECT_EQ(textOffsetAt(text, source), 12U) << "the u of source";
+  click(guide);  // not uncovered yet
+  EXPECT_THAT(opener.opened, IsEmpty());
+  click(source);
+  EXPECT_THAT(opener.opened, ElementsAre("https://b.example"));
+  uiSeconds = 3.0F;
+  frame();
+  EXPECT_NEAR(glm::distance(middle(parts(text)[0]), guide), 0.0F, 0.02F);  // it did not move
+  click(guide);
+  EXPECT_EQ(opener.opened.size(), 2U);
 }
 
 TEST_F(LinksTest, ScreenReadersHearTheTextAndItsLinks) {

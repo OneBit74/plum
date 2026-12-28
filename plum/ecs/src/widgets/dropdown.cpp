@@ -362,7 +362,7 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
     updateLayout(popup, glm::vec2{0.0F}, renderer);
   }
   // Below the dropdown, or above it when there is no room below.
-  placePopup(popup, glm::vec2{world->matrix * glm::vec3{0.0F, rect->size.y + 2.0F, 1.0F}},
+  placePopup(popup, glm::vec2{world->matrix * glm::vec3{0.0F, seenSize(dropdown).value_or(rect->size).y + 2.0F, 1.0F}},
              glm::vec2{world->matrix * glm::vec3{0.0F, -2.0F, 1.0F}}, renderer);
 }
 }  // namespace

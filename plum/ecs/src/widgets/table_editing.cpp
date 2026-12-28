@@ -349,12 +349,12 @@ void makeField(flecs::entity table, CellEdit& edit) {
 
 // The part of the cell that shows, in window pixels.
 std::optional<ClipRect> shownPart(flecs::entity cell) {
-  const LayoutRect* rect = cell.try_get<LayoutRect>();
+  const std::optional<glm::vec2> size = seenSize(cell);
   const WorldTransform2D* world = cell.try_get<WorldTransform2D>();
-  if (rect == nullptr || world == nullptr) {
+  if (!size || world == nullptr) {
     return std::nullopt;
   }
-  ClipRect bounds = transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+  ClipRect bounds = transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
   if (const std::optional<ClipRect> clip = visibleClip(cell)) {
     bounds = intersect(bounds, *clip);
   }

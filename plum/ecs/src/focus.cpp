@@ -418,8 +418,7 @@ void FocusManager::deliverKey(flecs::entity root, flecs::entity modal, const Key
       (key.key == Key::Menu || (key.key == Key::F10 && key.modifiers.shift))) {
     glm::vec2 at{0.0F};
     if (const WorldTransform2D* placement = focused_.try_get<WorldTransform2D>()) {
-      const LayoutRect* rect = focused_.try_get<LayoutRect>();
-      at = glm::vec2{placement->matrix * glm::vec3{0.0F, rect != nullptr ? rect->size.y : 0.0F, 1.0F}};
+      at = glm::vec2{placement->matrix * glm::vec3{0.0F, seenSize(focused_).value_or(glm::vec2{0.0F}).y, 1.0F}};
     }
     ContextRequested request{at};
     bubble(focused_, request, modal);

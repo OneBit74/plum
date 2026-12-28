@@ -6,11 +6,14 @@
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "plum/ecs/animation.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
@@ -41,9 +44,13 @@ void reportComposition(TextComposition& composition) {
 }
 
 void logAnchors(const flecs::world& world) {
-  world.each([](const Anchor& anchor, const LayoutRect& rect, const WorldTransform2D& placement) {
-    const glm::vec2 center{placement.matrix * glm::vec3{rect.size * 0.5F, 1.0F}};
-    report("anchor %s %.1f %.1f %.1f %.1f", anchor.name.c_str(), center.x, center.y, rect.size.x, rect.size.y);
+  world.each([](flecs::entity self, const Anchor& anchor, const WorldTransform2D& placement) {
+    const std::optional<glm::vec2> size = seenSize(self);
+    if (!size) {
+      return;  // not laid out yet
+    }
+    const glm::vec2 center{placement.matrix * glm::vec3{*size * 0.5F, 1.0F}};
+    report("anchor %s %.1f %.1f %.1f %.1f", anchor.name.c_str(), center.x, center.y, size->x, size->y);
   });
 }
 

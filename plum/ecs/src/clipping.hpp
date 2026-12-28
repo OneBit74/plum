@@ -16,6 +16,7 @@
 #include "plum/render/box.hpp"
 #include "plum/render/clip_rect.hpp"
 #include "plum/render/renderer.hpp"
+#include "layout_transition.hpp"
 
 namespace plum::detail {
 
@@ -87,20 +88,48 @@ struct SceneClip {
 
 // The size of the rectangle (from the entity's origin) its subtree is clipped to: a scroll
 // container's or a ClipsChildren entity's LayoutRect, else ClipsChildren::size; the LayoutRect of
-// a pane whose content needs more (ClipsOverflow); nullopt for entities that do not clip.
-[[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity) {
+// a pane whose content needs more (ClipsOverflow); nullopt for entities that do not clip. As it is
+// seen: with what is on its way (`moving`, may be null), or without for where it will be.
+[[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity, const LayoutTransitions* moving) {
   const LayoutRect* rect = entity.try_get<LayoutRect>();
+  const auto seen = [&] {
+    const LayoutTransitions::Offset* offset = resizing(moving, entity);
+    return offset != nullptr ? offset->seen(rect->size) : rect->size;
+  };
   if (entity.has<ScrollContainer>()) {
-    return rect != nullptr ? std::optional<glm::vec2>{rect->size} : std::nullopt;
+    return rect != nullptr ? std::optional<glm::vec2>{seen()} : std::nullopt;
   }
   if (const ClipsChildren* clips = entity.try_get<ClipsChildren>()) {
-    return rect != nullptr ? rect->size : clips->size;
+    return rect != nullptr ? seen() : clips->size;
   }
   constexpr float kRounding = 0.5F;
   if (rect != nullptr && glm::any(glm::greaterThan(rect->contentMin, rect->size + kRounding)) && entity.has<ClipsOverflow>()) {
-    return rect->size;
+    return seen();
   }
   return std::nullopt;
+}
+
+// An entity on its way to a larger size already has the content of that size. This cuts it off at the
+// edges that are still coming, and only there: what sticks out elsewhere (a badge, a shadow) stays.
+// Its own text may stand at the right edge and be uncovered from the left: both sides then.
+// nullopt when neither the width nor the height grows. `size`: its LayoutRect's.
+[[nodiscard]] inline std::optional<ContainerClip> growingClip(const LayoutTransitions::Offset& offset, const glm::mat3& world,
+                                                              glm::vec2 size) {
+  if (offset.sizeNow.x >= 0.0F && offset.sizeNow.y >= 0.0F) {
+    return std::nullopt;
+  }
+  constexpr float kFar = 1.0e4F;  // past any window, and exact enough for a turned clip's distances
+  const glm::vec2 seen = offset.seen(size);
+  return containerClip(world, {offset.text && offset.sizeNow.x < 0.0F ? 0.0F : -kFar, -kFar},
+                       {offset.sizeNow.x < 0.0F ? seen.x : size.x + kFar, offset.sizeNow.y < 0.0F ? seen.y : size.y + kFar});
+}
+
+// Whether `point` (window pixels) is where the entity's content does not show yet.
+[[nodiscard]] inline bool notYetShown(const LayoutTransitions* moving, flecs::entity entity, const glm::mat3& world, glm::vec2 point) {
+  const LayoutTransitions::Offset* offset = resizing(moving, entity);
+  const LayoutRect* rect = offset != nullptr ? entity.try_get<LayoutRect>() : nullptr;
+  const std::optional<ContainerClip> clip = rect != nullptr ? growingClip(*offset, world, rect->size) : std::nullopt;
+  return clip && !clip->contains(point);
 }
 
 }  // namespace plum::detail

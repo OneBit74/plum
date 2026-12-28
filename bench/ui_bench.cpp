@@ -2,7 +2,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll|moves|transition] [ui] [list|table] [inspector] [size=WxH] [redraw] [cover=box|material]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll|moves|transition|resizes|growth] [ui] [list|table] [inspector] [size=WxH] [redraw] [cover=box|material]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -18,6 +18,7 @@
 //
 // "moves" gives the list's first row another height every ten frames, which moves all the others;
 // "transition" does the same with a LayoutTransition on the list: all rows are on their way in every frame.
+// "resizes" and "growth" are the same pair with another height for every row: all move and grow or shrink.
 //
 // "size=1920x1080": the window in logical pixels (default 1280x800). "redraw": every frame is
 // drawn whole, though through the buffer of partial redraws, as when everything changes; for
@@ -117,6 +118,7 @@ struct Screen {
   flecs::entity list;
   flecs::entity clock;
   flecs::entity firstRow;
+  std::vector<flecs::entity> rows;
   flecs::entity rowStatus;  // a label in the middle of the visible rows
   flecs::entity paragraph;
   int entities{};
@@ -217,6 +219,7 @@ Screen buildScreen(flecs::entity root, int rows, Rows kind) {
     flecs::entity status;
     const flecs::entity made = buildListRow(screen.list, i, status);
     screen.firstRow = i == 0 ? made : screen.firstRow;
+    screen.rows.push_back(made);
     if (i == std::min(5, rows - 1)) {
       screen.rowStatus = status;
     }
@@ -325,12 +328,13 @@ int main(int argc, char** argv) {
       }
       kind = std::string_view{argv[i]} == "list" ? Rows::List : std::string_view{argv[i]} == "table" ? Rows::Table
                                                                                                      : kind;
-      for (const std::string_view name : {"row", "paragraph", "scroll", "clock", "moves", "transition"}) {
+      for (const std::string_view name : {"row", "paragraph", "scroll", "clock", "moves", "transition", "resizes", "growth"}) {
         change = argv[i] == name ? name : change;
       }
     }
     const bool moves = change == "moves" || change == "transition";
-    if (kind != Rows::All && (change == "row" || moves)) {
+    const bool resizes = change == "resizes" || change == "growth";
+    if (kind != Rows::All && (change == "row" || moves || resizes)) {
       std::fprintf(stderr, "ui_bench: \"%s\" changes a row that a \"list\" or \"table\" may not have\n", std::string{change}.c_str());
       return EXIT_FAILURE;
     }
@@ -371,7 +375,7 @@ int main(int argc, char** argv) {
         over.set<MaterialVisual>({.material = "tint"});
       }
     }
-    if (change == "transition") {
+    if (change == "transition" || change == "growth") {
       screen.list.set<LayoutTransition>({});
     }
     // What scrolls: a table makes that part in its first update.
@@ -423,6 +427,10 @@ int main(int argc, char** argv) {
             "Archived projects stay searchable for a year before they are removed.";
       } else if (!still && moves && frame % 10 == 0) {
         screen.firstRow.get_mut<LayoutItem>().height = SizeRule::fixed(frame % 20 == 0 ? 50.0F : 90.0F);
+      } else if (!still && resizes && frame % 10 == 0) {
+        for (const flecs::entity each : screen.rows) {
+          each.get_mut<LayoutItem>().height = SizeRule::fixed(frame % 20 == 0 ? 50.0F : 90.0F);
+        }
       } else if (!still && change == "scroll" && scrolls.has<ScrollContainer>()) {
         ScrollState& view = scrolls.get_mut<ScrollState>();
         view.offset.y = view.target.y = static_cast<float>((frame * 3) % 1500);

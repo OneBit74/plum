@@ -17,6 +17,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/links.hpp"
 #include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/render/affine2d.hpp"
@@ -42,8 +43,8 @@ std::optional<ClipRect> boundsOf(flecs::entity e) {
   if (world == nullptr) {
     return std::nullopt;
   }
-  if (const LayoutRect* rect = e.try_get<LayoutRect>()) {
-    return transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+  if (const std::optional<glm::vec2> size = seenSize(e)) {
+    return transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
   }
   if (const BoxVisual* box = e.try_get<BoxVisual>()) {
     const glm::vec2 topLeft = -box->pivot * box->size;

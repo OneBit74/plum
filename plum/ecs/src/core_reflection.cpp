@@ -328,7 +328,7 @@ void describeFocusAndText(const flecs::world& world) {
 
 void describeMotionAndBindings(const flecs::world& world) {
   as<Animated>(world, kEditable).member(&Animated::paused, "paused");
-  as<LayoutTransition>(world, kEditable).member(&LayoutTransition::seconds, "seconds");
+  as<LayoutTransition>(world, kEditable).member(&LayoutTransition::seconds, "seconds").member(&LayoutTransition::sizes, "sizes");
   events<AnimationFinished>(world);
   internal<AnimationClock, Bindings, TextFieldState, LayoutTransitionsRef>(world);
   inGroup<Animated>(world, ComponentGroup::Other);

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
-// LayoutTransition: children ease to where layout moves them.
+// LayoutTransition: children ease to where layout moves them, and to the size it gives them.
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,6 +17,7 @@
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/reflection.hpp"
@@ -25,6 +28,8 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/text/font_face.hpp"
+#include "plum/text/text_layout.hpp"
 #include "ui_fixture.hpp"
 
 namespace {
@@ -60,6 +65,8 @@ class LayoutTransitionTest : public plum::testing_support::UiFixture {
     const glm::mat3 parent = e.parent().get<plum::WorldTransform2D>().matrix;
     return glm::vec2{(glm::inverse(parent) * e.get<plum::WorldTransform2D>().matrix)[2]};
   }
+  /// How large it is seen.
+  static glm::vec2 size(flecs::entity e) { return plum::seenSize(e).value_or(glm::vec2{-1.0F}); }
   static bool idle(const flecs::world& world) { return std::isinf(plum::UiSystem::nextFrameIn(world)); }
 };
 
@@ -438,6 +445,389 @@ TEST_F(LayoutTransitionTest, FollowsKeyedLists) {
   EXPECT_SEEN(of(2), 0, 0);
 }
 
+// --- Sizes ---
+
+TEST_F(LayoutTransitionTest, AGrowingChildAndItsNeighbourStayTogether) {
+  const flecs::entity list = column(root);
+  list.set<LayoutContainer>({.gap = 5}).ensure<LayoutTransition>().ease = plum::ease::outBack;
+  const flecs::entity a = row(list);
+  const flecs::entity b = row(list);
+  const flecs::entity c = row(list, 60);
+  const auto together = [&] {
+    EXPECT_NEAR(seen(a).y + size(a).y + 5.0F, seen(b).y, 0.02F);
+    EXPECT_NEAR(seen(b).y + size(b).y + 5.0F, seen(c).y, 0.02F);
+  };
+  at(0.0F);
+  a.ensure<LayoutItem>().height = SizeRule::fixed(120);
+  at(1.0F);
+  EXPECT_EQ(a.get<plum::LayoutRect>().size, glm::vec2(100, 120));  // layout's is the new one at once
+  EXPECT_NEAR(size(a).y, 20.0F, 0.02F);
+  together();
+  at(1.3F);
+  EXPECT_NEAR(size(a).y, 20.0F + (100.0F * plum::ease::outBack(0.3F)), 0.02F);
+  together();
+  // Another change on the way, of something else: all go on together from where they are.
+  const float before = size(a).y;
+  b.ensure<LayoutItem>().height = SizeRule::fixed(50);
+  at(1.4F);
+  together();
+  EXPECT_GT(size(a).y, before);
+  b.ensure<LayoutItem>().height = SizeRule::fixed(10);
+  const float a14 = size(a).y;
+  const float b14 = size(b).y;
+  at(1.4F);
+  EXPECT_NEAR(size(a).y, a14, 0.02F);
+  EXPECT_NEAR(size(b).y, b14, 0.02F);
+  for (float t = 1.5F; t < 2.4F; t += 0.1F) {
+    at(t);
+    together();
+  }
+  at(2.5F);
+  EXPECT_EQ(size(a), glm::vec2(100, 120));
+  EXPECT_EQ(size(b), glm::vec2(100, 10));
+  at(2.6F);
+  (void)plum::UiSystem::nextFrameIn(world);
+  at(2.7F);
+  EXPECT_TRUE(idle(world));
+}
+
+// Its neighbours are not held up by one that changes in every frame.
+TEST_F(LayoutTransitionTest, OthersArriveWhileOneGrowsBitByBit) {
+  const flecs::entity list = column(root);
+  list.ensure<LayoutTransition>().ease = plum::ease::outCubic;
+  const flecs::entity a = row(list);
+  const flecs::entity b = row(list, 200);
+  const flecs::entity c = row(list);
+  at(0.0F);
+  b.ensure<LayoutItem>().height = SizeRule::fixed(20);
+  at(1.0F);
+  for (int i = 1; i <= 120; ++i) {
+    a.ensure<LayoutItem>().height = SizeRule::fixed(20.0F + static_cast<float>(i));
+    at(1.0F + (static_cast<float>(i) / 60.0F));
+  }
+  EXPECT_NEAR(size(b).y, 20.0F, 1.0F);
+  EXPECT_NEAR(seen(c).y - seen(b).y, size(b).y, 0.02F);
+}
+
+TEST_F(LayoutTransitionTest, NoSizeIsEverNegative) {
+  const flecs::entity list = column(root);
+  list.ensure<LayoutTransition>().ease = plum::ease::outBack;
+  const flecs::entity a = row(list, 200);
+  at(0.0F);
+  a.ensure<LayoutItem>().height = SizeRule::fixed(2);
+  float smallest = 200.0F;
+  for (float t = 1.0F; t < 2.1F; t += 0.05F) {
+    at(t);
+    smallest = std::min(smallest, size(a).y);
+    EXPECT_GE(size(a).y, 0.0F);
+  }
+  EXPECT_EQ(smallest, 0.0F);  // the curve goes past it
+  EXPECT_EQ(size(a).y, 2.0F);
+}
+
+TEST_F(LayoutTransitionTest, SizesCanBeLeftOut) {
+  const flecs::entity list = column(root);
+  list.ensure<LayoutTransition>().sizes = false;
+  const flecs::entity a = row(list);
+  const flecs::entity b = row(list);
+  at(0.0F);
+  a.ensure<LayoutItem>().height = SizeRule::fixed(120);
+  at(1.0F);
+  EXPECT_EQ(size(a).y, 120.0F);
+  EXPECT_SEEN(b, 0, 20);
+  // Turned off on the way.
+  list.ensure<LayoutTransition>().sizes = true;
+  a.ensure<LayoutItem>().height = SizeRule::fixed(20);
+  at(3.0F);
+  EXPECT_EQ(size(a).y, 120.0F);
+  list.ensure<LayoutTransition>().sizes = false;
+  at(3.5F);
+  EXPECT_EQ(size(a).y, 20.0F);
+}
+
+TEST_F(LayoutTransitionTest, SizesFromOutsideAreNotEased) {
+  const flecs::entity side = spawn(root, LayoutItem{SizeRule::fixed(300), SizeRule::fixed(200)},
+                                   LayoutContainer{.align = plum::LayoutAlign::Stretch}, LayoutTransition{.seconds = 1.0F});
+  const flecs::entity a = spawn(side, LayoutItem{.height = SizeRule::grow()}, BoxVisual{});
+  at(0.0F);
+  side.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(500)});
+  at(1.0F);
+  EXPECT_EQ(size(a), glm::vec2(200, 500));
+  a.add<plum::Hidden>();
+  at(2.0F);
+  a.remove<plum::Hidden>();
+  a.set<LayoutItem>({.height = SizeRule::fixed(40)});
+  at(3.0F);
+  EXPECT_EQ(size(a), glm::vec2(200, 40));  // shown again: its first size
+}
+
+TEST_F(LayoutTransitionTest, AResizeByHandStaysUnderThePointer) {
+  const flecs::entity list = column(root);
+  const flecs::entity a = row(list, 50);
+  const flecs::entity b = row(list);
+  const flecs::entity grip = spawn(a, plum::ResizeHandle{.vertical = true, .min = {20, 20}, .max = {400, 400}});
+  at(0.0F);
+  at(0.0F);
+  const glm::vec2 from = plum::transformPoint(grip.get<plum::WorldTransform2D>().matrix, {4, 4});
+  at(1.0F, {.position = from, .primaryDown = true});
+  at(1.1F, {.position = from + glm::vec2{30, 40}, .primaryDown = true});
+  EXPECT_EQ(size(a), glm::vec2(130, 90));
+  EXPECT_SEEN(b, 0, 90);
+  at(1.2F, {.position = from + glm::vec2{30, 60}, .primaryDown = true});
+  EXPECT_EQ(size(a), glm::vec2(130, 110));
+  EXPECT_SEEN(b, 0, 110);
+  at(1.3F, {.position = from + glm::vec2{30, 60}});
+  EXPECT_EQ(size(a), glm::vec2(130, 110));
+  // The next change of the program's eases again.
+  a.ensure<LayoutItem>().height = SizeRule::fixed(10);
+  at(2.0F);
+  EXPECT_EQ(size(a).y, 110.0F);
+}
+
+TEST_F(LayoutTransitionTest, ADraggedDividerStaysUnderThePointer) {
+  const flecs::entity split = spawn(root, plum::SplitPane{}, LayoutItem{SizeRule::fixed(400), SizeRule::fixed(100)},
+                                    LayoutTransition{.seconds = 1.0F, .ease = plum::ease::linear});
+  const flecs::entity left = spawn(split, BoxVisual{});
+  const flecs::entity right = spawn(split, BoxVisual{});
+  at(0.0F);
+  at(0.0F);
+  const float width = left.get<plum::LayoutRect>().size.x;
+  const glm::vec2 middle{(width + seen(right).x) * 0.5F, 50.0F};
+  at(1.0F, {.position = middle, .primaryDown = true});
+  at(1.1F, {.position = middle + glm::vec2{60, 0}, .primaryDown = true});
+  at(1.1F, {.position = middle + glm::vec2{60, 0}, .primaryDown = true});
+  EXPECT_NEAR(left.get<plum::LayoutRect>().size.x, width + 60.0F, 1.0F);
+  EXPECT_EQ(size(left), left.get<plum::LayoutRect>().size);
+  EXPECT_EQ(seen(right).x, place(right).x);
+}
+
+TEST_F(LayoutTransitionTest, ThePointerHitsTheSizeThatIsSeenInATurnedAndScaledContainer) {
+  const flecs::entity stage = spawn(root, Transform2D{.position = {400, 300}, .rotation = std::numbers::pi_v<float> / 3.0F, .scale = {2.0F, 0.5F}});
+  const flecs::entity list = column(stage);
+  // A panel with a button at its bottom, which it uncovers.
+  const flecs::entity panel = spawn(list, LayoutItem{.width = SizeRule::fixed(100), .height = SizeRule::fixed(20), .minSize = {0, 0}}, LayoutContainer{},
+                                    BoxVisual{.cornerRadii = plum::CornerRadii{8.0F}}, plum::Interactive{});
+  spawn(panel, LayoutItem{SizeRule::fixed(100), SizeRule::fixed(80)}, BoxVisual{});
+  const flecs::entity button = row(panel).add<plum::Interactive>();
+  const flecs::entity next = row(list).add<plum::Interactive>();
+  at(0.0F);
+  panel.ensure<LayoutItem>().height = SizeRule::fit();  // 100
+  at(1.0F);
+  at(1.5F);
+  EXPECT_EQ(size(panel), glm::vec2(100, 60));
+  const glm::mat3 inWindow = list.get<plum::WorldTransform2D>().matrix;
+  const auto hit = [&](glm::vec2 inList) { return plum::pick(root, plum::transformPoint(inWindow, inList)); };
+  EXPECT_EQ(hit({50, 58}), panel);
+  EXPECT_NE(hit({1, 59}), panel);  // the round corner is where it is seen
+  EXPECT_EQ(hit({50, 61}), next);
+  EXPECT_FALSE(hit({50, 85}).is_valid());  // the button does not show yet
+  const glm::vec2 local = plum::toLocal(panel, plum::transformPoint(inWindow, {50, 60})).value();
+  EXPECT_NEAR(local.y, plum::seenSize(panel).value().y, 0.01F);
+  at(1.9F);  // 92: the button shows from 80 on
+  EXPECT_EQ(hit({50, 85}), button);
+  EXPECT_NE(hit({50, 94}), button);
+  int clicks = 0;
+  button.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  const glm::vec2 point = plum::transformPoint(inWindow, {50, 85});
+  at(1.9F, {.position = point, .primaryDown = true});
+  at(1.9F, {.position = point});
+  EXPECT_EQ(clicks, 1);
+  // Smaller again: seen, and hit, where it still is.
+  panel.ensure<LayoutItem>().height = SizeRule::fixed(12);
+  at(3.0F);
+  at(3.5F);
+  EXPECT_NE(hit({50, 50}), next);
+  EXPECT_EQ(hit({50, 57}), next);
+  EXPECT_EQ(size(panel), glm::vec2(100, 56));  // half the way from 100 to 12
+}
+
+TEST_F(LayoutTransitionTest, AGrowingChildUncoversItsContent) {
+  std::vector<plum::Box> boxes;
+  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const plum::Box& box) { boxes.push_back(box); });
+  const auto draw = [&] {
+    boxes.clear();
+    ui.draw(root, renderer);
+  };
+  // By their colors.
+  const auto of = [&](float red) {
+    const auto found = std::ranges::find_if(boxes, [red](const plum::Box& box) { return box.color.r == red; });
+    return found != boxes.end() ? *found : plum::Box{};
+  };
+  const flecs::entity list = column(root);
+  const flecs::entity panel = spawn(list, LayoutItem{.width = SizeRule::fixed(100), .height = SizeRule::fixed(20), .minSize = {0, 0}}, LayoutContainer{},
+                                    BoxVisual{.color = {0.1F, 0, 0, 1}}, plum::ShadowVisual{.color = glm::vec4{0.4F, 0, 0, 1}});
+  const flecs::entity content = spawn(panel, LayoutItem{SizeRule::fixed(100), SizeRule::fixed(100)}, BoxVisual{.color = {0.2F, 0, 0, 1}});
+  spawn(panel, plum::Floating{}, Transform2D{.position = {-5, -5}}, BoxVisual{.size = {10, 10}, .color = {0.3F, 0, 0, 1}, .pivot = {0, 0}});
+  at(0.0F);
+  draw();
+  EXPECT_FALSE(of(0.2F).clip.has_value());  // it does not clip
+  panel.ensure<LayoutItem>().height = SizeRule::fixed(100);
+  at(1.0F);
+  at(1.5F);
+  draw();
+  EXPECT_EQ(of(0.1F).size, glm::vec2(100, 60));  // the box and its shadow as far as it is
+  EXPECT_EQ(of(0.4F).size, glm::vec2(100, 60));
+  EXPECT_EQ(of(0.2F).size, glm::vec2(100, 100));  // the content at its size, cut off there
+  ASSERT_TRUE(of(0.2F).clip.has_value());
+  EXPECT_NEAR(of(0.2F).clip->max.y, 60.0F, 0.01F);
+  EXPECT_LT(of(0.3F).clip->min.x, -5.0F);  // what sticks out at the other edges stays
+  EXPECT_LT(of(0.3F).clip->min.y, -5.0F);
+  EXPECT_GT(of(0.3F).clip->max.x, 1000.0F);
+  at(2.0F);
+  draw();
+  EXPECT_FALSE(of(0.2F).clip.has_value());
+  // Smaller: what still is in it was laid out for less, and one that clips clips where it is seen.
+  panel.add<plum::ClipsChildren>();
+  panel.ensure<LayoutItem>().height = SizeRule::fixed(20);
+  at(3.0F);
+  at(3.5F);
+  draw();
+  EXPECT_EQ(of(0.1F).size, glm::vec2(100, 60));
+  EXPECT_NEAR(of(0.2F).clip->max.y, 60.0F, 0.01F);
+  EXPECT_NEAR(content.get<plum::LayoutRect>().size.y, 100.0F, 0.01F);
+}
+
+TEST_F(LayoutTransitionTest, TheFocusRingGoesAroundWhatIsSeen) {
+  std::vector<std::pair<glm::vec2, std::optional<plum::ClipRect>>> rings;
+  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const plum::Box& box) {
+    if (box.borderWidth > 0.0F) {
+      rings.emplace_back(box.size, box.clip);
+    }
+  });
+  const flecs::entity list = column(root);
+  const flecs::entity a = row(list).add<plum::Interactive>().add<plum::Focusable>();
+  at(0.0F);
+  plum::requestFocus(world, a);
+  at(0.0F);
+  a.ensure<LayoutItem>().height = SizeRule::fixed(120);
+  at(1.0F);
+  at(1.5F);
+  rings.clear();
+  ui.draw(root, renderer);
+  ASSERT_EQ(rings.size(), 1U);
+  EXPECT_GT(rings[0].first.y, 70.0F);
+  EXPECT_LT(rings[0].first.y, 82.0F);
+  EXPECT_FALSE(rings[0].second.has_value());  // not cut off with the content
+}
+
+TEST_F(LayoutTransitionTest, NestedSizesEaseInTheirContainers) {
+  const flecs::entity outer = column(root);
+  const flecs::entity inner = spawn(outer, LayoutContainer{}, LayoutTransition{.seconds = 1.0F, .ease = plum::ease::linear}, BoxVisual{});
+  row(inner);
+  const flecs::entity after = row(outer);
+  at(0.0F);
+  const flecs::entity more = row(inner, 40);
+  const flecs::entity last = row(inner);
+  at(1.0F);
+  at(1.5F);
+  EXPECT_NEAR(size(inner).y, 50.0F, 0.02F);  // 20 to 80
+  EXPECT_SEEN(after, 0, 50);
+  EXPECT_SEEN(more, 0, 20);
+  more.destruct();
+  at(1.5F);
+  EXPECT_NEAR(size(inner).y, 50.0F, 0.02F);
+  at(2.0F);
+  EXPECT_NEAR(size(inner).y, 45.0F, 0.02F);
+  EXPECT_SEEN(last, 0, 40);
+  EXPECT_SEEN(after, 0, 45);
+}
+
+class LayoutTransitionTextTest : public LayoutTransitionTest {
+ protected:
+  LayoutTransitionTextTest() {
+    ON_CALL(renderer, font(::testing::_)).WillByDefault(::testing::Return(font));
+    ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(1.0F));
+    ON_CALL(renderer, drawText(::testing::_)).WillByDefault([this](const plum::Text& text) {
+      const glm::vec2 left = plum::transformPoint(text.transform, text.position);
+      drawn.push_back({.text = std::string{text.utf8}, .left = left.x, .right = left.x + width(std::string{text.utf8}), .clip = text.clip});
+    });
+  }
+  struct Drawn {
+    std::string text;
+    float left{};
+    float right{};
+    std::optional<plum::ClipRect> clip;
+  };
+  [[nodiscard]] float width(const std::string& text) const { return plum::measureText(*font, text, 20.0F).width; }
+  Drawn draw() {
+    drawn.clear();
+    ui.draw(root, renderer);
+    return drawn.empty() ? Drawn{} : drawn.front();
+  }
+  static void setText(flecs::entity label, const std::string& text) {
+    label.ensure<plum::TextVisual>().text = text;
+    label.modified<plum::TextVisual>();
+  }
+
+  std::shared_ptr<plum::SlugFont> font =
+      std::make_shared<plum::SlugFont>(plum::FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}, U"0123456789 items");
+  std::vector<Drawn> drawn;
+};
+
+TEST_F(LayoutTransitionTextTest, ANumberAtTheRightEdgeStandsInItsPlaceAndIsUncovered) {
+  const flecs::entity bar = spawn(root, LayoutItem{.width = SizeRule::fixed(200)}, LayoutContainer{.direction = LayoutDirection::Row},
+                                  LayoutTransition{.seconds = 1.0F, .ease = plum::ease::linear});
+  spawn(bar, LayoutItem{.width = SizeRule::grow()});
+  const flecs::entity number = spawn(bar, plum::TextVisual{.text = "99", .size = 20.0F});
+  at(0.0F);
+  EXPECT_NEAR(draw().right, 200.0F, 1.0F);
+  setText(number, "10000");
+  at(1.0F);
+  const float more = width("10000") - width("99");
+  const Drawn begins = draw();
+  EXPECT_EQ(begins.text, "10000");
+  EXPECT_NEAR(begins.right, 200.0F, 1.0F);  // not beyond the edge
+  ASSERT_TRUE(begins.clip.has_value());
+  EXPECT_NEAR(begins.clip->min.x, 200.0F - width("99"), 1.5F);  // as much of it as there was
+  at(1.5F);
+  const Drawn half = draw();
+  EXPECT_NEAR(half.right, 200.0F, 1.0F);
+  EXPECT_NEAR(half.clip->min.x, 200.0F - width("99") - (more * 0.5F), 1.5F);
+  at(2.0F);
+  EXPECT_FALSE(draw().clip.has_value());
+}
+
+TEST_F(LayoutTransitionTextTest, ATextAtTheLeftIsUncoveredAndPushesTheNextOne) {
+  const flecs::entity bar = spawn(root, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10},
+                                  LayoutTransition{.seconds = 1.0F, .ease = plum::ease::linear});
+  const flecs::entity number = spawn(bar, plum::TextVisual{.text = "9", .size = 20.0F});
+  const flecs::entity unit = spawn(bar, plum::TextVisual{.text = "items", .size = 20.0F});
+  at(0.0F);
+  setText(number, "10000");
+  at(1.0F);
+  at(1.5F);
+  const Drawn first = draw();
+  EXPECT_NEAR(first.left, 0.0F, 0.02F);
+  EXPECT_NEAR(first.clip->max.x + 10.0F, seen(unit).x, 0.02F);  // the gap stays
+}
+
+TEST_F(LayoutTransitionTextTest, ACenteredTextGrowsBothWays) {
+  const flecs::entity box = spawn(root, LayoutItem{.width = SizeRule::fixed(200)}, LayoutContainer{.align = plum::LayoutAlign::Center},
+                                  LayoutTransition{.seconds = 1.0F, .ease = plum::ease::linear});
+  const flecs::entity number = spawn(box, plum::TextVisual{.text = "99", .size = 20.0F});
+  at(0.0F);
+  setText(number, "10000");
+  at(1.0F);
+  at(1.5F);
+  const Drawn half = draw();
+  EXPECT_NEAR((half.left + half.right) * 0.5F, 100.0F, 1.0F);
+  EXPECT_NEAR((half.clip->min.x + half.clip->max.x) * 0.5F, 100.0F, 1.0F);
+}
+
+TEST_F(LayoutTransitionTextTest, ATextInARoomOfItsOwnKeepsToTheEdgesThatAreSeen) {
+  const flecs::entity bar = spawn(root, LayoutItem{.width = SizeRule::fixed(300)}, LayoutContainer{.direction = LayoutDirection::Row},
+                                  LayoutTransition{.seconds = 1.0F, .ease = plum::ease::linear});
+  const flecs::entity a = row(bar, 20, 100);
+  const flecs::entity text = spawn(bar, LayoutItem{.width = SizeRule::grow()}, plum::TextVisual{.text = "items", .size = 20.0F});
+  at(0.0F);
+  a.ensure<LayoutItem>().width = SizeRule::fixed(40);  // the text's right edge stays
+  at(1.0F);
+  at(1.5F);
+  EXPECT_NEAR(draw().left, 70.0F, 0.02F);  // it moves with its left one
+  text.ensure<plum::TextVisual>().align = plum::TextAlign::End;
+  EXPECT_NEAR(draw().right, 300.0F, 0.02F);
+}
+
 // --- Pointer and what follows an entity ---
 
 TEST_F(LayoutTransitionTest, ThePointerHitsWhatIsSeenInATurnedAndScaledContainer) {
@@ -665,6 +1055,8 @@ TEST_F(LayoutTransitionTest, IsDescribedWithItsTime) {
   const flecs::entity list = column(root);
   EXPECT_TRUE(plum::writeField<LayoutTransition>(list, "seconds", "0.5"));
   EXPECT_EQ(list.get<LayoutTransition>().seconds, 0.5F);
+  EXPECT_TRUE(plum::writeField<LayoutTransition>(list, "sizes", "false"));
+  EXPECT_FALSE(list.get<LayoutTransition>().sizes);
   EXPECT_TRUE(list.get<LayoutTransition>().ease);  // the curve stays the program's
 }
 

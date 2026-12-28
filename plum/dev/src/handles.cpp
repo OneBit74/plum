@@ -13,6 +13,7 @@
 
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/advanced.hpp"
+#include "plum/ecs/animation.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
@@ -794,6 +795,7 @@ void HandleDrag::resizeTo(glm::vec2 point, bool proportional) {
       size[axis] = std::max(size[axis], 1.0F);  // 0 x 0 would mean the image's pixel size
     }
   }
+  skipLayoutTransitions(entity_.world());  // the handle stays under the pointer
   if (imageSize_) {
     writeImageSize(size, written);
   }

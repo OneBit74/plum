@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-// LayoutTransition: children ease to where layout moves them.
+// LayoutTransition: children ease to where layout moves them, and to the size it gives them.
 #include "layout_transition.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/window_viewport.hpp"
 #include "plum/render/affine2d.hpp"
@@ -112,6 +114,19 @@ glm::vec2 scrolledBy(const Container& before, const Container& now, const Scroll
   return by;
 }
 
+// Whether the entity is as wide as its own text, and not wider or narrower for another reason.
+bool hugsText(flecs::entity entity, glm::vec2 size) {
+  const LayoutNode* node = keptLayoutNode(entity);
+  return node != nullptr && std::abs(node->measured[node->wraps ? 1 : 0].content.x - size.x) <= 1.0F;
+}
+
+// Whether the entity's right edge or its middle stays where it is, and not its left edge.
+bool standsAtItsEnd(const Offset& offset, float still) {
+  const float left = offset.from.x;
+  const float right = offset.from.x + offset.sizeFrom.x;
+  return std::abs(left) > still && (std::abs(right) <= still || std::abs(left + right) <= 2.0F * still);
+}
+
 struct Clock {
   double seconds{0.0};
   bool runs{false};  // without one nothing would ever arrive
@@ -147,18 +162,22 @@ void lookAt(flecs::entity entity, const LayoutTransition& transition, LayoutTran
                 .scale = scale,
                 .children = {},
                 .round = all.round};
-  const bool eases = before.known && clock.runs && transition.seconds > 0.0F && !node->pins && changedInside(before, now);
+  const bool changed = before.known && !node->pins && changedInside(before, now);
+  const bool eases = changed && !all.skip && clock.runs && transition.seconds > 0.0F;
   const glm::vec2 scrolled = scrolledBy(before, now, scroll);
   const float still = 0.5F / scale;  // places are whole physical pixels
   now.children.reserve(before.children.size());
   ChildrenBefore children{before.children};
+  bool began = false;
   entity.children([&](flecs::entity child) {
     const Transform2D* transform = isLayoutItem(child) ? child.try_get<Transform2D>() : nullptr;
     if (transform == nullptr) {
       return;
     }
     const glm::vec2 place = transform->position;
-    now.children.push_back({child.id(), place});
+    const LayoutRect* own = child.try_get<LayoutRect>();
+    const glm::vec2 size = own != nullptr ? own->size : glm::vec2{0.0F};
+    now.children.push_back({child.id(), place, size});
     const Child* was = children.find(child.id());
     if (was == nullptr || child.has<BeingDragged>()) {
       return;  // its first place here, or not layout's
@@ -166,13 +185,36 @@ void lookAt(flecs::entity entity, const LayoutTransition& transition, LayoutTran
     const auto running = all.offsets.find(child.id());
     const bool moves = running != all.offsets.end() && running->second.container == entity.id();
     const glm::vec2 left = was->place - scrolled - place;
-    if (eases && glm::any(glm::greaterThan(glm::abs(left), glm::vec2{still}))) {
-      const glm::vec2 from = left + (moves ? running->second.now : glm::vec2{0.0F});
-      all.offsets[child.id()] = {.container = entity.id(), .from = from, .now = from, .start = clock.seconds, .round = all.round};
-    } else if (moves) {
+    const glm::vec2 more = transition.sizes ? was->size - size : glm::vec2{0.0F};
+    const glm::vec2 largest = glm::max(glm::abs(left), glm::abs(more));
+    if (eases && std::max(largest.x, largest.y) > still) {
+      Offset offset = moves ? running->second : Offset{};
+      offset.container = entity.id();
+      offset.now += left;
+      offset.sizeNow += more;
+      offset.round = all.round;
+      offset.from = offset.now;
+      offset.sizeFrom = offset.sizeNow;
+      offset.text = child.has<TextVisual>();
+      offset.hugsText = offset.text && hugsText(child, size);
+      offset.textStands = offset.hugsText && standsAtItsEnd(offset, still);
+      all.offsets[child.id()] = offset;
+      began = true;
+    } else if (moves && !(changed && all.skip)) {
       running->second.round = all.round;
     }
   });
+  if (began) {
+    // All that are on their way in here start together: the edge of one that grows and the one after
+    // it keep their gap only while both have come equally far.
+    for (const Child& child : now.children) {
+      if (const auto on = all.offsets.find(child.id); on != all.offsets.end() && on->second.container == entity.id()) {
+        on->second.from = on->second.now;
+        on->second.sizeFrom = on->second.sizeNow;
+        on->second.start = clock.seconds;
+      }
+    }
+  }
   before = std::move(now);
 }
 
@@ -203,7 +245,9 @@ void advance(const flecs::world& world, LayoutTransitions& all, Clock clock) {
     if (progress >= 1.0F) {
       return true;
     }
-    offset.now = offset.from * (1.0F - (transition->ease ? transition->ease(progress) : progress));
+    const float left = 1.0F - (transition->ease ? transition->ease(progress) : progress);
+    offset.now = offset.from * left;
+    offset.sizeNow = transition->sizes ? offset.sizeFrom * left : glm::vec2{0.0F};
     return false;
   });
 }
@@ -291,6 +335,21 @@ void registerLayoutTransitions(const flecs::world& world) {
 
 }  // namespace detail
 
+std::optional<glm::vec2> seenSize(flecs::entity entity) {
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  if (rect == nullptr) {
+    return std::nullopt;
+  }
+  const detail::LayoutTransitions::Offset* offset = detail::resizing(detail::runningTransitions(entity.world()), entity);
+  return offset != nullptr ? offset->seen(rect->size) : rect->size;
+}
+
+void skipLayoutTransitions(const flecs::world& world) {
+  if (detail::LayoutTransitions* all = detail::transitionsOf(world); all != nullptr && !all->containers.empty()) {
+    all->skip = true;
+  }
+}
+
 void updateLayoutTransitions(const flecs::world& world, const IRenderer& renderer) {
   detail::LayoutTransitions* all = detail::transitionsOf(world);
   if (all == nullptr || (all->containers.empty() && !all->look)) {
@@ -303,8 +362,12 @@ void updateLayoutTransitions(const flecs::world& world, const IRenderer& rendere
   if (all->look || laidOut != all->laidOut) {
     all->look = false;
     all->laidOut = laidOut;
+    // First to where they are by now: a move that starts over in every frame (next to something that
+    // grows bit by bit) would else not get any further.
+    detail::advance(world, *all, clock);
     detail::lookAtContainers(world, *all, clock, renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F);
   }
+  all->skip = false;
   if (!all->offsets.empty()) {
     detail::advance(world, *all, clock);
     // One more after the last has arrived: popups follow where their owner was a frame ago.

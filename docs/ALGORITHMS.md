@@ -114,11 +114,15 @@ in the same commit (see `CLAUDE.md`).
   its entity (observer on `LayoutInputs`).
 - **Layout transitions** (`layout_transition.cpp`, `LayoutTransition`). World transforms are
   parent × (offset + local), where the offset of a child decays: offset at the start ×
-  (1 - ease(time passed / seconds)). The offsets are in a hash map by entity id beside the
+  (1 - ease(time passed / seconds)). An offset of its size decays by the same factor and is
+  added to `LayoutRect::size` where the entity is drawn, clipped and hit (never below 0).
+  So is every distance between two edges in a container linear in the same factor, and a gap
+  that is the same at both ends is the same all the way; for that, a move that begins restarts
+  all offsets of its container from what they are. The offsets are in a hash map by entity id beside the
   world; while it is empty the scene pass runs the function that does not look. When layout
   is stable (`updateLayoutTransitions`), and only in frames that laid something out, each
-  container with the component goes through its children and compares their positions with
-  those of its last look, kept in child order (a cursor finds them; a hash map is built only
+  container with the component goes through its children and compares their positions and
+  sizes with those of its last look, kept in child order (a cursor finds them; a hash map is built only
   after the first one out of order): O(children). A move is the old position, less what
   scrolling moved, minus the new one, if above half a physical pixel; the offset starts at
   the move plus what was left of the last one, so what is seen does not jump. It is eased
@@ -128,7 +132,8 @@ in the same commit (see `CLAUDE.md`).
   a wrapping column the height): there the size of the trial arrange and the content of the
   first measure count. Scrolling is the difference of the snapped offsets, but nothing on an
   axis whose offset was cut to a new, smaller end. What a look did not come by (another
-  parent, hidden, deleted) is dropped by a round number.
+  parent, hidden, deleted) is dropped by a round number. The content of a child that grows is
+  clipped to a half plane per growing edge (`growingClip`), drawn and hit alike.
 - **Verification** (`LayoutCacheStats::verify`) lays every root out again in a store of its
   own and compares positions and rects; the kept nodes stay in use, so long chains of
   partial layouts are checked.

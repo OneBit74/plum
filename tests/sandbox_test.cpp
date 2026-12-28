@@ -148,9 +148,9 @@ class SandboxTest : public ::testing::Test {
   // Where the control with the Anchor `name` is now, `from` its middle (in halves of its size).
   glm::vec2 at(const std::string& name, glm::vec2 from = {0.0F, 0.0F}) {
     std::optional<glm::vec2> found;
-    world.each([&](const sandbox::Anchor& anchor, const LayoutRect& rect, const WorldTransform2D& placed) {
-      if (anchor.name == name) {
-        found = transformPoint(placed.matrix, rect.size * (glm::vec2{0.5F} + (from * 0.5F)));
+    world.each([&](flecs::entity self, const sandbox::Anchor& anchor, const WorldTransform2D& placed) {
+      if (const std::optional<glm::vec2> size = seenSize(self); size && anchor.name == name) {
+        found = transformPoint(placed.matrix, *size * (glm::vec2{0.5F} + (from * 0.5F)));
       }
     });
     EXPECT_TRUE(found) << "no anchor " << name;
@@ -849,6 +849,26 @@ TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   expectReport("animation transition arrived");
   next = 0;  // in either order
   expectReport("animation spring arrived", 10.0F);
+}
+
+TEST_F(SandboxTest, ThePanelOfTheAnimationPageGrowsAndShrinks) {
+  galleryPage(8, "Animation");
+  frames(2);
+  const auto height = [&] { return at("AnimationPanel", {0.0F, 1.0F}).y - at("AnimationPanel", {0.0F, -1.0F}).y; };
+  const float closed = height();
+  click("AnimationPanel");
+  expectReport("animation panel open$");
+  frames(6);
+  const float growing = height();
+  frames(40);
+  const float open = height();
+  EXPECT_GT(growing, closed + 2.0F);
+  EXPECT_LT(growing, open - 2.0F);
+  EXPECT_LE(at("AnimationPanel", {1.0F, 1.0F}).y + 20.0F, at("GalleryTabs", {1.0F, 1.0F}).y);  // the page has room for it
+  click("AnimationPanel");
+  expectReport("animation panel closed$");
+  frames(40);
+  EXPECT_NEAR(height(), closed, 0.01F);
 }
 
 TEST_F(SandboxTest, AClickedTagGoesFirstAndTheOthersMakeRoom) {

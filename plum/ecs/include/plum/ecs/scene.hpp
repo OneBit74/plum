@@ -60,6 +60,10 @@ void placeAfter(flecs::entity child, flecs::entity sibling);
 /// update. nullopt when it is scaled to nothing, or has no WorldTransform2D yet.
 [[nodiscard]] std::optional<glm::vec2> toLocal(flecs::entity entity, glm::vec2 point);
 
+/// How large a laid-out `entity` is seen, in its own coordinates: its LayoutRect's size, or on the way
+/// to it (LayoutTransition). Compare toLocal() with this; nullopt without a LayoutRect.
+[[nodiscard]] std::optional<glm::vec2> seenSize(flecs::entity entity);
+
 /// The outermost StackingContext around `entity` (itself included), or an invalid entity.
 [[nodiscard]] flecs::entity stackingContextOf(flecs::entity entity);
 /// The nearest StackingContext around `entity` (itself included), or an invalid entity.

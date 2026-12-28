@@ -13,6 +13,7 @@
 #include <optional>
 #include <vector>
 
+#include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -183,6 +184,7 @@ flecs::entity makeDivider(flecs::entity split) {
     }
     divider.ensure<DividerDrag>() = drag;
     if (drag.moved) {
+      skipLayoutTransitions(split.world());  // it stays under the pointer
       moveDivider(split, divider, drag.before, drag.after, drag.before + travel);
     } else if (twice) {
       resetShares(split, divider);

@@ -763,7 +763,7 @@ std::optional<std::pair<flecs::entity, TreeDropPlace>> dropAt(flecs::entity tree
     if (!local) {
       return;
     }
-    const float height = row.get<LayoutRect>().size.y;
+    const float height = seenSize(row)->y;
     const float quarter = height * 0.25F;
     found.emplace(row, local->y < quarter            ? TreeDropPlace::Before
                        : local->y > height - quarter ? TreeDropPlace::After

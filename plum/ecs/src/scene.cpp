@@ -618,9 +618,34 @@ struct PlacedLine {
   std::vector<std::uint8_t> levels{};
 };
 
+// The width lines are aligned in, and how far to the right of it they stand.
+struct LineRoom {
+  float width{0.0F};
+  float shift{0.0F};
+};
+
+// `offset`: the entity's, while it is seen with another size (LayoutTransition), else null. A text as
+// wide as the entity stands still where the entity does: a number at the right edge is where it will be
+// at once, and is uncovered, instead of sticking out until it has slid there. Another one keeps to the
+// edges that are seen. (It is wrapped for the size it will have.)
+LineRoom lineRoom(const LayoutRect* rect, const detail::LayoutTransitions::Offset* offset) {
+  if (rect == nullptr) {
+    return {};
+  }
+  if (offset == nullptr) {
+    return {.width = rect->size.x};
+  }
+  return offset->hugsText ? LineRoom{.width = rect->size.x, .shift = offset->textStands ? -offset->now.x : 0.0F}
+                          : LineRoom{.width = offset->seen(rect->size).x};
+}
+
+const detail::LayoutTransitions::Offset* resizingOffset(flecs::entity entity) {
+  return detail::resizing(detail::runningTransitions(entity.world()), entity);
+}
+
 // The lines of `text` as they are drawn; what is under the pointer is found with the same.
 std::vector<PlacedLine> placeLines(const TextVisual& text, SlugFont& font, std::span<const FontRange> fonts,
-                                   const FontMetrics& metrics, const LayoutRect* rect) {
+                                   const FontMetrics& metrics, const LayoutRect* rect, LineRoom room) {
   const float lineHeight = (metrics.ascender - metrics.descender + metrics.lineGap) * text.size;
   const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;
   const float top = rect != nullptr ? metrics.ascender * text.size : 0.0F;
@@ -628,7 +653,7 @@ std::vector<PlacedLine> placeLines(const TextVisual& text, SlugFont& font, std::
   for (TextLine& line : wrapLines(font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features, fonts, text.direction)) {
     const std::string_view visible = withoutTrailingSpaces(std::string_view{text.text}.substr(line.start, line.end - line.start));
     auto run = font.shape(visible, text.features, fontsWithin(fonts, line.start, line.start + visible.size()), line.order());
-    const glm::vec2 pen{alignedLineStart(text.align, line.rtl, boxWidth, run->width * text.size),
+    const glm::vec2 pen{room.shift + alignedLineStart(text.align, line.rtl, room.width, run->width * text.size),
                         top + (static_cast<float>(placed.size()) * lineHeight)};
     placed.push_back({line.start, visible, std::move(run), pen, line.direction, std::move(line.levels)});
   }
@@ -637,7 +662,7 @@ std::vector<PlacedLine> placeLines(const TextVisual& text, SlugFont& font, std::
 
 // Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
 // the pen when not laid out). Laid-out text starts at the first baseline below the top.
-void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& theme, const LayoutRect* rect, const glm::mat3& world,
+void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& theme, const LayoutRect* rect, LineRoom lines, const glm::mat3& world,
                       const EffectiveDrawOrder& order, const detail::SceneClip& clip, IRenderer& renderer) {
   const auto font = renderer.font(text.font.id());
   if (font == nullptr) {
@@ -650,7 +675,8 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
     // Laid-out text stays near its rect: skip shaping and layout when the rect, with an
     // em of room for glyphs reaching past it, is outside the clip (scrolled out of view).
     const glm::vec2 room{text.size};
-    const ClipRect bounds = transformedBounds(world, -room, rect->size + room);
+    const glm::vec2 shift{lines.shift, 0.0F};
+    const ClipRect bounds = transformedBounds(world, shift - room, shift + rect->size + room);
     if (intersect(bounds, *clip.rect).empty()) {
       return;
     }
@@ -660,7 +686,7 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const Theme& them
   const std::vector<TextColorRange> colors = spanColors(text.spans, theme);
   std::vector<TextColorRange> inLine;
   std::vector<TextFontRange> fontsInLine;
-  for (const PlacedLine& line : placeLines(text, *font, fonts, m, rect)) {
+  for (const PlacedLine& line : placeLines(text, *font, fonts, m, rect, lines)) {
     const std::size_t end = line.start + line.visible.size();
     colorsWithin(colors, line.start, end, inLine);
     fontsInLine.clear();
@@ -744,11 +770,20 @@ class SubtreePass {
   float step_{1.0F};
 };
 
-void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::SceneClip& around,
-                   IRenderer& renderer, detail::StackScope scope, const SubtreePass* pass = nullptr) {
+// What is the same for all entities of one pass.
+struct ScenePass {
+  IRenderer& renderer;
+  const SubtreePass* subtree{nullptr};              // drawSubtree()
+  const detail::LayoutTransitions* moving{nullptr};  // while something is on its way
+};
+
+void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::SceneClip& around, detail::StackScope scope,
+                   const ScenePass& all) {
   if (entity.has<Hidden>()) {
     return;
   }
+  IRenderer& renderer = all.renderer;
+  const SubtreePass* pass = all.subtree;
   const detail::SceneClip& clip = around.beside != nullptr && detail::slidesUnder(entity) ? *around.beside : around;
   if (clip.empty()) {
     return;
@@ -759,8 +794,27 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   const EffectiveDrawOrder own = detail::orderIn(entity, scope);
   const EffectiveDrawOrder order = pass != nullptr ? (*pass)(own) : own;
 
-  // Layouted entities fill their LayoutRect from the origin (their top-left corner).
-  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  // Layouted entities fill their LayoutRect from the origin (their top-left corner), or what is seen
+  // of it on the way to it (LayoutTransition); their content is where it will be, cut off (`content`)
+  // where it does not show yet.
+  const LayoutRect* laidOut = entity.try_get<LayoutRect>();
+  const LayoutRect* rect = laidOut;
+  LayoutRect onItsWay;
+  const detail::LayoutTransitions::Offset* resizing = rect != nullptr ? detail::resizing(all.moving, entity) : nullptr;
+  std::optional<detail::SceneClip> uncovered;
+  detail::SceneClip uncoveredBeside;
+  if (resizing != nullptr) {
+    onItsWay = {.size = resizing->seen(rect->size), .contentMin = rect->contentMin};
+    rect = &onItsWay;
+    if (const std::optional<detail::ContainerClip> coming = detail::growingClip(*resizing, world, laidOut->size)) {
+      uncovered = detail::clipInside(clip, *coming, renderer);
+      if (clip.beside != nullptr) {
+        uncoveredBeside = detail::clipInside(*clip.beside, *coming, renderer);
+        uncovered->beside = &uncoveredBeside;
+      }
+    }
+  }
+  const detail::SceneClip& content = uncovered ? *uncovered : clip;
   const BoxVisual* box = entity.try_get<BoxVisual>();
   const GradientVisual* gradient = entity.try_get<GradientVisual>();
   const BorderVisual* border = entity.try_get<BorderVisual>();
@@ -839,7 +893,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   if (image != nullptr && image->image) {
     submitImage(entity, *image, rect, world, order, clip, renderer);
   }
-  submitPathVisuals(entity, world, order, clip, renderer);
+  submitPathVisuals(entity, world, order, content, renderer);
   if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {
     renderer.debugDrawAtlasPage(atlas->page, glm::vec2{world * glm::vec3{0.0F, 0.0F, 1.0F}}, atlas->size,
                                 order.layer);
@@ -848,25 +902,30 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
     const Themed* themed = entity.try_get<Themed>();
     const flecs::world ecs = entity.world();
     const Theme& theme = themeOf(ecs);
-    submitTextVisual(*text, themed != nullptr && themed->text ? theme[*themed->text] : text->color, theme, rect, world, order, clip, renderer);
+    submitTextVisual(*text, themed != nullptr && themed->text ? theme[*themed->text] : text->color, theme, laidOut, lineRoom(laidOut, resizing), world, order, content, renderer);
   }
   if (const std::optional<detail::FieldView> field = detail::viewField(entity); field && rect != nullptr) {
-    submitTextField(entity, *field, *rect, world, order, clip, renderer);
+    submitTextField(entity, *field, *laidOut, world, order, content, renderer);
   }
   // A scroll container (or ClipsChildren) clips everything inside it to its rectangle; a
   // scroll container then draws its bars. Rotated or rounded ones clip exactly (their
   // shape), the others to their rect.
-  detail::SceneClip childClip = clip;
+  detail::SceneClip childClip = content;
+  bool cutOff = uncovered.has_value();
   detail::SceneClip beside;
   const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
-  if (const std::optional<glm::vec2> clipSize = detail::childClipSize(entity)) {
+  if (const std::optional<glm::vec2> clipSize = detail::childClipSize(entity, all.moving)) {
+    cutOff = false;  // it always clips
     childClip = detail::clipInside(clip, detail::containerClip(world, glm::vec2{0.0F}, *clipSize, radii), renderer);
     if (scroll != nullptr && entity.has<detail::PinnedArea>()) {
       beside = detail::clipInside(childClip, detail::containerClip(world, detail::childClipStart(entity, true), *clipSize), renderer);
       childClip.beside = &beside;
     }
   }
-  entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope, pass); });
+  entity.children([&](flecs::entity child) {
+    // The focus ring is a child that goes around the entity: not cut off with its content.
+    submitSubtree(child, world, cutOff && child.has<FocusRing>() ? clip : childClip, scope, all);
+  });
   if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
     const EffectiveDrawOrder above{.layer = own.layer, .stack = own.stack, .z = own.z + kScrollbarZ};
     const EffectiveDrawOrder bar = pass != nullptr ? (*pass)(above) : above;
@@ -1146,7 +1205,8 @@ void placeAfter(flecs::entity child, flecs::entity sibling) { placeNextTo(child,
 
 void submitDrawables(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED;
-  submitSubtree(root, glm::mat3{1.0F}, detail::SceneClip{}, renderer, detail::StackScope{});
+  submitSubtree(root, glm::mat3{1.0F}, detail::SceneClip{}, detail::StackScope{},
+                {.renderer = renderer, .moving = detail::runningTransitions(root.world())});
 }
 
 void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& view) {
@@ -1161,7 +1221,8 @@ void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& v
   // In the stacking context around it: nested ones keep that one's layer.
   const detail::StackScope scope = scopeAt(entity.parent());
   const SubtreePass pass{entity, scope, view};
-  submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, renderer, scope, &pass);
+  submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, scope,
+                {.renderer = renderer, .subtree = &pass, .moving = detail::runningTransitions(entity.world())});
 }
 
 std::vector<TextArea> textAreas(flecs::entity entity, std::size_t begin, std::size_t end) {
@@ -1173,7 +1234,8 @@ std::vector<TextArea> textAreas(flecs::entity entity, std::size_t begin, std::si
   }
   const std::vector<FontRange> fonts = detail::spanFonts(*text, [](const FontHandle& handle) { return handle.font(); });
   const FontMetrics m = lineMetrics(*font, fonts);
-  for (const PlacedLine& line : placeLines(*text, *font, fonts, m, entity.try_get<LayoutRect>())) {
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  for (const PlacedLine& line : placeLines(*text, *font, fonts, m, rect, lineRoom(rect, resizingOffset(entity)))) {
     const std::size_t from = std::max(begin, line.start);
     const std::size_t to = std::min(end, line.start + line.visible.size());
     if (from >= to) {
@@ -1196,7 +1258,8 @@ std::optional<std::size_t> textOffsetAt(flecs::entity entity, glm::vec2 point) {
   }
   const std::vector<FontRange> fonts = detail::spanFonts(*text, [](const FontHandle& handle) { return handle.font(); });
   const FontMetrics m = lineMetrics(*font, fonts);
-  for (const PlacedLine& line : placeLines(*text, *font, fonts, m, entity.try_get<LayoutRect>())) {
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  for (const PlacedLine& line : placeLines(*text, *font, fonts, m, rect, lineRoom(rect, resizingOffset(entity)))) {
     const glm::vec2 at = (*local - line.pen) / text->size;  // em from the pen, y down
     if (at.y < -m.ascender || at.y >= m.lineGap - m.descender) {
       continue;

@@ -56,13 +56,24 @@ constexpr float kStrokeGrabWidth = 6.0F;
 
 // Local-space rectangle an Interactive entity can be hit in: its box, else its image.
 // Rounded ones leave their cut-off corners out. Without one its text and path count
-// (onText, onPath).
+// (onText, onPath). `moving`: what is on its way (may be null), for the rectangle that is seen.
 using HitArea = VisualArea;
+using Moving = const detail::LayoutTransitions*;
 
-std::optional<HitArea> hitArea(flecs::entity entity) {
+std::optional<VisualArea> laidOutArea(flecs::entity entity, Moving moving) {
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  if (rect == nullptr) {
+    return std::nullopt;
+  }
+  const detail::LayoutTransitions::Offset* offset = detail::resizing(moving, entity);
+  const glm::vec2 size = offset != nullptr ? offset->seen(rect->size) : rect->size;
+  return VisualArea{size * 0.5F, size, cornerRadiiOf(entity)};
+}
+
+std::optional<HitArea> hitArea(flecs::entity entity, Moving moving) {
   const BoxVisual* box = entity.try_get<BoxVisual>();
-  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
-    return HitArea{rect->size * 0.5F, rect->size, cornerRadiiOf(entity)};  // layouted: the whole rectangle
+  if (const std::optional<VisualArea> area = laidOutArea(entity, moving)) {
+    return area;  // layouted: the whole rectangle
   }
   if (box != nullptr) {
     return HitArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
@@ -90,9 +101,9 @@ bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
 }
 
 // The rectangle the entity draws in: its layout's, else its box, image, gradient or border.
-std::optional<VisualArea> rectangleOf(flecs::entity entity) {
-  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
-    return VisualArea{rect->size * 0.5F, rect->size, cornerRadiiOf(entity)};
+std::optional<VisualArea> rectangleOf(flecs::entity entity, Moving moving) {
+  if (const std::optional<VisualArea> area = laidOutArea(entity, moving)) {
+    return area;
   }
   if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr && box->size != glm::vec2{0.0F}) {
     return VisualArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
@@ -219,6 +230,7 @@ struct PickFilter {
   flecs::entity skip{};  // subtree left out (the dragged entity)
   // Nothing drawn below this (layer, stack) can be hit: the active modal's (see Modal).
   std::optional<std::pair<std::uint8_t, std::uint16_t>> floor{};
+  Moving moving{nullptr};  // pickBelow() sets it
 
   [[nodiscard]] bool accepts(flecs::entity entity) const {
     if (visuals) {
@@ -246,7 +258,7 @@ struct ClippedAway {
 // Whether the point is on the entity: its rectangle, or without one the block of its
 // text or its path as drawn.
 bool isAt(flecs::entity entity, const glm::mat3& world, glm::vec2 point, const PickFilter& filter) {
-  if (const std::optional<VisualArea> area = filter.visuals ? rectangleOf(entity) : hitArea(entity)) {
+  if (const std::optional<VisualArea> area = filter.visuals ? rectangleOf(entity, filter.moving) : hitArea(entity, filter.moving)) {
     return contains(*area, world, point);
   }
   return onText(entity, world, point, filter.renderer) || onPath(entity, world, point);
@@ -279,14 +291,22 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   }
   // Inside a scroll container only its visible part can be hit: every container on the way
   // down must contain the point (rounded corners and rotated containers exactly, as drawn).
-  if (const std::optional<glm::vec2> clipSize = clipped.all ? std::nullopt : detail::childClipSize(entity)) {
+  if (const std::optional<glm::vec2> clipSize = clipped.all ? std::nullopt : detail::childClipSize(entity, filter.moving)) {
     clipped.all = !detail::containerClip(world, glm::vec2{0.0F}, *clipSize, cornerRadiiOf(entity)).contains(point);
     clipped.sliding = !clipped.all && entity.has<detail::PinnedArea>() &&
                       !detail::containerClip(world, detail::childClipStart(entity, true), *clipSize).contains(point);
+  } else if (!clipped.all) {
+    clipped.all = detail::notYetShown(filter.moving, entity, world, point);
   }
   entity.children([&](flecs::entity child) {
     pickSubtree(child, world, point, clipped, sequence, best, found, filter, scope);
   });
+}
+
+void pickBelow(flecs::entity root, glm::vec2 point, Candidate& best, bool& found, PickFilter filter) {
+  filter.moving = detail::runningTransitions(root.world());
+  std::uint32_t sequence = 0;
+  pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found, filter, {});
 }
 
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
@@ -317,7 +337,7 @@ Draggable confinedLimits(flecs::entity target, Draggable draggable) {
   } else if (const ClipsChildren* clips = parent.try_get<ClipsChildren>()) {
     area = clips->size;
   }
-  std::optional<HitArea> shape = hitArea(target);
+  std::optional<HitArea> shape = hitArea(target, nullptr);
   if (!shape) {
     shape = textOrPathArea(target, nullptr);
   }
@@ -443,7 +463,7 @@ PointerShape pointerShapeOf(flecs::entity entity) {
 }
 
 std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* renderer) {
-  if (const std::optional<VisualArea> area = rectangleOf(entity)) {
+  if (const std::optional<VisualArea> area = rectangleOf(entity, detail::runningTransitions(entity.world()))) {
     return area;
   }
   return textOrPathArea(entity, renderer);
@@ -464,7 +484,7 @@ void addDrawnBounds(flecs::entity entity, const glm::mat3& parent, const IRender
   if (const std::optional<VisualArea> area = visualArea(entity, renderer)) {
     add(transformedBounds(world, area->center - (area->size * 0.5F), area->center + (area->size * 0.5F)));
   }
-  if (const std::optional<glm::vec2> clip = detail::childClipSize(entity)) {
+  if (const std::optional<glm::vec2> clip = detail::childClipSize(entity, detail::runningTransitions(entity.world()))) {
     add(transformedBounds(world, glm::vec2{0.0F}, *clip));  // what it holds shows only in there
     return;
   }
@@ -481,23 +501,19 @@ std::optional<ClipRect> drawnBounds(flecs::entity entity, const IRenderer* rende
 
 flecs::entity pickVisual(flecs::entity root, glm::vec2 point, const IRenderer* renderer) {
   PLUM_ZONE_SCOPED;
-  std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
   // No modal floor: tools reach what a dialog covers too.
-  pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found,
-              PickFilter{.visuals = true, .renderer = renderer}, {});
+  pickBelow(root, point, best, found, PickFilter{.visuals = true, .renderer = renderer});
   return found && best.accepted ? best.entity : flecs::entity{};
 }
 
 flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,
                              flecs::entity skip) {
   PLUM_ZONE_SCOPED;
-  std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found,
-              modalFloor(root, PickFilter{.dropTargets = true, .kind = kind, .skip = skip}), {});
+  pickBelow(root, point, best, found, modalFloor(root, PickFilter{.dropTargets = true, .kind = kind, .skip = skip}));
   return found && best.accepted ? best.entity : flecs::entity{};
 }
 
@@ -506,11 +522,10 @@ flecs::entity pickFileDropTarget(flecs::entity root, glm::vec2 point, std::span<
   if (paths.empty()) {
     return {};
   }
-  std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
   const PickFilter filter{.files = paths};
-  pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found, modalFloor(root, filter), {});
+  pickBelow(root, point, best, found, modalFloor(root, filter));
   if (found && best.accepted) {
     return best.entity;
   }
@@ -532,19 +547,17 @@ flecs::entity pickFileDropTarget(flecs::entity root, glm::vec2 point, std::span<
 
 flecs::entity pick(flecs::entity root, glm::vec2 point) {
   PLUM_ZONE_SCOPED;
-  std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found, modalFloor(root, {}), {});
+  pickBelow(root, point, best, found, modalFloor(root, {}));
   return found && best.accepted ? best.entity : flecs::entity{};
 }
 
 flecs::entity pickTopmost(flecs::entity root, glm::vec2 point) {
   PLUM_ZONE_SCOPED;
-  std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found, modalFloor(root, {}), {});
+  pickBelow(root, point, best, found, modalFloor(root, {}));
   return found ? best.entity : flecs::entity{};
 }
 

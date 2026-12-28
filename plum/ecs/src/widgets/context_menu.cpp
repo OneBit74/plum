@@ -200,11 +200,11 @@ flecs::entity rowAt(flecs::entity popup, int index) {
 
 std::optional<ClipRect> screenRect(flecs::entity e) {
   const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-  const LayoutRect* rect = e.try_get<LayoutRect>();
-  if (world == nullptr || rect == nullptr) {
+  const std::optional<glm::vec2> size = seenSize(e);
+  if (world == nullptr || !size) {
     return std::nullopt;
   }
-  return transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+  return transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
 }
 
 // A submenu beside the row that opened it: to the right of its menu, or to the left when

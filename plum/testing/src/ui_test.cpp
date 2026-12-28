@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -203,8 +204,8 @@ glm::vec2 UiTest::center(flecs::entity entity) {
     return {};
   }
   glm::vec2 middle{0.0F};
-  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
-    middle = rect->size * 0.5F;
+  if (const std::optional<glm::vec2> size = seenSize(entity)) {
+    middle = *size * 0.5F;
   } else if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
     middle = (0.5F - box->pivot) * box->size;
   } else if (const ImageVisual* image = entity.try_get<ImageVisual>()) {

@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -27,13 +29,13 @@ namespace detail {
 void setUpReorderItem(flecs::entity container, flecs::entity item, const std::string& kind) {
   item.set<Draggable>({.dropKind = kind}).set<DropTarget>({.accepts = kind}).add<ReorderItem>();
   item.observe<Drop>([item, container](Drop& drop) {
-    const LayoutRect* rect = item.try_get<LayoutRect>();
+    const std::optional<glm::vec2> size = seenSize(item);
     const LayoutContainer* layout = container.try_get<LayoutContainer>();
-    if (rect == nullptr || !alive(drop.dragged) || drop.dragged.parent() != container) {
+    if (!size || !alive(drop.dragged) || drop.dragged.parent() != container) {
       return;
     }
     const int axis = layout != nullptr && layout->direction == LayoutDirection::Row ? 0 : 1;
-    if (drop.local[axis] < rect->size[axis] * 0.5F) {
+    if (drop.local[axis] < (*size)[axis] * 0.5F) {
       placeBefore(drop.dragged, item);
     } else {
       placeAfter(drop.dragged, item);
@@ -74,6 +76,7 @@ void setUpHandle(flecs::entity handle) {
     const LayoutRect* rect = target.try_get<LayoutRect>();
     const glm::vec2 floor = glm::max(resize.min, rect != nullptr ? rect->contentMin : glm::vec2{0.0F});
     const glm::vec2 wanted = glm::clamp(move.position + resize.size, floor, glm::max(resize.max, floor));
+    skipLayoutTransitions(target.world());  // it stays under the pointer
     LayoutItem& item = target.ensure<LayoutItem>();
     if (resize.horizontal) {
       item.width = SizeRule::fixed(wanted.x);

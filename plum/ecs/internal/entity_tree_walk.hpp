@@ -69,12 +69,11 @@ namespace plum::detail {
 using plum::toLocal;  // for an entity: public, scene.hpp
 
 /// `point` (window pixels) in `entity`'s own coordinates when it is on the entity's laid-out
-/// rectangle (edges included, corners not rounded); else nullopt.
+/// rectangle as it is seen (edges included, corners not rounded); else nullopt.
 [[nodiscard]] inline std::optional<glm::vec2> localInRect(flecs::entity entity, glm::vec2 point) {
-  const LayoutRect* rect = entity.try_get<LayoutRect>();
-  const std::optional<glm::vec2> local = rect != nullptr ? toLocal(entity, point) : std::nullopt;
-  const bool inside =
-      local && local->x >= 0.0F && local->y >= 0.0F && local->x <= rect->size.x && local->y <= rect->size.y;
+  const std::optional<glm::vec2> size = seenSize(entity);
+  const std::optional<glm::vec2> local = size ? toLocal(entity, point) : std::nullopt;
+  const bool inside = local && local->x >= 0.0F && local->y >= 0.0F && local->x <= size->x && local->y <= size->y;
   return inside ? local : std::nullopt;
 }
 

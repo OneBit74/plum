@@ -64,7 +64,8 @@ void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::enti
     return;
   }
   const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
-  if (const std::optional<glm::vec2> size = world != nullptr ? detail::childClipSize(entity) : std::nullopt) {
+  const detail::LayoutTransitions* moving = detail::runningTransitions(entity.world());
+  if (const std::optional<glm::vec2> size = world != nullptr ? detail::childClipSize(entity, moving) : std::nullopt) {
     if (!detail::containerClip(world->matrix, glm::vec2{0.0F}, *size, cornerRadiiOf(entity)).contains(point)) {
       return;  // nothing inside can be under the point
     }
@@ -73,6 +74,8 @@ void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::enti
     }
     covered = entity.has<detail::PinnedArea>() &&
               !detail::containerClip(world->matrix, detail::childClipStart(entity, true), *size).contains(point);
+  } else if (world != nullptr && detail::notYetShown(moving, entity, world->matrix, point)) {
+    return;
   }
   entity.children([&](flecs::entity child) { containersAt(child, point, out, covered); });
 }
@@ -358,13 +361,18 @@ void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll
 
 std::optional<ClipRect> visibleClip(flecs::entity entity) {
   std::optional<ClipRect> clip;
+  const detail::LayoutTransitions* moving = detail::runningTransitions(entity.world());
   bool sliding = detail::slidesUnder(entity);
   for (flecs::entity e = entity.parent(); e.is_valid(); e = e.parent()) {
     const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-    const std::optional<glm::vec2> size = detail::childClipSize(e);
+    const std::optional<glm::vec2> size = detail::childClipSize(e, moving);
+    const detail::LayoutTransitions::Offset* resizing = world != nullptr && !size ? detail::resizing(moving, e) : nullptr;
     if (size && world != nullptr) {
       const ClipRect bounds = transformedBounds(world->matrix, detail::childClipStart(e, sliding), *size);
       clip = clip ? intersect(*clip, bounds) : bounds;
+    } else if (const std::optional<detail::ContainerClip> coming =
+                   resizing != nullptr ? detail::growingClip(*resizing, world->matrix, e.get<LayoutRect>().size) : std::nullopt) {
+      clip = clip ? intersect(*clip, coming->bounds) : coming->bounds;
     }
     sliding = detail::slidesUnder(e) || (sliding && !size);
   }

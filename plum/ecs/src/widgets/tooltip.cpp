@@ -31,8 +31,8 @@ std::optional<ClipRect> screenBounds(flecs::entity e) {
   if (world == nullptr) {
     return std::nullopt;
   }
-  if (const LayoutRect* rect = e.try_get<LayoutRect>()) {
-    return transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+  if (const std::optional<glm::vec2> size = seenSize(e)) {
+    return transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
   }
   if (const BoxVisual* box = e.try_get<BoxVisual>()) {
     const glm::vec2 lo = localCenter(*box) - (box->size * 0.5F);

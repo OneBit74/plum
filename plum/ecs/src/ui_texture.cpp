@@ -16,9 +16,9 @@ std::optional<glm::vec2> pointOnTexture(flecs::entity shown, glm::vec2 point) {
     return std::nullopt;
   }
   const UiTexture* texture = shows->texture.try_get<UiTexture>();
-  const LayoutRect* rect = shown.try_get<LayoutRect>();
-  const glm::vec2 size = rect != nullptr ? rect->size : image->size;
-  const glm::vec2 topLeft = rect != nullptr ? glm::vec2{0.0F} : localCenter(*image) - (size * 0.5F);
+  const std::optional<glm::vec2> laidOut = seenSize(shown);  // the image fills it
+  const glm::vec2 size = laidOut.value_or(image->size);
+  const glm::vec2 topLeft = laidOut ? glm::vec2{0.0F} : localCenter(*image) - (size * 0.5F);
   const std::optional<glm::vec2> local = detail::toLocal(shown, point);
   if (texture == nullptr || !local || size.x <= 0.0F || size.y <= 0.0F) {
     return std::nullopt;

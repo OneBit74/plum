@@ -707,8 +707,8 @@ void UiSystem::layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRe
       break;
     }
   }
-  detail::placeTextLinks(world);
   updateLayoutTransitions(world, renderer);  // layout is stable: what it moved, not what it tried
+  detail::placeTextLinks(world);             // on their texts as they are seen
   for (const flecs::entity window : windows) {
     if (window.is_alive()) {  // a handler may have deleted a native window this frame
       updateWorldTransforms(window);

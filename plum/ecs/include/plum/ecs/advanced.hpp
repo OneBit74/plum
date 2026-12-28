@@ -79,7 +79,7 @@ void detectLayoutChanges(const flecs::world& world);
 bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
 /// `renderer` measures and lays out text (dropdown popups).
 void updateWidgets(const flecs::world& world, const IRenderer& renderer);
-/// Finds what layout moved in containers with a LayoutTransition and moves what is on its way on.
+/// Finds what layout moved or resized in containers with a LayoutTransition and moves what is on its way on.
 /// Once a frame and after every further layout: after updateLayoutIfChanged() (moves of
 /// updateLayout() are not seen) and before updateWorldTransforms().
 void updateLayoutTransitions(const flecs::world& world, const IRenderer& renderer);

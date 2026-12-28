@@ -106,7 +106,7 @@ void searchSubtree(flecs::entity entity, const glm::mat3& parent, std::vector<de
       }
     }
   }
-  const std::optional<glm::vec2> clipSize = detail::childClipSize(entity);
+  const std::optional<glm::vec2> clipSize = detail::childClipSize(entity, detail::runningTransitions(entity.world()));
   if (clipSize) {
     clips.push_back(detail::containerClip(world, glm::vec2{0.0F}, *clipSize, cornerRadiiOf(entity)));
   }
