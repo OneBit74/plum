@@ -2988,6 +2988,13 @@ asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake i
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
 
+A worker may go on when the program ends, as the detached one above. The end of the world drops what
+was posted and not run, on the UI thread, and ends the waking; what is posted later is not run, and is
+destroyed on the worker. The window must live until then: declare the world after what makes the
+window (the injector), so that it goes first, or call `setUiWakeup(world, {})` before the window goes.
+When that returns, no worker is still in the old function. The function itself must neither post nor
+call `setUiWakeup`.
+
 ### Undo and redo
 
 **service** · `core/undo.hpp` (the stack, no ECS), `ecs/undo.hpp` (fields, shortcuts)

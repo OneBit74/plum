@@ -3,8 +3,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <future>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -578,6 +582,102 @@ TEST_F(BindingsTest, WorkPostedFromAnotherThreadRunsOnTheUiThreadInOrderAndWakes
   frame();
   EXPECT_EQ(seen, (std::vector<int>{1, 2, 3}));
   EXPECT_EQ(label.get<plum::TextVisual>().text, "3");  // posts run before the bindings
+}
+
+// Tells on which thread the last copy of what holds it was destroyed.
+std::shared_ptr<int> tellsWhereItEnds(std::optional<std::thread::id>& where) {
+  return {new int{0}, [&where](const int* value) {
+            delete value;
+            where = std::this_thread::get_id();
+          }};
+}
+
+TEST(UiPosterTest, ReplacingTheWakeFunctionWaitsForACallThatIsRunning) {
+  const flecs::world world;
+  plum::registerUiThreadComponents(world);
+  std::promise<void> entered;
+  std::promise<void> leave;
+  std::atomic<bool> inside{false};
+  plum::setUiWakeup(world, [&] {
+    inside = true;
+    entered.set_value();
+    leave.get_future().wait();
+    inside = false;
+  });
+  std::thread worker([poster = plum::uiPoster(world)] { poster.post([] {}); });
+  entered.get_future().wait();
+  std::thread releases([&leave] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    leave.set_value();
+  });
+  plum::setUiWakeup(world, {});
+  EXPECT_FALSE(inside);  // what it uses may be destroyed from here on
+  worker.join();
+  releases.join();
+}
+
+TEST(UiPosterTest, TheEndOfTheWorldEndsWakingWhileAWorkerPosts) {
+  for (int round = 0; round < 50; ++round) {
+    std::atomic<bool> stop{false};
+    std::atomic<bool> windowLives{true};
+    std::atomic<int> late{0};
+    std::atomic<int> posts{0};
+    std::thread worker;
+    {
+      const flecs::world world;
+      plum::registerUiThreadComponents(world);
+      plum::setUiWakeup(world, [&] { late += windowLives ? 0 : 1; });
+      worker = std::thread([&, poster = plum::uiPoster(world)] {
+        while (!stop) {
+          poster.post([] {});
+          ++posts;
+        }
+      });
+      while (posts < 10) {
+        std::this_thread::yield();
+      }
+    }
+    windowLives = false;
+    const int before = posts;
+    while (posts < before + 10) {
+      std::this_thread::yield();
+    }
+    stop = true;
+    worker.join();
+    ASSERT_EQ(late, 0);
+  }
+}
+
+TEST(UiPosterTest, WhatWasNotRunIsDestroyedWithTheWorldOnItsThread) {
+  std::optional<std::thread::id> where;
+  plum::UiPoster poster;
+  bool ran = false;
+  {
+    const flecs::world world;
+    plum::registerUiThreadComponents(world);
+    poster = plum::uiPoster(world);
+    std::thread([&, held = tellsWhereItEnds(where)]() mutable {
+      poster.post([&ran, held = std::move(held)] { ran = true; });
+    }).join();
+    EXPECT_FALSE(where.has_value());  // it waits for the next frame
+  }
+  EXPECT_EQ(where, std::this_thread::get_id());  // although the poster still lives
+  EXPECT_FALSE(ran);
+}
+
+TEST(UiPosterTest, NothingIsKeptOrWokenAfterTheEndOfTheWorld) {
+  std::optional<std::thread::id> where;
+  plum::UiPoster poster;
+  int wakes = 0;
+  {
+    const flecs::world world;
+    plum::registerUiThreadComponents(world);
+    plum::setUiWakeup(world, [&wakes] { ++wakes; });
+    poster = plum::uiPoster(world);
+  }
+  poster.post([held = tellsWhereItEnds(where)] { ADD_FAILURE() << "nobody runs it"; });
+  EXPECT_TRUE(where.has_value());
+  EXPECT_EQ(wakes, 0);
 }
 
 }  // namespace

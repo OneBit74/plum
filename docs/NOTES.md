@@ -439,7 +439,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 ### States and bindings
 
 - `State<T>` (`core/state.hpp`): shared cell, version counter, reads recorded inside bindings; debug builds assert on use from another thread. `bind` (two-way, code wins a same-frame conflict), `effect`, `bindText`, `bindShown`, `bindWith<C>`; `updateBindings` repeats while bindings set States (max 8 rounds).
-- Threads: `uiPoster(world).post(fn)` from any thread, run first in the next update, wakes the window.
+- Threads: `uiPoster(world).post(fn)` from any thread, run first in the next update, wakes the window. Since 2026-12-28 the end of the world closes the queue (`PostedActions`' destructor): before, a detached worker that posted while the program ended woke a window that was gone, and actions left over were destroyed on the worker with the images and fonts they held. The wake function runs under a lock of its own, not the queue's: a slow one must not hold up `runPosted`, and a copy called without a lock could still be running after it was replaced.
 - A widget's own event is delivered before its bound State follows: react with `effect`, not in the handler.
 
 ### Keyed lists

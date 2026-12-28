@@ -97,6 +97,8 @@ patch version (0.2.1) does not.
   - previews Japanese, Chinese, Korean and icon fonts with characters they have, not with boxes.
 - **Windows on ARM:** PLUM builds for it (preset `windows-arm64`), and releases have an SDK for it. No one has
   run a program with a window there yet.
+- **Threads that post at the program's end** (`UiPoster`) no longer wake a window that is gone, and what they posted
+  is destroyed on the UI thread. `setUiWakeup` returns when no thread is in the function it replaces.
 - **New projects** come from the branch `release`, which has the latest release's templates:
   `nix flake init -t github:OneBit74/plum/release`.
 - **`changesOf`** (and so **Revert all** and **Apply all** in the Inspector) leaves out what a widget gave its
