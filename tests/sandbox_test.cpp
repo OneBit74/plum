@@ -966,6 +966,15 @@ TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {
   expectReport("templates printed \\d+ lines, 0 things lost");
 }
 
+TEST_F(SandboxTest, AVariantHasAPartElsewhereThanItsBase) {
+  galleryPage(12, "Templates");
+  press(Key::Tab, {}, 9);  // past Ornate
+  press(Key::Enter);
+  expectReport("templates variant has the title as in the card, 0 moved");
+  press(Key::Enter);
+  expectReport("templates variant has the title in its lines, 1 moved");
+}
+
 TEST_F(SandboxTest, ATemplateGroupBuildsTheCardsAnotherWay) {
   galleryPage(12, "Templates");
   press(Key::Tab, {}, 8);  // past Save

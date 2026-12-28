@@ -1344,7 +1344,8 @@ void addCounters(flecs::entity p) {
 // its color role (Themed) and a badge entity reach every card; the second card keeps its own
 // title (an override) until Revert, or until Apply gives that title to the template and so to
 // the others. The warning card is made from a variant of the template
-// (templates/gallery_warning_card.plum): it follows, too, but keeps its color. The pair beside it is
+// (templates/gallery_warning_card.plum): it follows, too, but keeps its color, and has the title in
+// a column of its own; Move puts that where the card has it, and back. The pair beside it is
 // another template with two cards in it. Add makes another instance. Print writes the template as
 // a file's text, Save into its file (with dev tools, where the source tree is).
 void templatesPage(flecs::entity tabs) {
@@ -1354,7 +1355,7 @@ void templatesPage(flecs::entity tabs) {
   const flecs::entity warning = findTemplate(world, "GalleryWarningCard");
   hint(p,
        "Cards made from one template: change the template and every card follows. The second keeps its own "
-       "title (an override) until Revert, or Apply gives it to all; below, one from a variant and a template with two. Ornate shows the "
+       "title (an override) until Revert, or Apply gives it to all; below, one from a variant (Move: its title as in the card, or not) and a template with two. Ornate shows the "
        "versions of the template group Parchment, as the theme of that name does.");
   const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
@@ -1488,6 +1489,22 @@ void templatesPage(flecs::entity tabs) {
       if (!enable && ornate > 0) {
         report("templates group stays: the theme enables it, too");
       }
+    });
+  });
+  // A part the variant has from its base, elsewhere than there.
+  makeButton(toolbar, "Move", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([warning, warned](Click&) {
+    const flecs::entity title = part(warning, "title");
+    if (title.parent() == part(warning, "lines")) {
+      restorePlace(title);  // follows the card again
+    } else {
+      placeBefore(title, part(warning, "advice"));
+    }
+    afterEvents(warning.world(), [warning, warned] {
+      flecs::world w = warning.world();
+      syncTemplates(w);
+      const auto moved = std::ranges::count(changesOf(warning), TemplateChange::Kind::EntityMoved, &TemplateChange::kind);
+      report("templates variant has the title %s, %d moved", part(warned, "title").parent() == warned ? "as in the card" : "in its lines",
+             static_cast<int>(moved));
     });
   });
   addCounters(p);
