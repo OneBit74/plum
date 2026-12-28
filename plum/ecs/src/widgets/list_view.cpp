@@ -65,7 +65,10 @@ void setUpListView(flecs::entity list) {
   list.observe<TextInput>([](flecs::entity self, TextInput& input) { goToTyped(self, input); });
 }
 
-void updateListView(flecs::entity list) { (void)updateListRows(list, list.get<ListView>().rowHeight); }
+void updateListView(flecs::entity list) {
+  const ListView& view = list.get<ListView>();
+  (void)updateListRows(list, {.height = view.rowHeight, .fit = view.fitRows});
+}
 
 }  // namespace detail
 

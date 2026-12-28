@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -141,6 +142,14 @@ class LayoutStore {
 
 /// Lays `root` out, reusing what `store` holds for subtrees that did not change.
 void layOut(flecs::entity root, glm::vec2 available, const IRenderer& renderer, LayoutStore& store);
+
+/// How wide the entity's content was when it was measured last, padding included and nothing wrapped,
+/// whatever width the entity got; nullopt: not measured since it changed.
+[[nodiscard]] std::optional<float> naturalWidth(flecs::entity entity);
+
+/// detectLayoutChanges() for `entity` and what is in it: for changes made after that ran, which the
+/// next layout of this frame should know.
+void detectLayoutChangesIn(flecs::entity entity);
 
 /// Drops what the world keeps for `root`, everything it lays out and its ancestors.
 void dropKeptLayout(flecs::entity root);

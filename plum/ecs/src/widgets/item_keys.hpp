@@ -24,7 +24,8 @@ struct ItemId {
 
 class ItemKeys {
  public:
-  void set(std::vector<std::uint64_t> keys);
+  /// Whether they differ from those until now.
+  bool set(std::vector<std::uint64_t> keys);
 
   [[nodiscard]] std::size_t size() const { return keys_.size(); }
   [[nodiscard]] std::uint64_t operator[](std::size_t slot) const { return keys_[slot]; }

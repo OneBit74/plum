@@ -296,17 +296,6 @@ void deleteParts(const CellEdit& edit) {
   }
 }
 
-TextAlign alignOf(LayoutJustify justify) {
-  switch (justify) {
-    case LayoutJustify::End:
-      return TextAlign::Right;
-    case LayoutJustify::Center:
-      return TextAlign::Center;
-    default:
-      return TextAlign::Start;
-  }
-}
-
 // Its text stands where the cell's own does.
 void makeField(flecs::entity table, CellEdit& edit) {
   const TableView& view = table.get<TableView>();
@@ -318,16 +307,19 @@ void makeField(flecs::entity table, CellEdit& edit) {
   const TextField options{.text = edit.typed ? edit.text : edit.shown,
                           .textSize = size,
                           .padding = {edit.padding.x, edit.padding.y},
-                          .align = alignOf(column.align)};
+                          .align = textAlignOf(column.align)};
   const Accessible named{.name = column.title};
   if (alive(text)) {
     setShown(text, false);
   }
   edit.cell.ensure<LayoutContainer>().padding = glm::vec4{0.0F};
   markLayoutDirty(edit.cell);
-  // As high as the cell, whatever a text field would like: the row must not change under it.
+  // As high as the cell, whatever a text field would like: the row must not change under it. (One as
+  // high as its content would, without the text.)
+  const LayoutRect* rect = view.fitRows ? edit.cell.try_get<LayoutRect>() : nullptr;
+  const float height = rect != nullptr ? rect->size.y : 0.0F;
   edit.field = spawn(edit.cell, WidgetPart{}, CellEditor{table}, options, named,
-                     LayoutItem{.width = SizeRule::grow(), .minSize = {0.0F, 0.0F}, .alignSelf = LayoutAlign::Stretch});
+                     LayoutItem{.width = SizeRule::grow(), .minSize = {0.0F, height}, .alignSelf = LayoutAlign::Stretch});
   ringInside(edit.field);
   if (!edit.typed) {
     edit.field.ensure<TextFieldState>().editor.selectAll();
@@ -457,6 +449,10 @@ void updateEditing(flecs::entity table, const IRenderer& renderer) {
   if (gone || !cell.is_valid() || !isEditableColumn(table, edit.at.column)) {
     finish(table, *edits);
     return;
+  }
+  if (!alive(edit.field) && table.get<TableView>().fitRows && !cell.has<LayoutRect>()) {
+    requestFrame(table.world());
+    return;  // its row was made just now: how high it is shows after the next layout
   }
   if (!alive(edit.field)) {
     edit.cell = cell;

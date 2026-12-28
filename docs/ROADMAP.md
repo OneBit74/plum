@@ -30,7 +30,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
-      - `P3` List view: rows of different heights.
       - `P3` Browser-test steps for the Gallery, submenus and tab dragging.
       - `P3` Menu bar: a template saved from a bar that the Mac's menu bar shows is `Hidden` (the bar hides it meanwhile).
       - `P3` Snapping: eased snapping and snap areas (the owner chose instant snapping and circular radii for now, 2026-12-18).
@@ -114,7 +113,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Materials (custom shaders): shaders reloaded while the program runs (now the next build takes them), a second image, and names of their own for the parameters in the Inspector (now `p0` to `p3`).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
-      - `P3` Tables and lists: rows of different heights.
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
       - `P3` Per-monitor scale on X11: the scale is read once at start there; native Wayland has it.
    4. *Games:*

@@ -29,7 +29,8 @@ namespace plum {
 /// may be the ScrollContainer itself or be anywhere in one, with other things before and
 /// after its rows; outside a vertical ScrollContainer every item has a row.
 ///
-/// All rows have one height. A row that has or holds the focus or the press stays while it is
+/// All rows have one height, unless `fitRows` says that each is as high as its content, or the
+/// program gives every row its height (rowHeights()). A row that has or holds the focus or the press stays while it is
 /// scrolled away, and so does the current item's; any other row is deleted then and made
 /// again when it comes back, so what is to last belongs into the item, not into the row.
 ///
@@ -45,6 +46,11 @@ struct ListView {
   ItemSelection selection{};  // by itemKey(); a new current item set from code is scrolled into view
   /// The rows' height in pixels, gaps not included; 0: as high as the first rows turn out.
   float rowHeight{0.0F};
+  /// Each row is as high as its content: give it a height that fits, and wrapping texts. Rows are
+  /// measured when they come into view, and one that turns out higher or lower does not move the
+  /// others there. The rest counts as `rowHeight`, or as the average of the first rows if that is 0,
+  /// so the scrollbar may correct itself a little. Without effect where rowHeights() gives them.
+  bool fitRows{false};
 };
 
 /// On each row of a ListView: its item's key (itemKey()) and its index in the list.
@@ -108,9 +114,22 @@ class ListItems : public Binding {
   [[nodiscard]] virtual bool textStartsWith(std::size_t /*index*/, std::string_view /*typed*/) const { return false; }
   /// The row is about to be deleted.
   virtual void forget(flecs::entity row) = 0;
+  /// Whether the program gives the rows' heights (rowHeights()).
+  [[nodiscard]] virtual bool givesHeights() const { return false; }
+  /// The height of each item's row, by index.
+  virtual std::vector<float> heights() { return {}; }
+  /// Whether these may be others by now although the list is the same: a State the function reads
+  /// changed.
+  [[nodiscard]] virtual bool heightsChanged() const { return false; }
 
  protected:
   flecs::entity list_;
+};
+
+/// What rowHeights() makes.
+template <typename Fn>
+struct RowHeights {
+  Fn fn;
 };
 
 /// The items a list shows now.
@@ -123,16 +142,17 @@ struct ListSource {
 /// Makes `items` what `list` shows, instead of what it showed.
 void showItems(flecs::entity list, std::shared_ptr<ListItems> items);
 
-/// `TextFn`: nullptr_t without a text to jump to by typing.
-template <typename T, typename KeyFn, typename MakeRow, typename TextFn = std::nullptr_t>
+/// `TextFn`: nullptr_t without a text to jump to by typing. `HeightFn`: nullptr_t when the program
+/// gives no heights.
+template <typename T, typename KeyFn, typename MakeRow, typename TextFn = std::nullptr_t, typename HeightFn = std::nullptr_t>
 class StateListItems final : public ListItems {
  public:
-  StateListItems(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRow make, TextFn text = {})
-      : ListItems(list), items_(std::move(items)), key_(std::move(key)), make_(std::move(make)), text_(std::move(text)) {}
+  StateListItems(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRow make, TextFn text = {}, HeightFn height = {})
+      : ListItems(list), items_(std::move(items)), key_(std::move(key)), make_(std::move(make)), text_(std::move(text)), height_(std::move(height)) {}
 
   bool update(flecs::entity /*list*/) override {
     const bool wrote = writeBack();
-    return std::exchange(noticed_, items_.version()) != items_.version() || wrote;
+    return std::exchange(noticed_, items_.version()) != items_.version() || wrote || heightsChanged();
   }
 
   [[nodiscard]] std::uint64_t version() const override { return items_.version(); }
@@ -263,6 +283,21 @@ class StateListItems final : public ListItems {
 
   void forget(flecs::entity row) override { rows_.erase(row.id()); }
 
+  [[nodiscard]] bool givesHeights() const override { return !std::is_null_pointer_v<HeightFn>; }
+  std::vector<float> heights() override {
+    std::vector<float> heights;
+    if constexpr (!std::is_null_pointer_v<HeightFn>) {
+      heightReads_.clear();
+      const StateReadScope scope(heightReads_);
+      heights.reserve(items_.peek().size());
+      for (const T& item : items_.peek()) {
+        heights.push_back(static_cast<float>(std::invoke(height_, item)));
+      }
+    }
+    return heights;
+  }
+  [[nodiscard]] bool heightsChanged() const override { return !readsCurrent(heightReads_); }
+
  private:
   struct Row {
     State<T> item;
@@ -275,12 +310,27 @@ class StateListItems final : public ListItems {
   KeyFn key_;
   MakeRow make_;
   TextFn text_;
+  HeightFn height_;
+  std::vector<StateRead> heightReads_;  // what the heights were worked out from
   std::unordered_map<flecs::entity_t, Row> rows_;
   std::uint64_t followed_{0};  // the list's version the rows were last matched with
   std::uint64_t noticed_{0};   // the list's version updateBindings() last saw
 };
 
 }  // namespace detail
+
+/// For bindList() and bindTable(), after the key: how high the row of each item is, in pixels
+/// without the gap.
+///
+///     bindList(list, messages, &Message::id, rowHeights([](const Message& m) { return m.photo ? 160.0F : 32.0F; }), makeRow);
+///
+/// Every place in the list is exact then, however long it is, and a row is just as high as this says:
+/// what needs more is cut off in a table, and reaches out of the row in a list. `height(item)` is
+/// called for every item when the list changes, and again when a State it reads changes (a zoom, say).
+template <typename Fn>
+[[nodiscard]] detail::RowHeights<Fn> rowHeights(Fn height) {
+  return {std::move(height)};
+}
 
 /// bindEach() for long lists: the same call with the same rows, which exist only while they
 /// are in view (see ListView, added if missing):
@@ -315,6 +365,19 @@ void bindList(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRo
   }
   detail::showItems(list, std::make_shared<detail::StateListItems<T, KeyFn, MakeRow, TextFn>>(
                               list, std::move(items), std::move(key), std::move(makeRow), std::move(text)));
+}
+/// The same with a height for each row; see rowHeights().
+template <typename T, typename KeyFn, typename HeightFn, typename MakeRow, typename TextFn = std::nullptr_t>
+  requires std::invocable<KeyFn, const T&> && std::is_invocable_r_v<float, const HeightFn&, const T&> &&
+           (std::is_null_pointer_v<TextFn> || std::is_invocable_r_v<std::string_view, const TextFn&, const T&>) &&
+           (std::invocable<MakeRow, flecs::entity, State<T>> ||
+            std::invocable<MakeRow, flecs::entity, State<T>, State<std::size_t>>)
+void bindList(flecs::entity list, State<std::vector<T>> items, KeyFn key, detail::RowHeights<HeightFn> heights, MakeRow makeRow, TextFn text = {}) {
+  if (!list.has<ListView>()) {
+    list.add<ListView>();
+  }
+  detail::showItems(list, std::make_shared<detail::StateListItems<T, KeyFn, MakeRow, TextFn, HeightFn>>(
+                              list, std::move(items), std::move(key), std::move(makeRow), std::move(text), std::move(heights.fn)));
 }
 
 }  // namespace plum

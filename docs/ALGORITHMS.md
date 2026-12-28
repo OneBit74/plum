@@ -968,6 +968,8 @@ in the same commit (see `CLAUDE.md`).
   compares the range too, so an idle tree still costs O(items) for the comparison only.
   A dragged row is the focused one, so it lasts while the list scrolls under the drag; drops
   look only inside the view, not at the extra rows.
+  *Rows of different heights*: the caller works out the slots and gives `heightOf(first, end)`,
+  the height of a run without rows, for the spacers; all else is the same.
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
   rounds measure them in the same frame. Building goes over the slots with rows only, never
   over the empty runs: O(rows log rows), given a lookup of slots by key.
@@ -984,17 +986,52 @@ in the same commit (see `CLAUDE.md`).
   difference it ends there. A new row's bindings are run at once
   (`detail::runBindingsIn`), and the widgets' layout rounds place it: complete in the same
   frame. The measured height stays while some row has it, else it is measured anew.
+- **Rows of different heights** (`widgets/row_offsets.hpp`, `widgets/varied_rows.hpp`; lists and
+  tables with `fitRows` or `rowHeights()`; lists of one height never come here).
+  *Places*: `RowOffsets` is a Fenwick tree (binary indexed tree) over the slots. A node holds the
+  sum of the known heights of its run and how many heights in it are unknown, so a slot's top is
+  `known + unknown · estimate + slot · gap`, O(log items), a height is set in O(log items), and
+  another estimate is one number. The slot at a height is found by walking down the tree, also
+  O(log items). It is built in O(items), when the items change; sums are doubles, exact for the
+  heights layout gives. Nothing goes over all items per frame.
+  *Given heights* are read for all items when the list changes or a State the function read did.
+  *Measured heights* (`VariedRows::measure`): after each layout round the laid-out heights of the
+  rows there are, a screenful, are compared with those kept. They are kept by item id in a hash map, also of
+  items that are gone (a filter may bring them back; dropped when there are more than twice the
+  items plus 1000). The estimate is `rowHeight`, or the average of the first batch, in whole
+  pixels; it stays then, or each row that comes in would move the scrollbar. When the list's width or the
+  text size changes, or in a table that of a column whose texts wrap, all heights are forgotten
+  after the rows were laid out anew.
+  *Keeping the place*: before heights change, one slot is the anchor, and the scroll offset (and
+  the target of an animated scroll, with an anchor of its own) is moved by what the anchor's top
+  moves. The anchor is the first row in view whose height was known: it was in view before, so rows that come
+  in above it grow upwards. If none is known (after a jump) it is the first that begins in the
+  view; at the very top it is slot 0. An offset that was at the end stays there: it is set far
+  down and the next layout clamps it. If layout clamped the offset since the last step (rows
+  turned out lower), the offset from before counts.
+  *Going to an item* that has no row yet scrolls to its estimated place; while rows are measured on the
+  way its key is kept, and the scroll is aimed again when the item would not be in view. Anybody else's
+  scrolling ends that.
+  *Pages*: down is the last slot whose bottom fits below the current row's top in one view, up the
+  other way round, two lookups.
+  Scrollbars lie over the content and take no width, so one that appears cannot change how texts
+  wrap: there is no loop to break.
 - **Table view** (`widgets/table_view.cpp`, `widgets/table_columns.cpp`, `table_view.hpp`). Two
   scroll containers, the header's row and the list view's rows, each a row of cells. The widths
-  are a function of the columns, the user's widths and the room (`tableColumnWidths`), never of
-  the cells: fixed ones and those below their minimum are taken off, the growing ones share the
+  are a function of the columns, the user's widths and the room (`tableColumnWidths`), not of
+  the cells (but for columns that fit, below): fixed ones and those below their minimum are taken off, the growing ones share the
   rest by weight (again after each that falls below its minimum: O(columns²) at worst), at whole
   pixels whose sum is the room rounded down. They are worked out when one of these changed and
   written to the header, to the cells of the rows there are, and to a strut in the rows' part
   (its content width also without rows). Cells have a fixed width that is their minimum too, so
   no content can move a column. Since growing columns follow the room, the total would be a
   preferred size that follows the size given; the two parts report the columns' minimums instead
-  (`detail::PartLayout`, read when layout measures). Each step then makes the header follow
+  (`detail::PartLayout`, read when layout measures).
+  *Columns that fit* (`SizeRule::fit()`): layout keeps the width a cell's content would like
+  (`detail::naturalWidth`, a lookup in the kept layout). Each step takes the widest over the rows there
+  are and the title; a column's width is the largest seen, so it only grows. It is found anew
+  when the columns, the text size or the bound items change or on a double click on the divider.
+  A cell that is being edited does not count. Each step then makes the header follow
   the rows' horizontal offset, or the rows the header's when only that moved (a focus reveal).
   An idle step costs a comparison of the columns and what an idle list costs.
   *Order*: `shownColumns` makes a permutation of `TableView::order` (what is no column or

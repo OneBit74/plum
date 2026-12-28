@@ -257,6 +257,31 @@ flecs::entity tableEditing(flecs::entity root) {
   return table;
 }
 
+struct Remark {
+  int id{0};
+  std::string by{};
+  std::string text{};
+  friend bool operator==(const Remark&, const Remark&) = default;
+};
+
+flecs::entity tableRows(flecs::entity root) {
+  // guide:begin table-rows
+  const plum::State<std::vector<Remark>> remarks{{{1, "Ada", "Looks good."},
+                                                  {2, "Grace", "The second page needs a shorter title: it wraps on small screens."},
+                                                  {3, "Barbara", "Agreed, and the picture could go."}}};
+  const flecs::entity table = plum::spawn(
+      root,
+      plum::TableView{.columns = {{.title = "By", .width = plum::SizeRule::fit()},  // as wide as the longest name
+                                  {.title = "Remark"}},                             // the rest, and wraps
+                      .selection = {.mode = plum::SelectionMode::Single},
+                      .fitRows = true},  // each row as high as its texts
+      plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(170)},
+      plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
+  plum::bindTable(table, remarks, &Remark::id, &Remark::by, &Remark::text);
+  // guide:end
+  return table;
+}
+
 flecs::entity contextMenu(flecs::entity root) {
   const flecs::world world = root.world();
   // guide:begin context-menu
@@ -1329,6 +1354,7 @@ const std::vector<Example>& examples() {
       {.name = "tabs-editable", .title = "Closable, reorderable tabs", .build = editableTabs},
       {.name = "table-columns", .title = "A table scrolled sideways under its first column", .build = tableColumns},
       {.name = "table-editing", .title = "A table with a count being edited", .build = tableEditing},
+      {.name = "table-rows", .title = "A table whose rows are as high as their wrapped texts", .build = tableRows, .pictureToCome = true},
       {.name = "context-menu", .title = "A context menu with a separator and an open submenu", .build = contextMenu},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},
