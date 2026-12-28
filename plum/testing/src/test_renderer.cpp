@@ -2,6 +2,7 @@
 #include "plum/testing/test_renderer.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 namespace plum::testing {
@@ -26,7 +27,28 @@ bool TestRenderer::removeFont(FontId font) { return fonts_.erase(font) != 0; }
 
 ImageId TestRenderer::addImage(const ImageData& /*image*/) { return *images_.insert(ImageId{next_++}).first; }
 
-bool TestRenderer::removeImage(ImageId image) { return images_.erase(image) != 0; }
+bool TestRenderer::removeImage(ImageId image) {
+  imageChanges.erase(image);
+  return images_.erase(image) != 0;
+}
+
+ImageId TestRenderer::addExternalImage(const ExternalTexture& texture) {
+  if (texture.texture == kNoHandle || texture.size.width <= 0 || texture.size.height <= 0) {
+    throw std::invalid_argument("addExternalImage: no texture, or an empty one");
+  }
+  const ImageId image = *images_.insert(ImageId{next_++}).first;
+  imageChanges[image] = 0;
+  return image;
+}
+
+bool TestRenderer::imageChanged(ImageId image) {
+  const auto found = imageChanges.find(image);
+  if (found == imageChanges.end()) {
+    return false;
+  }
+  ++found->second;
+  return true;
+}
 
 MaterialHandle TestRenderer::addMaterial(const MaterialShader& /*shader*/) { return {*materials_.insert(next_++).first}; }
 

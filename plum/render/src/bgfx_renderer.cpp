@@ -187,7 +187,7 @@ struct Font {
 // A texture images draw from; images on one texture batch together.
 struct ImageTexture {
   bgfx::TextureHandle handle;
-  bool owned;  // a large image's own texture (atlas pages belong to the atlas, others to a canvas)
+  bool owned;  // a large image's own texture (atlas pages belong to the atlas, others to a canvas or the program)
 };
 
 // Where an ImageId lives: which texture, and the image's rectangle in it.
@@ -200,6 +200,7 @@ struct ImageSlot {
   // removed its canvas stays here until the frame was submitted.
   std::optional<SurfaceId> surface{};
   bgfx::FrameBufferHandle canvas = BGFX_INVALID_HANDLE;
+  bool external{false};  // the texture is the program's
 };
 
 enum class SurfaceKind : std::uint8_t { None,  // removed: the id is free
@@ -358,6 +359,48 @@ class BgfxRenderer : public IRenderer {
     pendingReleases_.push_back(*slot);
     gpuWorkQueued_ = true;
     return true;
+  }
+
+  ImageId addExternalImage(const ExternalTexture& texture) override {
+    const auto maxSize = static_cast<int>(bgfx::getCaps()->limits.maxTextureSize);
+    if (texture.texture == kNoHandle) {
+      throw std::invalid_argument("addExternalImage: no texture");
+    }
+    if (texture.size.width <= 0 || texture.size.height <= 0 || texture.size.width > maxSize || texture.size.height > maxSize) {
+      throw std::invalid_argument("addExternalImage: " + std::to_string(texture.size.width) + "x" +
+                                  std::to_string(texture.size.height) + " is empty or larger than the GPU's texture limit of " +
+                                  std::to_string(maxSize) + " px");
+    }
+    return insertImage({.texture = addImageTexture({bgfx::TextureHandle{texture.texture}, false}),
+                        .uv = texture.renderTarget ? QuadPipelines::renderTargetUv() : glm::vec4{0.0F, 0.0F, 1.0F, 1.0F},
+                        .size = sizeOf(texture.size),
+                        .placement = std::nullopt,
+                        .external = true});
+  }
+
+  bool imageChanged(ImageId image) override {
+    if (const ImageSlot* found = images_.find(image); found == nullptr || !found->external) {
+      return false;
+    }
+    ++contentVersions_[image];
+    // The program's uploads and draws wait for a GPU frame, also when nothing shows the image.
+    gpuWorkQueued_ = true;
+    return true;
+  }
+
+  ViewRange reserveViews(std::uint16_t count) override {
+    if (host_) {
+      throw std::runtime_error("reserveViews: the program of an embedded renderer divides the views itself");
+    }
+    const std::uint32_t views = bgfx::getCaps()->limits.maxViews;
+    if (count > views / 2) {
+      throw std::invalid_argument("reserveViews: " + std::to_string(count) + " are more than half of bgfx's " + std::to_string(views) + " views");
+    }
+    if (count > views_.range.first) {  // those the program did not have: as if never used
+      resetViews({.first = views_.range.first, .count = static_cast<std::uint16_t>(count - views_.range.first)});
+    }
+    views_.range = {.first = count, .count = static_cast<std::uint16_t>(views - count)};
+    return {.first = 0, .count = count};
   }
 
   MaterialHandle addMaterial(const MaterialShader& shader) override {

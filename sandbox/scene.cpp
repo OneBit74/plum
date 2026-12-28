@@ -74,7 +74,7 @@ Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& servi
   spawn(panel, DrawOrder{.z = 1.0F}, ResizeHandle{.max = {640.0F, 0.0F}}, Persist{"layout panel/grip"});
   buildScrollList(root_, *services.settings);
   buildAccentPicker(root_);
-  buildSettings(root_, *services.settings);
+  buildSettings(root_, *services.settings, services.ownTextures);
   buildWidgets(root_);
   buildGallery(root_);
   // In a browser each page of the Gallery has an address (#Text), and Back goes to the one before.

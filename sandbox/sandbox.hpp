@@ -30,6 +30,8 @@ namespace sandbox {
 
 using namespace plum;  // the sandbox is an application of the engine
 
+class IOwnTextures;  // own_textures.hpp
+
 // --- Helpers (common.cpp) ---
 
 // Prints "sandbox: <message>" and flushes, for tools/web-interaction-test.mjs, which waits
@@ -121,7 +123,7 @@ extern flecs::entity settingsWindow;
 flecs::entity buildLayoutPanel(flecs::entity root);
 flecs::entity buildScrollList(flecs::entity root, SettingsStore& store);
 flecs::entity buildAccentPicker(flecs::entity root);
-flecs::entity buildSettings(flecs::entity root, SettingsStore& store);
+flecs::entity buildSettings(flecs::entity root, SettingsStore& store, IOwnTextures* textures);
 // Once per frame: the open Mirror window's line about its place and scale.
 void updateMirror(const flecs::world& world);
 flecs::entity buildWidgets(flecs::entity root);
@@ -145,6 +147,9 @@ void pauseMotion(flecs::entity e, bool paused);
 // window's input passed on to it, each frame before UiSystem::update.
 void openScreen(flecs::entity root);
 void sendScreenInput(UiSystem& ui, flecs::entity root, const UiInput& input);
+// picture_window.cpp: textures of the program's own, opened from the Settings window as well;
+// null without a GPU.
+void openPicture(flecs::entity root, IOwnTextures* textures);
 // keys_window.cpp: the keyboard, opened from the Settings window as well.
 void openKeys(flecs::entity root);
 // gallery.cpp: the Screen reader page's lines (whether one is connected, the tree's size, the

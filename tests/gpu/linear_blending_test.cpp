@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include <bgfx/bgfx.h>
 #include <fruit/fruit.h>
 
 #include "test_windows.hpp"
@@ -216,6 +217,28 @@ TEST_F(LinearBlendingTest, ImagesAreFilteredAsLight) {
   expectPixel(shot, {180, 80}, glm::vec3{linearToSrgb(0.5F)}, 2);
   expectPixel(shot, {40, 140}, mixedLight(orange, glm::vec3{0.0F}), 3);
   expectPixel(shot, {100, 140}, mixedLight({glm::vec3{orange}, 0.25F}, glm::vec3{1.0F}), 3);
+}
+
+// A texture of the program's own in an sRGB format, as linear blending asks for.
+TEST_F(LinearBlendingTest, ExternalImagesKeepTheirColors) {
+  const glm::vec4 color{0.8F, 0.4F, 0.2F, 1};
+  std::vector<std::uint8_t> pixels;
+  for (int i = 0; i < 16 * 4; ++i) {
+    pixels.push_back(static_cast<std::uint8_t>(std::lround(color[i % 4] * 255.0F)));
+  }
+  const bgfx::TextureHandle texture = bgfx::createTexture2D(4, 4, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_SRGB | BGFX_SAMPLER_UVW_CLAMP);
+  bgfx::updateTexture2D(texture, 0, 0, 0, 0, 4, 4, bgfx::copy(pixels.data(), static_cast<std::uint32_t>(pixels.size())));
+  const ImageId image = renderer->addExternalImage({.texture = texture.idx, .size = {4, 4}});
+  const Screenshot shot = capture([&] {
+    black();
+    renderer->drawImage({.image = image, .center = {40, 40}, .size = {40, 40}});
+    renderer->drawImage({.image = image, .center = {100, 40}, .size = {40, 40}, .tint = {1, 1, 1, 0.5F}});
+  });
+  expectPixel(shot, {40, 40}, glm::vec3{color});
+  expectPixel(shot, {100, 40}, mixedLight({glm::vec3{color}, 0.5F}, glm::vec3{0.0F}), 3);
+  renderer->removeImage(image);
+  (void)capture([&] { black(); });
+  bgfx::destroy(texture);
 }
 
 TEST_F(LinearBlendingTest, TexturesAndOtherWindowsMixLightToo) {

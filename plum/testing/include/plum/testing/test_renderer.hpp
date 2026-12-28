@@ -25,12 +25,17 @@ class TestRenderer final : public IRenderer {
   std::vector<Image> images;
   std::vector<MaterialBox> materials;
   int paths{0};  // also images along paths
+  /// How often imageChanged() was called for an external image, since it was added.
+  std::unordered_map<ImageId, int> imageChanges;
 
   FontId addFont(std::shared_ptr<SlugFont> font) override;
   [[nodiscard]] std::shared_ptr<SlugFont> font(FontId font) const override;
   bool removeFont(FontId font) override;
   ImageId addImage(const ImageData& image) override;
   bool removeImage(ImageId image) override;
+  ImageId addExternalImage(const ExternalTexture& texture) override;
+  bool imageChanged(ImageId image) override;
+  ViewRange reserveViews(std::uint16_t count) override { return {.first = 0, .count = count}; }
   MaterialHandle addMaterial(const MaterialShader& shader) override;
   bool removeMaterial(MaterialHandle material) override;
   void beginFrame(FramebufferSize size, float contentScale) override;

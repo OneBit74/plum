@@ -223,7 +223,10 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Quads fully covered by opaque ones are drawn all the same: about 0.5 ms of GPU time for each opaque layer over the window (probe). The draw list knows the opaque areas already (damage).
    8. *Colors, gradients and images:*
       - `P2` Gradients with more than two colors, at any angle, radial and conic (now two colors, across or down).
-      - `P2` New pixels for an existing image (video, camera, plots); now only by removing and adding it.
+      - `P2` New pixels for an existing image without bgfx, `updateImage(image, pixels)` (plots, small videos); a program that uses bgfx has external images.
+      - `P3` External images: damage of a part of the image (now all of what shows it is drawn again).
+      - `P3` External images in YUV (NV12, I420), as decoders give them; now the program converts, on the CPU or with a shader into a frame buffer.
+      - `P3` A hardware decoder's textures without a copy (`bgfx::overrideInternal`; different on each system).
       - `P3` Inset shadows.
       - `P3` Wide gamut (Display P3) and HDR: canvases and windows are RGBA8 in sRGB.
       - `P3` Compressed textures (BC7, ASTC).

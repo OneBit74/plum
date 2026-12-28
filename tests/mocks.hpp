@@ -39,6 +39,9 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(bool, removeFont, (FontId), (override));
   MOCK_METHOD(ImageId, addImage, (const ImageData&), (override));
   MOCK_METHOD(bool, removeImage, (ImageId), (override));
+  MOCK_METHOD(ImageId, addExternalImage, (const ExternalTexture&), (override));
+  MOCK_METHOD(bool, imageChanged, (ImageId), (override));
+  MOCK_METHOD(ViewRange, reserveViews, (std::uint16_t), (override));
   MOCK_METHOD(MaterialHandle, addMaterial, (const MaterialShader&), (override));
   MOCK_METHOD(bool, removeMaterial, (MaterialHandle), (override));
   MOCK_METHOD(void, beginFrame, (FramebufferSize, float), (override));
