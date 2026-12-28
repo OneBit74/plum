@@ -20,6 +20,7 @@
 #include "table_editing.hpp"
 #include "type_search.hpp"
 #include "varied_rows.hpp"
+#include "../layout_transition.hpp"
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
 
@@ -617,6 +618,9 @@ RowsInView followHeights(flecs::entity widget, flecs::entity container, ListItem
   if (!rows.given() && place.scroller.is_valid()) {
     if (measuredOtherwise(widget, container, data) || sizing.restyled) {
       rows.restyle();
+      // Rows that are wrapped for another width have their new heights at once: a transition would
+      // show the text of one over the next, and the column under the pointer lag behind.
+      keepLayoutPlaces(container, place.scroller);
     }
     if (!sizing.restyled) {
       resized = rows.measure(place, laidOut, sizing.height) || resized;

@@ -136,7 +136,8 @@ in the same commit (see `CLAUDE.md`).
   clipped to a half plane per growing edge (`growingClip`), drawn and hit alike.
   Where a list with rows of different heights moves its scroll offset along with corrected
   heights (see "Virtualized rows"), it says so (`keepLayoutPlaces`): the next look only takes the
-  new places, or the correction would look like a move.
+  new places, or the correction would look like a move. It does the same when its rows were
+  laid out for another width or text size. Spacers and reused rows are forgotten each time.
 - **Verification** (`LayoutCacheStats::verify`) lays every root out again in a store of its
   own and compares positions and rects; the kept nodes stay in use, so long chains of
   partial layouts are checked.

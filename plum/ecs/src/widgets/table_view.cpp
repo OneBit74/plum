@@ -24,6 +24,7 @@
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
 
+#include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
@@ -143,6 +144,7 @@ void resizeColumn(flecs::entity table, const TableData& data, std::size_t column
   if (view == nullptr || column >= view->columns.size() || column >= data.widths.size()) {
     return;
   }
+  skipLayoutTransitions(table.world());  // the divider stays under the pointer, and cells under their title
   std::vector<float> widths = view->widths;
   widths.resize(view->columns.size(), 0.0F);
   if (wanted > 0.0F) {

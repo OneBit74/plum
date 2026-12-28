@@ -350,6 +350,50 @@ TEST_F(VariedListTest, RowsMeasuredWhileScrollingDoNotEaseWithALayoutTransition)
   }
 }
 
+// Rows measured for the first time, rows that were another item's, and the spacers.
+TEST_F(VariedListTest, SizesOfRowsThatComeIntoViewDoNotEaseWithALayoutTransition) {
+  makeList(false);
+  list.set<LayoutTransition>({.seconds = 1.0F});
+  step();
+  for (const float jump : {3000.0F, 8000.0F, 100.0F}) {
+    scrollTo(jump);
+    for (int i = 0; i < 40; ++i) {
+      ScrollState& state = list.ensure<ScrollState>();
+      state.offset.y += i < 20 ? 17.0F : -23.0F;
+      state.target.y = state.offset.y;
+      list.modified<ScrollState>();
+      seconds += 0.016F;
+      frame({}, {}, seconds);
+      list.children([&](flecs::entity child) {
+        if (const LayoutRect* rect = child.try_get<LayoutRect>()) {
+          ASSERT_EQ(seenSize(child), rect->size) << (child.has<ListRow>() ? "row" : "spacer") << ", " << jump << ", frame " << i;
+        }
+      });
+    }
+  }
+}
+
+TEST_F(VariedListTest, ARowWhoseContentChangesInViewEasesWithTheOnesBelowIt) {
+  makeList(false);
+  list.set<LayoutTransition>({.seconds = 1.0F, .ease = ease::linear});
+  step();
+  const flecs::entity changed = row(1);
+  const flecs::entity below = row(2);
+  const float before = heightOf(1);
+  notes.mutate([](std::vector<Note>& v) { v[1].height = 60.0F; });
+  seconds += 0.001F;
+  frame({}, {}, seconds);
+  EXPECT_EQ(changed.get<LayoutRect>().size.y, 60.0F);
+  EXPECT_NEAR(seenSize(changed)->y, before, 0.5F);
+  seconds += 0.5F;
+  frame({}, {}, seconds);
+  EXPECT_NEAR(seenSize(changed)->y, (before + 60.0F) * 0.5F, 0.5F);
+  EXPECT_NEAR(topOf(changed) + seenSize(changed)->y, topOf(below), 0.02F);
+  step();
+  step();
+  expectFilled("arrived");
+}
+
 TEST_F(VariedListTest, RowsBelowOneThatIsRemovedEaseWithALayoutTransition) {
   makeList(false);
   list.set<LayoutTransition>({.seconds = 1.0F});
@@ -895,6 +939,63 @@ TEST_F(VariedTableTest, ColumnsTheUserMakesNarrowerMakeRowsHigher) {
   step();
   step();
   expectTable("in larger text");
+}
+
+TEST_F(VariedTableTest, RowsOfAnotherTextSizeHaveTheirHeightsAtOnceWithALayoutTransition) {
+  makeTable({.columns = columns(), .fitRows = true});
+  list.set<LayoutTransition>({.seconds = 1.0F});
+  step();
+  const float before = tableRow(4).get<LayoutRect>().size.y;
+  table.ensure<TableView>().textSize = 22.0F;
+  table.modified<TableView>();
+  for (int i = 0; i < 4; ++i) {
+    seconds += 0.016F;
+    frame({}, {}, seconds);
+    for (const int id : inView()) {
+      EXPECT_EQ(seenSize(tableRow(id)), tableRow(id).get<LayoutRect>().size) << "row " << id << ", frame " << i;
+      EXPECT_NEAR(topOf(tableRow(id)), tableRow(id).get<Transform2D>().position.y, 0.01F) << "row " << id << ", frame " << i;
+    }
+  }
+  EXPECT_GT(tableRow(4).get<LayoutRect>().size.y, before);
+}
+
+// Titles, cells and the rows that get higher stay with the divider.
+TEST_F(VariedTableTest, ADraggedDividerIsNotEasedByALayoutTransition) {
+  makeTable({.columns = columns(), .fitRows = true});
+  for (const flecs::entity e : {table, list, tableHeader(table, 0).parent()}) {
+    e.set<LayoutTransition>({.seconds = 1.0F});
+  }
+  step();
+  const auto expectStill = [&](const std::string& what) {
+    SCOPED_TRACE(what);
+    const auto still = [](flecs::entity e) {
+      EXPECT_EQ(seenSize(e), e.get<LayoutRect>().size);
+      const glm::mat3 parent = e.parent().get<WorldTransform2D>().matrix;
+      const glm::vec2 seen = transformPoint(glm::inverse(parent) * e.get<WorldTransform2D>().matrix, {0, 0});
+      EXPECT_NEAR(glm::distance(seen, e.get<Transform2D>().position), 0.0F, 0.01F);
+    };
+    for (const int id : inView()) {
+      still(tableRow(id));
+    }
+    for (int c = 0; c < 3; ++c) {
+      still(tableHeader(table, c));
+    }
+  };
+  const float height = tableRow(4).get<LayoutRect>().size.y;
+  const glm::vec2 from = divider(1) - glm::vec2{1, 0};
+  const auto hold = [&](float by) {
+    seconds += 0.016F;
+    frame({.position = from - glm::vec2{by, 0}, .primaryDown = true}, {}, seconds);
+  };
+  hold(0.0F);
+  for (int i = 1; i <= 9; ++i) {
+    hold(10.0F * static_cast<float>(i));
+    expectStill("dragged by " + std::to_string(i * 10));
+  }
+  hold(90.0F);
+  EXPECT_FLOAT_EQ(width(1), 100.0F);
+  EXPECT_GT(tableRow(4).get<LayoutRect>().size.y, height);
+  expectStill("held");
 }
 
 TEST_F(VariedTableTest, GivenHeightsHoldAndTheTextIsCutOff) {

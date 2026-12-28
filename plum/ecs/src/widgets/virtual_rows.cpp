@@ -140,6 +140,7 @@ void Spacers::add(std::vector<flecs::entity>& children, float height) {
     spacer.modified<LayoutItem>();
     markLayoutDirty(spacer);
   }
+  forgetLayoutPlace(spacer);  // it stands for other rows each time: nothing to ease
   children.push_back(spacer);
 }
 

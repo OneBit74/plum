@@ -2856,7 +2856,8 @@ To compare the pointer with an entity in your own code, use `seenSize(entity)`, 
   [`ReorderableChildren`](#reorderablechildren).
 - What another size of the window or of the container moves, such as tags that wrap to other lines while the
   window is resized. A container that grows because of what is in it is not meant.
-- What the user resizes with a `ResizeHandle` or the divider of a `SplitPane`: it stays under the pointer. For
+- What the user resizes with a `ResizeHandle` or the divider of a `SplitPane` or of a table's column: it stays
+  under the pointer. For
   a grip of your own, call `skipLayoutTransitions(world)` where you set the size: what the next layout changes
   is in its place at once.
 
