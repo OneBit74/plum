@@ -7,7 +7,7 @@
 //   node tools/web-tutorial-test.mjs <devtools-port> <page-url> <screenshot.png>
 // (tools/web-interaction-test.sh starts the server and the browser.)
 import {
-  click, expectElement, expectLine, finish, frames, noPointer, pause, results, send, shoot, sleep, step, url, wheel,
+  click, expectElement, expectLine, finish, frames, key, noPointer, pause, results, send, shoot, sleep, step, type, url, wheel,
 } from './web-page-driver.mjs';
 
 const evaluate = async (expression) => {
@@ -114,6 +114,30 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await started();
     await shows('Layout');
     await address('#05-layout');
+  });
+  await step('Ctrl+F (Cmd+F on a Mac) finds words in all lessons, instead of the browser', async () => {
+    await evaluate(`location.hash = '#01-what-a-ui-is'`);
+    await shows('What a UI is');
+    await evaluate(`window.addEventListener('keydown', (e) => { if (e.key === 'f' && (e.ctrlKey || e.metaKey)) window.findKept = e.defaultPrevented; })`);
+    const mac = await evaluate(`/mac/i.test(navigator.userAgentData?.platform || navigator.platform)`);
+    const [name, code, vk, held] = mac ? ['Meta', 'MetaLeft', 91, 4] : ['Control', 'ControlLeft', 17, 2];
+    const press = (type, k, c, v, modifiers) =>
+      send('Input.dispatchKeyEvent', { type, key: k, code: c, windowsVirtualKeyCode: v, nativeVirtualKeyCode: v, modifiers });
+    await press('rawKeyDown', name, code, vk, held);
+    await press('rawKeyDown', 'f', 'KeyF', 70, held);
+    await press('keyUp', 'f', 'KeyF', 70, held);
+    await press('keyUp', name, code, vk, 0);
+    await place(button('Next match'), 'the find bar');
+    if (!(await evaluate('window.findKept'))) throw new Error('the browser would open its search too');
+    await type('undostack');
+    await until('matches', `[...document.querySelectorAll('[id^=plum-a11y-]')].some((e) => /^\\d+ found$/.test(e.textContent))`);
+    await key('Enter', 'Enter', 13, '\r');
+    await until('another lesson', `location.hash !== '#01-what-a-ui-is'`);
+    await until('the first match', `[...document.querySelectorAll('[id^=plum-a11y-]')].some((e) => /^\\d+ of \\d+$/.test(e.textContent))`);
+    await pause(600);
+    await shoot('find');
+    await key('Escape', 'Escape', 27);
+    await until('the bar goes', `!document.querySelector(${JSON.stringify(button('Next match'))})`);
   });
   await step('nothing is left of the loading page, and the text stays readable without it', async () => {
     const link = await evaluate(`document.querySelector('#loading a').href`);

@@ -62,6 +62,12 @@
       if (failed) return;
       document.getElementById('loading').hidden = true;
       document.getElementById('canvas').focus();
+      // The tutorial has its own search (Tutorial::openFind): the browser's sees no text here.
+      const mac = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform);
+      window.addEventListener('keydown', (event) => {
+        const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+        if (!failed && command && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') event.preventDefault();
+      }, true);
     },
     onAbort: () => fail('The tutorial stopped with an error.'),
   };

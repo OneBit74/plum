@@ -2,7 +2,7 @@
 # The tutorial without its window: tests/tutorial_test.cpp runs it too. The lessons' texts are
 # compiled in (#embed in lessons.cpp).
 add_library(tutorial_scene STATIC
-  logo.cpp markdown.cpp lessons.cpp tutorial.cpp
+  logo.cpp markdown.cpp lessons.cpp find.cpp tutorial.cpp
   lessons/01_what_a_ui_is.cpp lessons/02_answers.cpp lessons/03_entities_and_components.cpp
   lessons/04_boxes_text_colors.cpp lessons/05_layout.cpp lessons/06_clicks_and_events.cpp
   lessons/07_state_and_bindings.cpp lessons/08_text_fields_and_keyboard.cpp
