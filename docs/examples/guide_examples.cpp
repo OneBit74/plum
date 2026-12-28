@@ -1355,7 +1355,7 @@ const std::vector<Example>& examples() {
       {.name = "tabs-editable", .title = "Closable, reorderable tabs", .build = editableTabs},
       {.name = "table-columns", .title = "A table scrolled sideways under its first column", .build = tableColumns},
       {.name = "table-editing", .title = "A table with a count being edited", .build = tableEditing},
-      {.name = "table-rows", .title = "A table whose rows are as high as their wrapped texts", .build = tableRows, .pictureToCome = true},
+      {.name = "table-rows", .title = "A table whose rows are as high as their wrapped texts", .build = tableRows},
       {.name = "context-menu", .title = "A context menu with a separator and an open submenu", .build = contextMenu},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},
