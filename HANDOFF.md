@@ -64,6 +64,7 @@ Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gl
 Pitfalls found so far:
 
 - Use `nix develop --profile`: a plain shell is no GC root, and Determinate Nix's automatic GC deleted its packages mid-build. `nix develop <profile>` reuses the saved environment: after the flake's shell changes (e.g. the PLUM rename of the `ENGINE_*` variables) refresh it with `nix develop .#<shell> --profile <profile>`.
+- nixpkgs' compiler wrapper adds `-O2` to every compile for its hardening option `fortify`, debug builds included. Off in the dev shell on macOS (notes, "CI and browser tests"); a build directory from before 2026-12-28 keeps its old objects until they are compiled again.
 - The git repo must use SHA-1 objects (nix/libgit2 and GitHub cannot read SHA-256 repos).
 - Fruit 3.7.1: needs `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` under CMake 4, ships no CMake/pkg-config files (found by hand), needs `-include type_traits` with libc++, and a patch for a missing move constructor (`nix/fruit-holder-move.patch`). Fruit component-function arguments must be hashable: pass pointers.
 - flecs 4.2.0 needs `nix/flecs-type-name-buffer.patch`: with GCC, type names could overwrite neighbouring static variables (the patch says how; every program built with GCC, order-dependent). Check on every upgrade.

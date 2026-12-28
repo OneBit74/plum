@@ -267,6 +267,11 @@
           ]
           ++ lib.optionals isLinux [ pkgs.gdb ];
 
+          # nixpkgs' compiler wrapper adds -O2 for these two, to debug builds as well: a test file
+          # took more than twice as long to compile, and a debugger skipped lines. On Linux they stay:
+          # GCC finds some warnings only when it optimizes, and the check's linux lane looks for them.
+          hardeningDisable = lib.optionals (!isLinux) [ "fortify" "fortify3" ];
+
           # On non-NixOS systems the GPU driver is not in the nix store; use nixGL
           # or the host's driver directory if bgfx cannot find a GL/Vulkan device.
           shellHook = lib.optionalString isLinux ''
