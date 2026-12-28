@@ -59,13 +59,14 @@ bool axisEnabled(const ScrollContainer& scroll, int axis) {
 // drawing and picking: every clipping container on the way down must contain the point,
 // tested in its own coordinates (turned containers and rounded corners exactly), so a
 // container scrolled out of its parent's view, or a point beside a turned list, finds none.
-// `covered`: the point is on what is pinned in the container around (PinnedArea).
-void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::entity>& out, bool covered = false) {
+// `moving`: what is on its way to another size. `covered`: the point is on what is pinned in the
+// container around (PinnedArea).
+void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::entity>& out, const detail::LayoutTransitions* moving,
+                  bool covered = false) {
   if (entity.has<Hidden>() || (covered && detail::slidesUnder(entity))) {
     return;
   }
   const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
-  const detail::LayoutTransitions* moving = detail::runningTransitions(entity.world());
   if (const std::optional<glm::vec2> size = world != nullptr ? detail::childClipSize(entity, moving) : std::nullopt) {
     if (!detail::containerClip(world->matrix, glm::vec2{0.0F}, *size, cornerRadiiOf(entity)).contains(point)) {
       return;  // nothing inside can be under the point
@@ -78,7 +79,7 @@ void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::enti
   } else if (world != nullptr && detail::notYetShown(moving, entity, world->matrix, point)) {
     return;
   }
-  entity.children([&](flecs::entity child) { containersAt(child, point, out, covered); });
+  entity.children([&](flecs::entity child) { containersAt(child, point, out, moving, covered); });
 }
 
 // Scroll containers around `entity` (itself included), innermost first.
@@ -259,7 +260,7 @@ namespace detail {
 
 std::vector<flecs::entity> scrollersAt(flecs::entity root, glm::vec2 point) {
   std::vector<flecs::entity> chain;
-  containersAt(root, point, chain);
+  containersAt(root, point, chain, detail::runningTransitions(root.world()));
   std::reverse(chain.begin(), chain.end());
   // Only containers in the window (stacking context) in front at the point: a panel
   // over a list keeps the wheel from scrolling the list behind it.
@@ -518,7 +519,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     if (focusAlive) {
       chain = containersAround(focused);
     } else if (pointer.inside) {
-      containersAt(root, pointer.position, chain);
+      containersAt(root, pointer.position, chain, detail::runningTransitions(root.world()));
       std::reverse(chain.begin(), chain.end());
     }
     const flecs::entity modal = activeModal(root);

@@ -60,20 +60,16 @@ constexpr float kStrokeGrabWidth = 6.0F;
 using HitArea = VisualArea;
 using Moving = const detail::LayoutTransitions*;
 
-std::optional<VisualArea> laidOutArea(flecs::entity entity, Moving moving) {
-  const LayoutRect* rect = entity.try_get<LayoutRect>();
-  if (rect == nullptr) {
-    return std::nullopt;
-  }
+VisualArea laidOutArea(flecs::entity entity, const LayoutRect& rect, Moving moving) {
   const detail::LayoutTransitions::Offset* offset = detail::resizing(moving, entity);
-  const glm::vec2 size = offset != nullptr ? offset->seen(rect->size) : rect->size;
-  return VisualArea{size * 0.5F, size, cornerRadiiOf(entity)};
+  const glm::vec2 size = offset != nullptr ? offset->seen(rect.size) : rect.size;
+  return {size * 0.5F, size, cornerRadiiOf(entity)};
 }
 
 std::optional<HitArea> hitArea(flecs::entity entity, Moving moving) {
   const BoxVisual* box = entity.try_get<BoxVisual>();
-  if (const std::optional<VisualArea> area = laidOutArea(entity, moving)) {
-    return area;  // layouted: the whole rectangle
+  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
+    return laidOutArea(entity, *rect, moving);  // layouted: the whole rectangle
   }
   if (box != nullptr) {
     return HitArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
@@ -102,8 +98,8 @@ bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
 
 // The rectangle the entity draws in: its layout's, else its box, image, gradient or border.
 std::optional<VisualArea> rectangleOf(flecs::entity entity, Moving moving) {
-  if (const std::optional<VisualArea> area = laidOutArea(entity, moving)) {
-    return area;
+  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
+    return laidOutArea(entity, *rect, moving);
   }
   if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr && box->size != glm::vec2{0.0F}) {
     return VisualArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
@@ -295,7 +291,7 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
     clipped.all = !detail::containerClip(world, glm::vec2{0.0F}, *clipSize, cornerRadiiOf(entity)).contains(point);
     clipped.sliding = !clipped.all && entity.has<detail::PinnedArea>() &&
                       !detail::containerClip(world, detail::childClipStart(entity, true), *clipSize).contains(point);
-  } else if (!clipped.all) {
+  } else if (filter.moving != nullptr && !clipped.all) {
     clipped.all = detail::notYetShown(filter.moving, entity, world, point);
   }
   entity.children([&](flecs::entity child) {

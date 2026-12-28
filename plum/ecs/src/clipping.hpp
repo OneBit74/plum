@@ -88,25 +88,29 @@ struct SceneClip {
 
 // The size of the rectangle (from the entity's origin) its subtree is clipped to: a scroll
 // container's or a ClipsChildren entity's LayoutRect, else ClipsChildren::size; the LayoutRect of
-// a pane whose content needs more (ClipsOverflow); nullopt for entities that do not clip. As it is
-// seen: with what is on its way (`moving`, may be null), or without for where it will be.
-[[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity, const LayoutTransitions* moving) {
+// a pane whose content needs more (ClipsOverflow); nullopt for entities that do not clip.
+[[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity) {
   const LayoutRect* rect = entity.try_get<LayoutRect>();
-  const auto seen = [&] {
-    const LayoutTransitions::Offset* offset = resizing(moving, entity);
-    return offset != nullptr ? offset->seen(rect->size) : rect->size;
-  };
   if (entity.has<ScrollContainer>()) {
-    return rect != nullptr ? std::optional<glm::vec2>{seen()} : std::nullopt;
+    return rect != nullptr ? std::optional<glm::vec2>{rect->size} : std::nullopt;
   }
   if (const ClipsChildren* clips = entity.try_get<ClipsChildren>()) {
-    return rect != nullptr ? seen() : clips->size;
+    return rect != nullptr ? rect->size : clips->size;
   }
   constexpr float kRounding = 0.5F;
   if (rect != nullptr && glm::any(glm::greaterThan(rect->contentMin, rect->size + kRounding)) && entity.has<ClipsOverflow>()) {
-    return seen();
+    return rect->size;
   }
   return std::nullopt;
+}
+
+// The same as it is seen, with what is on its way to another size (`moving`, may be null).
+[[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity, const LayoutTransitions* moving) {
+  std::optional<glm::vec2> size = childClipSize(entity);
+  if (const LayoutTransitions::Offset* offset = size ? resizing(moving, entity) : nullptr) {
+    size = offset->seen(*size);
+  }
+  return size;
 }
 
 // An entity on its way to a larger size already has the content of that size. This cuts it off at the
@@ -128,7 +132,10 @@ struct SceneClip {
 [[nodiscard]] inline bool notYetShown(const LayoutTransitions* moving, flecs::entity entity, const glm::mat3& world, glm::vec2 point) {
   const LayoutTransitions::Offset* offset = resizing(moving, entity);
   const LayoutRect* rect = offset != nullptr ? entity.try_get<LayoutRect>() : nullptr;
-  const std::optional<ContainerClip> clip = rect != nullptr ? growingClip(*offset, world, rect->size) : std::nullopt;
+  if (rect == nullptr) {
+    return false;
+  }
+  const std::optional<ContainerClip> clip = growingClip(*offset, world, rect->size);
   return clip && !clip->contains(point);
 }
 

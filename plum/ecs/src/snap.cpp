@@ -49,6 +49,7 @@ std::unordered_map<flecs::entity_t, int> occupants(const flecs::world& world, fl
 }
 
 struct Search {
+  const detail::LayoutTransitions* moving;  // what is on its way to another size
   flecs::entity item;
   std::string_view kind;
   glm::vec2 anchorWorld;  // the item's anchor where the pointer alone would put it
@@ -106,7 +107,7 @@ void searchSubtree(flecs::entity entity, const glm::mat3& parent, std::vector<de
       }
     }
   }
-  const std::optional<glm::vec2> clipSize = detail::childClipSize(entity, detail::runningTransitions(entity.world()));
+  const std::optional<glm::vec2> clipSize = detail::childClipSize(entity, search.moving);
   if (clipSize) {
     clips.push_back(detail::containerClip(world, glm::vec2{0.0F}, *clipSize, cornerRadiiOf(entity)));
   }
@@ -214,6 +215,7 @@ std::optional<SnapChoice> findSnap(flecs::entity root, flecs::entity item, const
   const glm::vec2 offset = anchorOffset(current, snapAnchorOf(item));
   const glm::mat3 toParent = glm::inverse(parentWorld);
   Search search{
+      .moving = runningTransitions(item.world()),
       .item = item,
       .kind = draggable.dropKind,
       .anchorWorld = glm::vec2{parentWorld * glm::vec3{freePosition + offset, 1.0F}},

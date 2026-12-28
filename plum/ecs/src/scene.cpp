@@ -777,6 +777,12 @@ struct ScenePass {
   const detail::LayoutTransitions* moving{nullptr};  // while something is on its way
 };
 
+// The clip of what is in an entity that grows (growingClip()).
+struct UncoveredClip {
+  detail::SceneClip content;
+  detail::SceneClip beside{};
+};
+
 void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::SceneClip& around, detail::StackScope scope,
                    const ScenePass& all) {
   if (entity.has<Hidden>()) {
@@ -799,22 +805,21 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   // where it does not show yet.
   const LayoutRect* laidOut = entity.try_get<LayoutRect>();
   const LayoutRect* rect = laidOut;
-  LayoutRect onItsWay;
+  std::optional<LayoutRect> onItsWay;
   const detail::LayoutTransitions::Offset* resizing = rect != nullptr ? detail::resizing(all.moving, entity) : nullptr;
-  std::optional<detail::SceneClip> uncovered;
-  detail::SceneClip uncoveredBeside;
+  std::optional<UncoveredClip> uncovered;
   if (resizing != nullptr) {
-    onItsWay = {.size = resizing->seen(rect->size), .contentMin = rect->contentMin};
-    rect = &onItsWay;
+    onItsWay = LayoutRect{.size = resizing->seen(rect->size), .contentMin = rect->contentMin};
+    rect = &*onItsWay;
     if (const std::optional<detail::ContainerClip> coming = detail::growingClip(*resizing, world, laidOut->size)) {
-      uncovered = detail::clipInside(clip, *coming, renderer);
+      uncovered.emplace(UncoveredClip{.content = detail::clipInside(clip, *coming, renderer)});
       if (clip.beside != nullptr) {
-        uncoveredBeside = detail::clipInside(*clip.beside, *coming, renderer);
-        uncovered->beside = &uncoveredBeside;
+        uncovered->beside = detail::clipInside(*clip.beside, *coming, renderer);
+        uncovered->content.beside = &uncovered->beside;
       }
     }
   }
-  const detail::SceneClip& content = uncovered ? *uncovered : clip;
+  const detail::SceneClip& content = uncovered ? uncovered->content : clip;
   const BoxVisual* box = entity.try_get<BoxVisual>();
   const GradientVisual* gradient = entity.try_get<GradientVisual>();
   const BorderVisual* border = entity.try_get<BorderVisual>();
