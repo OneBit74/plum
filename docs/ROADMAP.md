@@ -19,7 +19,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The Windows build never ran on a real PC (see 2.7).
    3. *Bugs* (found by an analysis of the public API's thread safety, 2026-12-27):
       - `P1` `runPosted`: when an action throws, those posted after it are lost. To decide: what happens to them and to the exception.
-      - `P1` `State::version()` does not assert the thread as the other accessors do.
    4. *Threads* (same analysis; one UI thread and `UiPoster` stay the design):
       - `P1` Guide: a section on threads. What may be called from any thread (`UiPoster::post`, `IWindow::wake` while the window exists, `sendMessage`, `setMessageHandler`) and that all else is the UI thread's; posted work waits while no window is visible, so a worker that waits for an answer waits too; whether `decodeImage` and `makeImage` may run on workers (they look safe; to be checked).
       - `P1` Headers: `IWindow`, `IRenderer`, `IClipboard`, `IUrlOpener`, the caches and `UiSystem` do not say that they belong to the UI thread, nor `ImageHandle::id()` that it may load a file and upload it although it is `const`.
@@ -198,7 +197,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    - `P3` Lessons on shaders of your own, games, embedding.
 8. **Render path** (review of the way from the scene to the window, and what other UI engines have that PLUM lacks, 2026-12-27; owner: on the roadmap as one group). Times: one Mac, Metal, release, other work running; "probe": a program of its own that is not kept, 3840x2160 pixels. Order of work: 1, then 2, 3 and the images of 5.
    1. *Found on the way* (small):
-      - `P1` `warnOnce` in `bgfx_renderer.cpp` has one flag for all messages: the first warning silences every other one. One flag per message.
       - `P1` `computeDamage` compares every changed quad with every unchanged opaque one: 3.6 ms with 2000 of each, 20 ms with 5000, 76 ms with 10000 (probe, a made-up worst case). Idea: look at the largest opaque quads only, or find them by a grid.
       - `P2` The frame rate limit is 120 by default, so screens with 144 or 240 Hz do not get every frame. Idea: the screen's own rate.
       - `P2` A lost GPU (driver reset or update): no code for it was found, and a fatal error of bgfx ends the program. To check first: what bgfx reports on each backend.

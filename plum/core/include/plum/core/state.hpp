@@ -141,7 +141,10 @@ class State {
   }
 
   /// Increases with every change (starts at 1).
-  [[nodiscard]] std::uint64_t version() const { return cell_->version; }
+  [[nodiscard]] std::uint64_t version() const {
+    detail::checkStateThread(*cell_);
+    return cell_->version;
+  }
   /// Whether both handles share one value.
   [[nodiscard]] bool sameAs(const State& other) const { return cell_ == other.cell_; }
 

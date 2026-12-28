@@ -1376,10 +1376,11 @@ class BgfxRenderer : public IRenderer {
     }
   }
 
+  // Each message once: `message` is a literal, known by its address.
   void warnOnce(const char* message) {
-    if (!warned_) {
+    if (std::ranges::find(warned_, message) == warned_.end()) {
       detail::say(MessageLevel::Warning, "renderer", "%s", message);
-      warned_ = true;
+      warned_.push_back(message);
     }
   }
 
@@ -1411,7 +1412,7 @@ class BgfxRenderer : public IRenderer {
   // not skipped, so bgfx's command buffer does not fill up.
   bool gpuWorkQueued_{true};
   std::uint64_t frameNumber_{0};
-  bool warned_{false};
+  std::vector<const char*> warned_;  // what warnOnce() has said
 };
 
 struct WindowRendererConfig {

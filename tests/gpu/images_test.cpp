@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "plum/core/message.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
@@ -269,6 +270,28 @@ TEST_F(ImagesGpuTest, PartsOfATextHaveTheirOwnFonts) {
   EXPECT_NE(draw(inter, {{.begin = 1, .end = 2, .font = other}}).rgba, whole.rgba);
   // An unknown font: the text's.
   EXPECT_EQ(draw(inter, {{.begin = 0, .end = 3, .font = static_cast<FontId>(9999)}}).rgba, plain.rgba);
+}
+
+TEST_F(ImagesGpuTest, EveryWarningIsGivenOnceAndNoneHidesAnother) {
+  std::vector<std::string> said;
+  setMessageHandler([&said](const Message& message) {
+    if (message.source == "renderer") {
+      said.emplace_back(message.text);
+    }
+  });
+  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"}));
+  const std::vector<std::uint8_t> pixel{255, 255, 255, 255};
+  const ImageId image = renderer->addImage(makeImage(1, 1, pixel));
+  ASSERT_TRUE(renderer->removeFont(font));
+  ASSERT_TRUE(renderer->removeImage(image));
+  for (int i = 0; i < 2; ++i) {
+    (void)capture({}, [&] {
+      renderer->drawText({.font = font, .utf8 = "H", .position = {10, 60}, .size = 40, .color = {1, 1, 1, 1}});
+      renderer->drawImage({.image = image, .center = {50, 50}, .size = {20, 20}});
+    });
+  }
+  setMessageHandler({});
+  EXPECT_EQ(said, (std::vector<std::string>{"text with unknown or removed font skipped", "image with unknown or removed id skipped"}));
 }
 
 // What the renderer itself does (the caches call it when the last handle goes).
