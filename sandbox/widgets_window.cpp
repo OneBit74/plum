@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -17,10 +16,8 @@
 #include "plum/core/state.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
-#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/list_view.hpp"
-#include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/selection.hpp"

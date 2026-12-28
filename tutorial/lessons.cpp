@@ -2,6 +2,7 @@
 #include "lessons.hpp"
 
 #include <algorithm>
+#include <span>
 
 namespace tutorial {
 namespace {

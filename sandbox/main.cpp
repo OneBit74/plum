@@ -7,14 +7,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <optional>
 #include <filesystem>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <utility>
-#include <vector>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -33,10 +30,7 @@
 #include "plum/assets/image_cache.hpp"
 #include "plum/assets/program_directory.hpp"
 #include "plum/core/profiling.hpp"
-#include "plum/ecs/native_window.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
 #include "sandbox.hpp"

@@ -21,7 +21,6 @@
 #include <memory>
 #include <optional>
 #include <random>
-#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>

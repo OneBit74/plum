@@ -9,13 +9,8 @@
 #include <vector>
 
 #include "plum/ecs/animation.hpp"
-#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
-#include "plum/ecs/modal.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
-#include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
 

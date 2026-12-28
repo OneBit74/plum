@@ -7,7 +7,6 @@
 // GitHub shows in place of the running examples. tests/tutorial_test.cpp checks that all agree.
 
 #include <functional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>

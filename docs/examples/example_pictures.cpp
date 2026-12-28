@@ -17,19 +17,11 @@
 
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
-#include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
-#include "plum/ecs/text_field.hpp"
-#include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "plum/platform/window_component.hpp"
-#include "plum/render/image_data.hpp"
 #include "plum/render/renderer_component.hpp"
 
 namespace {

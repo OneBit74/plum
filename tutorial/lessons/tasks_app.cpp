@@ -4,7 +4,6 @@
 #include <memory>
 
 #include "plum/core/undo.hpp"
-#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"

@@ -2,17 +2,8 @@
 // The accent color window: the color picker drives the shown theme's accent.
 #include "sandbox.hpp"
 
-#include <cmath>
 #include <string>
-#include <vector>
 
-#include "plum/ecs/animation.hpp"
-#include "plum/ecs/bindings.hpp"
-#include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
-#include "plum/ecs/modal.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"

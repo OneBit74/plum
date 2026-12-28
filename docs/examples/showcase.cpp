@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "plum/core/state.hpp"
-#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"

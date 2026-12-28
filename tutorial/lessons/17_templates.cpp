@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: MIT-0
 // The code of lesson 17 (see lessons.hpp). The app's templates are files from lesson 19 on
 // (examples/tasks/templates); tests/tutorial_test.cpp checks that they are the same as here.
-#include "plum/core/state.hpp"
-#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/theme.hpp"

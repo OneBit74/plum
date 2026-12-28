@@ -8,7 +8,6 @@
 #include "plum/assets/program_directory.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/testing/ui_test.hpp"

@@ -4,9 +4,7 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <optional>
-#include <vector>
 
 #include <bgfx/bgfx.h>
 #include <glm/glm.hpp>

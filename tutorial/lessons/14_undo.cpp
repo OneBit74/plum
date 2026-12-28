@@ -3,7 +3,6 @@
 // is as in todo.cpp.
 #include <algorithm>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "plum/plum.hpp"

@@ -2,16 +2,11 @@
 // The scroll list: reorderable rows with context menus, and the theme switch.
 #include "sandbox.hpp"
 
-#include <cmath>
 #include <string>
 #include <vector>
 
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
-#include "plum/ecs/bindings.hpp"
-#include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
-#include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"

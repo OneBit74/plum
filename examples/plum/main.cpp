@@ -10,7 +10,6 @@
 #include <cstdlib>
 #include <exception>
 #include <initializer_list>
-#include <span>
 
 #include <flecs.h>
 #include <fruit/fruit.h>
@@ -18,7 +17,6 @@
 #include "plum/app/application.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"

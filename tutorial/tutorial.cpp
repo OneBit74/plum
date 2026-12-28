@@ -8,11 +8,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
-#include <utility>
 #include <vector>
 
 #include "plum/ecs/accessibility.hpp"
-#include "plum/ecs/after_events.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/links.hpp"
 #include "plum/ecs/persistence.hpp"

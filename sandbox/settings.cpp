@@ -5,7 +5,6 @@
 // Dev mode switch (the Inspector, plum/dev).
 #include "sandbox.hpp"
 
-#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -15,12 +14,9 @@
 #include "plum/dev/dev_mode.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
-#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/native_window.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 

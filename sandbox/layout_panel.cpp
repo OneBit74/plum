@@ -6,19 +6,14 @@
 #include <functional>
 #include <tuple>
 #include <utility>
-#include <cmath>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "plum/core/undo.hpp"
-#include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
-#include "plum/ecs/modal.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"

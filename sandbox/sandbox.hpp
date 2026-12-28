@@ -20,12 +20,10 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/persistence.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/platform/window.hpp"
-#include "plum/render/renderer.hpp"
 #include "plum/settings/settings_store.hpp"
 
 namespace sandbox {
