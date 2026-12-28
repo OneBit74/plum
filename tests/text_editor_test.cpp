@@ -5,6 +5,7 @@
 
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -110,7 +111,7 @@ class CaretPositionTest : public ::testing::Test {
  protected:
   void SetUp() override {
     font = std::make_unique<plum::SlugFont>(
-        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+        plum::FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
         std::u32string_view{U"Wil"});
   }
   std::unique_ptr<plum::SlugFont> font;
@@ -140,7 +141,7 @@ class WrapLinesTest : public ::testing::Test {
  protected:
   void SetUp() override {
     font = std::make_unique<plum::SlugFont>(
-        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+        plum::FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
         std::u32string_view{U"abcdefghijklmnopqrstuvwxyz "});
   }
   float width(std::string_view text) { return plum::caretX(*font, text, 20.0F, text.size()); }

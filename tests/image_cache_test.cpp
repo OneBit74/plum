@@ -18,6 +18,7 @@
 #include "ids.hpp"
 #include "mocks.hpp"
 #include "test_image_cache.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -48,7 +49,7 @@ class ImageCacheTest : public ::testing::Test {
 
   NiceMock<plum::testing_support::MockRenderer> renderer;
   plum::IRenderer* rendererInterface = &renderer;
-  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  plum::AssetConfig config{plum::testing_support::testAssets()};
   std::optional<fruit::Injector<plum::IImageCache>> injector;
   plum::IImageCache* cache{};
   plum::ImageId nextId{100};
@@ -170,7 +171,7 @@ class DoubleScaleTest : public ImageCacheTest {
   }
   void scaleIs(float scale) { ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(scale)); }
   std::filesystem::path put(const char* asset, const char* name) const {
-    std::filesystem::copy_file(std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "images" / asset, folder / name);
+    std::filesystem::copy_file(plum::testing_support::testAssets() / "images" / asset, folder / name);
     return folder / name;
   }
   std::filesystem::path putBroken(const char* name) const {

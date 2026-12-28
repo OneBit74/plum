@@ -38,6 +38,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/ecs/ui_texture.hpp"
 #include "template_file_types.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -72,7 +73,7 @@ void defineCompiled(flecs::world& world) {
 }
 
 std::string fileText(const std::string& name) {
-  std::ifstream file{PLUM_TEMPLATE_FILES_DIR "/" + name};
+  std::ifstream file{plum::testing_support::testTemplates() / name};
   return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 }
 

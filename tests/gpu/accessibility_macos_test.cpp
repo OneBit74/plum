@@ -29,6 +29,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/text/slug_font_data.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -51,7 +52,7 @@ fruit::Component<IWindow, IAccessibility> getComponent() {
 }
 
 std::shared_ptr<SlugFont> load(const char* name) {
-  return std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts" / name});
+  return std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts" / name});
 }
 
 std::string toString(id text) { return text != nullptr ? send<const char*>(text, "UTF8String") : "(nil)"; }

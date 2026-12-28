@@ -29,6 +29,7 @@
 #include "plum/text/text_layout.hpp"
 #include "glfw_native.hpp"
 #include "slug_reference.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -36,7 +37,7 @@ constexpr std::uint16_t kWidth = 512;
 constexpr std::uint16_t kHeight = 160;
 constexpr bgfx::ViewId kView = 0;
 
-const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 bgfx::RendererType::Enum rendererFromEnvironment() {
   const char* value = std::getenv("PLUM_BGFX_RENDERER");

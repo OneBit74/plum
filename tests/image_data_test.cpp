@@ -12,10 +12,11 @@
 #include <vector>
 
 #include "plum/render/image_data.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
-const std::filesystem::path kImages = PLUM_TEST_ASSETS_DIR "/images";
+const std::filesystem::path kImages = plum::testing_support::testAssets() / "images";
 
 std::array<int, 4> pixelAt(const plum::ImageData& image, std::uint32_t level, std::uint32_t x,
                            std::uint32_t y) {

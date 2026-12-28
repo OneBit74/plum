@@ -6,6 +6,7 @@
 
 #include "plum/text/slug_font_data.hpp"
 #include "slug_reference.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -13,7 +14,7 @@ using plum::FontFace;
 using plum::SlugFontData;
 using plum::SlugGlyph;
 
-const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 std::u32string printableAscii() {
   std::u32string text;

@@ -21,12 +21,13 @@
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/text_editor.hpp"
 #include "plum/text/utf8.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
 using plum::TextDirection;
 
-const std::filesystem::path kFonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 std::vector<std::string> split(std::string_view text, char separator) {
   std::vector<std::string> parts;
@@ -160,7 +161,7 @@ class BidiConformance : public ::testing::Test {
 };
 
 TEST_F(BidiConformance, AnExtractOfUnicodesTest) {
-  checkCharacterTest(PLUM_TEST_UNICODE_DIR "/BidiCharacterTest.txt");
+  checkCharacterTest(plum::testing_support::testUnicode() / "BidiCharacterTest.txt");
   EXPECT_GT(count_, 700U);
 }
 

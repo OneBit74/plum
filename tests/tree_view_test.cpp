@@ -22,6 +22,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "ui_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -53,7 +54,7 @@ class TreeViewTest : public plum::testing_support::UiFixture {
  protected:
   void SetUp() override {
     // Real text sizes, so rows and arrows have their real heights.
-    font = std::make_shared<plum::SlugFont>(plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts"} /
+    font = std::make_shared<plum::SlugFont>(plum::FontFace{plum::testing_support::testAssets() / "fonts" /
                                                            "Inter-Regular.ttf"},
                                             U"FruitApplePearVegetablesLeekBreadCheeseGreensRyeItem 0123456789\u203A\u2304");
     ON_CALL(renderer, font(_)).WillByDefault([this](plum::FontId) { return font; });

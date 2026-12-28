@@ -23,6 +23,7 @@
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -89,7 +90,7 @@ TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
   IWindow& window = *injector->get<IWindow*>();
   IRenderer& renderer = *injector->get<IRenderer*>();
   Scene scene;
-  scene.font = renderer.addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+  scene.font = renderer.addFont(std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}));
   std::vector<std::uint8_t> pixels(std::size_t{16} * 16 * 4);
   for (std::size_t i = 0; i < pixels.size(); i += 4) {
     pixels[i] = static_cast<std::uint8_t>(i % 255);
@@ -163,7 +164,7 @@ TEST(SmallTextTest, StandsOnThePixelRowsUnlessScaled) {
   }
   IWindow& window = *injector->get<IWindow*>();
   IRenderer& renderer = *injector->get<IRenderer*>();
-  const FontId font = renderer.addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+  const FontId font = renderer.addFont(std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}));
   renderer.setPartialRedraw(true);
   const auto frame = [&](float baseline, const glm::mat3& transform) {
     window.pollEvents();

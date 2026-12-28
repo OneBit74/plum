@@ -19,6 +19,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "ui_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -77,7 +78,7 @@ class LinksTest : public testing_support::UiFixture {
   }
 
   std::vector<std::shared_ptr<SlugFont>> loaded;
-  AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  AssetConfig config{plum::testing_support::testAssets()};
   std::unique_ptr<fruit::Injector<IFontCache>> fonts;
   FakeOpener opener;
 };

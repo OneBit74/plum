@@ -17,16 +17,17 @@
 #include "plum/text/text_editor.hpp"
 #include "plum/text/utf8.hpp"
 #include "plum/text/word_list.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
 using namespace plum;
 using Parts = std::vector<std::string>;
 
-const std::filesystem::path kFonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 std::vector<unsigned char> fileOf(const std::string& language) {
-  std::ifstream file{std::filesystem::path{PLUM_TEST_WORDS_DIR} / language / (language + ".words"), std::ios::binary};
+  std::ifstream file{plum::testing_support::testWords() / language / (language + ".words"), std::ios::binary};
   return {std::istreambuf_iterator<char>{file}, {}};
 }
 

@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: MPL-2.0
 include(GoogleTest)
 
+# Where the tests find their files: the only object with the checkout's path in its command.
+add_library(plum_test_paths STATIC paths/test_paths.cpp)
+target_include_directories(plum_test_paths PUBLIC paths)
+target_link_libraries(plum_test_paths PRIVATE plum_core)
+target_compile_definitions(plum_test_paths PRIVATE PLUM_TEST_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+plum_target_defaults(plum_test_paths)
+
 add_executable(plum_tests
   accessibility_test.cpp
   ui_test_test.cpp
@@ -111,13 +118,9 @@ add_executable(plum_tests
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
+target_link_libraries(plum_tests PRIVATE plum_test_paths)
 set_source_files_properties(message_test.cpp PROPERTIES COMPILE_DEFINITIONS
   PLUM_TEST_PROJECT_VERSION="${PROJECT_VERSION}")
-target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
-  PLUM_TEST_UNICODE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/unicode"
-  PLUM_TEST_WORDS_DIR="${PROJECT_SOURCE_DIR}/plum/text/words"
-  PLUM_TEMPLATE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_files"
-  PLUM_STARTER_DIR="${PROJECT_SOURCE_DIR}/template")
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/render/shaders)  # dxbc/
 # The same files through the CMake function (template_folder_test.cpp).
 plum_add_templates(plum_tests template_files NAME testTemplates INCLUDES template_file_types.hpp)
@@ -131,9 +134,6 @@ plum_add_assets(widget_template_test)
 add_test(NAME widget_template_test COMMAND widget_template_test)
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
 target_link_libraries(plum_tests PRIVATE plum_guide_examples)
-target_compile_definitions(plum_tests PRIVATE
-  PLUM_GUIDE_PATH="${PROJECT_SOURCE_DIR}/docs/GUIDE.md"
-  PLUM_GUIDE_EXAMPLES_SOURCE="${PROJECT_SOURCE_DIR}/docs/examples/guide_examples.cpp")
 # The sandbox without its window and GPU (sandbox_test.cpp).
 if(TARGET sandbox_scene)
   target_sources(plum_tests PRIVATE sandbox_test.cpp)
@@ -144,7 +144,6 @@ if(TARGET sandbox_scene)
   target_link_libraries(plum_tests PRIVATE gravity_scene)
   target_sources(plum_tests PRIVATE tutorial_test.cpp)
   target_link_libraries(plum_tests PRIVATE tutorial_scene)
-  target_compile_definitions(plum_tests PRIVATE PLUM_LESSONS_DIR="${PROJECT_SOURCE_DIR}/tutorial/lessons")
 endif()
 # The GLFW key mapping is tested directly; it only needs GLFW's constants.
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platform/src)
@@ -342,7 +341,7 @@ if(PLUM_BUILD_GPU_TESTS AND APPLE AND PLUM_ACCESSKIT AND TARGET accesskit::acces
     ${PROJECT_SOURCE_DIR}/plum/platform/src)
   target_link_libraries(plum_accessibility_tests PRIVATE plum_accessibility plum_ecs plum_platform plum_render_batching
     plum_text GTest::gtest_main GTest::gmock objc)
-  target_compile_definitions(plum_accessibility_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  target_link_libraries(plum_accessibility_tests PRIVATE plum_test_paths)
   plum_target_defaults(plum_accessibility_tests)
   add_test(NAME accessibility_macos COMMAND plum_accessibility_tests)
   set_tests_properties(accessibility_macos PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
@@ -355,7 +354,8 @@ if(WIN32 AND CMAKE_CROSSCOMPILING_EMULATOR AND TARGET accesskit::accesskit)
     ${PROJECT_SOURCE_DIR}/plum/platform/src)
   target_link_libraries(plum_accessibility_tests PRIVATE plum_accessibility plum_ecs plum_platform plum_render_batching
     plum_text glfw GTest::gtest_main GTest::gmock ole32 oleaut32 uuid)
-  target_compile_definitions(plum_accessibility_tests PRIVATE _WIN32_WINNT=0x0A00 PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  target_compile_definitions(plum_accessibility_tests PRIVATE _WIN32_WINNT=0x0A00)
+  target_link_libraries(plum_accessibility_tests PRIVATE plum_test_paths)
   plum_target_defaults(plum_accessibility_tests)
   add_test(NAME accessibility_win32 COMMAND plum_accessibility_tests)
   set_tests_properties(accessibility_win32 PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
@@ -368,7 +368,7 @@ if(PLUM_BUILD_GPU_TESTS AND UNIX AND TARGET accesskit::accesskit)
   target_include_directories(accessibility_unix_program PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(accessibility_unix_program PRIVATE plum_accessibility plum_ecs plum_platform plum_render_batching
     plum_text GTest::gmock)
-  target_compile_definitions(accessibility_unix_program PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  target_link_libraries(accessibility_unix_program PRIVATE plum_test_paths)
   plum_target_defaults(accessibility_unix_program)
 endif()
 
@@ -381,7 +381,7 @@ if(PLUM_BUILD_GPU_TESTS)
     ${PROJECT_SOURCE_DIR}/plum/platform/src)
   target_link_libraries(plum_gpu_tests PRIVATE plum_render_pipelines plum_text plum_image
     plum_platform_api glfw GTest::gtest_main)
-  target_compile_definitions(plum_gpu_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  target_link_libraries(plum_gpu_tests PRIVATE plum_test_paths)
   plum_target_defaults(plum_gpu_tests)
   # Windowed tests never run at the same time (RESOURCE_LOCK window): on macOS, glfwInit in
   # two processes starting together sometimes never returns (AppKit's launch never
@@ -409,7 +409,7 @@ if(PLUM_BUILD_GPU_TESTS)
     target_sources(plum_gpu_renderer_tests PRIVATE gpu/window_pixels_x11.cpp gpu/window_pixels_wayland.cpp)
     target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_window_content_test X11)
   endif()
-  target_compile_definitions(plum_gpu_renderer_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_test_paths)
   plum_target_defaults(plum_gpu_renderer_tests)
   foreach(backend IN LISTS PLUM_GPU_TEST_BACKENDS)
     add_test(NAME gpu_partial_redraw_${backend} COMMAND plum_gpu_renderer_tests)
@@ -422,7 +422,7 @@ if(PLUM_BUILD_GPU_TESTS)
   add_executable(plum_gpu_gravity_tests gpu/gravity_test.cpp)
   target_link_libraries(plum_gpu_gravity_tests PRIVATE gravity_scene plum_ecs plum_assets plum_platform plum_render
     GTest::gtest_main)
-  target_compile_definitions(plum_gpu_gravity_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  target_link_libraries(plum_gpu_gravity_tests PRIVATE plum_test_paths)
   plum_target_defaults(plum_gpu_gravity_tests)
   foreach(backend IN LISTS PLUM_GPU_TEST_BACKENDS)
     add_test(NAME gpu_gravity_${backend} COMMAND plum_gpu_gravity_tests)
@@ -438,7 +438,7 @@ if(PLUM_BUILD_GPU_TESTS)
     target_include_directories(plum_gpu_dev_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/src)  # text_field_parts.hpp
     target_link_libraries(plum_gpu_dev_tests PRIVATE plum_dev plum_ecs plum_assets plum_platform plum_render
       plum_render_batching plum_text GTest::gtest_main)
-    target_compile_definitions(plum_gpu_dev_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+    target_link_libraries(plum_gpu_dev_tests PRIVATE plum_test_paths)
     plum_target_defaults(plum_gpu_dev_tests)
     foreach(backend IN LISTS PLUM_GPU_TEST_BACKENDS)
       add_test(NAME gpu_dev_overlay_${backend} COMMAND plum_gpu_dev_tests)

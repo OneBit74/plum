@@ -25,6 +25,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "ui_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -538,7 +539,7 @@ TEST_F(BehaviorsTest, TheProjectTemplatesCounterFitsItsBehavior) {
     PartRef button{"button"};
   };
   behavior<Parts>(world, "counter", [this](flecs::entity, const Parts&) { ++runs; });
-  std::ifstream file{PLUM_STARTER_DIR "/templates/counter.plum"};
+  std::ifstream file{plum::testing_support::starterProject() / "templates/counter.plum"};
   std::stringstream text;
   text << file.rdbuf();
   const auto counter = readTemplate(world, text.str());

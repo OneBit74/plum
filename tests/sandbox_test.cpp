@@ -43,6 +43,7 @@
 #include "mocks.hpp"
 #include "sandbox.hpp"
 #include "scene.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -66,7 +67,7 @@ fruit::Component<IFontCache, IImageCache> getCaches(IRenderer* renderer, AssetCo
 void findWordList() {
   constexpr std::string_view name = "words-thai";
   if (!std::ranges::contains(libraryAssets(), name, &LibraryAssets::name)) {
-    plum::detail::addLibraryAssets(std::string{name}, std::filesystem::absolute(PLUM_TEST_WORDS_DIR) / "thai");
+    plum::detail::addLibraryAssets(std::string{name}, std::filesystem::absolute(plum::testing_support::testWords()) / "thai");
   }
 }
 
@@ -244,7 +245,7 @@ class SandboxTest : public ::testing::Test {
   }
 
   ::testing::NiceMock<MockRenderer> renderer;
-  AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  AssetConfig config{plum::testing_support::testAssets()};
   std::vector<std::shared_ptr<SlugFont>> fonts;
   std::optional<fruit::Injector<IFontCache, IImageCache>> caches;
   FakeFileDialogs dialogs;
@@ -1100,7 +1101,7 @@ struct AssetsCopy {
   AssetsCopy() {
     folder = std::filesystem::path{::testing::TempDir()} /
              ("plum_sandbox_assets_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    std::filesystem::copy(PLUM_TEST_ASSETS_DIR, folder, std::filesystem::copy_options::recursive);
+    std::filesystem::copy(plum::testing_support::testAssets(), folder, std::filesystem::copy_options::recursive);
   }
   ~AssetsCopy() { std::filesystem::remove_all(folder); }
   AssetsCopy(const AssetsCopy&) = delete;

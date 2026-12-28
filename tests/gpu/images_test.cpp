@@ -21,6 +21,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/render/image_data.hpp"
 #include "gpu_app.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -210,7 +211,7 @@ TEST_F(ChangedFilesGpuTest, AnImageReadAgainIsDrawnAnew) {
 }
 
 TEST_F(ChangedFilesGpuTest, AFontReadAgainIsDrawnAnew) {
-  const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  const std::filesystem::path fonts = plum::testing_support::testAssets() / "fonts";
   constexpr auto kOver = std::filesystem::copy_options::overwrite_existing;
   std::filesystem::copy_file(fonts / "Inter-Regular.ttf", folder / "text.ttf");
   const auto text = [&](float y, const std::string& path) {
@@ -233,7 +234,7 @@ TEST_F(ChangedFilesGpuTest, AFontReadAgainIsDrawnAnew) {
 }
 
 TEST_F(ImagesGpuTest, PartsOfATextHaveTheirOwnColors) {
-  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"}));
+  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}));
   const std::array colors{TextColorRange{.begin = 1, .end = 3, .color = {1, 0, 0, 1}}, TextColorRange{.begin = 2, .end = 3, .color = {0, 0, 1, 1}}};
   const Screenshot shot = capture({}, [&] {
     renderer->drawText({.font = font, .utf8 = "||||", .position = {20, 80}, .size = 60, .color = {0, 1, 0, 1}, .colors = colors});
@@ -256,7 +257,7 @@ TEST_F(ImagesGpuTest, PartsOfATextHaveTheirOwnColors) {
 }
 
 TEST_F(ImagesGpuTest, PartsOfATextHaveTheirOwnFonts) {
-  const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  const std::filesystem::path fonts = plum::testing_support::testAssets() / "fonts";
   const FontId inter = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "Inter-Regular.ttf"}));
   const FontId other = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "NotoSansArabic-Regular.ttf"}));  // has digits
   const auto draw = [&](FontId font, std::vector<TextFontRange> parts) {
@@ -279,7 +280,7 @@ TEST_F(ImagesGpuTest, EveryWarningIsGivenOnceAndNoneHidesAnother) {
       said.emplace_back(message.text);
     }
   });
-  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"}));
+  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}));
   const std::vector<std::uint8_t> pixel{255, 255, 255, 255};
   const ImageId image = renderer->addImage(makeImage(1, 1, pixel));
   ASSERT_TRUE(renderer->removeFont(font));
@@ -296,7 +297,7 @@ TEST_F(ImagesGpuTest, EveryWarningIsGivenOnceAndNoneHidesAnother) {
 
 // What the renderer itself does (the caches call it when the last handle goes).
 TEST_F(ImagesGpuTest, ARemovedFontDrawsWhatIsQueuedAndThenNothing) {
-  const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  const std::filesystem::path fonts = plum::testing_support::testAssets() / "fonts";
   const FontId first = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "Inter-Regular.ttf"}));
   const FontId kept = renderer->addFont(std::make_shared<SlugFont>(FontFace{fonts / "Inter-Regular.ttf"}));
   const auto draw = [&](FontId font, float y) {

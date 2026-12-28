@@ -18,6 +18,7 @@
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
 #include "mocks.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -31,7 +32,7 @@ using plum::Transform2D;
 using ::testing::_;
 using ::testing::NiceMock;
 
-const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 class LayoutTest : public ::testing::Test {
  protected:
@@ -504,7 +505,7 @@ class TextOffsetTest : public TextSpansTest {
     inter = {};
   }
   int ids{0};
-  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  plum::AssetConfig config{plum::testing_support::testAssets()};
   std::optional<fruit::Injector<plum::IFontCache>> injector;
   plum::IFontCache* cache{};
   plum::FontHandle inter;

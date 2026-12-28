@@ -18,6 +18,7 @@
 #include "text_field_parts.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -55,7 +56,7 @@ class TextFieldTest : public ::testing::Test {
     plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
     const std::u32string glyphs = U"abcdefghijklmnopqrstuvwxyz ,.";
     font = std::make_shared<plum::SlugFont>(
-        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+        plum::FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
         glyphs);
     ON_CALL(renderer, font(_)).WillByDefault([this](plum::FontId) { return font; });
 
@@ -135,7 +136,7 @@ TEST_F(TextFieldTest, IsFocusableAndTakesTypedText) {
 TEST_F(TextFieldTest, TypedCharactersGetTheirGlyphsBuilt) {
   frame({key(Key::Tab)});
   const std::uint32_t enye =
-      plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
+      plum::FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
   ASSERT_EQ(font->data().findGlyph(enye), nullptr);
   type(U"\u00F1");
   EXPECT_NE(font->data().findGlyph(enye), nullptr);
@@ -143,7 +144,7 @@ TEST_F(TextFieldTest, TypedCharactersGetTheirGlyphsBuilt) {
 
 TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
   font->setFallbacks({std::make_shared<plum::SlugFont>(
-      plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/NotoSansHebrew-Regular.ttf"})});
+      plum::FontFace{plum::testing_support::testAssets() / "fonts/NotoSansHebrew-Regular.ttf"})});
   frame({key(Key::Tab)});
   type(U"\u05E9\u05DC\u05D5\u05DD");  // shalom
   frame();
@@ -811,7 +812,7 @@ class UnspacedFieldTest : public MultilineFieldTest {
   void SetUp() override {
     MultilineFieldTest::SetUp();
     font->setFallbacks({std::make_shared<plum::SlugFont>(
-        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/NotoSansCJK-Regular.otf"})});
+        plum::FontFace{plum::testing_support::testAssets() / "fonts/NotoSansCJK-Regular.otf"})});
     std::u32string text;
     for (int i = 0; i < 20; ++i) {
       text += U'\u65E5';  // 16 px each: 8 on a line of 134 px

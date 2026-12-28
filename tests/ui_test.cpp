@@ -17,6 +17,7 @@
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "ui_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -186,7 +187,7 @@ TEST_F(FrameDemandTest, AnIndeterminateProgressBarAsksForFramesWhileShown) {
 TEST_F(FrameDemandTest, AFocusedTextFieldAsksForItsNextBlink) {
   const flecs::entity w = window(root, {10, 10});
   // Text fields need font data to update (a real app always has a font).
-  const auto font = std::make_shared<plum::SlugFont>(plum::FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"});
+  const auto font = std::make_shared<plum::SlugFont>(plum::FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"});
   ON_CALL(renderer, font(::testing::_)).WillByDefault(Return(font));
   const flecs::entity field = world.entity().child_of(w).set<plum::TextField>({});
   (void)next(1.0F);

@@ -38,6 +38,7 @@
 #include "panel_parts.hpp"
 #include "tree_edit.hpp"
 #include "watched_directory.hpp"
+#include "test_paths.hpp"
 
 namespace plum {
 namespace {
@@ -153,7 +154,7 @@ constexpr int kContainers = 7;
 
 TEST_F(StructureEditTest, AddChildMakesWorkingWidgets) {
   const auto font = std::make_shared<SlugFont>(
-      FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}},
+      FontFace{testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
       U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;()[]{}+-=/#\"");
   ON_CALL(renderer, font(_)).WillByDefault(Return(font));
   const std::vector<MenuItem> kinds = dev::treeMenuItems(panel, {})[0].submenu;
@@ -1490,7 +1491,7 @@ class ChangesListWidthTest : public ChangesListTest {
  protected:
   void SetUp() override {
     const auto font = std::make_shared<SlugFont>(
-        FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}},
+        FontFace{testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
         U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;()[]{}+-=/#\"");
     ON_CALL(renderer, font(_)).WillByDefault(Return(font));
     ChangesListTest::SetUp();

@@ -23,6 +23,7 @@
 #include "text_input.hpp"
 #include "ui_fixture.hpp"
 #include "xim_preedit.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -196,7 +197,7 @@ TEST_F(XimPreeditTest, WhatWasCancelledIsNotAcceptedAfterAll) {
 class TextCompositionTest : public testing_support::UiFixture {
  protected:
   TextCompositionTest() {
-    font = std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+    font = std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
                                       U"abcdefghijklmnopqrstuvwxyz ");
     ON_CALL(renderer, font(_)).WillByDefault([this](FontId) { return font; });
     ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(1.0F));
