@@ -89,7 +89,7 @@ struct ListData {
   float rowHeight{0.0F};
   bool fixedHeight{false};
   RowHeightKind heights{RowHeightKind::Uniform};
-  std::optional<VariedRows> varied;  // unless Uniform
+  std::unique_ptr<VariedRows> varied;  // unless Uniform
   bool rekeyed{false};               // `keys` are others than `varied` knows
   float width{0.0F};     // of what the rows are in, and the theme's text size: measured heights
   float textSize{0.0F};  // hold for these
@@ -516,7 +516,7 @@ void changeHeightKind(flecs::entity container, ListItems& items, ListData& data,
   data.heights = kind;
   data.varied.reset();
   if (kind != RowHeightKind::Uniform) {
-    data.varied.emplace(kind == RowHeightKind::Given);
+    data.varied = std::make_unique<VariedRows>(kind == RowHeightKind::Given);
   }
   data.rekeyed = true;
   data.rowHeight = 0.0F;

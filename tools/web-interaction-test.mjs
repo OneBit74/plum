@@ -265,6 +265,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // The counters below: what their buttons do is a behavior the template names. Break
     // renames a part it needs and back.
     await key('Tab', 'Tab', 9, '');  // Ornate
+    await key('Tab', 'Tab', 9, '');  // Move
     await key('Tab', 'Tab', 9, '');  // the first counter's -
     await key('Tab', 'Tab', 9, '');  // +
     await key('Enter', 'Enter', 13, '\r');
@@ -276,7 +277,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: counters behavior "counter" needs the part "value", which is missing/, 'the missing part');
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: counters work/, 'the behavior again');
-    for (let i = 0; i < 13; i++) {
+    for (let i = 0; i < 14; i++) {
       await shiftTab();
     }
     // One further down, the last page: elements drawn by the sandbox's own shaders (a picture to look at).
