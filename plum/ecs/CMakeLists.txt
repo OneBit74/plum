@@ -68,6 +68,7 @@ add_library(plum_widgets STATIC
   src/widgets/popup.cpp
   src/widgets/progress_bar.cpp
   src/widgets/reorder_resize.cpp
+  src/widgets/row_offsets.cpp
   src/widgets/selection.cpp
   src/widgets/slider.cpp
   src/widgets/split_pane.cpp
@@ -78,6 +79,7 @@ add_library(plum_widgets STATIC
   src/widgets/tabs.cpp
   src/widgets/tooltip.cpp
   src/widgets/tree_view.cpp
+  src/widgets/varied_rows.cpp
   src/widgets/virtual_rows.cpp
   src/widgets/widget_parts.cpp
   src/widgets/widget_steps.cpp

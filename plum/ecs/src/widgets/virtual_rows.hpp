@@ -2,8 +2,8 @@
 #pragma once
 
 // Internal to the widgets: rows only for what a scroll container shows (docs/ALGORITHMS.md,
-// "Virtualized rows"). A widget has a list of items, all rows of one height, each item a slot
-// of it. Items in view get a row (an entity the widget makes); spacers stand for the others,
+// "Virtualized rows"). A widget has a list of items, all rows of one height (or of heights that
+// varied_rows.hpp knows), each item a slot of it. Items in view get a row (an entity the widget makes); spacers stand for the others,
 // so rows stand where they would if all were made and the container scrolls the full height.
 //
 //     RowsWanted<std::uint64_t> wanted{.count = items.size(), .slots = slotsInView(list, height)...};
@@ -65,6 +65,12 @@ struct RowsInView {
 /// shown, the first kFirstRows.
 RowsInView rowsInView(flecs::entity container, flecs::entity firstChild, float rowHeight);
 
+/// The part of `container` that the nearest vertical scroll container around it shows, as a span of
+/// y in the container's own coordinates; nullopt outside one, or before it is laid out.
+std::optional<glm::vec2> viewedSpan(flecs::entity container);
+/// The nearest vertical scroll container, `container` itself included; invalid: none.
+flecs::entity rowScroller(flecs::entity container);
+
 /// The height of the first of `rows` that is laid out, or 0.
 float measuredRowHeight(std::span<const flecs::entity> rows);
 
@@ -94,6 +100,9 @@ struct RowsWanted {
   float rowHeight{0.0F};
   float gap{0.0F};
   RowReuse reuse{RowReuse::Never};
+  /// Rows of different heights: how high those from slot `first` to before `end` are with the gaps
+  /// between them, instead of by `rowHeight` and `gap`.
+  std::function<float(std::size_t first, std::size_t end)> heightOf{};
 };
 
 /// The rows there are: each with the key of its item.
@@ -110,24 +119,20 @@ struct VirtualRows {
 /// Orders the children and deletes what is no longer needed.
 void placeVirtualRows(flecs::entity container, const VirtualRows& made);
 
-/// The spacers between rows: each stands for a run of slots without rows.
-class SpacerRun {
+/// The spacers of a container: each stands for a run of slots without rows.
+class Spacers {
  public:
   /// Uses the spacers `container` has.
-  SpacerRun(flecs::entity container, float rowHeight, float gap);
+  explicit Spacers(flecs::entity container);
 
-  void skip(std::size_t slots) { skipped_ += slots; }
-  /// Ends the run, if there is one, with a spacer as the next child.
-  void close(std::vector<flecs::entity>& children);
+  /// Adds a spacer `height` high as the next child.
+  void add(std::vector<flecs::entity>& children, float height);
   [[nodiscard]] std::span<const flecs::entity> unused() const { return std::span{spacers_}.subspan(used_); }
 
  private:
   flecs::entity container_;
   std::vector<flecs::entity> spacers_;
-  float rowHeight_;
-  float gap_;
   std::size_t used_{0};
-  std::size_t skipped_{0};
 };
 
 /// Which slots get rows, in order: those of `wanted.slots`, and those of the items in
@@ -236,13 +241,19 @@ VirtualRows buildVirtualRows(flecs::entity container, const RowsWanted<Key>& wan
     }
   }
   RowPool<Key> pool{existing, needed, focusedRow, wanted.reuse};
-  SpacerRun gaps{container, wanted.rowHeight, wanted.gap};
+  Spacers spacers{container};
   VirtualRows made;
   std::size_t next = 0;  // the slot after the last row
+  const auto skipTo = [&](std::size_t slot) {
+    if (slot > next) {
+      const std::size_t rows = slot - next;
+      spacers.add(made.children, wanted.heightOf ? wanted.heightOf(next, slot)
+                                                 : (static_cast<float>(rows) * wanted.rowHeight) + (static_cast<float>(rows - 1) * wanted.gap));
+    }
+  };
   for (const std::size_t s : slots) {
-    gaps.skip(s - next);
+    skipTo(s);
     next = s + 1;
-    gaps.close(made.children);
     flecs::entity row = pool.take(keyAt(s));
     if (!row.is_valid()) {
       row = makeRow(s);
@@ -251,13 +262,12 @@ VirtualRows buildVirtualRows(flecs::entity container, const RowsWanted<Key>& wan
     made.children.push_back(row);
     updateRow(row, s);
   }
-  gaps.skip(wanted.count - next);
-  gaps.close(made.children);
+  skipTo(wanted.count);
   made.removed = pool.unused();
   for (const flecs::entity row : made.removed) {
     made.focusLost = made.focusLost || row == focusedRow;
   }
-  made.removed.insert(made.removed.end(), gaps.unused().begin(), gaps.unused().end());
+  made.removed.insert(made.removed.end(), spacers.unused().begin(), spacers.unused().end());
   return made;
 }
 

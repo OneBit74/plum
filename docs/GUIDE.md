@@ -3003,6 +3003,13 @@ asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake i
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
 
+A worker may go on when the program ends, as the detached one above. The end of the world drops what
+was posted and not run, on the UI thread, and ends the waking; what is posted later is not run, and is
+destroyed on the worker. The window must live until then: declare the world after what makes the
+window (the injector), so that it goes first, or call `setUiWakeup(world, {})` before the window goes.
+When that returns, no worker is still in the old function. The function itself must neither post nor
+call `setUiWakeup`.
+
 ### Undo and redo
 
 **service** · `core/undo.hpp` (the stack, no ECS), `ecs/undo.hpp` (fields, shortcuts)
@@ -3091,9 +3098,10 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `makeVariant(world, name, base, components...)` | A [variant](#variants-a-template-based-on-another) of the template `base`, with `components` on its root. Invalid when the name is taken or `base` is no template. |
 | `makeVariantFrom(instance, name)` | A variant with what `instance` (an instance's root in the scene) changed, added and removed; the instance becomes its first one, in place, keeping its handlers, state, position and part name. |
 | `baseOf(template)`, `variantsOf(template)` | The template a variant is based on (invalid for others); the direct variants of a template. |
-| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added or removed. What a widget gives the entity it is on (a slider's `Interactive`) is none until somebody changes it. For tools: it compares every field. |
+| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added, removed or moved. What a widget gives the entity it is on (a slider's `Interactive`) is none until somebody changes it. For tools: it compares every field. |
 | `applyChange(change)`, `applyChanges(instance)`, `applyProblem(change)` | [Apply to template](#apply-to-template-a-change-becomes-the-templates): passes one change, or all, on to the template; why one cannot be. |
 | `removedParts(entity)`, `restorePart(instance, node)` | The template's children an entity of an instance (or variant) lacks; puts one back in its place. |
+| `restorePlace(entity)` | Puts an entity that an instance (or variant) has from its template and moved back where the template has it; it follows the template again. False when the parent it had is missing here, or is inside of the entity now. |
 | `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
 | `renameTemplate(template, name)` | Another name; false when empty or taken. Instances and templates that use it follow, `findTemplate("old name")` in code does not. |
 | `instancesOf(template)`, `usesTemplate(template, other)` | The instances in the scene; whether a template is or contains `other`. |
@@ -3118,6 +3126,12 @@ What a sync does, per template entity and instance entity:
 - **Entities** added to, removed from, moved within or reordered in the template are added,
   removed (with what the application put under them), moved or reordered in every
   instance; entities the application added to an instance stay where they are.
+- **Entities an instance (or a variant) moved** itself, to another parent or among their siblings,
+  stay there: its place wins over the template's, as its values do (`changesOf` lists it,
+  `restorePlace` ends it). They still get the template's values, and go when the template's
+  entity goes. When the parent they were moved to goes, they return to the template's place. A
+  move in the template that would put an entity into itself in one instance (where the
+  two are the other way round) is not made there, and a [message](#messages-of-the-engine) says so.
 - **Nested templates:** an instance inside a template is part of that template; a change of
   the inner template reaches it, which counts as a change of the outer one, whose instances
   follow in the same sync. The outer template's values for the inner instance (a toolbar's
@@ -3144,7 +3158,7 @@ for (const plum::TemplateChange& change : plum::applyChanges(card)) {  // or app
   variant to its base, from an instance inside a template to the template it was made from. Apply
   again there to go on.
 - **All kinds** of `TemplateChange`: a field's value, a component added or removed, an entity
-  added or removed. An added entity stays what it is, with its handlers, and becomes the
+  added, removed or moved. An added entity stays what it is, with its handlers, and becomes the
   instance's entity of the template's new one, which stands in the same place; a part name
   the template has already gets a number, in both. Other instances get copies, without the handlers.
 - The other instances follow as after any change of the template: except where they have a
@@ -3152,7 +3166,8 @@ for (const plum::TemplateChange& change : plum::applyChanges(card)) {  // or app
   instance it came from counts as unchanged there and follows the template again.
 - References to the instance's entities become references to the template's.
 - **Not applied**, with a sentence from `applyProblem`: what refers to an entity the template
-  does not have (apply that one first, or all at once), an entity that would put the template
+  does not have, or was moved into one (apply that one first, or all at once), the removal of an
+  entity that something was moved out of here (apply the move first), an entity that would put the template
   into itself, `Persist` (every instance would be saved under one key), and what an instance
   has because of where it is used: `Transform2D`, `Floating` and `Part` on its root.
 - Like every change of a template it lasts until the program ends, unless the template is saved:
@@ -3369,7 +3384,8 @@ variant("DangerButton", "Button",                     // its name, and its base'
   without<Tooltip>("label"),                          // leaves out a component of a part
   with<&Themed::box>("", ThemeColor::Danger),         // changes a field
   before("label", node("mark", TextVisual{.text = "!"})),  // more entities, before a part
-  node("badge", BoxVisual{.size = {8, 8}}))           // more entities, at the end
+  node("badge", BoxVisual{.size = {8, 8}}),           // more entities, at the end
+  move("label", ""))                                  // a part of the base elsewhere: here last in the root
 ```
 
 Compiled in, the file costs no parsing and needs no file at run time (nor on the web), and
@@ -3377,7 +3393,7 @@ the compiler reports a misspelled field or a wrong type at its line in the file:
 
 ```cpp
 using namespace plum;
-using namespace plum::template_file;  // node, use, variant, at, with, without, before, link, groups, infinity
+using namespace plum::template_file;  // node, use, variant, at, with, without, before, move, moveBefore, link, groups, infinity
 const auto card = defineTemplate(world,
 #include "card.plum"
 );
@@ -3402,6 +3418,8 @@ if (!card) {
 | `at("part", ...)` | Components and children for a part inside that instance. |
 | `without("part")`, `without<C>("part")` | Leaves out a part of that instance with all below it, or the component `C` of one (`""`: of the root). |
 | `before("part", node(...), use(...)...)` | Adds entities beside a part, before it; those written without `before` come last. |
+| `move("part", "parent")` | Puts a part of that instance into another part of it, as its last child; `""` is the instance's root. The part keeps this place whatever its template does with it. |
+| `moveBefore("part", "sibling")` | Puts it beside another part, before it: another parent, another order, or both. |
 | `link<&C::field>("part")` | Points an entity field (`Draggable::target`, `StateFrom::source`, `Button::label`...) at a part of the template, or a list of them (`PathThrough::points`) at several; `""` is the template's root. Written after the component. |
 
 | Function | Meaning |
@@ -3410,6 +3428,14 @@ if (!card) {
 | `readTemplate(world, text)` | Makes the template a text describes. |
 | `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. A variant can get another base, or become a template of its own and back (entities from the old base are then replaced). The name must stay the same, and whether it has `groups`; which ones can change. |
 | `writeTemplate(template)` | `TemplateText{text, lost}`: the template as a file, with the fields that differ from their defaults, and one sentence for everything the file does not hold. |
+
+What a file says is done in its order, and a path means what is there by then: to keep a part
+of something the variant leaves out, `move` it out before the `without`. `move` and `moveBefore`
+are refused, like the name of a missing part, when they would put a part into itself, out of
+the instance it belongs to, or into another instance of the same template inside of
+that one (nothing could tell their parts apart). A base that changes later can make a variant's
+file wrong: when a part it names is gone or has another name there, reading it is an error
+with the line, and a variant that is running stays as it is.
 
 Both makers return `std::expected<flecs::entity, TemplateFileError>` (`{line, message}`; line
 0 for compiled files): a taken name, a missing template or part, and for texts everything a
@@ -3430,8 +3456,8 @@ What a file may hold, so that both ways accept it:
 
 `writeTemplate` does not keep comments. It lists as lost: components nobody described, event
 handlers, entity names (parts are named by `Part`), references out of the template, and what
-an instance or variant did with entities that have no `Part` to name them by (changed or
-removed one, put something before it) or moved to another place. For the former
+an instance or variant did with entities that have no `Part` to name them by (changed, moved or
+removed one, put something before it), or whose name another part beside them has, too. For the former
 `TemplateText::unnamed` has the entities, of the template they come from: with a `Part` there
 (and that template saved too) nothing is lost. A variant is written as its
 differences from the base only. Entities that others refer to and that have
@@ -3621,6 +3647,7 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. If that has not happened `kScrollWaitSeconds` (2 s) after it started waiting, it scrolls as far as the content goes then (the list is shorter than last time). Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
 | `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). With `rememberClosed` also `key/closed`, the keys of the tabs the user closed: built as usual, they are closed again (see [closed tabs](#closed-tabs)). |
 | `TableView` | `key/widths`, `key/order`: what the user set, by the columns' keys (`TableColumn::key`, else the title); `key/scroll` | At its first update. Columns not saved (new in this version) come last, saved ones that are gone are skipped. |
+| `ListView` (its own `ScrollContainer`), `TableView` with `fitRows` | `key/row`: the item at the top of the view and how far its row is scrolled out; pixels alone would depend on which rows were measured | Once some rows are measured, unless the user or code scrolled first. An item that is gone: `key/scroll` counts. |
 | `TreeView` | `key/expanded`: the keys of the expanded items | At its first update. An expanded item whose children are not there yet (`hasChildren`) gets a `TreeToggled{key, true}` once it is shown, so the handler that loads them does so again, level by level. Of expanded keys that are no items the last 256 stay saved. |
 | `ListView`, `TableView`, `TreeView` with `Persist{.key = ..., .selection = true}` | `key/chosen`, `key/current`: the keys of the chosen items and the current one | At its first update, without an event. If the scroll place is kept too (`Persist` on the `ScrollContainer`; a table does it itself), that counts, else the current item is scrolled into view. More than 1000 chosen items are not saved. Set the selection's `mode` when you make the widget, not later. |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
@@ -4744,7 +4771,8 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
 - `list` becomes a `ListView` and a column (unless it has a `LayoutContainer`). It may be the
   `ScrollContainer` itself or be anywhere in one, turned or not, with other content before and
   after its rows. Outside a vertical `ScrollContainer` every item gets a row.
-- **All rows have one height**: `rowHeight`, or measured from the first rows.
+- **All rows have one height**, `rowHeight` or measured from the first rows, unless you choose
+  otherwise: see *Rows of different heights* below.
 - **Rows come and go.** A row that scrolls away is deleted, and made again by `makeRow` when it
   comes back: keep what has to last in the item, not in the row. A row that has or holds the
   focus or the press, and the current item's row, stay. New rows are complete (bindings run,
@@ -4759,6 +4787,25 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
 |---|---|---|---|
 | `selection` | `ItemSelection` | none | What is selected, see below. |
 | `rowHeight` | `float` | `0` | The rows' height without the gap; `0`: as high as the first rows are. |
+| `fitRows` | `bool` | `false` | Each row is as high as its content. |
+
+**Rows of different heights.** Either the engine finds the heights or you give them:
+
+| | How | What to know |
+|---|---|---|
+| The engine | `.fitRows = true`, and rows whose height fits their content (`LayoutItem{SizeRule::grow(), SizeRule::fit()}`, texts with `wrap`) | A row is measured when it comes into view. Those not seen yet count as `rowHeight`, or as the average of the first ones if that is `0`, so the scrollbar may correct itself a little while the user scrolls. What is in view stays in its place. |
+| You | `rowHeights(height)` after the key: `height(item)` is the row's height in pixels | Every place is exact at once. A row is as high as you say, whatever is in it. `height` is called for every item when the list changes, and again when a `State` it reads does. |
+
+```cpp
+plum::bindList(list, messages, &Message::id,
+               plum::rowHeights([zoom](const Message& m) { return (m.photo ? 160.0F : 32.0F) * zoom.get(); }),
+               makeRow);
+```
+
+Measured heights belong to the items, by key: they last while the list is sorted, filtered or
+changed. Another width of the list or text size of the theme measures the rows anew. Rows of one
+height remain the cheapest, and the other two cost about as little: only what is in view is
+looked at.
 
 **Selection.** `ItemSelection{mode, keys, current, anchor}` is plain data: which items are
 chosen, by `itemKey(key)` (numbers and enums as they are, texts hashed). `mode` is
@@ -4811,8 +4858,8 @@ plum::bindTable(table, files, &File::id,
   (without a `LayoutItem` it is as wide as its container and 200 pixels high). It has no box of
   its own: add `surface(...)`.
 - **The header stays** while the rows scroll and follows them sideways.
-- What the list's section says about rows, keys, `makeRow`, equal heights, binding again and
-  copies holds here too.
+- What the list's section says about rows, keys, `makeRow`, heights, binding again and copies
+  holds here too.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -4820,9 +4867,11 @@ plum::bindTable(table, files, &File::id,
 | `selection` | `ItemSelection` | none | As in a list, with the same mouse and keys. |
 | `sort` | `TableSort{column, descending}` | none (`-1`) | Which column the header shows as sorted by. |
 | `rowHeight` | `float` | `0` | `0`: as high as the first rows are. |
+| `fitRows` | `bool` | `false` | Each row is as high as its highest cell, and texts wrap in their columns; see below. |
 | `textSize` | `float` | `0` | Text size of titles and text cells; `0`: the theme's. |
 | `widths` | `std::vector<float>` | empty | The widths the user gave columns; `0` or missing: the column's own. |
 | `order` | `std::vector<int>` | empty | The columns' numbers in the order they are shown; empty: as in `columns`. |
+| `columnWidth` | `float(int column, float room)` | none | Gives columns their widths in a table `room` pixels wide; `0`: the column's own rule. Asked at each update: keep it short. |
 | `reorderable` | `bool` | `false` | The user may move columns. |
 | `frozenColumns` | `int` | `0` | How many of the first columns shown stay while the others scroll sideways. |
 | `cellCursor` | `bool` | `false` | The keyboard goes from cell to cell, see below. |
@@ -4831,7 +4880,7 @@ plum::bindTable(table, files, &File::id,
 | `TableColumn` | Default | Meaning |
 |---|---|---|
 | `title` | empty | Shown in the header, cut off where it does not fit. |
-| `width` | `grow()` | `fixed(px)`, `percent(p)` of the table, or `grow(weight)`: a share of what is left. Never by the content of the cells: those change while scrolling (`fit()` counts as `minWidth`). |
+| `width` | `grow()` | `fixed(px)`, `percent(p)` of the table, or `grow(weight)`: a share of what is left, or `fit()`: as wide as the title and the widest content seen so far, see below. |
 | `minWidth` | `40` | When the columns do not fit, the table scrolls sideways. |
 | `resizable` | `true` | The user may drag the line after it. |
 | `sortable` | `false` | Its header asks for sorting. |
@@ -4846,6 +4895,45 @@ with its items, by key.
 **Widths.** Dragging the line after a column sets its width and emits
 `TableColumnResized{column, width}`; growing columns before it keep the width they have then. A
 double click on the line gives a column its own width back.
+
+**Rows or columns as large as their content.** Usually one is given and the other fits:
+
+- *You give the widths, the rows fit.* With `fitRows` texts wrap in their columns and a row is as
+  high as its highest cell; the cells' contents begin at the top. Widths come from the columns'
+  rules, from `columnWidth` or from the user, and rows follow when they change. As in a list, only
+  rows in view are measured.
+- *You give the heights, the columns fit.* `rowHeights(height)` after the key gives each row its
+  height, as [in a list](#listview); without it all have `rowHeight`. A column with the width
+  `SizeRule::fit()` is as wide as its title and the widest cell the user has seen, without
+  wrapping: it grows when a wider one comes into view and never gets narrower while the table
+  scrolls. It is measured anew when the columns, their text size or the bound items are others,
+  and when the user double clicks the line after it.
+
+```cpp
+plum::bindTable(table, files, &File::id, plum::rowHeights([](const File& f) { return f.preview ? 64.0F : 24.0F; }),
+                &File::name, preview);
+```
+
+Both together work too: a column that fits keeps its texts on one line, the others wrap.
+
+<!-- guide-example: table-rows -->
+```cpp
+const plum::State<std::vector<Remark>> remarks{{{1, "Ada", "Looks good."},
+                                                {2, "Grace", "The second page needs a shorter title: it wraps on small screens."},
+                                                {3, "Barbara", "Agreed, and the picture could go."}}};
+const flecs::entity table = plum::spawn(
+    root,
+    plum::TableView{.columns = {{.title = "By", .width = plum::SizeRule::fit()},  // as wide as the longest name
+                                {.title = "Remark"}},                             // the rest, and wraps
+                    .selection = {.mode = plum::SelectionMode::Single},
+                    .fitRows = true},  // each row as high as its texts
+    plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(170)},
+    plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
+plum::bindTable(table, remarks, &Remark::id, &Remark::by, &Remark::text);
+```
+
+<img src="images/table-rows.png" width="364" alt="A table whose rows are as high as their wrapped texts">
+<!-- /guide-example -->
 
 **Order.** With `reorderable` the user drags a header to another place, with a line showing
 where the column would go; Escape ends the drag without a move. The table does it itself, in
@@ -7051,20 +7139,22 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     becomes: try it out in the real screen, then keep it. **Duplicate** of a variant is
     another variant of the same base. A variant is listed after its base as
     `Danger : Button` and edited like any template: change values, add children or
-    instances, drag what you added before or after what the base has, delete what it should
+    instances, drag what you added and what the base has where it should be, delete what it should
     leave out. In its rows, and in those of instances inside templates, what is as in the
     base is dimmed, what differs is highlighted, and `+` marks what was added. **Edit base**
     goes to the same entity of the base.
   - **Changes to Card (4)**, above the components when the root of a variant or an instance is
     selected, lists everything it does differently: a field with its value (`164 px`, `End`, a
     color with its swatch; only lists are JSON), `+` for added and
-    `−` for removed components and entities. **Revert**, **Remove** or **Restore** takes one of
+    `−` for removed components and entities, and what was moved (`title: moved into box, before
+    label`). **Revert**, **Remove**, **Restore** or **Put back** takes one of
     them back, **Revert all** all in one undo step; **Apply** and **Apply all**
     give them to the template instead; a click on a row selects the
-    entity. An entity inside an instance that lacks something shows only that (*Not here,
+    entity. An entity inside an instance that lacks something or was moved shows only that (*Not here,
     unlike in Card*).
-  - What a variant or a nested instance has from its template stays where it is: a file could
-    not hold it moved, so drags, Alt+arrows and Cut are refused with a note.
+  - What a variant or a nested instance has from its template can be moved like anything else (drags,
+    Alt+arrows, Cut and Paste) and keeps that place from then on. It cannot leave the
+    variant or the instance: such a drop is refused with a note.
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select

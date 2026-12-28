@@ -16,10 +16,20 @@
 namespace plum::detail {
 namespace {
 
-// The part of the container the nearest vertical scroll container around it shows, as a span of
-// y in the container's own coordinates; nullopt outside one (or before it is laid out). Layout
-// writes children's positions shifted by the scroll offset, so the sum of positions up to
-// the scroll container is where the container is in its view.
+flecs::entity makeSpacer(flecs::entity container) {
+  return container.world()
+      .entity()
+      .child_of(container)
+      .add<WidgetPart>()
+      .add<RowSpacer>()
+      .set<Transform2D>({})
+      .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fixed(0.0F)});
+}
+
+}  // namespace
+
+// Layout writes children's positions shifted by the scroll offset, so the sum of positions up to the
+// scroll container is where the container is in its view.
 std::optional<glm::vec2> viewedSpan(flecs::entity container) {
   float y = 0.0F;
   for (flecs::entity e = container; e.is_valid() && e.id() != 0; e = e.parent()) {
@@ -38,18 +48,6 @@ std::optional<glm::vec2> viewedSpan(flecs::entity container) {
   return std::nullopt;
 }
 
-flecs::entity makeSpacer(flecs::entity container) {
-  return container.world()
-      .entity()
-      .child_of(container)
-      .add<WidgetPart>()
-      .add<RowSpacer>()
-      .set<Transform2D>({})
-      .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fixed(0.0F)});
-}
-
-}  // namespace
-
 SlotRange slotsInView(flecs::entity container, float rowHeight) {
   const std::optional<glm::vec2> span = viewedSpan(container);
   if (!span) {
@@ -67,12 +65,8 @@ SlotRange slotsInView(flecs::entity container, float rowHeight) {
 }
 
 RowsInView rowsInView(flecs::entity container, flecs::entity firstChild, float rowHeight) {
-  const ScrollState* scroll = nullptr;
-  for (flecs::entity e = container; scroll == nullptr && e.is_valid() && e.id() != 0; e = e.parent()) {
-    if (const ScrollContainer* around = e.try_get<ScrollContainer>(); around != nullptr && around->vertical) {
-      scroll = &e.get<ScrollState>();
-    }
-  }
+  const flecs::entity scroller = rowScroller(container);
+  const ScrollState* scroll = scroller.is_valid() ? &scroller.get<ScrollState>() : nullptr;
   if (scroll == nullptr) {
     return {.page = std::numeric_limits<std::ptrdiff_t>::max()};  // everything is shown
   }
@@ -89,6 +83,15 @@ RowsInView rowsInView(flecs::entity container, flecs::entity firstChild, float r
                     .end = std::max(slot(std::ceil(span->y / pitch)) + kOverscanRows, std::ptrdiff_t{0})},
           .first = static_cast<std::size_t>(std::max(whole, std::ptrdiff_t{0})),
           .page = static_cast<std::size_t>(std::max(slot(std::floor((scroll->viewport.y + 0.5F) / pitch)), std::ptrdiff_t{1}))};
+}
+
+flecs::entity rowScroller(flecs::entity container) {
+  for (flecs::entity e = container; e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (const ScrollContainer* around = e.try_get<ScrollContainer>(); around != nullptr && around->vertical) {
+      return e;
+    }
+  }
+  return {};
 }
 
 float measuredRowHeight(std::span<const flecs::entity> rows) {
@@ -119,8 +122,7 @@ flecs::entity childWithFocus(flecs::entity container) { return childWith(contain
 
 void placeVirtualRows(flecs::entity container, const VirtualRows& made) { placeRows(container, made.children, made.removed); }
 
-SpacerRun::SpacerRun(flecs::entity container, float rowHeight, float gap)
-    : container_(container), rowHeight_(rowHeight), gap_(gap) {
+Spacers::Spacers(flecs::entity container) : container_(container) {
   container.children([this](flecs::entity child) {
     if (child.has<RowSpacer>()) {
       spacers_.push_back(child);
@@ -128,22 +130,17 @@ SpacerRun::SpacerRun(flecs::entity container, float rowHeight, float gap)
   });
 }
 
-void SpacerRun::close(std::vector<flecs::entity>& children) {
-  if (skipped_ == 0) {
-    return;
-  }
+void Spacers::add(std::vector<flecs::entity>& children, float height) {
   if (used_ == spacers_.size()) {
     spacers_.push_back(makeSpacer(container_));
   }
   const flecs::entity spacer = spacers_[used_++];
-  const float height = (static_cast<float>(skipped_) * rowHeight_) + (static_cast<float>(skipped_ - 1) * gap_);
   if (spacer.get<LayoutItem>().height.value != height) {
     spacer.ensure<LayoutItem>().height = SizeRule::fixed(height);
     spacer.modified<LayoutItem>();
     markLayoutDirty(spacer);
   }
   children.push_back(spacer);
-  skipped_ = 0;
 }
 
 }  // namespace plum::detail

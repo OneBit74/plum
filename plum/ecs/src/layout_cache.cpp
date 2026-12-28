@@ -255,6 +255,25 @@ const detail::LayoutNode* detail::keptLayoutNode(flecs::entity entity) {
   return kept != nullptr ? kept->store->find(entity.id()) : nullptr;
 }
 
+void detail::detectLayoutChangesIn(flecs::entity entity) {
+  if (const LayoutInputs* known = entity.try_get<LayoutInputs>()) {
+    const bool unchanged = same(*known, entity.try_get<LayoutItem>(), entity.try_get<LayoutContainer>(), entity.try_get<TextVisual>(),
+                                entity.try_get<ImageVisual>(), entity.try_get<PathVisual>(), entity.try_get<ScrollContainer>(),
+                                entity.try_get<ScrollState>(), entity.try_get<TextField>(), entity.try_get<DrawOrder>(),
+                                themeOf(entity.world()).textSize);
+    if (!unchanged) {
+      entity.set<LayoutInputs>(capture(entity));
+      markLayoutDirty(entity);
+    }
+  }
+  entity.children([](flecs::entity child) { detectLayoutChangesIn(child); });
+}
+
+std::optional<float> detail::naturalWidth(flecs::entity entity) {
+  const LayoutNode* node = keptLayoutNode(entity);
+  return node != nullptr && node->measured[0].valid ? std::optional{node->measured[0].content.x} : std::nullopt;
+}
+
 void detail::dropKeptLayout(flecs::entity root) {
   const KeptLayouts* kept = root.world().try_get<KeptLayouts>();
   if (kept == nullptr || kept->store->find(root.id()) == nullptr) {

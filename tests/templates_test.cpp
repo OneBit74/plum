@@ -527,6 +527,9 @@ class VariantTest : public TemplatesTest {
         case Kind::ComponentRemoved: found.push_back(name(c.entity) + " -" + component); break;
         case Kind::EntityAdded: found.push_back("+" + name(c.entity)); break;
         case Kind::EntityRemoved: found.push_back("-" + name(c.node)); break;
+        case Kind::EntityMoved:
+          found.push_back(name(c.entity) + " moved");
+          break;
       }
     }
     return found;

@@ -25,8 +25,11 @@ namespace plum {
 /// A column of a TableView.
 struct TableColumn {
   std::string title{};
-  /// Fixed pixels, percent of the table's width, or grow: a share of what the others leave, by
-  /// weight. (Fit would follow the rows that happen to exist: it counts as `minWidth`.)
+  /// Fixed pixels, percent of the table's width, grow: a share of what the others leave, by weight;
+  /// or fit: as wide as its title and the widest content seen so far, without wrapping. Rows are seen
+  /// when they come into view, so the column may grow while the table scrolls; it does not get narrower
+  /// again (until the text size, the columns or the items bound to the table are others, or the user
+  /// double clicks the divider after it).
   SizeRule width{SizeRule::grow()};
   float minWidth{40.0F};
   bool resizable{true};  // the user may drag the divider at its right edge
@@ -56,8 +59,9 @@ struct TableCell {
 
 /// A table: one row per item of a State<std::vector<T>> with a cell per column, under a header
 /// that stays while the rows scroll and follows them sideways. Bind its items with
-/// bindTable(). Rows exist only for what is in view, all of one height, and are selected in as
-/// in a ListView, which says more about both; the events are the list's too
+/// bindTable(). Rows exist only for what is in view, all of one height unless `fitRows` or
+/// rowHeights() says otherwise, and are selected in as in a ListView, which says more about both; the
+/// events are the list's too
 /// (ListSelectionChanged, ListActivated, on the table), and so are ListRow and RowSelected on
 /// its rows, listRow() and scrollToItem().
 ///
@@ -91,10 +95,17 @@ struct TableView {
   TableSort sort{};           // shown in the header; sorting the items is the application's
   /// The rows' height in pixels; 0: as high as the first rows turn out.
   float rowHeight{0.0F};
+  /// Each row is as high as its highest cell, as with ListView::fitRows. Texts wrap in their columns
+  /// (not in one with a width by `fit`), and the cells' contents stand at the top.
+  bool fitRows{false};
   float textSize{0.0F};  // of the titles and the text cells; 0: the theme's text size
   /// The widths the user gave columns, by column; 0 or missing: the column's own rule. Kept by
   /// Persist.
   std::vector<float> widths{};
+  /// Gives columns their widths, by number, for a table `room` pixels wide; 0: the column's own
+  /// rule. What the user set and `minWidth` go before. Asked whenever the table is updated: keep it
+  /// short.
+  std::function<float(int column, float room)> columnWidth{};
   /// The order the columns are shown in, by their numbers; empty: as in `columns`. Columns it does
   /// not have come last, and what is no column or repeated does not count, so it may be older than
   /// `columns`. Kept by Persist.
@@ -279,6 +290,23 @@ void fillTableCell(flecs::entity cell, const Cell& fill, const State<T>& item, c
   }
 }
 
+/// What bindTable() does. `HeightFn`: nullptr_t when the program gives no heights.
+template <typename T, typename KeyFn, typename HeightFn, typename... Cells>
+void showTableItems(flecs::entity table, State<std::vector<T>> items, KeyFn key, HeightFn height, Cells... cells) {
+  auto makeRow = [... cells = std::move(cells)](flecs::entity rows, const State<T>& item, const State<std::size_t>& index) {
+    const flecs::entity row = makeTableRow(rows);
+    int column = 0;
+    (fillTableCell(makeTableCell(row, column++), cells, item, index), ...);
+    return row;
+  };
+  if (!table.has<TableView>()) {
+    table.add<TableView>();
+  }
+  setEditableColumns(table, {IsEditableCell<Cells, T>::value...});
+  showItems(table, std::make_shared<StateListItems<T, KeyFn, decltype(makeRow), std::nullptr_t, HeightFn>>(
+                       table, std::move(items), std::move(key), std::move(makeRow), nullptr, std::move(height)));
+}
+
 }  // namespace detail
 
 /// Shows `items` in a table (a TableView is added if missing), one function per column in the
@@ -298,22 +326,18 @@ void fillTableCell(flecs::entity cell, const Cell& fill, const State<T>& item, c
 /// own, as in bindList(), and what it writes to it goes into `items`. Columns without a function
 /// have empty cells. `key(item)` is anything itemKey() takes. Rows are made while widgets are
 /// updated, so with a UiSystem or updateWidgets() only. Binding again replaces what the table
-/// showed.
+/// showed. rowHeights() after the key gives each row its height.
 template <typename T, typename KeyFn, typename... Cells>
   requires std::invocable<KeyFn, const T&> && (sizeof...(Cells) > 0) && (detail::TableCellMaker<Cells, T> && ...)
 void bindTable(flecs::entity table, State<std::vector<T>> items, KeyFn key, Cells... cells) {
-  auto makeRow = [... cells = std::move(cells)](flecs::entity rows, const State<T>& item, const State<std::size_t>& index) {
-    const flecs::entity row = detail::makeTableRow(rows);
-    int column = 0;
-    (detail::fillTableCell(detail::makeTableCell(row, column++), cells, item, index), ...);
-    return row;
-  };
-  if (!table.has<TableView>()) {
-    table.add<TableView>();
-  }
-  detail::setEditableColumns(table, {detail::IsEditableCell<Cells, T>::value...});
-  detail::showItems(table, std::make_shared<detail::StateListItems<T, KeyFn, decltype(makeRow)>>(
-                               table, std::move(items), std::move(key), std::move(makeRow)));
+  detail::showTableItems(table, std::move(items), std::move(key), nullptr, std::move(cells)...);
+}
+/// The same with a height for each row; see rowHeights().
+template <typename T, typename KeyFn, typename HeightFn, typename... Cells>
+  requires std::invocable<KeyFn, const T&> && std::is_invocable_r_v<float, const HeightFn&, const T&> && (sizeof...(Cells) > 0) &&
+           (detail::TableCellMaker<Cells, T> && ...)
+void bindTable(flecs::entity table, State<std::vector<T>> items, KeyFn key, detail::RowHeights<HeightFn> heights, Cells... cells) {
+  detail::showTableItems(table, std::move(items), std::move(key), std::move(heights.fn), std::move(cells)...);
 }
 
 }  // namespace plum

@@ -4,7 +4,9 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,6 +27,7 @@ namespace {
 
 using namespace plum;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 struct TemplateMergeTest : ::testing::Test {
@@ -289,6 +292,48 @@ TEST_F(TemplateMergeTest, InstancesAndVariantsAreChangedInPlace) {
             }),
             replaced(replaced(danger, "\"!\"", "\"!!\""), R"("Delete"))", "\"Delete\"),\n  with<&TextVisual::size>(\"label\", 20)"));
   EXPECT_THAT(lost, IsEmpty());
+}
+
+// move() and moveBefore() are done in the file's order: a new one gets its place among them, the
+// others and their comments stay.
+TEST_F(TemplateMergeTest, MovesInAVariantAreChangedInPlace) {
+  ASSERT_TRUE(readTemplate(world, R"(node("Card", node("title"), node("box", node("icon")), node("note"), node("foot")))"));
+  const auto put = [](flecs::entity in, const char* name, const char* parent, const std::vector<const char*>& children) {
+    part(in, name).child_of(*parent != '\0' ? part(in, parent) : in);
+    std::vector<flecs::entity> inOrder;
+    std::ranges::transform(children, std::back_inserter(inOrder), [&](const char* child) { return part(in, child); });
+    order(*parent != '\0' ? part(in, parent) : in, inOrder);
+  };
+  const std::string red = R"(variant("Red", "Card",
+  Hidden{}, // for now
+  // Below the icon.
+  move( "title", "box" )  // the big one
+  /* end */)
+)";
+  const std::string both = after(red, [&](flecs::entity made) { put(made, "foot", "", {"foot", "box", "note"}); });
+  EXPECT_EQ(both, replaced(red, "  // Below", "  moveBefore(\"foot\", \"box\"),\n  // Below"));
+  EXPECT_THAT(lost, IsEmpty());
+
+  // Another place for the same part.
+  const std::string other = after(replaced(red, "\"Red\"", "\"Red2\""), [&](flecs::entity made) { put(made, "title", "box", {"title", "icon"}); });
+  EXPECT_THAT(other, HasSubstr("// Below the icon.\n  moveBefore(\"title\", \"icon\")  // the big one"));
+
+  // None.
+  const std::string none = after(replaced(red, "\"Red\"", "\"Red3\""), [&](flecs::entity made) { ASSERT_TRUE(restorePlace(part(made, "title"))); });
+  EXPECT_THAT(none, ::testing::Not(HasSubstr("move(")));
+  EXPECT_THAT(none, HasSubstr("Hidden{}"));
+  EXPECT_THAT(left, ::testing::Not(IsEmpty()));
+
+  // What goes only after something was taken out of it, and a new name after both.
+  const std::string emptied = after(replaced(red, "\"Red\"", "\"Red4\""), [&](flecs::entity made) {
+    put(made, "title", "", {"title", "box", "note", "foot"});
+    part(made, "icon").child_of(made);
+    part(made, "box").destruct();
+    part(made, "note").set<Part>({"text"});
+  });
+  EXPECT_THAT(emptied, HasSubstr("// for now"));
+  EXPECT_LT(emptied.find("move"), emptied.find("without(\"box\")"));
+  EXPECT_LT(emptied.find("without(\"box\")"), emptied.find("with<&Part::name>(\"note\", \"text\")"));
 }
 
 TEST_F(TemplateMergeTest, LinksFollow) {

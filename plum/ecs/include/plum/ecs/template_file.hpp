@@ -23,9 +23,12 @@
 //     without<Tooltip>("label"),                         // a component of a part; "": of the root
 //     with<&Themed::box>("", ThemeColor::Danger),        // a field, as in use()
 //     before("label", node("mark", TextVisual{.text = "!"})),  // more children, before a part
-//     node("badge", BoxVisual{}))                        // more children, at the end
+//     node("badge", BoxVisual{}),                        // more children, at the end
+//     move("hint", "badge"),                             // a part to another parent, as its last child
+//     moveBefore("value", "label"))                      // a part beside another one, before it
 //
-// without() and before() also work inside use() and at().
+// without(), before(), move() and moveBefore() also work inside use() and at(). A file does what
+// it says in its order: a path names the part where, and as what, it is by then.
 //
 // A template can be another version of the one of its name, for template groups
 // (template_groups.hpp): it names them, and is shown while one of them is enabled. `use` and
@@ -44,7 +47,7 @@
 //
 // Read at run time: readTemplate(world, text). It takes components described to the
 // reflection (engine components, reflect<C>()) and only this: node, use, variant, at, with,
-// without, before, link, groups;
+// without, before, move, moveBefore, link, groups;
 // components with designated initializers, in declaration order; literals, enumerators,
 // infinity, braced values and lists, SizeRule::grow() and its siblings; comments. Other
 // C++ (expressions, helpers such as surface()) compiles but is refused here.
@@ -149,6 +152,11 @@ class TemplateBuilder {
   };
   Place before(flecs::entity instance, const std::string& path);
   void place(const Place& place);
+  /// Puts the part at `path`, which the instance has from its template, into the one at `parent`
+  /// ("": `instance` itself), at the end.
+  void move(flecs::entity instance, const std::string& path, const std::string& parent);
+  /// Puts it beside the part at `sibling`, before it.
+  void moveBefore(flecs::entity instance, const std::string& path, const std::string& sibling);
   /// Whether `entity` has `component`; an error otherwise.
   bool hasComponent(flecs::entity entity, flecs::entity component);
   /// Records the field at `offset` as the instance's own, if `entity` is one's.
@@ -168,6 +176,7 @@ class TemplateBuilder {
   [[nodiscard]] bool failed() const { return failed_; }
 
  private:
+  void moveInto(const std::string& path, flecs::entity entity, flecs::entity parent, flecs::entity next);
   struct Link {
     flecs::entity entity;
     flecs::entity component;
@@ -245,6 +254,14 @@ struct At {
   std::string path;
   std::tuple<Items...> items;
 };
+struct Move {
+  std::string path;
+  std::string parent;
+};
+struct MoveBefore {
+  std::string path;
+  std::string sibling;
+};
 struct Groups {
   std::vector<std::string> names;
 };
@@ -303,6 +320,11 @@ template <class... Items>
   static_assert(sizeof...(Items) > 0 && (isChild<std::remove_cvref_t<Items>> && ...), "before() takes node() and use()");
   return {path, {std::forward<Items>(items)...}};
 }
+/// The part `path` of the instance goes into its part `parent` ("": the instance itself), as the
+/// last child. It stays there whatever the template does with it.
+[[nodiscard]] inline Move move(const char* path, const char* parent) { return {path, parent}; }
+/// The part `path` of the instance goes beside its part `sibling`, before it.
+[[nodiscard]] inline MoveBefore moveBefore(const char* path, const char* sibling) { return {path, sibling}; }
 template <class... Items>
 [[nodiscard]] At<std::remove_cvref_t<Items>...> at(const char* path, Items&&... items) {
   return {path, {std::forward<Items>(items)...}};
@@ -349,6 +371,12 @@ inline void applyItem(TemplateBuilder& builder, flecs::entity entity, const temp
 }
 inline void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::WithoutPart& without) {
   builder.without(instance, without.path);
+}
+inline void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::Move& move) {
+  builder.move(instance, move.path, move.parent);
+}
+inline void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::MoveBefore& move) {
+  builder.moveBefore(instance, move.path, move.sibling);
 }
 template <class C>
 void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::WithoutComponent<C>& without) {

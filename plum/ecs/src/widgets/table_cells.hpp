@@ -14,6 +14,8 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
 #include "plum/ecs/table_view.hpp"
 #include "plum/platform/input.hpp"
 
@@ -49,6 +51,9 @@ void registerTableCells(const flecs::world& world);
 void tellCursor(flecs::entity table, const std::optional<TableCell>& before, std::size_t index);
 /// Enter or F2 on a cell: the focus goes to the first control in it. Whether there is one.
 bool enterCell(flecs::entity cell);
+
+/// How a cell's text stands in it.
+[[nodiscard]] TextAlign textAlignOf(LayoutJustify justify);
 
 /// Draws the focus ring of something that fills a cell inside it: cells clip what is in them.
 void ringInside(flecs::entity e);

@@ -2,7 +2,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll|moves|transition|resizes|growth] [ui] [list|table] [inspector] [size=WxH] [redraw] [cover=box|material]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll|far|moves|transition|resizes|growth] [ui] [list|table] [fit|heights] [inspector] [size=WxH] [redraw] [cover=box|material]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -14,7 +14,8 @@
 //
 // "row", "paragraph" and "scroll" change one other thing every frame instead of the clock
 // (and leave out the wheel): a label in a list row, the wrapping paragraph, the list's
-// scroll offset. They show what a small change costs in re-layout.
+// scroll offset. They show what a small change costs in re-layout. "far" scrolls on and on instead,
+// into rows that were not seen before.
 //
 // "moves" gives the list's first row another height every ten frames, which moves all the others;
 // "transition" does the same with a LayoutTransition on the list: all rows are on their way in every frame.
@@ -31,7 +32,9 @@
 //
 // "list" (implies "ui") makes the list a ListView: rows only for what is in view, so 10000
 // and 100000 rows should cost about the same. "table" (also) makes it a TableView of six
-// columns, one with a button.
+// columns, one with a button. "fit" with one of them: rows as high as their content, a text that
+// wraps to one to five lines; "heights": the program gives each row its height, and in the table two
+// columns are as wide as their content.
 //
 // "inspector" (implies "ui"; needs a build with PLUM_DEV_TOOLS, e.g. the release preset
 // configured with -DPLUM_DEV_TOOLS=ON) turns dev mode on and expands the Inspector's whole
@@ -124,7 +127,7 @@ struct Screen {
   int entities{};
 };
 
-flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status) {
+flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status, std::string wrapped = {}) {
   const flecs::entity item = row(list, {.width = SizeRule::grow()}, 12.0F, {10, 6, 10, 6})
                                  .set<BoxVisual>({})
                                  .set<Themed>({.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Control})
@@ -133,8 +136,12 @@ flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status) {
   const flecs::entity text = column(item, {.width = SizeRule::grow()}, 2.0F);
   makeLabel(text, "Project " + std::to_string(i + 1) + ": " + (i % 3 == 0 ? "Website redesign" : i % 3 == 1 ? "Quarterly report"
                                                                                                             : "Mobile app"));
-  makeLabel(text, "Updated " + std::to_string((i * 7) % 59 + 1) + " minutes ago by member " + std::to_string(i % 17), 12.0F,
-            ThemeColor::TextDim);
+  const flecs::entity detail = makeLabel(text, wrapped.empty() ? "Updated " + std::to_string((i * 7) % 59 + 1) + " minutes ago by member " + std::to_string(i % 17) : wrapped, 12.0F,
+                                         ThemeColor::TextDim);
+  if (!wrapped.empty()) {
+    detail.get_mut<TextVisual>().wrap = true;
+    detail.set<LayoutItem>({.width = SizeRule::grow()});
+  }
   status = makeLabel(item, std::to_string((i * 37) % 100) + "%", 14.0F);
   status.get_mut<TextVisual>().features = "tnum";
   makeButton(item, "Open", {.textSize = 13.0F, .padding = {10, 4, 10, 4}});
@@ -146,24 +153,47 @@ flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status) {
 enum class Rows : std::uint8_t { All,
                                  List,
                                  Table };
+enum class Heights : std::uint8_t { Uniform,
+                                    Fit,
+                                    Given };
+
+// One to five lines.
+std::string wrappedText(int i) {
+  std::string text = "Updated by member " + std::to_string(i % 17);
+  for (int sentence = 0; sentence < (i * 5) % 7; ++sentence) {
+    text += ", then looked at again by somebody else on the team";
+  }
+  return text;
+}
+float givenHeight(int i) { return 34.0F + static_cast<float>((i * 7) % 41); }
 
 // Six columns, one with a button; `list` becomes what scrolls the rows.
-void buildTable(flecs::entity content, std::vector<int> numbers, flecs::entity& table) {
+void buildTable(flecs::entity content, std::vector<int> numbers, flecs::entity& table, Heights heights) {
   table = content.world().entity().child_of(content).set<LayoutItem>({.width = SizeRule::grow(), .height = SizeRule::grow()}).set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Surface, .radius = ThemeRadius::Window}).set<TableView>({.columns = {{.title = "Project", .width = SizeRule::grow(2), .sortable = true}, {.title = "Kind", .sortable = true}, {.title = "Member", .width = SizeRule::fixed(90)}, {.title = "Updated", .width = SizeRule::fixed(80), .align = LayoutJustify::End}, {.title = "Done", .width = SizeRule::fixed(60), .align = LayoutJustify::End}, {.title = "", .width = SizeRule::fixed(70), .resizable = false}}, .selection = {.mode = SelectionMode::Multiple}, .sort = {.column = 0}});
-  bindTable(
-      table, State<std::vector<int>>{std::move(numbers)}, [](int i) { return i; },
-      [](int i) { return "Project " + std::to_string(i + 1); },
-      [](int i) { return i % 3 == 0 ? "Website redesign" : i % 3 == 1 ? "Quarterly report"
-                                                                      : "Mobile app"; },
-      [](int i) { return "Member " + std::to_string(i % 17); },
-      [](int i) { return std::to_string(((i * 7) % 59) + 1) + " min"; },
-      [](int i) { return std::to_string((i * 37) % 100) + "%"; },
-      [](flecs::entity cell, const State<int>&) {
-        makeButton(cell, "Open", {.textSize = 13.0F, .padding = {10, 4, 10, 4}});
-      });
+  const State<std::vector<int>> items{std::move(numbers)};
+  const auto key = [](int i) { return i; };
+  const auto project = [](int i) { return "Project " + std::to_string(i + 1); };
+  const auto subject = [](int i) { return i % 3 == 0 ? "Website redesign" : i % 3 == 1 ? "Quarterly report"
+                                                                                       : "Mobile app"; };
+  const auto member = [](int i) { return "Member " + std::to_string(i % 17); };
+  const auto updated = [](int i) { return std::to_string(((i * 7) % 59) + 1) + " min"; };
+  const auto done = [](int i) { return std::to_string((i * 37) % 100) + "%"; };
+  const auto open = [](flecs::entity cell, const State<int>&) {
+    makeButton(cell, "Open", {.textSize = 13.0F, .padding = {10, 4, 10, 4}});
+  };
+  TableView& view = table.get_mut<TableView>();
+  if (heights == Heights::Fit) {
+    view.fitRows = true;
+    bindTable(table, items, key, project, wrappedText, member, updated, done, open);
+  } else if (heights == Heights::Given) {
+    view.columns[0].width = view.columns[1].width = SizeRule::fit();
+    bindTable(table, items, key, rowHeights(givenHeight), project, wrappedText, member, updated, done, open);
+  } else {
+    bindTable(table, items, key, project, subject, member, updated, done, open);
+  }
 }
 
-Screen buildScreen(flecs::entity root, int rows, Rows kind) {
+Screen buildScreen(flecs::entity root, int rows, Rows kind, Heights heights) {
   flecs::world world = root.world();
   Screen screen;
   screen.layoutRoot = world.entity().child_of(root).set<LayoutContainer>({.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch}).set<LayoutItem>({.width = SizeRule::fixed(static_cast<float>(windowWidth)), .height = SizeRule::fixed(static_cast<float>(windowHeight))}).set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Window});
@@ -200,7 +230,7 @@ Screen buildScreen(flecs::entity root, int rows, Rows kind) {
     return all;
   };
   if (kind == Rows::Table) {
-    buildTable(content, numbers(), screen.list);
+    buildTable(content, numbers(), screen.list, heights);
   } else {
     screen.list = column(content, {.width = SizeRule::grow(), .height = SizeRule::grow()}, 2.0F, {4, 4, 4, 4})
                       .set<ScrollContainer>({})
@@ -208,12 +238,16 @@ Screen buildScreen(flecs::entity root, int rows, Rows kind) {
                       .set<Themed>({.box = ThemeColor::Surface, .radius = ThemeRadius::Window});
   }
   if (kind == Rows::List) {
-    screen.list.set<ListView>({.selection = {.mode = SelectionMode::Multiple}});
-    const auto makeRow = [](flecs::entity list, const State<int>& number) {
+    screen.list.set<ListView>({.selection = {.mode = SelectionMode::Multiple}, .fitRows = heights == Heights::Fit});
+    const auto makeRow = [heights](flecs::entity list, const State<int>& number) {
       flecs::entity status;
-      return buildListRow(list, number.peek(), status);
+      return buildListRow(list, number.peek(), status, heights == Heights::Fit ? wrappedText(number.peek()) : std::string{});
     };
-    bindList(screen.list, State<std::vector<int>>{numbers()}, [](int i) { return i; }, makeRow);
+    if (heights == Heights::Given) {
+      bindList(screen.list, State<std::vector<int>>{numbers()}, [](int i) { return i; }, rowHeights(givenHeight), makeRow);
+    } else {
+      bindList(screen.list, State<std::vector<int>>{numbers()}, [](int i) { return i; }, makeRow);
+    }
   }
   for (int i = 0; i < rows && kind == Rows::All; ++i) {
     flecs::entity status;
@@ -311,7 +345,8 @@ int main(int argc, char** argv) {
     bool redraw = false;
     std::string_view cover;  // "box", "material"
     Rows kind = Rows::All;  // "list", "table"
-    // What changes every frame (one of): "clock" (default), "row", "paragraph", "scroll".
+    Heights heights = Heights::Uniform;  // "fit", "heights"
+    // What changes every frame (one of): "clock" (default), "row", "paragraph", "scroll", "far".
     std::string_view change = "clock";
     for (int i = 3; i < argc; ++i) {
       still = still || std::string_view{argv[i]} == "static";
@@ -328,7 +363,9 @@ int main(int argc, char** argv) {
       }
       kind = std::string_view{argv[i]} == "list" ? Rows::List : std::string_view{argv[i]} == "table" ? Rows::Table
                                                                                                      : kind;
-      for (const std::string_view name : {"row", "paragraph", "scroll", "clock", "moves", "transition", "resizes", "growth"}) {
+      heights = std::string_view{argv[i]} == "fit" ? Heights::Fit : std::string_view{argv[i]} == "heights" ? Heights::Given
+                                                                                                           : heights;
+      for (const std::string_view name : {"row", "paragraph", "scroll", "far", "clock", "moves", "transition", "resizes", "growth"}) {
         change = argv[i] == name ? name : change;
       }
     }
@@ -336,6 +373,10 @@ int main(int argc, char** argv) {
     const bool resizes = change == "resizes" || change == "growth";
     if (kind != Rows::All && (change == "row" || moves || resizes)) {
       std::fprintf(stderr, "ui_bench: \"%s\" changes a row that a \"list\" or \"table\" may not have\n", std::string{change}.c_str());
+      return EXIT_FAILURE;
+    }
+    if (kind == Rows::All && heights != Heights::Uniform) {
+      std::fprintf(stderr, "ui_bench: \"fit\" and \"heights\" are for a \"list\" or a \"table\"\n");
       return EXIT_FAILURE;
     }
     if (inspector && !dev::kAvailable) {
@@ -367,7 +408,7 @@ int main(int argc, char** argv) {
     const FontHandle font = fonts.load("fonts/Inter-Regular.ttf");
 
     const flecs::entity root = world.entity().set<Transform2D>({});
-    const Screen screen = buildScreen(root, rows, kind);
+    const Screen screen = buildScreen(root, rows, kind, heights);
     if (!cover.empty()) {
       registerMaterials(world, renderer, ui_bench_shaders());
       const flecs::entity over = world.entity().child_of(root).set<Transform2D>({}).set<DrawOrder>({.layer = 200}).set<BoxVisual>({.size = {windowWidth, windowHeight}, .color = {0.2F, 0.4F, 0.9F, 0.1F}, .pivot = {0, 0}});
@@ -434,6 +475,9 @@ int main(int argc, char** argv) {
       } else if (!still && change == "scroll" && scrolls.has<ScrollContainer>()) {
         ScrollState& view = scrolls.get_mut<ScrollState>();
         view.offset.y = view.target.y = static_cast<float>((frame * 3) % 1500);
+      } else if (!still && change == "far" && scrolls.has<ScrollContainer>()) {
+        ScrollState& view = scrolls.get_mut<ScrollState>();
+        view.offset.y = view.target.y = view.offset.y + 40.0F;
       }
 
       double phase[kPhases]{};

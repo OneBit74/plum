@@ -18,19 +18,16 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` The Windows build never ran on a real PC (see 2.7).
    3. *Bugs* (found by an analysis of the public API's thread safety, 2026-12-27):
-      - `P1` `UiPoster::post` during or after shutdown uses the freed window: the queue outlives the world and keeps the wake function, which holds a plain `IWindow*` (the template, the examples, the sandbox and the guide do it so, with detached workers). `setUiWakeup(world, {})` first does not help, as `post()` calls its copy outside the lock (both seen with ASan and a stand-in window). Idea: the world's end closes the queue, and waking happens under a lock of its own that closing and `setUiWakeup` take too, as `AccessKitWindow` does.
-      - `P1` `UiPoster::post` after the world's end keeps every action until the last poster goes, and they are destroyed on that thread: one with the last `ImageHandle` or `FontHandle` calls the renderer from there. Idea: a closed queue drops its actions on the UI thread and takes no more.
       - `P1` `runPosted`: when an action throws, those posted after it are lost. To decide: what happens to them and to the exception.
       - `P1` `State::version()` does not assert the thread as the other accessors do.
    4. *Threads* (same analysis; one UI thread and `UiPoster` stay the design):
       - `P1` Guide: a section on threads. What may be called from any thread (`UiPoster::post`, `IWindow::wake` while the window exists, `sendMessage`, `setMessageHandler`) and that all else is the UI thread's; posted work waits while no window is visible, so a worker that waits for an answer waits too; whether `decodeImage` and `makeImage` may run on workers (they look safe; to be checked).
       - `P1` Headers: `IWindow`, `IRenderer`, `IClipboard`, `IUrlOpener`, the caches and `UiSystem` do not say that they belong to the UI thread, nor `ImageHandle::id()` that it may load a file and upload it although it is `const`.
       - `P1` The message handler: say that it may run on several threads at once and still run when `setMessageHandler` returns; the guide's example writes to its log without a lock.
-      - `P1` Tests for posting during shutdown and after the world's end, and a ThreadSanitizer lane in `tools/check.sh` (only ASan and UBSan now; flecs is not instrumented).
+      - `P1` A ThreadSanitizer lane in `tools/check.sh` (only ASan and UBSan now; flecs is not instrumented).
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
-      - `P3` List view: rows of different heights.
       - `P3` Browser-test steps for the Gallery, submenus and tab dragging.
       - `P3` Menu bar: a template saved from a bar that the Mac's menu bar shows is `Hidden` (the bar hides it meanwhile).
       - `P3` Snapping: eased snapping and snap areas (the owner chose instant snapping and circular radii for now, 2026-12-18).
@@ -114,7 +111,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Materials (custom shaders): shaders reloaded while the program runs (now the next build takes them), a second image, and names of their own for the parameters in the Inspector (now `p0` to `p3`).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
-      - `P3` Tables and lists: rows of different heights.
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
       - `P3` Per-monitor scale on X11: the scale is read once at start there; native Wayland has it.
    4. *Games:*
@@ -144,7 +140,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A contract cannot ask for a component on a part (only that the part exists).
    3. *Template files:*
       - `P3` A template cannot be renamed by its file while the application runs.
-      - `P1` Inherited children moved within an instance or a variant have no words in a file (listed as lost).
       - `P3` Fields without a description (callbacks, `PathVisual::path`) compile but do not load, and the writer cannot see them.
    4. *Theme and Assets panels:*
       - `P3` A file that could not be loaded when it was asked for does not show once it is there or repaired (hot reload follows only what was loaded).

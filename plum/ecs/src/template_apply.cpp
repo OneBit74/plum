@@ -64,6 +64,16 @@ class Instance {
 
   [[nodiscard]] bool has(flecs::entity node) const { return map_.contains(node.id()); }
   [[nodiscard]] bool isFromTemplate(flecs::entity entity) const { return nodeOf_.contains(entity.id()); }
+  // The first entity from inside the template's `node` that the instance has, which lacks that.
+  [[nodiscard]] flecs::entity keptFrom(flecs::entity node) const {
+    for (const flecs::entity child : childrenOf(node)) {
+      const auto at = map_.find(child.id());
+      if (const flecs::entity found = at != map_.end() ? at->second : keptFrom(child); found.is_valid()) {
+        return found;
+      }
+    }
+    return {};
+  }
 
   // What a reference to `target` is in the template; nullopt: the template has nothing like it.
   [[nodiscard]] std::optional<flecs::entity_t> inTemplate(flecs::entity_t target) const {
@@ -119,11 +129,14 @@ bool pointIntoTemplate(const flecs::world& world, const ValueLocation& value, co
       world, value, [&](flecs::entity_t target) { return instance.inTemplate(target).value_or(target); });
 }
 
+// Of what was added to an instance, and what is below it: not what the instance moved in there.
 template <class F>
-void eachInSubtree(flecs::entity entity, const F& visit) {
+void eachAdded(flecs::entity entity, const Instance& instance, const F& visit) {
   visit(entity);
   for (const flecs::entity child : childrenOf(entity)) {
-    eachInSubtree(child, visit);
+    if (!instance.isFromTemplate(child)) {
+      eachAdded(child, instance, visit);
+    }
   }
 }
 
@@ -148,9 +161,9 @@ std::string additionProblem(flecs::entity entity, flecs::entity root, const Inst
     return std::string{"it would put "} + root.name().c_str() + " into itself";
   }
   std::vector<flecs::entity_t> own;
-  eachInSubtree(entity, [&](flecs::entity e) { own.push_back(e.id()); });
+  eachAdded(entity, instance, [&](flecs::entity e) { own.push_back(e.id()); });
   flecs::entity stranger;
-  eachInSubtree(entity, [&](flecs::entity e) {
+  eachAdded(entity, instance, [&](flecs::entity e) {
     if (stranger.is_valid() || e.has(flecs::Observer) || e.has(flecs::System)) {
       return;
     }
@@ -183,6 +196,28 @@ std::string ownProblem(const TemplateChange& change, flecs::entity node) {
 }
 
 constexpr const char* kNotDifferent = "it is as in the template";
+
+// Why the template `root` cannot have `entity` where the instance `whole` has put it.
+std::string moveProblem(flecs::entity entity, flecs::entity whole, flecs::entity root, const Instance& instance) {
+  if (!instance.isFromTemplate(entity) || !std::ranges::contains(detail::placedParts(whole, root), entity)) {
+    return kNotDifferent;
+  }
+  const std::string name = root.name().c_str();
+  const flecs::entity parent = entity.parent();
+  if (!instance.isFromTemplate(parent)) {
+    return "it is in " + quoted(parent) + " here, which " + name + " does not have";
+  }
+  const flecs::entity node = nodeOf(entity);
+  const flecs::entity into = nodeOf(parent);
+  if (detail::isWithin(into, node)) {
+    return "it would go into itself: in " + name + " " + quoted(into) + " is inside of it";
+  }
+  const flecs::entity holding = detail::instanceHolding(node);
+  if (holding.is_valid() && !detail::canHoldPartsOf(into, holding)) {
+    return "in " + name + " it belongs to an instance of " + templateOf(node).name().c_str() + " and cannot leave it";
+  }
+  return {};
+}
 
 void applyValue(const TemplateChange& change) {
   const flecs::entity node = nodeOf(change.entity);
@@ -221,15 +256,20 @@ std::string applyProblem(const TemplateChange& change) {
   if (!root.is_valid()) {
     return "it is in no instance of a template";
   }
-  if (change.kind == Kind::EntityAdded || change.kind == Kind::EntityRemoved) {
+  if (change.kind == Kind::EntityAdded || change.kind == Kind::EntityRemoved || change.kind == Kind::EntityMoved) {
     const Instance instance{whole, root};
+    if (change.kind == Kind::EntityMoved) {
+      return moveProblem(change.entity, whole, root, instance);
+    }
     if (change.kind == Kind::EntityAdded) {
       return instance.isFromTemplate(change.entity) ? kNotDifferent : additionProblem(change.entity, root, instance);
     }
-    return !alive(change.node) || detail::templateRootOf(change.node) != root || change.node == root ||
-                   instance.has(change.node)
-               ? kNotDifferent
-               : std::string{};
+    if (!alive(change.node) || detail::templateRootOf(change.node) != root || change.node == root ||
+        instance.has(change.node)) {
+      return kNotDifferent;
+    }
+    const flecs::entity kept = instance.keptFrom(change.node);
+    return kept.is_valid() ? quoted(kept) + ", which is inside of it there, was moved here: apply that first" : std::string{};
   }
   if (!alive(change.component)) {
     return kNotDifferent;
@@ -262,7 +302,8 @@ flecs::entity detail::applyAddition(const TemplateChange& change) {
     return instance.isFromTemplate(sibling) && nodeOf(sibling).parent() == into;
   });
   Copies copies;
-  const flecs::entity made = copyIntoTemplate(added, into, copies);
+  const flecs::entity made =
+      copyIntoTemplate(added, into, copies, [&](flecs::entity child) { return !instance.isFromTemplate(child); });
   if (!made.is_valid()) {
     return {};
   }
@@ -300,6 +341,26 @@ flecs::entity detail::applyAddition(const TemplateChange& change) {
   return made;
 }
 
+void detail::applyMove(const TemplateChange& change) {
+  const flecs::entity moved = change.entity;
+  const flecs::entity node = nodeOf(moved);
+  const flecs::entity from = node.parent();
+  const flecs::entity into = nodeOf(moved.parent());
+  const std::vector<flecs::entity> placed = placedParts(changedInstance(change), templateRootOf(node));
+  // Before the template's entity of the next sibling that follows it.
+  const std::vector<flecs::entity> siblings = childrenOf(moved.parent());
+  const auto next = std::find_if(std::ranges::find(siblings, moved) + 1, siblings.end(), [&](flecs::entity sibling) {
+    return nodeOf(sibling).is_valid() && nodeOf(sibling).parent() == into && !std::ranges::contains(placed, sibling);
+  });
+  putInto(node, into, next != siblings.end() ? nodeOf(*next) : flecs::entity{});
+  if (instanceHolding(node).is_valid()) {
+    recordPlace(node);  // the template's own, against what it is made from
+  }
+  forgetPlace(moved);
+  templateChanged(from);
+  templateChanged(moved);  // a variant's
+}
+
 bool applyChange(const TemplateChange& change) {
   const flecs::entity instance = detail::changedInstance(change);
   if (!instance.is_valid()) {
@@ -319,6 +380,9 @@ bool applyChange(const TemplateChange& change) {
       break;
     case Kind::EntityAdded:
       (void)detail::applyAddition(change);
+      break;
+    case Kind::EntityMoved:
+      detail::applyMove(change);
       break;
     case Kind::EntityRemoved: {
       const flecs::entity parent = change.node.parent();
@@ -343,12 +407,14 @@ std::vector<TemplateChange> detail::applyInOrder(std::vector<TemplateChange> cha
         return 1;
       case Kind::EntityAdded:
         return 2;
-      case Kind::ComponentAdded:
+      case Kind::EntityMoved:  // perhaps into what was added
         return 3;
-      case Kind::Field:
+      case Kind::ComponentAdded:
         return 4;
+      case Kind::Field:
+        return 5;
     }
-    return 4;
+    return 5;
   };
   std::ranges::stable_sort(changes, {}, rank);
   for (bool progress = true; progress && !changes.empty();) {

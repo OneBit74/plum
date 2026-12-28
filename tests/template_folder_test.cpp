@@ -415,6 +415,30 @@ TEST_F(TemplateWatchTest, AVariantFollowsTheFileOfItsBase) {
 }
 
 // The files of a template group, and those of templates that use what it switches.
+TEST_F(TemplateWatchTest, AMovedPartIsSavedAndStaysWhenTheBasesFileChanges) {
+  write("card.plum", R"(node("Card", node("title"), node("box", node("icon")), node("note")))");
+  write("red.plum", "variant(\"Red\", \"Card\",\n  Hidden{})  // the red one\n");
+  watch();
+  reports.clear();
+  const flecs::entity red = findTemplate(world, "Red");
+  part(red, "title").child_of(part(red, "box"));
+  templateChanged(red);
+  EXPECT_EQ(dev::saveTemplate(red).status, dev::SaveStatus::Saved);
+  EXPECT_EQ(content("red.plum"), "variant(\"Red\", \"Card\",\n  Hidden{},\n  move(\"title\", \"box\"))  // the red one\n");
+  EXPECT_THAT(settle(), IsEmpty());
+
+  write("card.plum", R"(node("Card", node("note"), node("title"), node("box", node("icon")), node("new")))");
+  EXPECT_THAT(next(), ElementsAre("card.plum ok"));
+  EXPECT_EQ(part(red, "title").parent(), part(red, "box"));
+  EXPECT_TRUE(part(red, "new").is_valid());
+  EXPECT_FALSE(dev::hasUnsavedChanges(red));
+
+  // Without the box the variant's file is wrong, which is said; the variant goes on without it.
+  write("card.plum", R"(node("Card", node("note"), node("title")))");
+  EXPECT_THAT(next(2), ::testing::UnorderedElementsAre("card.plum ok", HasSubstr("red.plum:3: no part 'box'")));
+  EXPECT_EQ(part(red, "title").parent(), red);
+}
+
 TEST_F(TemplateWatchTest, FilesOfAGroupAreFollowedAndSaved) {
   write("button.plum", kButton);
   write("button.fantasy.plum",

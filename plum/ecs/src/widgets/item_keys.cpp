@@ -7,16 +7,16 @@
 
 namespace plum::detail {
 
-void ItemKeys::set(std::vector<std::uint64_t> keys) {
+bool ItemKeys::set(std::vector<std::uint64_t> keys) {
   if (keys == keys_) {
-    return;  // an item changed, not the list: everything is where it was
+    return false;  // an item changed, not the list: everything is where it was
   }
   keys_ = std::move(keys);
   first_.clear();
   doubled_.clear();
   rising_ = std::ranges::adjacent_find(keys_, std::ranges::greater_equal{}) == keys_.end();
   if (rising_) {
-    return;
+    return true;
   }
   first_.reserve(keys_.size());
   for (std::size_t slot = 0; slot < keys_.size(); ++slot) {
@@ -28,6 +28,7 @@ void ItemKeys::set(std::vector<std::uint64_t> keys) {
       slots.push_back(slot);
     }
   }
+  return true;
 }
 
 std::optional<std::size_t> ItemKeys::find(std::uint64_t key) const {

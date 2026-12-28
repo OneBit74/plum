@@ -390,7 +390,7 @@ TEST(TemplateFileTest, TheWriterListsWhatAFileCannotHold) {
                              HasSubstr("event handlers of the root"), HasSubstr("entity name 'other'")));
   EXPECT_THAT(text.text, HasSubstr(R"(use("Button", "b", without("label"), without<Interactive>("")))"));
 
-  // Of an instance: what has no Part to name it by, and what was moved.
+  // Of an instance: what has no Part to name it by.
   const flecs::entity base = makeTemplate(made.world, "Base", LayoutContainer{});
   spawn(base, Hidden{});
   const flecs::entity box = spawn(base, LayoutContainer{}, Part{"box"});
@@ -400,13 +400,14 @@ TEST(TemplateFileTest, TheWriterListsWhatAFileCannotHold) {
   std::vector<flecs::entity> children;
   variant.children([&](flecs::entity child) { children.push_back(child); });
   children.at(0).destruct();
-  part(variant, "inner").child_of(variant);
+  children.at(2).child_of(box.world().entity(part(variant, "box")));
+  constexpr const char* kUnnamed = "(the template 'Base' has no part name for it: give it a Part there, and save that too)";
   EXPECT_THAT(writeTemplate(variant).lost,
-              ElementsAre(HasSubstr("a child of the root of an instance was removed (the template 'Base' "
-                                    "has no part name for it: give it a Part there, and save that too)"),
-                          HasSubstr("children of 'box' of an instance were moved")));
+              ElementsAre(::testing::AllOf(HasSubstr("a child of the root of an instance was removed"), HasSubstr(kUnnamed)),
+                          ::testing::AllOf(HasSubstr("of an instance was moved"), HasSubstr(kUnnamed))));
+  const auto baseChild = [&base](int index) { return base.world().entity(ecs_get_ordered_children(base.world(), base).ids[index]); };
   EXPECT_THAT(writeTemplate(variant).unnamed,
-              ElementsAre(::testing::Field(&UnnamedPart::entity, base.world().entity(ecs_get_ordered_children(base.world(), base).ids[0]))));
+              ElementsAre(::testing::Field(&UnnamedPart::entity, baseChild(0)), ::testing::Field(&UnnamedPart::entity, baseChild(2))));
   EXPECT_THAT(writeTemplate(outside).lost, ElementsAre("not a template"));
   // What is left is still a file.
   TemplateWorld second;
@@ -468,6 +469,17 @@ TEST(TemplateFileTest, ErrorsNameTheLineAndMakeNothing) {
       {"variant(\"A\", \"Button\", before(\"icon\", node()))", "no part 'icon'"},
       {"variant(\"A\", \"Button\", before(\"label\", Hidden{}))", "before() takes node() and use()"},
       {"variant(\"A\", \"Button\", before(\"label\"))", "before() takes node() and use()"},
+      {"variant(\"A\", \"Button\",\n move(\"icon\", \"\"))", "2: no part 'icon'"},
+      {"variant(\"A\", \"Button\",\n move(\"label\", \"icon\"))", "2: no part 'icon'"},
+      {"variant(\"A\", \"Button\",\n moveBefore(\"label\", \"icon\"))", "2: no part 'icon'"},
+      {"variant(\"A\", \"Button\", move(\"\", \"label\"))", "names no part"},
+      {"variant(\"A\", \"Button\", moveBefore(\"label\", \"\"))", "names no part to stand before"},
+      {"variant(\"A\", \"Button\", moveBefore(\"label\", \"label\"))", "cannot stand before itself"},
+      {"variant(\"A\", \"Button\", move(\"label\", \"label\"))", "cannot go into itself"},
+      {"variant(\"A\", \"Button\", node(\"b\"), move(\"b\", \"label\"))", "not from the template"},
+      {"variant(\"A\", \"Button\", move(\"label\"))", "expected ','"},
+      {"node(\"A\", node(\"box\"), use(\"Button\", \"x\"),\n move(\"x.label\", \"box\"))",
+       "2: the part 'x.label' belongs to an instance of 'Button' and cannot leave it"},
       {"node(\"Button\")", "'Button' exists"},
       {"node(\"A\"", "expected ','"},
       {"node(\"A\") node(\"B\")", "text after the template"},

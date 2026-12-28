@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -289,6 +291,48 @@ TEST_F(TemplateGroupsTest, WhatWasAddedInTemplatesComesBackToItsPlace) {
   EXPECT_THAT(partsOf(marked), ElementsAre("mark2", "mark", "label", "gap", "icon", "new"));
   EXPECT_THAT(partsOf(part(dialog, "ok")), ElementsAre("label", "dot", "icon", "new"));
   EXPECT_THAT(partsOf(part(question, "ok")), ElementsAre("label", "dot", "icon", "new"));
+}
+
+// What a variant, or an instance in a template, put elsewhere is there again too, also when the
+// other version lacks the place, or the part.
+TEST_F(TemplateGroupsTest, WhatWasMovedInTemplatesComesBackToItsPlace) {
+  makeOrnate(fantasy);  // no icon and no row, the label in a frame
+  spawn(button, LayoutContainer{}, Part{"row"});
+  ASSERT_TRUE(readTemplate(world, R"(variant("Turned", "Button", moveBefore("icon", "label")))").has_value());
+  ASSERT_TRUE(readTemplate(world, R"(variant("Inside", "Button", move("label", "row"), move("icon", "row")))").has_value());
+  ASSERT_TRUE(readTemplate(world, R"(variant("Twice", "Inside", move("label", "")))").has_value());
+  ASSERT_TRUE(readTemplate(world, R"(variant("Added", "Button", node("box"), move("label", "box")))").has_value());
+  ASSERT_TRUE(readTemplate(world, R"(node("Dialog", use("Button", "ok", move("label", "row"))))").has_value());
+  std::vector<std::pair<flecs::entity, std::string>> texts;
+  std::vector<flecs::entity> scenes;
+  for (const char* name : {"Turned", "Inside", "Twice", "Added", "Dialog"}) {
+    const flecs::entity templ = findTemplate(world, name);
+    texts.emplace_back(templ, writeTemplate(templ).text);
+    scenes.push_back(instantiate(root, templ));
+  }
+  frame();
+  const std::function<std::string(flecs::entity)> tree = [&](flecs::entity entity) {
+    std::string found;
+    entity.children([&](flecs::entity child) {
+      const Part* named = child.try_get<Part>();
+      found += (named != nullptr ? named->name : "?") + "(" + tree(child) + ")";
+    });
+    return found;
+  };
+  std::vector<std::string> before;
+  std::ranges::transform(scenes, std::back_inserter(before), tree);
+  for (int round = 0; round < 2; ++round) {
+    for (const bool on : {true, false}) {
+      show(fantasy, on);
+      for (const auto& [templ, text] : texts) {
+        EXPECT_EQ(writeTemplate(templ).text, text) << on;
+      }
+    }
+    for (std::size_t i = 0; i < scenes.size(); ++i) {
+      EXPECT_EQ(tree(scenes[i]), before[i]);
+      EXPECT_EQ(tree(texts[i].first), before[i]);
+    }
+  }
 }
 
 TEST_F(TemplateGroupsTest, TemplatesMadeWhileAGroupIsShownStartFromTheRegularOne) {

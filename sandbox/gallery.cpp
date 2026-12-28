@@ -11,7 +11,8 @@
 // reader: what VoiceOver sees (the focused node), a described image and a hidden decoration.
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
 // check off, delete and sort; kept rows keep their focus and ease to their places; and a list of 10000 rows that
-// makes only those in view (bindList), with the three kinds of selection. Animation: markers following a
+// makes only those in view (bindList), with the three kinds of selection; and a log whose rows are as
+// high as their texts, or whose columns are as wide as theirs. Animation: markers following a
 // new value (Transition, Spring), a tween with a chosen easing, keyframes, a spinner, a panel that grows. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
@@ -58,6 +59,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/selection.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
@@ -909,18 +911,91 @@ void longList(flecs::entity p) {
       });
 }
 
+struct LogEntry {
+  int id{0};
+  std::string source{};
+  std::string text{};
+  friend bool operator==(const LogEntry&, const LogEntry&) = default;
+};
+
+// 10000 entries of different lengths in a table. "Rows fit": the columns have their widths, texts wrap and
+// rows are as high as they get (drag the line after "Source": they follow). "Columns fit": the program
+// says how high each row is (warnings are higher), and columns are as wide as the longest text seen so far; they
+// grow while scrolling, a double click on the line after one fits it to what is in view.
+void logTable(flecs::entity p) {
+  State<std::vector<LogEntry>> entries;
+  entries.mutate([](std::vector<LogEntry>& v) {
+    static constexpr const char* kSources[] = {"net", "disk", "scheduler", "ui"};
+    static constexpr const char* kTexts[] = {"Done.", "Connected after two attempts; the first one timed out.",
+                                             "Warning: nearly full. Old files are deleted first, then the user is asked.",
+                                             "Nothing to do."};
+    for (int i = 1; i <= 10000; ++i) {
+      std::string text = kTexts[(i * 7) % 4];
+      if (i % 11 == 0) {
+        text += " Tried again " + std::to_string(i % 90) + " seconds later, with the same result as before.";
+      }
+      v.push_back({i, kSources[(i * 5) % 4], std::move(text)});
+    }
+  });
+  const flecs::entity bar = spawn(p, rowLayout(6));
+  const State<int> fits{0};
+  const flecs::entity choice = spawn(bar,
+                                     RadioGroup{.options = {"Rows fit", "Columns fit"}, .direction = LayoutDirection::Row, .textSize = 13.0F},
+                                     LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                                     Anchor{"LogFits"});
+  bind(choice, &RadioGroup::selected, fits);
+  const flecs::entity table = spawn(p,
+                                    TableView{.selection = {.mode = SelectionMode::Single}, .textSize = 13.0F},
+                                    LayoutItem{SizeRule::grow(), SizeRule::fixed(120)},
+                                    surface(ThemeColor::Field, ThemeRadius::Control),
+                                    Anchor{"LogTable"});
+  const auto fit = [table, entries](bool rows) {
+    TableView& view = table.ensure<TableView>();
+    view.fitRows = rows;
+    view.widths.clear();
+    view.columns = {{.title = "Source", .width = rows ? SizeRule::fixed(74) : SizeRule::fit()},
+                    {.title = "Entry", .width = rows ? SizeRule::grow() : SizeRule::fit()}};
+    table.modified<TableView>();
+    if (rows) {
+      bindTable(table, entries, &LogEntry::id, &LogEntry::source, &LogEntry::text);
+    } else {
+      const auto height = [](const LogEntry& e) { return e.text.starts_with("Warning") ? 36.0F : 22.0F; };
+      bindTable(table, entries, &LogEntry::id, rowHeights(height), &LogEntry::source, &LogEntry::text);
+    }
+  };
+  fit(true);
+  choice.observe<SelectionChanged>([fit](SelectionChanged& changed) {
+    fit(changed.index == 0);
+    report("log %s fit", changed.index == 0 ? "rows" : "columns");
+  });
+  table.observe<ListSelectionChanged>([](flecs::entity self, ListSelectionChanged& changed) {
+    const flecs::entity row = listRow(self, changed.key);
+    report("log entry %zu, %.0f high", changed.index + 1, row.is_valid() ? static_cast<double>(row.get<LayoutRect>().size.y) : 0.0);
+  });
+  table.observe<TableColumnResized>([](TableColumnResized& resized) {
+    report("log column %d %.0f wide", resized.column, static_cast<double>(resized.width));
+  });
+  makeButton(bar, "To 5000", {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
+      .set<Anchor>({"LogJump"})
+      .observe<Click>([table](Click&) {
+        scrollToItem(table, itemKey(5000));
+        report("log to 5000");
+      });
+}
+
 void listPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   const State<int> shown{0};
   const flecs::entity choice = spawn(p,
-                                     RadioGroup{.options = {"To-do", "10000 rows"}, .direction = LayoutDirection::Row, .textSize = 13.0F},
+                                     RadioGroup{.options = {"To-do", "10000 rows", "Log"}, .direction = LayoutDirection::Row, .textSize = 13.0F},
                                      Anchor{"ListChoice"});
   bind(choice, &RadioGroup::selected, shown);
   choice.observe<SelectionChanged>([](SelectionChanged& changed) {
-    report("list page %s", changed.index == 0 ? "to-do" : "10000 rows");
+    static constexpr const char* kParts[] = {"to-do", "10000 rows", "log"};
+    report("list page %s", kParts[changed.index]);
   });
-  const std::array<void (*)(flecs::entity), 2> build{todoList, longList};
-  for (int i = 0; i < 2; ++i) {
+  const std::array<void (*)(flecs::entity), 3> build{todoList, longList, logTable};
+  for (int i = 0; i < 3; ++i) {
     const flecs::entity part = page(p);
     bindShown(part, [shown, i] { return shown.get() == i; });
     build.at(static_cast<std::size_t>(i))(part);
@@ -1378,7 +1453,8 @@ void addCounters(flecs::entity p) {
 // its color role (Themed) and a badge entity reach every card; the second card keeps its own
 // title (an override) until Revert, or until Apply gives that title to the template and so to
 // the others. The warning card is made from a variant of the template
-// (templates/gallery_warning_card.plum): it follows, too, but keeps its color. The pair beside it is
+// (templates/gallery_warning_card.plum): it follows, too, but keeps its color, and has the title in
+// a column of its own; Move puts that where the card has it, and back. The pair beside it is
 // another template with two cards in it. Add makes another instance. Print writes the template as
 // a file's text, Save into its file (with dev tools, where the source tree is).
 void templatesPage(flecs::entity tabs) {
@@ -1388,7 +1464,7 @@ void templatesPage(flecs::entity tabs) {
   const flecs::entity warning = findTemplate(world, "GalleryWarningCard");
   hint(p,
        "Cards made from one template: change the template and every card follows. The second keeps its own "
-       "title (an override) until Revert, or Apply gives it to all; below, one from a variant and a template with two. Ornate shows the "
+       "title (an override) until Revert, or Apply gives it to all; below, one from a variant (Move: its title as in the card, or not) and a template with two. Ornate shows the "
        "versions of the template group Parchment, as the theme of that name does.");
   const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
@@ -1522,6 +1598,22 @@ void templatesPage(flecs::entity tabs) {
       if (!enable && ornate > 0) {
         report("templates group stays: the theme enables it, too");
       }
+    });
+  });
+  // A part the variant has from its base, elsewhere than there.
+  makeButton(toolbar, "Move", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([warning, warned](Click&) {
+    const flecs::entity title = part(warning, "title");
+    if (title.parent() == part(warning, "lines")) {
+      restorePlace(title);  // follows the card again
+    } else {
+      placeBefore(title, part(warning, "advice"));
+    }
+    afterEvents(warning.world(), [warning, warned] {
+      flecs::world w = warning.world();
+      syncTemplates(w);
+      const auto moved = std::ranges::count(changesOf(warning), TemplateChange::Kind::EntityMoved, &TemplateChange::kind);
+      report("templates variant has the title %s, %d moved", part(warned, "title").parent() == warned ? "as in the card" : "in its lines",
+             static_cast<int>(moved));
     });
   });
   addCounters(p);

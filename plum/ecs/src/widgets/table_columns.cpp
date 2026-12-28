@@ -54,23 +54,25 @@ FrozenColumns frozenColumns(std::span<const int> shown, std::span<const float> w
   return frozen;
 }
 
-std::vector<float> tableColumnWidths(std::span<const TableColumn> columns, std::span<const float> byUser, float room) {
+std::vector<float> tableColumnWidths(std::span<const TableColumn> columns, std::span<const float> byUser, float room,
+                                     std::span<const float> own) {
   std::vector<float> widths(columns.size());
   std::vector<std::size_t> growing;
   float left = room;
   float weights = 0.0F;
   for (std::size_t c = 0; c < columns.size(); ++c) {
     const SizeRule rule = columns[c].width;
-    const float given = userColumnWidth(byUser, c);
+    const float user = userColumnWidth(byUser, c);
+    const float given = user > 0.0F ? user : userColumnWidth(own, c);
     if (given <= 0.0F && rule.kind == SizeRule::Kind::Grow && rule.value > 0.0F) {
       growing.push_back(c);
       weights += rule.value;
       continue;
     }
-    const float own = rule.kind == SizeRule::Kind::Fixed     ? rule.value
-                      : rule.kind == SizeRule::Kind::Percent ? std::floor(rule.value * 0.01F * room)
-                                                             : 0.0F;
-    widths[c] = std::max(given > 0.0F ? given : own, columns[c].minWidth);
+    const float byRule = rule.kind == SizeRule::Kind::Fixed     ? rule.value
+                         : rule.kind == SizeRule::Kind::Percent ? std::floor(rule.value * 0.01F * room)
+                                                                : 0.0F;
+    widths[c] = std::max(given > 0.0F ? given : byRule, columns[c].minWidth);
     left -= widths[c];
   }
   // Those whose share is below their minimum get that; the others share again.

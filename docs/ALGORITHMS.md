@@ -134,6 +134,9 @@ in the same commit (see `CLAUDE.md`).
   axis whose offset was cut to a new, smaller end. What a look did not come by (another
   parent, hidden, deleted) is dropped by a round number. The content of a child that grows is
   clipped to a half plane per growing edge (`growingClip`), drawn and hit alike.
+  Where a list with rows of different heights moves its scroll offset along with corrected
+  heights (see "Virtualized rows"), it says so (`keepLayoutPlaces`): the next look only takes the
+  new places, or the correction would look like a move.
 - **Verification** (`LayoutCacheStats::verify`) lays every root out again in a store of its
   own and compares positions and rects; the kept nodes stay in use, so long chains of
   partial layouts are checked.
@@ -605,7 +608,10 @@ in the same commit (see `CLAUDE.md`).
   the window root).
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
-  outside it; `runPosted` swaps the vector out under the lock and runs it on the UI thread.
+  under a second lock of its own; `runPosted` swaps the vector out under the first lock and runs it
+  on the UI thread. Replacing the wake function takes the second lock, so it returns when no thread
+  is in the old one. The end of the world closes the queue: it takes no more, what is left is
+  destroyed on the UI thread, and the wake function goes.
   The GLFW wake is an atomic flag (read as input by the next poll) plus
   `glfwPostEmptyEvent`.
 - **Deferred work.** `afterEvents`: a FIFO of actions run after the frame's events (rerun
@@ -990,6 +996,8 @@ in the same commit (see `CLAUDE.md`).
   compares the range too, so an idle tree still costs O(items) for the comparison only.
   A dragged row is the focused one, so it lasts while the list scrolls under the drag; drops
   look only inside the view, not at the extra rows.
+  *Rows of different heights*: the caller works out the slots and gives `heightOf(first, end)`,
+  the height of a run without rows, for the spacers; all else is the same.
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
   rounds measure them in the same frame. Building goes over the slots with rows only, never
   over the empty runs: O(rows log rows), given a lookup of slots by key.
@@ -1006,17 +1014,52 @@ in the same commit (see `CLAUDE.md`).
   difference it ends there. A new row's bindings are run at once
   (`detail::runBindingsIn`), and the widgets' layout rounds place it: complete in the same
   frame. The measured height stays while some row has it, else it is measured anew.
+- **Rows of different heights** (`widgets/row_offsets.hpp`, `widgets/varied_rows.hpp`; lists and
+  tables with `fitRows` or `rowHeights()`; lists of one height never come here).
+  *Places*: `RowOffsets` is a Fenwick tree (binary indexed tree) over the slots. A node holds the
+  sum of the known heights of its run and how many heights in it are unknown, so a slot's top is
+  `known + unknown · estimate + slot · gap`, O(log items), a height is set in O(log items), and
+  another estimate is one number. The slot at a height is found by walking down the tree, also
+  O(log items). It is built in O(items), when the items change; sums are doubles, exact for the
+  heights layout gives. Nothing goes over all items per frame.
+  *Given heights* are read for all items when the list changes or a State the function read did.
+  *Measured heights* (`VariedRows::measure`): after each layout round the laid-out heights of the
+  rows there are, a screenful, are compared with those kept. They are kept by item id in a hash map, also of
+  items that are gone (a filter may bring them back; dropped when there are more than twice the
+  items plus 1000). The estimate is `rowHeight`, or the average of the first batch, in whole
+  pixels; it stays then, or each row that comes in would move the scrollbar. When the list's width or the
+  text size changes, or in a table that of a column whose texts wrap, all heights are forgotten
+  after the rows were laid out anew.
+  *Keeping the place*: before heights change, one slot is the anchor, and the scroll offset (and
+  the target of an animated scroll, with an anchor of its own) is moved by what the anchor's top
+  moves. The anchor is the first row in view whose height was known: it was in view before, so rows that come
+  in above it grow upwards. If none is known (after a jump) it is the first that begins in the
+  view; at the very top it is slot 0. An offset that was at the end stays there: it is set far
+  down and the next layout clamps it. If layout clamped the offset since the last step (rows
+  turned out lower), the offset from before counts.
+  *Going to an item* that has no row yet scrolls to its estimated place; while rows are measured on the
+  way its key is kept, and the scroll is aimed again when the item would not be in view. Anybody else's
+  scrolling ends that.
+  *Pages*: down is the last slot whose bottom fits below the current row's top in one view, up the
+  other way round, two lookups.
+  Scrollbars lie over the content and take no width, so one that appears cannot change how texts
+  wrap: there is no loop to break.
 - **Table view** (`widgets/table_view.cpp`, `widgets/table_columns.cpp`, `table_view.hpp`). Two
   scroll containers, the header's row and the list view's rows, each a row of cells. The widths
-  are a function of the columns, the user's widths and the room (`tableColumnWidths`), never of
-  the cells: fixed ones and those below their minimum are taken off, the growing ones share the
+  are a function of the columns, the user's widths and the room (`tableColumnWidths`), not of
+  the cells (but for columns that fit, below): fixed ones and those below their minimum are taken off, the growing ones share the
   rest by weight (again after each that falls below its minimum: O(columns²) at worst), at whole
   pixels whose sum is the room rounded down. They are worked out when one of these changed and
   written to the header, to the cells of the rows there are, and to a strut in the rows' part
   (its content width also without rows). Cells have a fixed width that is their minimum too, so
   no content can move a column. Since growing columns follow the room, the total would be a
   preferred size that follows the size given; the two parts report the columns' minimums instead
-  (`detail::PartLayout`, read when layout measures). Each step then makes the header follow
+  (`detail::PartLayout`, read when layout measures).
+  *Columns that fit* (`SizeRule::fit()`): layout keeps the width a cell's content would like
+  (`detail::naturalWidth`, a lookup in the kept layout). Each step takes the widest over the rows there
+  are and the title; a column's width is the largest seen, so it only grows. It is found anew
+  when the columns, the text size or the bound items change or on a double click on the divider.
+  A cell that is being edited does not count. Each step then makes the header follow
   the rows' horizontal offset, or the rows the header's when only that moved (a focus reveal).
   An idle step costs a comparison of the columns and what an idle list costs.
   *Order*: `shownColumns` makes a permutation of `TableView::order` (what is no column or
@@ -1134,7 +1177,7 @@ in the same commit (see `CLAUDE.md`).
   the same for an observer per component), so it was not used. `syncTemplates` costs one
   empty-list check per call when nothing is marked.
 - **Template files** (`template_file.hpp`, `template_file.cpp`, `template_writer.cpp`). One
-  text, two readers. Compiled: `node`, `use`, `variant`, `at`, `with`, `without`, `before`, `link` are function templates
+  text, two readers. Compiled: `node`, `use`, `variant`, `at`, `with`, `without`, `before`, `move`, `moveBefore`, `link` are function templates
   that return tuples of their arguments, applied to entities by overload resolution.
   Parsed: recursive descent with the reflection (flecs meta) as its type information, into
   a tree of items whose values are written straight into default-constructed components (not
@@ -1146,7 +1189,13 @@ in the same commit (see `CLAUDE.md`).
   fits in 100 columns). Nested instances and variants are written as their differences from the
   template: what is removed first (`without`, by the paths of the template, which are the
   ones that hold when the file is applied), then recorded or differing fields, added
-  components and children, these by the inherited child that follows them (`before`).
+  components and children, these by the inherited child that follows them (`before`). Last come
+  the parts that stand elsewhere (`placedParts`, see the sync below), in the order of the final
+  tree, so parents go first and none can go into itself on the way: before the next sibling that
+  has not moved (`moveBefore`), else at the end (`move`). `Writer::Moves` follows the paths
+  meanwhile, since a part's path changes with what it is in. After them what is removed once
+  a part has left it, and new part names, since every other path uses the template's: a name
+  somebody still has waits until that one got its own.
 - **Saving into a template file** (`template_merge.cpp`). The parser can record where in the
   text everything it reads stands (`SourceNode`, a tree of nodes, components, fields and
   values with their brackets and a normal form of what they say). Three texts are parsed so:
@@ -1154,7 +1203,8 @@ in the same commit (see `CLAUDE.md`).
   three trees are walked together. What says the same before and after is copied from the
   file; an atom that differs is replaced by the writer's text; between brackets the parts are
   matched and each goes on on its own. Components, fields and the like are matched by key.
-  Children and list elements are matched by content, then by part name, then by content
+  `move`, `moveBefore`, a `without` behind one and changes of a part's name count as children:
+  their order matters. Children and list elements are matched by content, then by part name, then by content
   without the name (renamed), then as the neighbor behind the last match. Entities that went
   to another parent are paired first, over the whole tree and only when nothing else can be
   meant: by a part name (without one: content) that one entity before and one now has; then,
@@ -1181,15 +1231,27 @@ in the same commit (see `CLAUDE.md`).
   `EcsQueryMatchPrefab`, so instances inside other templates count, grouped by the templates
   marked in that round and made only when one of them did change) and each is mapped template entity -> instance entity by a
   walk below its root that stops at other instances of the same template. Per instance, in
-  this order: entities that stay but move out of a removed one are put aside; entities of removed template entities are deleted; added template entities
+  this order: it is noted which entities follow a move of the template; entities that stay but are inside of a removed one are put aside; entities of removed template entities are deleted; added template entities
   are copied under their parent's instance entity (with their new descendants only), and
   what they refer to elsewhere in the template becomes the instance's (`pointIntoInstance`;
   added components likewise);
-  moved ones are reparented; renames applied; component changes applied; children whose
+  moved ones are reparented, each once its new parent is not inside of it (rounds until none is
+  left or none can go; those are a cycle with what the instance moved itself: they stay, and a warning says so); renames applied; component changes applied; children whose
   template order changed are put in it within the slots the template's entities occupy
   (so the application's own children keep their places), then `ecs_set_child_order`. In an
   instance that is itself part of a template, an added child instead stays before the
   inherited sibling that followed it, else at the end (`anchoredOrder`): what a file says.
+  Place rule: an entity whose parent is not what the template's old parent is in the instance, or
+  that is out of order among its siblings there, was placed by the instance: it keeps its place, is left out of the ordering
+  like an added one, and when the template moved it too, the place is recorded (the field
+  "place" of `flecs::ChildOf` in `TemplateOverrides`, so copies, undo and updates treat it as
+  other overrides; files and the Inspector record it at once). Out of order are the fewest
+  that, put back, bring all into the template's order: what is not in a longest increasing
+  subsequence (`outOfOrder`, O(n log n), after a linear check that nearly always says none). When the
+  parent goes, the entity gets the template's place and the record goes. `placedParts` lists such entities for
+  the writer, `changesOf` and the Inspector, after a walk without a map that finds none in most
+  instances. Of two entities made from the same one, the instance's is the one in the template's place, else the
+  first (`mapInstance`).
   Field rule: unchanged in the template -> nothing; recorded override -> nothing; the
   instance's value equals the new one -> nothing; equals the old one -> written with
   `writeField` (observers, layout); anything else -> recorded in `TemplateOverrides`.
@@ -1236,7 +1298,9 @@ in the same commit (see `CLAUDE.md`).
   (`syncTemplatesExcept`), which is like the template already. Undo in the Inspector
   takes the template's entity back and syncs the same way: the template's old value reaches the
   others and the left-out instance keeps its own without a recorded override.
-  Several changes: removals, added entities, added components, fields, then again what
+  A moved entity: the template's goes into the template's entity of its parent, before that of the
+  next sibling that has not moved.
+  Several changes: removals, added entities, moved ones, added components, fields, then again what
   failed while something succeeds (`applyInOrder`), since one may refer to what another adds.
   Cost: a snapshot of the template and a pass over the world's instances per change.
 - **Template groups** (`template_groups.cpp`; `switchInstances` in `templates.cpp`). Every
@@ -1261,7 +1325,9 @@ in the same commit (see `CLAUDE.md`).
   among such an instance's children stands before the inherited sibling that followed it,
   which the other version may lack: so the order is remembered (`KnownOrder`, by template
   entity and the children that had), and when the template's entity has these children again,
-  or the most of them, additions go before what followed them then. Templates in which
+  or the most of them, additions go before what followed them then. What the instance had moved goes
+  back to its own place in the same way: when a version lacks the entity or that parent, both are noted (`Displaced`),
+  and the next version that has both puts them together again. Templates in which
   something changed over are synced with the same rules before the next one is looked at.
   Definitions are read (`writeTemplate`, copies) while the instances in templates are changed
   back to the regular versions (`RegularTemplates`): the same switch, restricted to prefabs,
@@ -1276,7 +1342,7 @@ in the same commit (see `CLAUDE.md`).
   it. Pairing, new entity -> existing one, only between two plain entities or two instances
   of the same template: first named parts by their `part()` path anywhere in the tree, then
   top-down among the children of paired parents: a nested instance's entities by the
-  template entity they come from; equal part names; equal contents (the subtree's
+  template entity they come from, there first, then anywhere in the paired instance (moved ones); equal part names; equal contents (the subtree's
   components as text, without part names and references: finds renamed entities and unnamed
   ones that others were inserted before); at last unnamed ones in order. References are
   pointed at the paired entities; entities get their new parents, parents first (so an

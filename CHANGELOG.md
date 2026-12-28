@@ -5,6 +5,18 @@ patch version (0.2.1) does not.
 
 ## Unreleased
 
+- **Parts moved in a variant or an instance are kept:** template files have `move("part", "parent")` and
+  `moveBefore("part", "sibling")` for parts of a base that a variant (or `use`) has elsewhere, and the Inspector no
+  longer refuses to move them. Their place wins over the template's, in instances in the scene too: until now a
+  move in the template took such a part along. `restorePlace` puts one back. `TemplateChange::Kind` has a
+  new value, `EntityMoved`, which a `switch` over it has to handle.
+- A variant that gives a part of its base another name can be saved.
+- **Rows of different heights** in lists and tables: with `ListView::fitRows` and `TableView::fitRows` each row is as
+  high as its content (texts in a table wrap in their columns), or the program gives each row its height with
+  `rowHeights(function)` after the key of `bindList` and `bindTable`.
+- **Table columns as wide as their content:** `SizeRule::fit()` is the widest cell seen so far; it counted as
+  `minWidth` before. `TableView::columnWidth` is a function that gives columns their widths.
+- A scrollbar's thumb that is held still leaves the content where it is when that gets longer or shorter.
 - **Paths take the pointer:** an `Interactive` entity with a `PathVisual`, and no box, image or layout, is hit where
   its fill and stroke are drawn; thin strokes are at least 6 pixels wide to grab. `hitsPath`
   (`plum/render/stroke.hpp`) is the test itself.
@@ -98,6 +110,8 @@ patch version (0.2.1) does not.
   - previews Japanese, Chinese, Korean and icon fonts with characters they have, not with boxes.
 - **Windows on ARM:** PLUM builds for it (preset `windows-arm64`), and releases have an SDK for it. No one has
   run a program with a window there yet.
+- **Threads that post at the program's end** (`UiPoster`) no longer wake a window that is gone, and what they posted
+  is destroyed on the UI thread. `setUiWakeup` returns when no thread is in the function it replaces.
 - **New projects** come from the branch `release`, which has the latest release's templates:
   `nix flake init -t github:OneBit74/plum/release`.
 - **`changesOf`** (and so **Revert all** and **Apply all** in the Inspector) leaves out what a widget gave its

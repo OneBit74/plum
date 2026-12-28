@@ -12,6 +12,7 @@
 
 #include <flecs.h>
 
+#include "template_places.hpp"
 #include "template_versions.hpp"
 #include "value_json.hpp"
 
@@ -42,8 +43,10 @@ bool redirectReferences(const flecs::world& world, const ValueLocation& value,
 
 /// Pairs of an entity and its copy, parents first.
 using Copies = std::vector<std::pair<flecs::entity, flecs::entity>>;
-/// copyIntoTemplate(), with what each copy was made from.
-flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent, Copies& copies);
+/// copyIntoTemplate(), with what each copy was made from. `include`: which children are copied
+/// (none: all).
+flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent, Copies& copies,
+                               const std::function<bool(flecs::entity)>& include = {});
 /// Whether a copy of `source` in the template `into` would put the template into itself.
 [[nodiscard]] bool wouldNest(flecs::entity source, flecs::entity into);
 

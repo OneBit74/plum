@@ -102,6 +102,7 @@ class ScrollInteraction {
   flecs::entity barContainer_;  // thumb drag in progress
   int barAxis_{1};
   float barGrab_{0.0F};         // pointer - thumb start along the axis, at the press
+  float barAt_{std::numeric_limits<float>::quiet_NaN()};  // the pointer along the axis, as of the last update
   // How much further than one step an arrow key goes that has been held (repeats).
   float heldFactor(const KeyEvent& key, double seconds);
 

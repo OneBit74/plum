@@ -12,11 +12,15 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "clone_detail.hpp"
+#include "entity_tree_walk.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/reflection.hpp"
@@ -115,6 +119,7 @@ class Writer {
   [[nodiscard]] std::string spelled(flecs::entity type, const void* value) { return valueOf(type, value, false).flat(); }
 
   TemplateText write() {
+    findPlaced(root_);
     nameReferences(root_);
     Doc doc{.head = call("node", root_.name().c_str()), .items = {}, .tail = ")", .continued = true};
     if (const flecs::entity base = baseOf(root_); base.is_valid()) {
@@ -153,8 +158,12 @@ class Writer {
   // Whether the entity is written by a node() or use() of its own, not part of an instance.
   [[nodiscard]] bool isOwn(flecs::entity entity) const {
     const flecs::entity node = nodeOf(entity);
-    return entity != root_ &&
-           (!node.is_valid() || node.has<Template>() || node.parent() != nodeOf(entity.parent()));
+    return entity != root_ && !placed_.contains(entity.id()) &&
+           (!node.is_valid() || node.has<Template>() || node.parent() != nodeOf(entity.parent()) || copies_.contains(entity.id()));
+  }
+  // The template whose entities an instance written here, or a variant, has; invalid for others.
+  [[nodiscard]] flecs::entity templateFor(flecs::entity entity) const {
+    return entity == root_ ? baseOf(root_) : usedTemplate(entity);
   }
 
   [[nodiscard]] std::string partName(flecs::entity entity) const {
@@ -196,38 +205,76 @@ class Writer {
     return path;
   }
 
-  // Whether the template that `entity` is from gives it no name. One that only the instance
-  // gave is not known yet where at() looks for it.
-  [[nodiscard]] bool isUnnamed(flecs::entity entity) const {
-    return partName(entity).empty() || (!isOwn(entity) && partName(nodeOf(entity)).empty());
-  }
-  // The entities whose names make the path from `scope` to `entity`.
-  template <class F>
-  static void eachOnPath(flecs::entity scope, flecs::entity entity, const F& visit) {
-    for (flecs::entity e = entity; e.is_valid() && e.id() != 0 && e != scope; e = e.parent()) {
-      if (e == entity || isInstanceRoot(e)) {
-        visit(e);
+  // --- Paths into an instance ---
+  // The file changes an instance by the names its template gives: new ones come last. Parts are
+  // where the template has them until the file moves them, after everything it adds.
+
+  // The path part() finds the template's entity `node` by from `scope`, one above it there.
+  [[nodiscard]] static std::optional<std::string> pathInTemplate(flecs::entity scope, flecs::entity node) {
+    std::string path;
+    for (flecs::entity n = node; n != scope; n = n.parent()) {
+      if (n == node || isInstanceRoot(n)) {
+        const Part* named = n.try_get<Part>();
+        if (named == nullptr || named->name.empty()) {
+          return std::nullopt;
+        }
+        path = named->name + (path.empty() ? "" : "." + path);
       }
     }
+    return path;
   }
-  // pathFrom() for what `scope`, an entity of an instance, has from its template.
-  [[nodiscard]] std::optional<std::string> pathInto(flecs::entity scope, flecs::entity entity) const {
-    bool named = true;
-    eachOnPath(scope, entity, [&](flecs::entity e) { named = named && !isUnnamed(e); });
-    return named ? pathFrom(scope, entity) : std::nullopt;
+  // The path by which the file finds `entity`, which `scope` has from its template.
+  [[nodiscard]] std::optional<std::string> pathInto(flecs::entity scope, flecs::entity entity) {
+    if (entity == scope) {
+      return "";
+    }
+    const flecs::entity from = nodeOf(scope);
+    std::optional<std::string> path = pathInTemplate(from, nodeOf(entity));
+    if (!path || (part(from, *path) == nodeOf(entity) && !isTaken(*path))) {
+      return path;
+    }
+    // Another one has the name too, or had it: this one is the one found if it is now.
+    return placed_.empty() && pathFrom(scope, entity) == path ? path : std::nullopt;
   }
-  // Why pathInto() found none and what to do about it, for the description of a loss.
-  std::string withoutPath(flecs::entity scope, flecs::entity entity) {
-    std::string templates;
-    eachOnPath(scope, entity, [&](flecs::entity e) {
-      if (!isUnnamed(e)) {
-        return;
+  // Whether something the template adds itself has one of the names in `path`.
+  [[nodiscard]] bool isTaken(std::string_view path) {
+    if (!ownNames_) {
+      ownNames_.emplace();
+      const auto look = [this](this const auto& self, flecs::entity entity) -> void {
+        entity.children([&](flecs::entity child) {
+          if (isOwn(child)) {
+            ownNames_->insert(partName(child));
+          }
+          self(child);
+        });
+      };
+      look(root_);
+    }
+    for (std::size_t start = 0; start <= path.size();) {
+      const std::size_t end = std::min(path.find('.', start), path.size());
+      if (ownNames_->contains(std::string{path.substr(start, end - start)})) {
+        return true;
       }
-      const std::string given = partName(e);
+      start = end + 1;
+    }
+    return false;
+  }
+  // Why there is no path to the template's `node`, and what to do about it, for the description
+  // of a loss. `entity`: the instance's, if it has one.
+  std::string withoutPath(flecs::entity scope, flecs::entity node, flecs::entity entity = {}) {
+    std::string templates;
+    for (flecs::entity n = node; n.is_valid() && n.id() != 0 && n != scope && n != root_; n = n.parent()) {
+      if ((n != node && !isInstanceRoot(n)) || !partName(n).empty()) {
+        continue;
+      }
+      std::string given;  // the name only the instance has for it
+      for (flecs::entity e = entity; e.is_valid() && e.id() != 0 && given.empty(); e = e.parent()) {
+        given = nodeOf(e) == n ? partName(e) : "";
+      }
       // Not the copy in another instance: the entity that all of them are made from.
-      flecs::entity origin = e;
-      for (flecs::entity node = nodeOf(e); node.is_valid() && !node.has<Template>(); node = nodeOf(node)) {
-        origin = node;
+      flecs::entity origin = n;
+      for (flecs::entity above = nodeOf(n); above.is_valid() && !above.has<Template>(); above = nodeOf(above)) {
+        origin = above;
       }
       if (!std::ranges::contains(unnamed_, origin, &UnnamedPart::entity)) {
         unnamed_.push_back({.entity = origin, .name = given});
@@ -236,30 +283,179 @@ class Writer {
       if (!templates.contains("'" + name + "'")) {
         templates += (templates.empty() ? "the template '" : " or '") + name + "'";
       }
-    });
+    }
     return templates.empty() ? " (another part has the same name)"
                              : " (" + templates + " has no part name for it: give it a Part there, and save that too)";
   }
 
-  // Gives entities that link<> refers to, and that have no part name, one in the file.
+  // --- What instances put elsewhere than their templates have it ---
+
+  void findPlaced(flecs::entity entity) {
+    if (const flecs::entity templ = templateFor(entity); templ.is_valid()) {
+      std::vector<flecs::entity> copies;
+      std::vector<flecs::entity> placed = detail::placedParts(entity, templ, &copies);
+      std::ranges::for_each(copies, [this](flecs::entity copy) { copies_.insert(copy.id()); });
+      for (const flecs::entity one : placed) {
+        placed_.insert(one.id());
+      }
+      if (!placed.empty()) {
+        placedIn_.emplace(entity.id(), std::move(placed));
+      }
+    }
+    entity.children([&](flecs::entity child) { findPlaced(child); });
+  }
+  [[nodiscard]] std::span<const flecs::entity> placedIn(flecs::entity instance) const {
+    const auto at = placedIn_.find(instance.id());
+    return at != placedIn_.end() ? std::span<const flecs::entity>{at->second} : std::span<const flecs::entity>{};
+  }
+  // What a placed entity stands before: the next one that is not placed itself, so that it is
+  // there already. Invalid: it comes last.
+  [[nodiscard]] flecs::entity nextOf(flecs::entity placed) const {
+    flecs::entity next;
+    bool behind = false;
+    placed.parent().children([&](flecs::entity child) {
+      if (behind && !next.is_valid() && !placed_.contains(child.id()) && !child.has(flecs::Observer) && !child.has(flecs::System)) {
+        next = child;
+      }
+      behind = behind || child == placed;
+    });
+    return next;
+  }
+
+  // An instance while the file moves parts of it, one after the other. Entities it has from its
+  // template are known by the template's, whose names they still have.
+  class Moves {
+   public:
+    Moves(const Writer& writer, flecs::entity instance)
+        : writer_{&writer}, instance_{instance}, template_{nodeOf(instance)} {}
+
+    [[nodiscard]] flecs::entity keyOf(flecs::entity entity) const {
+      return entity == instance_ || (!writer_->isOwn(entity) && nodeOf(entity).is_valid() && instanceRoot(entity) == instance_)
+                 ? nodeOf(entity)
+                 : entity;
+    }
+    // The path to `key` at this moment; nullopt when it has none or another one has the same.
+    [[nodiscard]] std::optional<std::string> path(flecs::entity key) const {
+      std::optional<std::string> found = pathOf(key);
+      if (found && !found->empty()) {
+        bool unique = true;
+        const auto other = [&](flecs::entity k) {
+          unique = unique && (k == key || writer_->partName(k) != writer_->partName(key) || pathOf(k) != found);
+        };
+        const auto look = [&](this const auto& self, flecs::entity in, bool own) -> void {
+          in.children([&](flecs::entity child) {
+            if (!own || keyOf(child) == child) {
+              other(child);
+            }
+            self(child, own);
+          });
+        };
+        look(template_, false);
+        look(instance_, true);
+        found = unique ? found : std::nullopt;
+      }
+      return found;
+    }
+    [[nodiscard]] bool isInside(flecs::entity key, flecs::entity of) const {
+      for (; key != template_ && key.is_valid() && key.id() != 0; key = parentOf(key)) {
+        if (key == of) {
+          return true;
+        }
+      }
+      return false;
+    }
+    void moved(flecs::entity entity) { parents_.insert_or_assign(nodeOf(entity).id(), entity.parent()); }
+    void removed(flecs::entity node) { removed_.insert(node.id()); }
+
+   private:
+    [[nodiscard]] flecs::entity parentOf(flecs::entity key) const {
+      const auto at = parents_.find(key.id());
+      return keyOf(at != parents_.end() ? at->second : key.parent());
+    }
+    [[nodiscard]] std::optional<std::string> pathOf(flecs::entity key) const {
+      std::string path;
+      for (flecs::entity k = key; k != template_; k = parentOf(k)) {
+        if (!k.is_valid() || k.id() == 0 || removed_.contains(k.id())) {
+          return std::nullopt;
+        }
+        if (k == key || isInstanceRoot(k)) {
+          const std::string name = writer_->partName(k);
+          if (name.empty()) {
+            return std::nullopt;
+          }
+          path = name + (path.empty() ? "" : "." + path);
+        }
+      }
+      return path;
+    }
+    const Writer* writer_;
+    flecs::entity instance_;
+    flecs::entity template_;
+    std::unordered_map<flecs::entity_t, flecs::entity> parents_;  // of what was moved, by the template's
+    std::unordered_set<flecs::entity_t> removed_;
+  };
+
+  // move() and moveBefore() for what the instance put elsewhere, parents first: so nothing goes
+  // into itself on the way.
+  void writeMoves(flecs::entity instance, Moves& moves, Doc& doc) {
+    for (const flecs::entity entity : placedIn(instance)) {
+      const flecs::entity node = nodeOf(entity);
+      const flecs::entity from = nodeOf(instance);
+      const std::optional<std::string> path = moves.path(node);
+      if (!path) {
+        lose("that " + label(entity) + " of an instance was moved" + withoutPath(from, node, entity));
+        continue;
+      }
+      const auto write = [&](const char* word, const std::string& to) {
+        doc.items.push_back({.head = call(word, *path) + ", " + literal(to) + ")"});
+        moves.moved(entity);
+      };
+      if (const flecs::entity next = nextOf(entity); next.is_valid()) {
+        const flecs::entity key = moves.keyOf(next);
+        if (const std::optional<std::string> to = moves.path(key); to && !moves.isInside(key, node)) {
+          write("moveBefore", *to);
+          continue;
+        }
+        lose("the place of " + label(entity) + " of an instance, before " + label(next) + withoutPath(from, key, next));
+      }
+      const flecs::entity key = moves.keyOf(entity.parent());
+      if (const std::optional<std::string> to = moves.path(key); to && !moves.isInside(key, node)) {
+        write("move", *to);
+      } else {
+        lose("that " + label(entity) + " of an instance was moved into " + label(entity.parent()) +
+             withoutPath(from, key, entity.parent()));
+      }
+    }
+  }
+
+  // Gives entities that link<>, move() and moveBefore() refer to, and that have no part name, one
+  // in the file.
   void nameReferences(flecs::entity entity) {
+    if (placed_.contains(entity.id())) {
+      nameFor(entity.parent(), "group");
+      if (const flecs::entity next = nextOf(entity); next.is_valid()) {
+        nameFor(next, "next");
+      }
+    }
     entity.each([&](flecs::id id) {
       if (id.is_pair() || !detail::isFileComponent(id.entity())) {
         return;
       }
       eachMember(id.entity(), [&](const ecs_member_t& member) {
         for (const flecs::entity target : referencesIn(entity, id.entity(), member)) {
-          flecs::entity named = target;
-          while (named.is_valid() && named.is_alive() && named.id() != 0 && named != root_) {
-            if (!pathFrom(root_, target) && partName(named).empty() && isOwn(named)) {
-              names_.emplace(named.id(), freeName(member.name));
-            }
-            named = named.parent();
-          }
+          nameFor(target, member.name);
         }
       });
     });
     entity.children([&](flecs::entity child) { nameReferences(child); });
+  }
+  void nameFor(flecs::entity target, const std::string& wanted) {
+    for (flecs::entity named = target; named.is_valid() && named.is_alive() && named.id() != 0 && named != root_;
+         named = named.parent()) {
+      if (!pathFrom(root_, target) && partName(named).empty() && isOwn(named)) {
+        names_.emplace(named.id(), freeName(wanted));
+      }
+    }
   }
   [[nodiscard]] std::string freeName(const std::string& wanted) const {
     std::string name = wanted;
@@ -342,14 +538,65 @@ class Writer {
   struct Removed {
     std::vector<Doc> parts;
     std::vector<Doc> components;
+    std::vector<flecs::entity> gone{};  // the template's, of `parts`
+    // Behind the moves: parts of the template that something was moved out of, and new names.
+    std::vector<flecs::entity> left{};
+    struct Name {
+      flecs::entity entity;
+      bool removes{false};  // it has none
+    };
+    std::vector<Name> names{};
   };
   // An instance (use(), or a variant's root) as its differences from its template.
   void wholeInstance(flecs::entity instance, Doc& doc) {
     Removed removed;
     instanceItems(instance, instance, doc, removed);
+    for (const flecs::entity entity : placedIn(instance)) {
+      instanceItems(instance, entity, doc, removed);
+    }
     std::ranges::move(removed.components, std::back_inserter(removed.parts));
     doc.items.insert(doc.items.begin(), std::make_move_iterator(removed.parts.begin()),
                      std::make_move_iterator(removed.parts.end()));
+    if (placedIn(instance).empty() && removed.names.empty()) {
+      return;
+    }
+    Moves moves{*this, instance};
+    std::ranges::for_each(removed.gone, [&](flecs::entity gone) { moves.removed(gone); });
+    writeMoves(instance, moves, doc);
+    for (const flecs::entity gone : removed.left) {
+      if (const std::optional<std::string> path = moves.path(gone)) {
+        doc.items.push_back({.head = call("without", *path) + ")"});
+        moves.removed(gone);
+      } else {
+        lose("that a child of an instance was removed" + withoutPath(nodeOf(instance), gone));
+      }
+    }
+    std::vector<Removed::Name>& names = removed.names;
+    // One that has the new name still gets its own first, and so do those inside: their paths go
+    // through the names of what is around them.
+    const auto waits = [&](const Removed::Name& name) {
+      return std::ranges::any_of(names, [&](const Removed::Name& other) {
+        return other.entity != name.entity && (partName(nodeOf(other.entity)) == partName(name.entity) ||
+                                               detail::isWithin(other.entity, name.entity));
+      });
+    };
+    while (!names.empty()) {
+      const auto next = std::ranges::find_if_not(names, waits);
+      if (next == names.end()) {  // names exchanged: neither can go first
+        lose("the part name of " + label(names.front().entity) + " of an instance (another part has the same name)");
+        names.erase(names.begin());
+        continue;
+      }
+      if (const std::optional<std::string> path =
+              placedIn(instance).empty() ? pathInto(instance, next->entity) : moves.path(moves.keyOf(next->entity))) {
+        doc.items.push_back({.head = std::string{next->removes ? "without<Part>(" : "with<&Part::name>("} + literal(*path) +
+                                     (next->removes ? "" : ", " + literal(partName(next->entity))) + ")"});
+      } else {
+        lose("the part name of " + label(next->entity) + " of an instance" +
+             withoutPath(nodeOf(instance), nodeOf(next->entity), next->entity));
+      }
+      names.erase(next);
+    }
   }
 
   void entityName(flecs::entity entity) {
@@ -367,7 +614,9 @@ class Writer {
       whole(entity, component, doc);
     }
     for (const flecs::entity child : childrenOf(entity)) {
-      doc.items.push_back(own(child));
+      if (!placed_.contains(child.id())) {
+        doc.items.push_back(own(child));
+      }
     }
   }
 
@@ -386,6 +635,12 @@ class Writer {
     for (const flecs::entity component : components) {
       if (component == world_.component<Part>() && entity == scope && entity != root_) {
         continue;  // use()'s second argument
+      }
+      if (component == world_.component<Part>() && node.has(component)) {
+        if (isOverridden(entity, component, "name")) {
+          removed.names.push_back({.entity = entity});
+        }
+        continue;
       }
       if (!node.has(component)) {
         whole(entity, component, additions);
@@ -413,17 +668,22 @@ class Writer {
       if (std::ranges::contains(components, component)) {
         continue;
       }
-      if (path()) {
+      if (component == world_.component<Part>() && entity != scope) {
+        removed.names.push_back({.entity = entity, .removes = true});
+      } else if (path()) {
         removed.components.push_back(
             {.head = "without<" + cppName(component) + ">(" + literal(*path()) + ")"});
       } else {
-        lose("that " + label(entity) + " of an instance has no " + cppName(component) + withoutPath(scope, entity));
+        lose("that " + label(entity) + " of an instance has no " + cppName(component) + withoutPath(nodeOf(scope), node, entity));
       }
     }
 
     std::vector<flecs::entity> inherited;
     std::vector<Doc> added;  // since the last inherited child
     for (const flecs::entity child : childrenOf(entity)) {
+      if (placed_.contains(child.id())) {
+        continue;  // move()
+      }
       if (isOwn(child)) {
         added.push_back(own(child));
         continue;
@@ -437,7 +697,7 @@ class Writer {
             {.head = call("before", *next), .items = std::exchange(added, {}), .tail = ")", .continued = true});
       } else {
         lose("the place of children added to " + label(entity) + " of an instance, before " + label(child) +
-             withoutPath(entity, child));
+             withoutPath(node, nodeOf(child), child));
         std::ranges::move(std::exchange(added, {}), std::back_inserter(additions.items));
       }
     }
@@ -445,7 +705,7 @@ class Writer {
     checkChildren(scope, entity, inherited, removed);
 
     if ((!fields.empty() || !here.items.empty()) && !path()) {
-      lose("changes to " + label(entity) + " inside an instance" + withoutPath(scope, entity));
+      lose("changes to " + label(entity) + " inside an instance" + withoutPath(nodeOf(scope), node, entity));
     } else {
       std::ranges::move(fields, std::back_inserter(doc.items));
       if (!here.items.empty()) {
@@ -457,31 +717,23 @@ class Writer {
       instanceItems(scope, child, doc, removed);
     }
   }
-  // Children of the template's entity that `entity` lacks (without()) or that are elsewhere,
-  // which files have no words for.
+  // Children of the template's entity that `entity` lacks (without()).
   void checkChildren(flecs::entity scope, flecs::entity entity, const std::vector<flecs::entity>& inherited,
                      Removed& removed) {
-    std::vector<flecs::entity_t> wanted;
-    for (const flecs::entity child : childrenOf(nodeOf(entity))) {
-      wanted.push_back(child.id());
-    }
-    std::vector<flecs::entity_t> there;
-    for (const flecs::entity child : inherited) {
-      there.push_back(child.get<InstanceOf>().node);
-    }
-    if (wanted == there) {
+    const std::vector<flecs::entity> wanted = childrenOf(nodeOf(entity));
+    if (std::ranges::equal(wanted, inherited, {}, &flecs::entity::id, [](flecs::entity e) { return nodeOf(e).id(); })) {
       return;
     }
+    const flecs::entity from = nodeOf(scope);
     for (const flecs::entity gone : removedParts(entity)) {
-      std::erase(wanted, gone.id());
-      if (const std::optional<std::string> path = pathInto(nodeOf(scope), gone)) {
+      if (std::ranges::any_of(placedIn(scope), [&](flecs::entity e) { return detail::isWithin(nodeOf(e), gone); })) {
+        removed.left.push_back(gone);
+      } else if (const std::optional<std::string> path = pathInTemplate(from, gone); path && part(from, *path) == gone) {
         removed.parts.push_back({.head = call("without", *path) + ")"});
+        removed.gone.push_back(gone);
       } else {
-        lose("that a child of " + label(entity) + " of an instance was removed" + withoutPath(nodeOf(scope), gone));
+        lose("that a child of " + label(entity) + " of an instance was removed" + withoutPath(from, gone));
       }
-    }
-    if (wanted != there) {
-      lose("that children of " + label(entity) + " of an instance were moved");
     }
   }
 
@@ -705,6 +957,10 @@ class Writer {
   flecs::world world_;
   flecs::entity root_;
   std::unordered_map<flecs::entity_t, std::string> names_;  // part names given in the file
+  std::unordered_map<flecs::entity_t, std::vector<flecs::entity>> placedIn_;  // by the instance, in its order
+  std::unordered_set<flecs::entity_t> placed_;                                // all of them
+  std::unordered_set<flecs::entity_t> copies_;                                // of what an instance has already
+  std::optional<std::unordered_set<std::string>> ownNames_;                   // see isTaken()
   std::vector<std::string> lost_;
   std::vector<UnnamedPart> unnamed_;
 };

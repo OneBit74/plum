@@ -91,6 +91,10 @@ void stopLayoutTransition(flecs::entity child);
 void easeFromHere(flecs::entity child);
 /// The entity stands for something else from now on (a reused row): its next place is its first.
 void forgetLayoutPlace(flecs::entity child);
+/// The children of `container` and of what is around it up to `scroller` get other places, and the
+/// scroll offset makes up for it: what the next layout does to them is no move. (Rows above the
+/// view that turn out higher than expected.)
+void keepLayoutPlaces(flecs::entity container, flecs::entity scroller);
 
 /// `entity`'s coordinates to those of `ancestor` when everything has arrived.
 [[nodiscard]] glm::mat3 settledTransform(flecs::entity entity, flecs::entity ancestor);

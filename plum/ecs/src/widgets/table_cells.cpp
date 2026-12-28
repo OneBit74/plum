@@ -145,6 +145,17 @@ bool enterCell(flecs::entity cell) {
   return true;
 }
 
+TextAlign textAlignOf(LayoutJustify justify) {
+  switch (justify) {
+    case LayoutJustify::End:
+      return TextAlign::Right;
+    case LayoutJustify::Center:
+      return TextAlign::Center;
+    default:
+      return TextAlign::Start;
+  }
+}
+
 void ringInside(flecs::entity e) {
   const flecs::world world = e.world();
   const FocusRingStyle ring = world.has<FocusRingStyle>() ? world.get<FocusRingStyle>() : FocusRingStyle{};
