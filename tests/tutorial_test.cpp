@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -30,6 +31,7 @@
 #include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "fake_windows.hpp"
+#include "find.hpp"
 #include "guide_snippets.hpp"
 #include "lessons.hpp"
 #include "lessons/app_templates.hpp"
@@ -1353,6 +1355,228 @@ TEST_F(TutorialTest, TheThemeIsKept) {
   clickText("Light theme");
   EXPECT_EQ(world.get<plum::Themes>().used, "Light");
   EXPECT_EQ(settings.get<bool>("tutorial/light"), true);
+}
+
+// ---- Finding -----------------------------------------------------------------------------
+
+TEST(TutorialFind, FindsWordsInAllLessonsInOrder) {
+  const tutorial::LessonTexts texts;
+  EXPECT_THAT(texts.find(""), IsEmpty());
+  EXPECT_THAT(texts.find("no lesson says this"), IsEmpty());
+  const std::vector<tutorial::Match> found = texts.find("BUTTON");
+  EXPECT_EQ(found, texts.find("button"));
+  EXPECT_TRUE(std::ranges::is_sorted(found));
+  EXPECT_NE(found.front().lesson, found.back().lesson);
+  for (const tutorial::Match& match : found) {
+    const auto blocks = tutorial::parseLesson(tutorial::lessons()[static_cast<std::size_t>(match.lesson)].markdown).blocks;
+    std::string words = tutorial::blockText(blocks[static_cast<std::size_t>(match.block)]).substr(match.begin, match.end - match.begin);
+    std::ranges::transform(words, words.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    ASSERT_EQ(words, "button");
+  }
+}
+
+TEST(TutorialFind, TheNearestMatchGoesRoundTheEnds) {
+  const std::vector<tutorial::Match> matches{{.lesson = 1, .block = 2, .begin = 3, .end = 5}, {.lesson = 1, .block = 4, .begin = 0, .end = 2}, {.lesson = 3, .block = 0, .begin = 0, .end = 2}};
+  EXPECT_EQ(tutorial::nearestMatch({}, {}), std::nullopt);
+  EXPECT_EQ(tutorial::nearestMatch(matches, {.lesson = 1}), 0);
+  EXPECT_EQ(tutorial::nearestMatch(matches, {.lesson = 2}), 2);
+  EXPECT_EQ(tutorial::nearestMatch(matches, {.lesson = 4}), 0);
+  EXPECT_EQ(tutorial::nearestMatch(matches, {.lesson = 2}, true), 1);
+  EXPECT_EQ(tutorial::nearestMatch(matches, {.lesson = 0}, true), 2);
+  EXPECT_THAT(tutorial::matchesIn(matches, 1), SizeIs(2));
+  EXPECT_THAT(tutorial::matchesIn(matches, 1, 4), SizeIs(1));
+  EXPECT_THAT(tutorial::matchesIn(matches, 2), IsEmpty());
+}
+
+class TutorialFindTest : public TutorialTest {
+ protected:
+  static constexpr plum::KeyModifiers kCommand{.control = true};
+
+  void find(const std::u32string& words) {
+    plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
+    press(plum::Key::F, kCommand);
+    settle();
+    type(words);
+    settle();
+  }
+  // Until what was asked for is laid out and scrolled to (smoothly, so time has to pass).
+  void settle() {
+    for (int i = 0; i < 8; ++i) {
+      uiSeconds += 0.25F;
+      frame();
+    }
+  }
+  void enter(plum::KeyModifiers modifiers = {}) {
+    press(plum::Key::Enter, modifiers);
+    settle();
+  }
+  flecs::entity named(const std::string& name) {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const plum::Accessible& a) {
+      if (a.name == name && !(e.has<plum::Button>() && !e.has<plum::Interactive>())) {
+        found = e;
+      }
+    });
+    return found;
+  }
+  // The bar's text field.
+  flecs::entity words() {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const plum::TextField& field) {
+      if (field.placeholder == "Find in all lessons") {
+        found = e;
+      }
+    });
+    return found;
+  }
+  // The text whose match is underlined, and that part of it.
+  struct Shown {
+    flecs::entity text;
+    std::string words;
+    float top{};  // in the window
+  };
+  std::optional<Shown> shown() {
+    std::optional<Shown> found;
+    const auto look = [&](flecs::entity e, const std::string& text, const std::vector<plum::TextSpan>& spans) {
+      for (const plum::TextSpan& span : spans) {
+        if (span.underline && span.color && span.url.empty()) {
+          EXPECT_FALSE(found) << "two are current";
+          float top = 0.0F;
+          if (const auto areas = plum::textAreas(e, span.begin, span.end); !areas.empty()) {
+            top = areas.front().min.y;
+          } else {  // code, one line per line in a window this wide
+            const auto line = static_cast<float>(std::count(text.begin(), text.begin() + span.begin, '\n'));
+            const auto lines = static_cast<float>(1 + std::ranges::count(text, '\n'));
+            top = e.get<plum::LayoutRect>().size.y * line / lines;
+          }
+          found = Shown{e, text.substr(span.begin, span.end - span.begin),
+                        plum::transformPoint(e.get<plum::WorldTransform2D>().matrix, {0.0F, top}).y};
+        }
+      }
+    };
+    world.each([&](flecs::entity e, const plum::TextVisual& text) { look(e, text.text, text.spans); });
+    world.each([&](flecs::entity e, const plum::TextField& field) { look(e, field.text, field.spans); });
+    return found;
+  }
+};
+
+TEST_F(TutorialFindTest, CtrlFOpensTheBarAndEscapeClosesIt) {
+  start();
+  EXPECT_TRUE(words().parent().has<plum::Hidden>());
+  find(U"window");
+  EXPECT_FALSE(words().parent().has<plum::Hidden>());
+  EXPECT_EQ(words().get<plum::TextField>().text, "window");
+  ASSERT_TRUE(shown());
+  EXPECT_EQ(shown()->words, "window");
+  press(plum::Key::Escape);
+  settle();
+  EXPECT_TRUE(words().parent().has<plum::Hidden>());
+  EXPECT_FALSE(shown());
+  EXPECT_NE(text("2.  Your first window").id(), 0U);  // no number behind it any more
+  // The words are still there, selected: typing replaces them, and Escape closes at once.
+  find(U"box");
+  EXPECT_EQ(words().get<plum::TextField>().text, "box");
+  press(plum::Key::F, kCommand);
+  settle();
+  press(plum::Key::Escape);
+  settle();
+  EXPECT_TRUE(words().parent().has<plum::Hidden>());
+}
+
+TEST_F(TutorialFindTest, EnterGoesThroughAllLessonsAndIntoView) {
+  start({1100, 700});
+  find(U"spawn(");
+  const auto matches = tutorial::LessonTexts{}.find("spawn(");
+  ASSERT_GT(matches.size(), 20U);
+  std::set<int> lessons;
+  for (std::size_t i = 0; i < matches.size(); ++i) {
+    if (i > 0 || matches.front().lesson != 0) {
+      enter();
+    }
+    EXPECT_EQ(window->current(), matches[i].lesson);
+    lessons.insert(window->current());
+    const auto now = shown();
+    ASSERT_TRUE(now) << i;
+    EXPECT_EQ(now->words, "spawn(");
+    // Below the bar, above the window's end.
+    EXPECT_GT(now->top, 40.0F) << i;
+    EXPECT_LT(now->top, 690.0F) << i;
+    EXPECT_NE(text(std::to_string(i + 1) + " of " + std::to_string(matches.size())).id(), 0U);
+  }
+  EXPECT_GT(lessons.size(), 5U);
+  enter();  // round the end, and back
+  EXPECT_EQ(window->current(), matches.front().lesson);
+  enter({.shift = true});
+  EXPECT_EQ(window->current(), matches.back().lesson);
+}
+
+TEST_F(TutorialFindTest, TypingStaysInTheLesson) {
+  start();
+  find(U"BGFX_NOT_HERE");
+  EXPECT_NE(text("Not found").id(), 0U);
+  enter();  // nothing to go to
+  EXPECT_EQ(window->current(), 0);
+  press(plum::Key::F, kCommand);
+  settle();
+  type(U"undostack");
+  settle();
+  EXPECT_EQ(window->current(), 0);
+  EXPECT_FALSE(shown());
+  enter();
+  EXPECT_NE(window->current(), 0);
+  EXPECT_TRUE(shown());
+  // The lesson before is in the browser's history.
+  address.goBack();
+  settle();
+  EXPECT_EQ(window->current(), 0);
+  EXPECT_FALSE(shown());
+}
+
+TEST_F(TutorialFindTest, AFoldOpensForAMatchInIt) {
+  start();
+  const auto blocks = tutorial::parseLesson(tutorial::lessons()[0].markdown).blocks;
+  const auto fold = std::ranges::find(blocks, BlockKind::Fold, &Block::kind);
+  ASSERT_NE(fold, blocks.end());
+  ASSERT_NE(named("Show: " + fold->text.text).id(), 0U);
+  const std::string inside = tutorial::blockText(*(fold + 1));
+  find(std::u32string(inside.begin(), inside.end()));
+  EXPECT_NE(named("Hide: " + fold->text.text).id(), 0U);
+  ASSERT_TRUE(shown());
+  EXPECT_LT(shown()->top, 690.0F);
+}
+
+TEST_F(TutorialFindTest, TheListSaysHowManyAndAClickStartsThere) {
+  start();
+  find(U"window");
+  const auto matches = tutorial::LessonTexts{}.find("window");
+  const std::string second = "2.  Your first window  (" + std::to_string(tutorial::matchesIn(matches, 1).size()) + ")";
+  clickText(second);
+  settle();
+  EXPECT_EQ(window->current(), kSecond);
+  EXPECT_FALSE(shown());
+  click(center(named("Next match")));
+  settle();
+  EXPECT_EQ(window->current(), kSecond);
+  ASSERT_TRUE(shown());
+  click(center(named("Previous match")));
+  settle();
+  EXPECT_EQ(window->current(), 0);
+  click(center(named("Close the find bar")));
+  settle();
+  EXPECT_FALSE(shown());
+}
+
+TEST_F(TutorialFindTest, ANarrowWindowHasAButtonForIt) {
+  start({390, 780});
+  clickText("Find");
+  settle();
+  type(U"undostack");
+  settle();
+  enter();
+  ASSERT_TRUE(shown());
+  EXPECT_LT(shown()->top, 770.0F);
+  const flecs::entity close = named("Close the find bar");
+  EXPECT_LT(center(close).x, 385.0F);
 }
 
 }  // namespace
