@@ -61,8 +61,8 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 ### What stays compatible
 
 `plum/core/version.hpp` has the version (`PLUM_VERSION`, `PLUM_VERSION_STRING`), the same as
-`find_package(Plum)` sees: `#if PLUM_VERSION >= PLUM_MAKE_VERSION(0, 2, 0)`. Until 1.0 a new minor
-number (0.3) may change the API, a new patch number (0.2.1) does not. From that rule are left out,
+`find_package(Plum)` sees: `#if PLUM_VERSION >= PLUM_MAKE_VERSION(0, 3, 0)`. Until 1.0 a new minor
+number (0.4) may change the API, a new patch number (0.3.1) does not. From that rule are left out,
 and may change in any version:
 
 - Names in a namespace `detail`, and headers the package does not install.
@@ -271,7 +271,7 @@ cmake --install build/release --prefix ~/opt/plum      # or: nix build (result/ 
 ```
 
 ```cmake
-find_package(Plum 0.2 REQUIRED)  # CMAKE_PREFIX_PATH must include the prefix
+find_package(Plum 0.3 REQUIRED)  # CMAKE_PREFIX_PATH must include the prefix
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Plum::plum)
 ```
@@ -344,9 +344,7 @@ A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a 
 counter's look and a font. For a library of widgets it is `widget-template/`.
 `nix flake init -t github:OneBit74/plum/release` copies it into a new project, which uses
 PLUM's latest release: the branch `release` is moved when one is published, while the templates on
-`main` may already need the next. (0.2.0's templates still name PLUM's `main`; for the release
-itself write `github:OneBit74/plum/v0.2.0` in the new project's `flake.nix`.) Its `README.md`
-explains the rest. The test `package_consumer` builds it against the installed package too, and
+`main` may already need the next. Its `README.md` explains the rest. The test `package_consumer` builds it against the installed package too, and
 `tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
 
 The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
@@ -380,7 +378,7 @@ The project template's whole `CMakeLists.txt`:
 
 ```cmake
 project(my_app VERSION 0.1.0 LANGUAGES CXX)
-find_package(Plum 0.2 REQUIRED)
+find_package(Plum 0.3 REQUIRED)
 
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Plum::plum)
@@ -610,7 +608,9 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
   Windows ones also on Windows; the unit tests of the ARM64 one only there) and drafts a GitHub release with them, their checksums and the
   changelog's section. The tag, `version.hpp`, the changelog, the PLUM that the two templates'
-  `flake.nix` name and the version in the README's links must agree: change them in the release's commit. A person publishes the
+  `flake.nix` name and the version in the README's links must agree: change them in the release's commit. Push that
+  commit and its tag together (`git push --atomic origin main v<version>`): `ci.yml` builds the
+  tutorial of the release that the templates name, and fails while its tag is missing. A person publishes the
   draft. Started by hand, it only builds.
 - `release-branch.yml`: when a release is published, moves the branch `release` to its tag, from
   which `nix flake init` copies the templates (`tools/release-branch.sh <tag>`, also by hand).
@@ -6740,10 +6740,10 @@ listed in [WIDGETS.md](WIDGETS.md).
 
 ```cmake
 if(NOT TARGET Plum::ecs)  # there already when a program that has PLUM adds this library
-  find_package(Plum 0.2 REQUIRED)
+  find_package(Plum 0.3 REQUIRED)
 endif()
 add_library(my_widgets STATIC src/rating.cpp)
-plum_widget_library(my_widgets NAME my-widgets ALIAS My::widgets PLUM 0.2 ASSETS assets)
+plum_widget_library(my_widgets NAME my-widgets ALIAS My::widgets PLUM 0.3 ASSETS assets)
 plum_add_templates(my_widgets templates INCLUDES include/my_widgets/rating.hpp)
 ```
 

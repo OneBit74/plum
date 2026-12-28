@@ -2,14 +2,14 @@ cmake_minimum_required(VERSION 3.28)
 project(MyWidgets VERSION 0.1.0 LANGUAGES CXX)
 
 if(NOT TARGET Plum::ecs)  # there already when a program that has PLUM adds this library
-  find_package(Plum 0.2 REQUIRED)
+  find_package(Plum 0.3 REQUIRED)
 endif()
 
 add_library(my_widgets STATIC src/rating.cpp)
 plum_widget_library(my_widgets  # links PLUM's widgets, passes on include/
   NAME my-widgets               # before the names of assets, templates and behaviors
   ALIAS My::widgets             # what programs link
-  PLUM 0.2                      # the version it is written for
+  PLUM 0.3                      # the version it is written for
   ASSETS assets)                # assets/star.png is "my-widgets/star.png" in every program
 plum_add_templates(my_widgets templates INCLUDES include/my_widgets/rating.hpp)
 

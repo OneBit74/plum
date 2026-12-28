@@ -1,12 +1,14 @@
 # Changelog
 
-What changed for programs that use PLUM. Until 1.0, a new minor version (0.3) may change the API, and a new
-patch version (0.2.1) does not.
+What changed for programs that use PLUM. Until 1.0, a new minor version (0.4) may change the API, and a new
+patch version (0.3.1) does not.
 
-## Unreleased
+## 0.3.0 (2026-12-28)
 
 **What you may have to change** in a program written for 0.2:
 
+- *The version asked for:* `find_package(Plum 0.3 REQUIRED)` in `CMakeLists.txt` (0.2 does not accept 0.3), `PLUM 0.3`
+  in a library's `plum_widget_library`, and `github:OneBit74/plum/v0.3.0` in `flake.nix`.
 - *It may not compile:* a class of your own that implements `IFontCache` needs `loadWords` and `unloadWords`; a
   `switch` over `TemplateChange::Kind` needs `EntityMoved`.
 - *It may look or behave otherwise:*

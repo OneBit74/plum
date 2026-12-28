@@ -192,7 +192,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Open is 6 (1, the engine pieces, 2, the tutorial app, 3, its lessons, 4, getting PLUM with nix or as an SDK, and 5, the README, the files for contributors and their CI, are done).
    6. *The step itself:*
       - `P1` The hosted jobs for a pull request from a fork (never run; all others have passed).
-      - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.2.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
+      - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.3.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
 7. **Tutorial: part three** (owner, 2026-12-24):
    - `P3` Lessons on shaders of your own, games, embedding.
 8. **Render path** (review of the way from the scene to the window, and what other UI engines have that PLUM lacks, 2026-12-27; owner: on the roadmap as one group). Times: one Mac, Metal, release, other work running; "probe": a program of its own that is not kept, 3840x2160 pixels. Order of work: 1, then 2, 3 and the images of 5.
