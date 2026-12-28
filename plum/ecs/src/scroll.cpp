@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -435,6 +436,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
         barContainer_ = container;
         barAxis_ = axis;
         barGrab_ = along - start;
+        barAt_ = along;
         state.animating = false;
       } else {
         glm::vec2 delta{0.0F};
@@ -446,7 +448,9 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   }
   wasDown_ = pointer.primaryDown;
 
-  // Thumb drag: the thumb follows the pointer; the offset follows the thumb at once.
+  // Thumb drag: the thumb follows the pointer; the offset follows the thumb at once. While the
+  // pointer rests, so does the content, also when it gets longer or shorter meanwhile (rows that are
+  // measured as they come into view).
   if (!pointer.primaryDown || !alive(barContainer_) || !barContainer_.has<ScrollContainer>()) {
     barContainer_ = flecs::entity{};
   } else {
@@ -455,7 +459,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     const ThumbTravel travel = thumbTravel(scroll, state, barAxis_);
     const float along = detail::toLocal(barContainer_, pointer.position).value_or(kNowhere)[barAxis_];
     const float range = state.maxOffset()[barAxis_];
-    if (travel.travel > 0.0F) {
+    if (travel.travel > 0.0F && along != std::exchange(barAt_, along)) {
       const float fraction = std::clamp((along - barGrab_ - travel.start) / travel.travel, 0.0F, 1.0F);
       state.offset[barAxis_] = fraction * range;
       state.animating = false;

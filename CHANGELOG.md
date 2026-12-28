@@ -11,6 +11,12 @@ patch version (0.2.1) does not.
   move in the template took such a part along. `restorePlace` puts one back. `TemplateChange::Kind` has a
   new value, `EntityMoved`, which a `switch` over it has to handle.
 - A variant that gives a part of its base another name can be saved.
+- **Rows of different heights** in lists and tables: with `ListView::fitRows` and `TableView::fitRows` each row is as
+  high as its content (texts in a table wrap in their columns), or the program gives each row its height with
+  `rowHeights(function)` after the key of `bindList` and `bindTable`.
+- **Table columns as wide as their content:** `SizeRule::fit()` is the widest cell seen so far; it counted as
+  `minWidth` before. `TableView::columnWidth` is a function that gives columns their widths.
+- A scrollbar's thumb that is held still leaves the content where it is when that gets longer or shorter.
 - **Paths take the pointer:** an `Interactive` entity with a `PathVisual`, and no box, image or layout, is hit where
   its fill and stroke are drawn; thin strokes are at least 6 pixels wide to grab. `hitsPath`
   (`plum/render/stroke.hpp`) is the test itself.

@@ -11,7 +11,8 @@
 // reader: what VoiceOver sees (the focused node), a described image and a hidden decoration.
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
 // check off, delete and sort; kept rows keep their focus and ease to their places; and a list of 10000 rows that
-// makes only those in view (bindList), with the three kinds of selection. Animation: markers following a
+// makes only those in view (bindList), with the three kinds of selection; and a log whose rows are as
+// high as their texts, or whose columns are as wide as theirs. Animation: markers following a
 // new value (Transition, Spring), a tween with a chosen easing, keyframes, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
@@ -58,6 +59,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/selection.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
@@ -885,18 +887,91 @@ void longList(flecs::entity p) {
       });
 }
 
+struct LogEntry {
+  int id{0};
+  std::string source{};
+  std::string text{};
+  friend bool operator==(const LogEntry&, const LogEntry&) = default;
+};
+
+// 10000 entries of different lengths in a table. "Rows fit": the columns have their widths, texts wrap and
+// rows are as high as they get (drag the line after "Source": they follow). "Columns fit": the program
+// says how high each row is (warnings are higher), and columns are as wide as the longest text seen so far; they
+// grow while scrolling, a double click on the line after one fits it to what is in view.
+void logTable(flecs::entity p) {
+  State<std::vector<LogEntry>> entries;
+  entries.mutate([](std::vector<LogEntry>& v) {
+    static constexpr const char* kSources[] = {"net", "disk", "scheduler", "ui"};
+    static constexpr const char* kTexts[] = {"Done.", "Connected after two attempts; the first one timed out.",
+                                             "Warning: nearly full. Old files are deleted first, then the user is asked.",
+                                             "Nothing to do."};
+    for (int i = 1; i <= 10000; ++i) {
+      std::string text = kTexts[(i * 7) % 4];
+      if (i % 11 == 0) {
+        text += " Tried again " + std::to_string(i % 90) + " seconds later, with the same result as before.";
+      }
+      v.push_back({i, kSources[(i * 5) % 4], std::move(text)});
+    }
+  });
+  const flecs::entity bar = spawn(p, rowLayout(6));
+  const State<int> fits{0};
+  const flecs::entity choice = spawn(bar,
+                                     RadioGroup{.options = {"Rows fit", "Columns fit"}, .direction = LayoutDirection::Row, .textSize = 13.0F},
+                                     LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                                     Anchor{"LogFits"});
+  bind(choice, &RadioGroup::selected, fits);
+  const flecs::entity table = spawn(p,
+                                    TableView{.selection = {.mode = SelectionMode::Single}, .textSize = 13.0F},
+                                    LayoutItem{SizeRule::grow(), SizeRule::fixed(120)},
+                                    surface(ThemeColor::Field, ThemeRadius::Control),
+                                    Anchor{"LogTable"});
+  const auto fit = [table, entries](bool rows) {
+    TableView& view = table.ensure<TableView>();
+    view.fitRows = rows;
+    view.widths.clear();
+    view.columns = {{.title = "Source", .width = rows ? SizeRule::fixed(74) : SizeRule::fit()},
+                    {.title = "Entry", .width = rows ? SizeRule::grow() : SizeRule::fit()}};
+    table.modified<TableView>();
+    if (rows) {
+      bindTable(table, entries, &LogEntry::id, &LogEntry::source, &LogEntry::text);
+    } else {
+      const auto height = [](const LogEntry& e) { return e.text.starts_with("Warning") ? 36.0F : 22.0F; };
+      bindTable(table, entries, &LogEntry::id, rowHeights(height), &LogEntry::source, &LogEntry::text);
+    }
+  };
+  fit(true);
+  choice.observe<SelectionChanged>([fit](SelectionChanged& changed) {
+    fit(changed.index == 0);
+    report("log %s fit", changed.index == 0 ? "rows" : "columns");
+  });
+  table.observe<ListSelectionChanged>([](flecs::entity self, ListSelectionChanged& changed) {
+    const flecs::entity row = listRow(self, changed.key);
+    report("log entry %zu, %.0f high", changed.index + 1, row.is_valid() ? static_cast<double>(row.get<LayoutRect>().size.y) : 0.0);
+  });
+  table.observe<TableColumnResized>([](TableColumnResized& resized) {
+    report("log column %d %.0f wide", resized.column, static_cast<double>(resized.width));
+  });
+  makeButton(bar, "To 5000", {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
+      .set<Anchor>({"LogJump"})
+      .observe<Click>([table](Click&) {
+        scrollToItem(table, itemKey(5000));
+        report("log to 5000");
+      });
+}
+
 void listPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   const State<int> shown{0};
   const flecs::entity choice = spawn(p,
-                                     RadioGroup{.options = {"To-do", "10000 rows"}, .direction = LayoutDirection::Row, .textSize = 13.0F},
+                                     RadioGroup{.options = {"To-do", "10000 rows", "Log"}, .direction = LayoutDirection::Row, .textSize = 13.0F},
                                      Anchor{"ListChoice"});
   bind(choice, &RadioGroup::selected, shown);
   choice.observe<SelectionChanged>([](SelectionChanged& changed) {
-    report("list page %s", changed.index == 0 ? "to-do" : "10000 rows");
+    static constexpr const char* kParts[] = {"to-do", "10000 rows", "log"};
+    report("list page %s", kParts[changed.index]);
   });
-  const std::array<void (*)(flecs::entity), 2> build{todoList, longList};
-  for (int i = 0; i < 2; ++i) {
+  const std::array<void (*)(flecs::entity), 3> build{todoList, longList, logTable};
+  for (int i = 0; i < 3; ++i) {
     const flecs::entity part = page(p);
     bindShown(part, [shown, i] { return shown.get() == i; });
     build.at(static_cast<std::size_t>(i))(part);

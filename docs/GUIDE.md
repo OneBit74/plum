@@ -3632,6 +3632,7 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. If that has not happened `kScrollWaitSeconds` (2 s) after it started waiting, it scrolls as far as the content goes then (the list is shorter than last time). Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
 | `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). With `rememberClosed` also `key/closed`, the keys of the tabs the user closed: built as usual, they are closed again (see [closed tabs](#closed-tabs)). |
 | `TableView` | `key/widths`, `key/order`: what the user set, by the columns' keys (`TableColumn::key`, else the title); `key/scroll` | At its first update. Columns not saved (new in this version) come last, saved ones that are gone are skipped. |
+| `ListView` (its own `ScrollContainer`), `TableView` with `fitRows` | `key/row`: the item at the top of the view and how far its row is scrolled out; pixels alone would depend on which rows were measured | Once some rows are measured, unless the user or code scrolled first. An item that is gone: `key/scroll` counts. |
 | `TreeView` | `key/expanded`: the keys of the expanded items | At its first update. An expanded item whose children are not there yet (`hasChildren`) gets a `TreeToggled{key, true}` once it is shown, so the handler that loads them does so again, level by level. Of expanded keys that are no items the last 256 stay saved. |
 | `ListView`, `TableView`, `TreeView` with `Persist{.key = ..., .selection = true}` | `key/chosen`, `key/current`: the keys of the chosen items and the current one | At its first update, without an event. If the scroll place is kept too (`Persist` on the `ScrollContainer`; a table does it itself), that counts, else the current item is scrolled into view. More than 1000 chosen items are not saved. Set the selection's `mode` when you make the widget, not later. |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
@@ -4755,7 +4756,8 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
 - `list` becomes a `ListView` and a column (unless it has a `LayoutContainer`). It may be the
   `ScrollContainer` itself or be anywhere in one, turned or not, with other content before and
   after its rows. Outside a vertical `ScrollContainer` every item gets a row.
-- **All rows have one height**: `rowHeight`, or measured from the first rows.
+- **All rows have one height**, `rowHeight` or measured from the first rows, unless you choose
+  otherwise: see *Rows of different heights* below.
 - **Rows come and go.** A row that scrolls away is deleted, and made again by `makeRow` when it
   comes back: keep what has to last in the item, not in the row. A row that has or holds the
   focus or the press, and the current item's row, stay. New rows are complete (bindings run,
@@ -4770,6 +4772,25 @@ plum::bindList(list, items, [](const Item& i) { return i.id; },
 |---|---|---|---|
 | `selection` | `ItemSelection` | none | What is selected, see below. |
 | `rowHeight` | `float` | `0` | The rows' height without the gap; `0`: as high as the first rows are. |
+| `fitRows` | `bool` | `false` | Each row is as high as its content. |
+
+**Rows of different heights.** Either the engine finds the heights or you give them:
+
+| | How | What to know |
+|---|---|---|
+| The engine | `.fitRows = true`, and rows whose height fits their content (`LayoutItem{SizeRule::grow(), SizeRule::fit()}`, texts with `wrap`) | A row is measured when it comes into view. Those not seen yet count as `rowHeight`, or as the average of the first ones if that is `0`, so the scrollbar may correct itself a little while the user scrolls. What is in view stays in its place. |
+| You | `rowHeights(height)` after the key: `height(item)` is the row's height in pixels | Every place is exact at once. A row is as high as you say, whatever is in it. `height` is called for every item when the list changes, and again when a `State` it reads does. |
+
+```cpp
+plum::bindList(list, messages, &Message::id,
+               plum::rowHeights([zoom](const Message& m) { return (m.photo ? 160.0F : 32.0F) * zoom.get(); }),
+               makeRow);
+```
+
+Measured heights belong to the items, by key: they last while the list is sorted, filtered or
+changed. Another width of the list or text size of the theme measures the rows anew. Rows of one
+height remain the cheapest, and the other two cost about as little: only what is in view is
+looked at.
 
 **Selection.** `ItemSelection{mode, keys, current, anchor}` is plain data: which items are
 chosen, by `itemKey(key)` (numbers and enums as they are, texts hashed). `mode` is
@@ -4822,8 +4843,8 @@ plum::bindTable(table, files, &File::id,
   (without a `LayoutItem` it is as wide as its container and 200 pixels high). It has no box of
   its own: add `surface(...)`.
 - **The header stays** while the rows scroll and follows them sideways.
-- What the list's section says about rows, keys, `makeRow`, equal heights, binding again and
-  copies holds here too.
+- What the list's section says about rows, keys, `makeRow`, heights, binding again and copies
+  holds here too.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -4831,9 +4852,11 @@ plum::bindTable(table, files, &File::id,
 | `selection` | `ItemSelection` | none | As in a list, with the same mouse and keys. |
 | `sort` | `TableSort{column, descending}` | none (`-1`) | Which column the header shows as sorted by. |
 | `rowHeight` | `float` | `0` | `0`: as high as the first rows are. |
+| `fitRows` | `bool` | `false` | Each row is as high as its highest cell, and texts wrap in their columns; see below. |
 | `textSize` | `float` | `0` | Text size of titles and text cells; `0`: the theme's. |
 | `widths` | `std::vector<float>` | empty | The widths the user gave columns; `0` or missing: the column's own. |
 | `order` | `std::vector<int>` | empty | The columns' numbers in the order they are shown; empty: as in `columns`. |
+| `columnWidth` | `float(int column, float room)` | none | Gives columns their widths in a table `room` pixels wide; `0`: the column's own rule. Asked at each update: keep it short. |
 | `reorderable` | `bool` | `false` | The user may move columns. |
 | `frozenColumns` | `int` | `0` | How many of the first columns shown stay while the others scroll sideways. |
 | `cellCursor` | `bool` | `false` | The keyboard goes from cell to cell, see below. |
@@ -4842,7 +4865,7 @@ plum::bindTable(table, files, &File::id,
 | `TableColumn` | Default | Meaning |
 |---|---|---|
 | `title` | empty | Shown in the header, cut off where it does not fit. |
-| `width` | `grow()` | `fixed(px)`, `percent(p)` of the table, or `grow(weight)`: a share of what is left. Never by the content of the cells: those change while scrolling (`fit()` counts as `minWidth`). |
+| `width` | `grow()` | `fixed(px)`, `percent(p)` of the table, or `grow(weight)`: a share of what is left, or `fit()`: as wide as the title and the widest content seen so far, see below. |
 | `minWidth` | `40` | When the columns do not fit, the table scrolls sideways. |
 | `resizable` | `true` | The user may drag the line after it. |
 | `sortable` | `false` | Its header asks for sorting. |
@@ -4857,6 +4880,45 @@ with its items, by key.
 **Widths.** Dragging the line after a column sets its width and emits
 `TableColumnResized{column, width}`; growing columns before it keep the width they have then. A
 double click on the line gives a column its own width back.
+
+**Rows or columns as large as their content.** Usually one is given and the other fits:
+
+- *You give the widths, the rows fit.* With `fitRows` texts wrap in their columns and a row is as
+  high as its highest cell; the cells' contents begin at the top. Widths come from the columns'
+  rules, from `columnWidth` or from the user, and rows follow when they change. As in a list, only
+  rows in view are measured.
+- *You give the heights, the columns fit.* `rowHeights(height)` after the key gives each row its
+  height, as [in a list](#listview); without it all have `rowHeight`. A column with the width
+  `SizeRule::fit()` is as wide as its title and the widest cell the user has seen, without
+  wrapping: it grows when a wider one comes into view and never gets narrower while the table
+  scrolls. It is measured anew when the columns, their text size or the bound items are others,
+  and when the user double clicks the line after it.
+
+```cpp
+plum::bindTable(table, files, &File::id, plum::rowHeights([](const File& f) { return f.preview ? 64.0F : 24.0F; }),
+                &File::name, preview);
+```
+
+Both together work too: a column that fits keeps its texts on one line, the others wrap.
+
+<!-- guide-example: table-rows -->
+```cpp
+const plum::State<std::vector<Remark>> remarks{{{1, "Ada", "Looks good."},
+                                                {2, "Grace", "The second page needs a shorter title: it wraps on small screens."},
+                                                {3, "Barbara", "Agreed, and the picture could go."}}};
+const flecs::entity table = plum::spawn(
+    root,
+    plum::TableView{.columns = {{.title = "By", .width = plum::SizeRule::fit()},  // as wide as the longest name
+                                {.title = "Remark"}},                             // the rest, and wraps
+                    .selection = {.mode = plum::SelectionMode::Single},
+                    .fitRows = true},  // each row as high as its texts
+    plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(170)},
+    plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control));
+plum::bindTable(table, remarks, &Remark::id, &Remark::by, &Remark::text);
+```
+
+<img src="images/table-rows.png" width="364" alt="A table whose rows are as high as their wrapped texts">
+<!-- /guide-example -->
 
 **Order.** With `reorderable` the user drags a header to another place, with a line showing
 where the column would go; Escape ends the drag without a move. The table does it itself, in

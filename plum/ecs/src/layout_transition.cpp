@@ -257,6 +257,21 @@ void forgetLayoutPlace(flecs::entity child) {
   }
 }
 
+void keepLayoutPlaces(flecs::entity container, flecs::entity scroller) {
+  LayoutTransitions* all = transitionsOf(container.world());
+  if (all == nullptr || all->containers.empty()) {
+    return;
+  }
+  for (flecs::entity e = container; e.id() != 0; e = e.parent()) {
+    if (const auto found = all->containers.find(e.id()); found != all->containers.end()) {
+      found->second.known = false;  // what is on its way goes on
+    }
+    if (e == scroller) {
+      return;
+    }
+  }
+}
+
 glm::mat3 settledTransform(flecs::entity entity, flecs::entity ancestor) {
   glm::mat3 transform{1.0F};
   for (flecs::entity e = entity; e.id() != 0 && e != ancestor; e = e.parent()) {

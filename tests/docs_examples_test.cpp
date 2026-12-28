@@ -744,6 +744,15 @@ TEST_F(RecipeTest, ATableSortsWhenAskedAndPlaysARow) {
   EXPECT_TRUE(first([&](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "Playing Nocturne"; }).is_valid());
 }
 
+TEST_F(RecipeTest, RowsOfATableAreAsHighAsTheirTexts) {
+  build("table-rows");
+  step();
+  const flecs::entity table = first([](flecs::entity e) { return e.has<plum::TableView>(); });
+  const auto height = [&](std::uint64_t key) { return plum::listRow(table, key).get<plum::LayoutRect>().size.y; };
+  EXPECT_GT(height(2), height(1) * 1.5F) << "it wraps";
+  EXPECT_LT(plum::tableHeader(table, 0).get<plum::LayoutRect>().size.x, 120.0F) << "as wide as the names";
+}
+
 TEST_F(RecipeTest, ACountInATableIsEditedAndHasToBeANumber) {
   build("table-editing");
   step();

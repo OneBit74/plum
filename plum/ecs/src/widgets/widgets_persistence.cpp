@@ -22,6 +22,7 @@
 #include "plum/ecs/selection.hpp"
 #include "plum/ecs/table_view.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "list_rows.hpp"
 #include "widget_parts.hpp"
 
 namespace plum::detail {
@@ -490,9 +491,31 @@ void saveChosen(flecs::entity entity, const Persist& persist, SettingsStore& sto
   store.setValue(persistKey(persist, "current"), current ? SettingCodec<std::uint64_t>::encode(*current) : std::string{});
 }
 
+// `key/row`: the item at the top of the view and how far its row is scrolled out, where rows are as
+// high as their content: `key/scroll`, in pixels, then depends on which rows were seen.
+void saveRowPlace(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  if (rowsScrollPending(entity)) {
+    return;  // waiting: the saved place stays
+  }
+  const std::optional<RowPlace> place = rowsScrolledTo(entity);
+  const std::string name = persistKey(persist, "row");
+  if (place) {
+    store.set(name, std::vector{SettingCodec<std::uint64_t>::encode(place->key), SettingCodec<float>::encode(place->into)});
+  } else if (rowsFitContent(entity) && store.value(name)) {
+    store.remove(name);
+  }
+}
+
 template <typename Widget>
 void restoreItems(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
   entity.set<KeptItems>({});
+  if (const auto row = store.get<std::vector<std::string>>(persistKey(persist, "row")); row && row->size() == 2) {
+    const auto key = SettingCodec<std::uint64_t>::decode(row->front());
+    const auto into = SettingCodec<float>::decode(row->back());
+    if (key && into && std::isfinite(*into)) {
+      scrollRowsTo(entity, {.key = *key, .into = *into});
+    }
+  }
   if (persist.selection) {
     ItemSelection selection = entity.get<Widget>().selection;
     restoreChosen(entity, persist, store, selection);
@@ -503,6 +526,7 @@ void restoreItems(flecs::entity entity, const Persist& persist, const SettingsSt
 
 template <typename Widget>
 void saveItems(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  saveRowPlace(entity, persist, store);
   const ItemSelection& selection = entity.get<Widget>().selection;
   if (persist.selection && selection.mode != SelectionMode::None) {
     saveChosen(entity, persist, store, selection.keys, selection.current);

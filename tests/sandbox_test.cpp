@@ -918,6 +918,30 @@ TEST_F(SandboxTest, AListOf10000RowsIsSelectedInByPointerAndKeyboard) {
   expectReport("long list selection mode 0");
 }
 
+TEST_F(SandboxTest, RowsOrColumnsOfALogFitTheirTexts) {
+  galleryPage(6, "List");
+  press(Key::Tab);
+  press(Key::Right, {}, 2);
+  expectReport("list page log");
+  frames(2);
+  const auto row = [this](float y) { return at("LogTable", {-1.0F, -1.0F}) + glm::vec2{20, y}; };
+  click(row(35));
+  expectReport("log entry 1, [2-9]\\d high");
+  press(Key::Down);
+  expectReport("log entry 2, \\d+ high");
+  click("LogJump");
+  expectReport("log to 5000");
+  frames(60);
+  click(row(60));
+  expectReport("log entry (499\\d|500\\d), \\d+ high");
+  click(at("LogFits", {-1.0F, 0.0F}) + glm::vec2{100, 0});
+  expectReport("log columns fit");
+  frames(3);
+  press(Key::Tab, {}, 2);
+  click(row(35));
+  expectReport("log entry \\d+, (22|36) high");
+}
+
 TEST_F(SandboxTest, ATableOf10000RowsIsSortedResizedAndSelectedIn) {
   focusWidgetTabs();
   press(Key::Right, {}, 4);

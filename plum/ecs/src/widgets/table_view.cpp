@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../double_click.hpp"
+#include "../layout_store.hpp"
 #include "access_kinds.hpp"
 #include "entity_tree_walk.hpp"
 #include "list_rows.hpp"
@@ -26,6 +27,7 @@
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
@@ -44,9 +46,11 @@ constexpr float kClickWobble = 3.0F;   // pixels the pointer may move in a click
 constexpr float kDefaultHeight = 200.0F;
 constexpr float kGrabBefore = 5.0F;  // a divider's grab area before and after the column's edge
 constexpr float kGrabAfter = 4.0F;
+constexpr float kArrowSize = 0.55F;  // of the text size
 constexpr float kFrozenEdge = 2.0F;  // the line after the frozen columns
 constexpr float kDropLine = 2.0F;  // where a dragged column would go
 constexpr float kDropZ = 2001.0F;  // above the dragged header (kDraggedZBoost)
+constexpr float kHeaderGap = 5.0F;  // between a title and the arrow
 constexpr glm::vec4 kHeaderPadding{8.0F, 5.0F, 8.0F, 5.0F};
 constexpr glm::vec4 kCellPadding{8.0F, 3.0F, 8.0F, 3.0F};
 
@@ -91,6 +95,7 @@ struct TableData {
   std::vector<int> order;
   TableSort sort;
   bool reorderable{false};
+  bool fitRows{false};
   int freeze{0};  // TableView::frozenColumns
   float textSize{0.0F};
   glm::vec4 arrowColor{0.0F};
@@ -98,6 +103,12 @@ struct TableData {
   std::vector<int> shown;     // the columns by place
   std::vector<int> places;    // the places by column
   std::vector<float> widths;  // of the columns now
+  std::vector<float> fitted;  // of the widest content seen, for columns that fit it
+  std::vector<float> own;     // those and TableView::columnWidth's, as tableColumnWidths() takes them
+  bool refit{true};           // `fitted` holds no more: anew after the next layout
+  const ListItems* items{nullptr};  // whose cells were seen
+  bool givenHeights{false};         // by rowHeights()
+  std::vector<bool> wraps;          // where rows fit their content: the columns that decide how high
   std::vector<flecs::entity> headers;
   std::optional<ColumnDrag> drag;
   flecs::entity dropLine{};  // while a drag would move the column
@@ -186,6 +197,8 @@ void onDividerHeld(flecs::entity divider, const PointerHeld& held) {
   if (drag.moved) {
     resizeColumn(table, *data, column, std::max(drag.width + travel, 1.0F));
   } else if (twice) {
+    data->refit = true;  // by what is in view now
+    table.world().get_world().ensure<WidgetsChanged>().pending = true;
     resizeColumn(table, *data, column, 0.0F);
   }
 }
@@ -444,7 +457,7 @@ flecs::entity makeHeaderCell(flecs::entity header, int column) {
   const DrawOrder above = orderAbove(header.parent(), 1.0F);
   const flecs::entity cell = spawn(
       header, WidgetPart{}, LayoutItem{},
-      LayoutContainer{.direction = LayoutDirection::Row, .padding = kHeaderPadding, .gap = 5, .align = LayoutAlign::Center},
+      LayoutContainer{.direction = LayoutDirection::Row, .padding = kHeaderPadding, .gap = kHeaderGap, .align = LayoutAlign::Center},
       surface(ThemeColor::Raised));
   TableHeaderCell parts{.column = column};
   // A title that does not fit is cut off, not drawn over the arrow.
@@ -496,6 +509,15 @@ void setTextSize(flecs::entity text, float size) {
   }
 }
 
+void setWrap(flecs::entity text, bool wrap, LayoutJustify align) {
+  if (alive(text) && (text.get<TextVisual>().wrap != wrap || (wrap && text.get<TextVisual>().align != textAlignOf(align)))) {
+    TextVisual& visual = text.ensure<TextVisual>();
+    visual.wrap = wrap;
+    visual.align = textAlignOf(align);
+    markLayoutDirty(text);
+  }
+}
+
 // Code may delete a part: one that is not whole is made anew.
 bool wholeHeaderCell(flecs::entity cell) {
   if (!alive(cell)) {
@@ -510,17 +532,19 @@ bool followView(flecs::entity table, TableData& data) {
   const TableView& view = table.get<TableView>();
   const float textSize = textSizeOf(table);
   const glm::vec4 arrowColor = themeOf(table.world())[ThemeColor::TextDim];
-  if (view.columns == data.columns && view.widths == data.byUser && view.order == data.order && view.sort == data.sort &&
+  if (view.fitRows == data.fitRows && view.columns == data.columns && view.widths == data.byUser && view.order == data.order && view.sort == data.sort &&
       view.reorderable == data.reorderable && view.frozenColumns == data.freeze && textSize == data.textSize && arrowColor == data.arrowColor && data.headers.size() == view.columns.size() &&
       std::ranges::all_of(data.headers, wholeHeaderCell)) {
     return false;
   }
+  data.refit = data.refit || view.columns != data.columns || textSize != data.textSize;
   data.columns = view.columns;
   data.byUser = view.widths;
   data.order = view.order;
   data.shown = shownColumns(view.columns.size(), view.order);
   data.places = columnPlaces(data.shown);
   data.sort = view.sort;
+  data.fitRows = view.fitRows;
   data.reorderable = view.reorderable;
   data.freeze = view.frozenColumns;
   data.textSize = textSize;
@@ -558,7 +582,7 @@ void updateHeader(flecs::entity header, TableData& data) {
   while (data.headers.size() < data.columns.size()) {
     data.headers.push_back(makeHeaderCell(header, static_cast<int>(data.headers.size())));
   }
-  const float arrowSize = std::round(data.textSize * 0.55F);
+  const float arrowSize = std::round(data.textSize * kArrowSize);
   for (std::size_t c = 0; c < data.columns.size(); ++c) {
     const TableColumn& column = data.columns[c];
     const flecs::entity cell = data.headers[c];
@@ -600,8 +624,98 @@ void setPreferredWidth(flecs::entity part, float width) {
   }
 }
 
+// --- Columns as wide as their content ---
+
+// Whether a column takes its width from its content: then nothing wraps in it.
+bool fitsContent(const TableView& view, const TableData& data, std::size_t column) {
+  return data.columns[column].width.kind == SizeRule::Kind::Fit && userColumnWidth(data.byUser, column) <= 0.0F &&
+         (!view.columnWidth || view.columnWidth(static_cast<int>(column), data.room) <= 0.0F);
+}
+
+// What the columns are wide beyond their rules (tableColumnWidths()).
+std::vector<float> ownWidths(const TableView& view, const TableData& data, float room) {
+  std::vector<float> own = data.fitted;
+  if (view.columnWidth) {
+    own.resize(data.columns.size(), 0.0F);
+    for (std::size_t c = 0; c < own.size(); ++c) {
+      if (const float width = view.columnWidth(static_cast<int>(c), room); width > 0.0F && std::isfinite(width)) {
+        own[c] = width;
+      }
+    }
+  }
+  return own;
+}
+
+// In whole pixels: growing columns share what is left in these.
+float widthOfContent(flecs::entity e) { return std::ceil(naturalWidth(e).value_or(0.0F) - 0.01F); }
+
+// Takes the widths of the cells and titles as the last layout measured them: a column gets wider,
+// not narrower, unless all are taken anew. Whether one did.
+bool measureColumns(flecs::entity table, const TableState& parts, TableData& data) {
+  const ListSource* source = table.try_get<ListSource>();
+  if (const ListItems* items = source != nullptr ? source->items.get() : nullptr; items != data.items) {
+    data.items = items;
+    data.refit = true;
+  }
+  std::vector<std::size_t> fitting;
+  for (std::size_t c = 0; c < data.columns.size(); ++c) {
+    if (data.columns[c].width.kind == SizeRule::Kind::Fit) {
+      fitting.push_back(c);
+    }
+  }
+  if (fitting.empty()) {
+    const bool any = !data.fitted.empty();
+    data.fitted.clear();
+    data.refit = false;
+    return any;
+  }
+  std::vector<float> widest(data.columns.size(), 0.0F);
+  for (const std::size_t c : fitting) {
+    widest[c] = widthOfContent(data.headers[c]);
+    if (data.columns[c].sortable && data.sort.column != static_cast<int>(c)) {  // room for the arrow to come
+      widest[c] += std::round(data.textSize * kArrowSize) + kHeaderGap;
+    }
+  }
+  const std::optional<std::uint64_t> edited = editedItem(table);  // a text field is no content
+  parts.rows.children([&](flecs::entity row) {
+    if (!row.has<ListRow>() || row.get<ListRow>().key == edited) {
+      return;
+    }
+    row.children([&](flecs::entity cell) {
+      const TableCellPart* part = cell.try_get<TableCellPart>();
+      if (part != nullptr && std::cmp_less(part->column, widest.size()) &&
+          data.columns[static_cast<std::size_t>(part->column)].width.kind == SizeRule::Kind::Fit) {
+        float& width = widest[static_cast<std::size_t>(part->column)];
+        width = std::max(width, widthOfContent(cell));
+      }
+    });
+  });
+  if (!std::exchange(data.refit, false) && data.fitted.size() == widest.size()) {
+    std::ranges::transform(widest, data.fitted, widest.begin(), [](float now, float before) { return std::max(now, before); });
+  }
+  if (widest == data.fitted) {
+    return false;
+  }
+  data.fitted = std::move(widest);
+  requestFrame(table.world());  // this one may have no more rounds of layout left
+  return true;
+}
+
+// Which columns wrap their texts, where the rows are as high as their content. Whether that or the
+// width of one changes with `widths`: then the rows get other heights.
+bool followWraps(const TableView& view, TableData& data, const std::vector<float>& widths) {
+  std::vector<bool> wraps(view.fitRows ? widths.size() : 0);
+  bool other = wraps.size() != data.wraps.size() || widths.size() != data.widths.size();
+  for (std::size_t c = 0; c < wraps.size(); ++c) {
+    wraps[c] = !fitsContent(view, data, c);
+    other = other || wraps[c] != data.wraps[c] || (wraps[c] && widths[c] != data.widths[c]);
+  }
+  data.wraps = std::move(wraps);
+  return other;
+}
+
 // The widths onto the header; the cells get theirs with the rows.
-void placeColumns(const TableState& parts, const TableData& data) {
+void placeColumns(flecs::entity table, const TableState& parts, const TableData& data) {
   for (std::size_t c = 0; c < data.widths.size(); ++c) {
     setLayoutInput(data.headers[c], fixedWidth(data.widths[c]));
     data.headers[c].get<TableHeaderCell>().divider.ensure<Transform2D>().position.x = data.widths[c] - kGrabBefore;
@@ -611,7 +725,7 @@ void placeColumns(const TableState& parts, const TableData& data) {
   setLayoutInput(parts.strut, strut);
   // What the table asks for must not follow the room it got, or a table beside something else
   // that grows would take more of it with each layout.
-  const std::vector<float> least = tableColumnWidths(data.columns, data.byUser, 0.0F);
+  const std::vector<float> least = tableColumnWidths(data.columns, data.byUser, 0.0F, ownWidths(table.get<TableView>(), data, 0.0F));
   const float preferred = std::accumulate(least.begin(), least.end(), 0.0F);
   setPreferredWidth(parts.header, preferred);
   setPreferredWidth(parts.rows, preferred);
@@ -637,10 +751,17 @@ void fitCells(flecs::entity row, const TableData& data) {
     const auto column = static_cast<std::size_t>(part.column);
     setShown(cell, column < data.columns.size());
     if (column < data.columns.size()) {
-      setLayoutInput(cell, fixedWidth(data.widths[column]));
+      LayoutItem size = fixedWidth(data.widths[column]);
+      if (data.givenHeights) {
+        size.minSize.y = 0.0F;  // as high as the row; what needs more is cut off
+      }
+      setLayoutInput(cell, size);
       justify(cell, data.columns[column].align);
     }
     setTextSize(text, data.textSize);
+    if (column < data.columns.size()) {
+      setWrap(text, column < data.wraps.size() && data.wraps[column], data.columns[column].align);
+    }
   }
 }
 
@@ -1098,8 +1219,11 @@ flecs::entity makeTableRow(flecs::entity rows) {
 }
 
 flecs::entity makeTableCell(flecs::entity row, int column) {
+  // Beside a text of several lines the others begin where it does.
+  const TableView* view = widgetOf<TableView>(tableOf(row));
+  const LayoutAlign align = view != nullptr && view->fitRows ? LayoutAlign::Start : LayoutAlign::Center;
   return spawn(row, TableCellPart{.column = column},
-               LayoutContainer{.direction = LayoutDirection::Row, .padding = kCellPadding, .gap = 6, .align = LayoutAlign::Center},
+               LayoutContainer{.direction = LayoutDirection::Row, .padding = kCellPadding, .gap = 6, .align = align},
                LayoutItem{SizeRule::fixed(0.0F)}, ClipsChildren{});
 }
 
@@ -1157,17 +1281,25 @@ void updateTableView(flecs::entity table, const IRenderer& renderer) {
   // A copy: making rows may move the component or end the table.
   const TableState parts = table.get<TableState>();  // NOLINT(performance-unnecessary-copy-initialization)
   TableData& data = *parts.data;
+  const float textSize = data.textSize;
   bool changed = followView(table, data);
+  bool seen = false;  // wider content
   if (changed) {
     updateHeader(parts.header, data);
     orderHeader(parts.header, data);
+  } else {
+    seen = measureColumns(table, parts, data);
   }
-  if (const float room = roomIn(table, parts.rows); changed || room != data.room) {
+  bool rewraps = textSize != data.textSize;
+  const float room = roomIn(table, parts.rows);
+  if (std::vector<float> own = ownWidths(table.get<TableView>(), data, room); changed || seen || room != data.room || own != data.own) {
     data.room = room;
-    std::vector<float> widths = tableColumnWidths(data.columns, data.byUser, room);
+    data.own = std::move(own);
+    std::vector<float> widths = tableColumnWidths(data.columns, data.byUser, room, data.own);
+    rewraps = followWraps(table.get<TableView>(), data, widths) || rewraps;
     if (changed || widths != data.widths) {
       data.widths = std::move(widths);
-      placeColumns(parts, data);
+      placeColumns(table, parts, data);
       changed = true;
     }
     if (const FrozenColumns frozen = frozenColumns(data.shown, data.widths, data.freeze, room); frozen != data.frozen) {
@@ -1175,7 +1307,10 @@ void updateTableView(flecs::entity table, const IRenderer& renderer) {
       changed = true;
     }
   }
-  const bool rebuilt = updateListRows(table, table.get<TableView>().rowHeight);
+  const ListSource* source = table.try_get<ListSource>();
+  data.givenHeights = source != nullptr && source->items != nullptr && source->items->givesHeights();
+  const TableView& view = table.get<TableView>();
+  const bool rebuilt = updateListRows(table, {.height = view.rowHeight, .fit = view.fitRows, .restyled = rewraps && view.fitRows});
   if (!alive(table) || !hasParts(table)) {
     return;
   }

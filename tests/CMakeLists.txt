@@ -60,6 +60,7 @@ add_executable(plum_tests
   virtual_rows_test.cpp
   list_view_test.cpp
   table_view_test.cpp
+  varied_rows_test.cpp
   clone_test.cpp
   template_moves_test.cpp
   templates_test.cpp

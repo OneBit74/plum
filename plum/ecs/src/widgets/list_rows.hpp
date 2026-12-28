@@ -15,6 +15,8 @@
 
 #include <flecs.h>
 
+#include "varied_rows.hpp"
+
 #include "plum/ecs/focus.hpp"
 
 namespace plum::detail {
@@ -25,10 +27,29 @@ void setTag(flecs::entity e, flecs::id_t tag, bool wanted);
 void registerListRows(const flecs::world& world);
 /// Once per container: its keys. `container` != `widget`: a part of the widget.
 void setUpListRows(flecs::entity widget, flecs::entity container);
-/// Makes, keeps and deletes rows as the items, the view and the selection now are. `rowHeight`:
-/// of all rows, 0: as high as the first ones are. Returns whether anything was looked at anew:
-/// then there may be new rows.
-bool updateListRows(flecs::entity widget, float rowHeight);
+
+/// How high the rows are, unless the program gave a height for each (rowHeights()).
+struct RowSizing {
+  /// Of all rows, 0: as high as the first ones are. With `fit`: what rows not seen yet count as.
+  float height{0.0F};
+  bool fit{false};  // each as high as its content
+  /// The widget gives rows other widths or another text size in this step: their heights are others
+  /// after the next layout.
+  bool restyled{false};
+};
+/// Makes, keeps and deletes rows as the items, the view and the selection now are. Returns whether
+/// anything was looked at anew: then there may be new rows.
+bool updateListRows(flecs::entity widget, const RowSizing& sizing);
+
+/// Where the rows are scrolled to, by an item and not by pixels: where rows fit their content, the
+/// pixels above an item depend on which rows were seen. nullopt: at the top, or pixels will do.
+[[nodiscard]] std::optional<RowPlace> rowsScrolledTo(flecs::entity widget);
+/// Whether the rows are as high as their content.
+[[nodiscard]] bool rowsFitContent(flecs::entity widget);
+/// Whether a place given to scrollRowsTo() still waits for its item.
+[[nodiscard]] bool rowsScrollPending(flecs::entity widget);
+/// Scrolls there as soon as the heights of some rows are known.
+void scrollRowsTo(flecs::entity widget, const RowPlace& place);
 
 /// Makes an item the current one, scrolls it into view and gives its row the focus.
 void goToItem(flecs::entity widget, std::uint64_t key);

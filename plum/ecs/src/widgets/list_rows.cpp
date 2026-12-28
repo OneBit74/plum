@@ -14,10 +14,12 @@
 
 #include "../double_click.hpp"
 #include "../focus_search.hpp"
+#include "../layout_store.hpp"
 #include "item_keys.hpp"
 #include "table_cells.hpp"
 #include "table_editing.hpp"
 #include "type_search.hpp"
+#include "varied_rows.hpp"
 #include "virtual_rows.hpp"
 #include "widget_parts.hpp"
 
@@ -61,6 +63,18 @@ struct FocusHandedOn {
   std::size_t place{0};  // which of the row's controls (FocusInRow)
 };
 
+// An item whose row is to be in view, until the scrolling to it is over: where rows are measured on
+// the way, it is not where it was thought to be.
+struct ScrollAim {
+  std::uint64_t key{0};
+  std::optional<float> destination;  // of the scroll container, once it goes there
+};
+
+// How the heights of rows are found.
+enum class RowHeightKind : std::uint8_t { Uniform,
+                                          Fitted,
+                                          Given };
+
 // What a list knows between updates. Behind a pointer: making rows moves components.
 struct ListData {
   // What the rows were last built from.
@@ -73,6 +87,12 @@ struct ListData {
   RowsInView view;
   float rowHeight{0.0F};
   bool fixedHeight{false};
+  RowHeightKind heights{RowHeightKind::Uniform};
+  std::optional<VariedRows> varied;  // unless Uniform
+  bool rekeyed{false};               // `keys` are others than `varied` knows
+  float width{0.0F};     // of what the rows are in, and the theme's text size: measured heights
+  float textSize{0.0F};  // hold for these
+  std::optional<ScrollAim> aim;
   std::size_t rows{0};
   glm::vec4 tint{0.0F};
   bool cursor{false};  // hasCellCursor()
@@ -91,6 +111,10 @@ struct ListData {
 // On the widget (the list, the table), which outlives its rows.
 struct ListState {
   std::shared_ptr<ListData> data;
+};
+// ... whose rows are to be scrolled to a place from an earlier run.
+struct RestoredRowPlace {
+  RowPlace place;
 };
 // ... that has its rows in a part of it.
 struct ListRowsIn {
@@ -194,10 +218,19 @@ std::optional<std::size_t> keyboardSlot(const ItemSelection& selection, const Li
   return key ? data.keys.find(*key) : std::nullopt;
 }
 
+// The slot a page away: one row stays to go by.
+std::size_t slotPageAfter(const ListData& data, std::size_t at, bool down) {
+  const std::size_t last = data.keys.size() - 1;
+  if (data.varied && at < data.varied->offsets().size()) {  // (else the list changed in this frame)
+    return std::min(data.varied->slotPageAfter(at, down), last);
+  }
+  const std::size_t page = std::max<std::size_t>(data.view.page, 2) - 1;
+  return down ? (last - at > page ? at + page : last) : (at > page ? at - page : 0);
+}
+
 // Where `key` leads from slot `at` (nullopt: nowhere yet); nullopt: it is no such key.
 std::optional<std::size_t> slotAfterKey(Key key, std::optional<std::size_t> at, const ListData& data) {
   const std::size_t last = data.keys.size() - 1;
-  const std::size_t page = std::max<std::size_t>(data.view.page, 2) - 1;  // one row stays to go by
   const std::size_t start = std::min(data.view.first, last);
   switch (key) {
     case Key::Up:
@@ -205,9 +238,9 @@ std::optional<std::size_t> slotAfterKey(Key key, std::optional<std::size_t> at, 
     case Key::Down:
       return at ? std::min(*at + 1, last) : start;
     case Key::PageUp:
-      return at ? (*at > page ? *at - page : 0) : start;
+      return at ? slotPageAfter(data, *at, false) : start;
     case Key::PageDown:
-      return at ? (last - *at > page ? *at + page : last) : start;
+      return at ? slotPageAfter(data, *at, true) : start;
     case Key::Home:
       return 0;
     case Key::End:
@@ -468,6 +501,144 @@ float heightOf(const std::vector<flecs::entity>& rows, float known) {
   return measured > 0.0F ? measured : known;
 }
 
+RowHeightKind heightKind(const ListItems& items, const RowSizing& sizing) {
+  return items.givesHeights() ? RowHeightKind::Given : sizing.fit ? RowHeightKind::Fitted
+                                                                  : RowHeightKind::Uniform;
+}
+
+// The rows there are go: what they were told of their height is nothing for the new kind.
+void changeHeightKind(flecs::entity container, ListItems& items, ListData& data, RowHeightKind kind) {
+  for (const flecs::entity row : existingRows(container).rows) {
+    items.forget(row);
+    row.destruct();
+  }
+  data.heights = kind;
+  data.varied.reset();
+  if (kind != RowHeightKind::Uniform) {
+    data.varied.emplace(kind == RowHeightKind::Given);
+  }
+  data.rekeyed = true;
+  data.rowHeight = 0.0F;
+  data.aim.reset();
+}
+
+// The rows that are laid out, by the items there are now.
+std::vector<MeasuredRow> measuredRows(const std::vector<flecs::entity>& rows, const ListData& data) {
+  std::vector<MeasuredRow> measured;
+  measured.reserve(rows.size());
+  for (const flecs::entity row : rows) {
+    const LayoutRect* rect = row.try_get<LayoutRect>();
+    if (rect == nullptr) {
+      continue;
+    }
+    const auto [key, index] = row.get<ListRow>();
+    const ItemId id{.key = key, .nth = row.get<ListRowParts>().nth};
+    if (const std::optional<std::size_t> slot = data.rekeyed ? data.keys.find(id) : std::optional{index}) {
+      measured.push_back({.slot = *slot, .id = id, .height = rect->size.y});
+    }
+  }
+  return measured;
+}
+
+// Whether the rows of a list were laid out in another width or text size than those measured. (A
+// table knows it from its columns.)
+bool measuredOtherwise(flecs::entity widget, flecs::entity container, ListData& data) {
+  const LayoutRect* rect = container.try_get<LayoutRect>();
+  if (container != widget || rect == nullptr) {
+    return false;
+  }
+  const float width = std::exchange(data.width, rect->size.x);
+  const float textSize = std::exchange(data.textSize, themeOf(widget.world()).textSize);
+  return width > 0.0F && (width != data.width || textSize != data.textSize);
+}
+
+flecs::entity rowOfKey(const std::vector<flecs::entity>& rows, const std::optional<std::uint64_t>& key) {
+  const auto at = std::ranges::find_if(rows, [&](flecs::entity row) { return key && row.get<ListRow>().key == *key; });
+  return at != rows.end() ? *at : flecs::entity{};
+}
+
+// Rows measured on the way to an item that was gone to may have moved it: then the container
+// scrolls on to where it is now.
+void followAim(flecs::entity widget, ListData& data, const std::vector<flecs::entity>& rows, const RowsPlace& place) {
+  const flecs::entity row = rowOfKey(rows, data.aim->key);
+  const std::optional<std::size_t> slot = data.keys.find(data.aim->key);
+  if (!row.is_valid() || !slot || !place.scroller.is_valid()) {
+    data.aim.reset();
+    return;
+  }
+  const flecs::entity shown = focusOfRow(widget, row);
+  if (shown.has<ScrollIntoView>()) {
+    return;  // the next frame begins it
+  }
+  const ScrollState& state = place.scroller.get<ScrollState>();
+  const bool there = data.varied->willShow(place, *slot);
+  if (!there) {
+    scrollIntoView(shown);
+  }
+  if (!state.animating && !data.varied->settling()) {
+    data.aim.reset();
+    return;
+  }
+  data.aim->destination = there ? std::optional{state.destination().y} : std::nullopt;
+}
+
+// Whether the user, or code, scrolls elsewhere than to the aim. (Layout takes a destination back
+// that is past the end.)
+bool leavesAim(const ScrollAim& aim, const RowsPlace& place) {
+  if (!aim.destination || !place.scroller.is_valid()) {
+    return false;
+  }
+  const ScrollState& state = place.scroller.get<ScrollState>();
+  const float now = state.destination().y;
+  return now != *aim.destination && !(now < *aim.destination && now >= state.maxOffset().y - 0.5F);
+}
+
+// Rows of different heights: brings the heights known up to date and scrolls along. Returns what is
+// in view; `resized`: rows or spacers have to be told other heights.
+RowsInView followHeights(flecs::entity widget, flecs::entity container, ListItems& items, ListData& data, const ExistingRows& existing,
+                         const RowSizing& sizing, bool changed, bool& resized) {
+  VariedRows& rows = *data.varied;
+  RowsPlace place = placeOfRows(container, existing.first);
+  rows.begin(place);
+  if (const LayoutContainer* layout = container.try_get<LayoutContainer>(); layout != nullptr && layout->gap != rows.offsets().gap()) {
+    rows.setGap(layout->gap);
+    resized = true;
+  }
+  if (data.aim && leavesAim(*data.aim, place)) {
+    data.aim.reset();
+  }
+  const std::vector<MeasuredRow> laidOut = rows.given() || !place.scroller.is_valid() ? std::vector<MeasuredRow>{} : measuredRows(existing.rows, data);
+  if (std::exchange(data.rekeyed, false)) {
+    rows.setItems(data.keys, rows.given() ? items.heights() : std::vector<float>{});
+    resized = true;
+  } else if (rows.given() && (changed || items.heightsChanged())) {
+    resized = rows.give(place, items.heights()) || resized;
+  }
+  if (!rows.given() && place.scroller.is_valid()) {
+    if (measuredOtherwise(widget, container, data) || sizing.restyled) {
+      rows.restyle();
+    }
+    if (!sizing.restyled) {
+      resized = rows.measure(place, laidOut, sizing.height) || resized;
+    }
+    if (rows.settling()) {
+      requestFrame(widget.world());  // this one may have no more rounds of layout left
+    }
+  }
+  if (const RestoredRowPlace* restored = widget.try_get<RestoredRowPlace>()) {
+    const bool scrolled = place.scroller.is_valid() && place.scroller.get<ScrollState>().offset.y != 0.0F;
+    if (rows.given() || scrolled || rows.scrollTo(place, data.keys, restored->place)) {
+      widget.remove<RestoredRowPlace>();
+    }
+  }
+  if (data.aim) {
+    followAim(widget, data, existing.rows, place);
+  }
+  const RowsInView view = rows.view(place);
+  rows.remember(place);
+  return view;
+}
+
 // Takes over what the selection is now. Whether it differs; `goTo`: gets a new current item.
 bool followSelection(const ItemSelection& selection, ListData& data, std::optional<std::uint64_t>& goTo) {
   if (selection == data.selection) {
@@ -575,9 +746,16 @@ std::optional<FocusHandedOn> handFocusOn(flecs::entity widget, flecs::entity con
   return std::nullopt;
 }
 
-flecs::entity rowOfKey(const std::vector<flecs::entity>& rows, const std::optional<std::uint64_t>& key) {
-  const auto at = std::ranges::find_if(rows, [&](flecs::entity row) { return key && row.get<ListRow>().key == *key; });
-  return at != rows.end() ? *at : flecs::entity{};
+// Exactly this height, however much its content needs: the rows after it stand by it.
+void giveHeight(flecs::entity row, float height) {
+  const LayoutItem* item = row.try_get<LayoutItem>();
+  if (item == nullptr || item->height != SizeRule::fixed(height) || item->minSize.y != height) {
+    LayoutItem& own = row.ensure<LayoutItem>();
+    own.height = SizeRule::fixed(height);
+    own.minSize.y = height;
+    row.modified<LayoutItem>();
+    markLayoutDirty(row);
+  }
 }
 
 // The rows for `data.view`: made, kept or deleted. Returns them in order.
@@ -587,11 +765,16 @@ std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, 
   const LayoutContainer* layout = container.try_get<LayoutContainer>();
   RowsWanted<ItemId> wanted{.count = data.keys.size(), .slots = data.view.slots, .rowHeight = data.rowHeight, .gap = layout != nullptr ? layout->gap : 0.0F, .reuse = RowReuse::Never};
   wanted.slotOf = [&data](const ItemId& id) { return data.keys.find(id); };
+  if (data.varied) {
+    wanted.heightOf = [&rows = data.varied->offsets()](std::size_t first, std::size_t end) {
+      return static_cast<float>(rows.top(end) - rows.top(first)) - rows.gap();
+    };
+  }
   const bool selectable = data.selection.mode != SelectionMode::None;
   const bool current = selectable || data.cursor;
   const flecs::entity widget = widgetOfRows(container);
   const bool edited = hasEditableCells(widget);
-  for (const std::optional<std::uint64_t>& key : {current ? currentItem(data.selection) : std::nullopt, data.focus, data.reveal, editedItem(widget)}) {
+  for (const std::optional<std::uint64_t>& key : {current ? currentItem(data.selection) : std::nullopt, data.focus, data.reveal, data.aim ? std::optional{data.aim->key} : std::nullopt, editedItem(widget)}) {
     if (key) {
       wanted.keep.push_back({.key = *key, .nth = 0});
     }
@@ -609,7 +792,7 @@ std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, 
       [&](std::size_t slot) {
         flecs::entity row = items.makeRow(container, slot);
         if (!alive(row)) {  // no row for this item: its place stays empty
-          row = world.entity().child_of(container).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(data.rowHeight)});
+          row = world.entity().child_of(container).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(data.varied ? data.varied->offsets().height(slot) : data.rowHeight)});
         }
         if (row.parent() != container) {
           row.child_of(container);
@@ -632,6 +815,9 @@ std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, 
           row.modified<LayoutItem>();
           markLayoutDirty(row);
         }
+        if (data.heights == RowHeightKind::Given) {
+          giveHeight(row, data.varied->offsets().height(slot));
+        }
         if (items.showItem(row, slot) && (stale.empty() || stale.back() != row)) {
           stale.push_back(row);
         }
@@ -649,6 +835,9 @@ std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, 
   placeVirtualRows(container, made);
   for (const flecs::entity row : stale) {
     runBindingsIn(row);
+    if (row.has<LayoutRect>()) {   // (a new one is laid out in any case)
+      detectLayoutChangesIn(row);  // in this frame: its height may be another one
+    }
   }
   return made.rows;
 }
@@ -756,7 +945,7 @@ void goToItem(flecs::entity widget, std::uint64_t key) {
 void followKeys(flecs::entity widget, ListData& data) {
   const ListSource* source = widget.try_get<ListSource>();
   if (source != nullptr && source->items != nullptr && data.version != source->items->version()) {
-    data.keys.set(source->items->keysNow());
+    data.rekeyed = data.keys.set(source->items->keysNow()) || data.rekeyed;
   }
 }
 
@@ -809,6 +998,7 @@ void registerListRows(const flecs::world& world) {
   world.component<ListSource>();
   world.component<ListState>();
   world.component<ListRowsIn>();
+  world.component<RestoredRowPlace>();
   world.component<ListRowParts>();
   world.component<ListRowTint>();
 }
@@ -821,7 +1011,25 @@ void setUpListRows(flecs::entity widget, flecs::entity container) {
   container.observe<KeyInput>([](flecs::entity self, KeyInput& input) { onRowsKey(self, input); });
 }
 
-bool updateListRows(flecs::entity widget, float rowHeight) {
+std::optional<RowPlace> rowsScrolledTo(flecs::entity widget) {
+  const std::shared_ptr<ListData> data = dataOf(widget);
+  if (data == nullptr || data->heights != RowHeightKind::Fitted) {
+    return std::nullopt;
+  }
+  const flecs::entity container = containerOf(widget);
+  return data->varied->scrolledTo(placeOfRows(container, existingRows(container).first), data->keys);
+}
+
+bool rowsFitContent(flecs::entity widget) {
+  const std::shared_ptr<ListData> data = dataOf(widget);
+  return data != nullptr && data->heights == RowHeightKind::Fitted;
+}
+
+bool rowsScrollPending(flecs::entity widget) { return widget.has<RestoredRowPlace>(); }
+
+void scrollRowsTo(flecs::entity widget, const RowPlace& place) { widget.set<RestoredRowPlace>({place}); }
+
+bool updateListRows(flecs::entity widget, const RowSizing& sizing) {
   const ListSource* source = widget.try_get<ListSource>();
   if (source == nullptr || source->items == nullptr || selectionOf(widget) == nullptr) {
     return false;
@@ -833,6 +1041,9 @@ bool updateListRows(flecs::entity widget, float rowHeight) {
   const flecs::world world = widget.world();
   items->writeBack();  // before rows go
 
+  if (const RowHeightKind kind = heightKind(*items, sizing); kind != data->heights) {
+    changeHeightKind(container, *items, *data, kind);
+  }
   const bool changed = data->items != items.get() || data->version != items->version();
   std::optional<FocusHandedOn> handedOn;
   if (changed) {
@@ -842,9 +1053,10 @@ bool updateListRows(flecs::entity widget, float rowHeight) {
     if (widget.has<FocusMovesToNextRow>() && !std::ranges::equal(keys, data->keys.all())) {
       const ItemKeys before = std::exchange(data->keys, ItemKeys{});
       data->keys.set(std::move(keys));
+      data->rekeyed = true;
       handedOn = handFocusOn(widget, container, before, data->keys);
     } else {
-      data->keys.set(std::move(keys));
+      data->rekeyed = data->keys.set(std::move(keys)) || data->rekeyed;
     }
   }
   std::optional<std::uint64_t> goTo;  // set from code
@@ -867,14 +1079,18 @@ bool updateListRows(flecs::entity widget, float rowHeight) {
   }
 
   const ExistingRows existing = existingRows(container);
-  data->fixedHeight = rowHeight > 0.0F;
-  const float height = data->fixedHeight ? rowHeight : heightOf(existing.rows, data->rowHeight);
-  const RowsInView view = rowsInView(container, existing.first, height);
+  data->fixedHeight = !data->varied && sizing.height > 0.0F;
+  const float height = data->varied        ? 0.0F
+                       : data->fixedHeight ? sizing.height
+                                           : heightOf(existing.rows, data->rowHeight);
+  bool resized = false;
+  const RowsInView view = data->varied ? followHeights(widget, container, *items, *data, existing, sizing, changed, resized)
+                                       : rowsInView(container, existing.first, height);
   const glm::vec4 tint = themeOf(world)[ThemeColor::Selection];
   if (selectable) {
     fitTints(existing.rows);
   }
-  if (!changed && !selected && !restyled && !data->focus && !data->reveal && view == data->view && height == data->rowHeight &&
+  if (!changed && !selected && !restyled && !resized && !data->focus && !data->reveal && view == data->view && height == data->rowHeight &&
       tint == data->tint && existing.rows.size() == data->rows) {
     return false;
   }
@@ -906,6 +1122,9 @@ bool updateListRows(flecs::entity widget, float rowHeight) {
   }
   if (toReveal.is_valid()) {
     scrollIntoView(focusOfRow(widget, toReveal));
+  }
+  if (const flecs::entity to = toFocus.is_valid() ? toFocus : toReveal; to.is_valid() && data->heights == RowHeightKind::Fitted) {
+    data->aim = ScrollAim{.key = to.get<ListRow>().key, .destination = std::nullopt};
   }
   return true;
 }

@@ -196,7 +196,8 @@ void describeWidgets(const flecs::world& world) {
   as<TreeDropPlace>(world, kValue);
   as<ListView>(world, kEditable)
       .member(&ListView::selection, "selection")
-      .member(&ListView::rowHeight, "rowHeight");
+      .member(&ListView::rowHeight, "rowHeight")
+      .member(&ListView::fitRows, "fitRows");
   as<TableColumn>(world, kValue)
       .member(&TableColumn::title, "title")
       .member(&TableColumn::width, "width")
@@ -212,6 +213,7 @@ void describeWidgets(const flecs::world& world) {
       .member(&TableView::selection, "selection")
       .member(&TableView::sort, "sort")
       .member(&TableView::rowHeight, "rowHeight")
+      .member(&TableView::fitRows, "fitRows")
       .member(&TableView::textSize, "textSize")
       .member(&TableView::widths, "widths")
       .member(&TableView::order, "order")
