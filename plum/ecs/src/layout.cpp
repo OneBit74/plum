@@ -18,6 +18,7 @@
 #include "plum/text/text_layout.hpp"
 #include "plum/text/utf8.hpp"
 #include "layout_store.hpp"
+#include "layout_transition.hpp"
 #include "text_field_parts.hpp"
 
 namespace plum {
@@ -895,6 +896,7 @@ void registerLayoutComponents(const flecs::world& world) {
   world.component<detail::PartLayout>();
   world.component<detail::ClipsOverflow>();
   detail::registerLayoutCache(world);
+  detail::registerLayoutTransitions(world);
 }
 
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {

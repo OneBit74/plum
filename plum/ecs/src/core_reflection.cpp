@@ -2,6 +2,7 @@
 // Describes the components of plum/ecs's core (see describe.hpp).
 #include "describe.hpp"
 #include "given_by_widget.hpp"
+#include "layout_transition.hpp"
 
 #include <cstdint>
 
@@ -327,9 +328,11 @@ void describeFocusAndText(const flecs::world& world) {
 
 void describeMotionAndBindings(const flecs::world& world) {
   as<Animated>(world, kEditable).member(&Animated::paused, "paused");
+  as<LayoutTransition>(world, kEditable).member(&LayoutTransition::seconds, "seconds");
   events<AnimationFinished>(world);
-  internal<AnimationClock, Bindings, TextFieldState>(world);
+  internal<AnimationClock, Bindings, TextFieldState, LayoutTransitionsRef>(world);
   inGroup<Animated>(world, ComponentGroup::Other);
+  inGroup<LayoutTransition>(world, ComponentGroup::Layout);
 }
 
 }  // namespace

@@ -96,6 +96,7 @@ add_executable(plum_tests
   entity_tree_walk_test.cpp
   value_json_test.cpp
   tooltip_test.cpp
+  layout_transition_test.cpp
   layout_verify_test.cpp
   two_worlds_test.cpp
   ui_texture_test.cpp

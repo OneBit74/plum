@@ -238,6 +238,21 @@ struct Spring {
   float precision{0.001F};
 };
 
+/// On a LayoutContainer: children that layout moves (one was added, removed, shown, hidden, reordered
+/// or got another size, the gap or the direction changed) ease to their new places in `seconds`,
+/// shaped by `ease`, instead of jumping. A change during the move starts over from where they are
+/// seen. Positions only: a new size is there at once.
+///
+/// Transform2D::position is the new place from the start; what is on the way is what is drawn, hit
+/// by the pointer and read by screen readers (WorldTransform2D). Not eased: the first place of a
+/// child (new, shown again, come from another container), scrolling, a child while it is dragged
+/// (let go, it eases to its place), and what a new size of the window or of the container itself
+/// moves. Needs the clock given to updateAnimations() (UiInput::seconds).
+struct LayoutTransition {
+  float seconds{0.25F};
+  Easing ease{ease::outCubic};
+};
+
 /// Event on the entity: a Tween or Keyframes ended, or a Transition or Spring arrived. Not emitted for
 /// animations that are stopped or replaced.
 struct AnimationFinished {

@@ -851,6 +851,26 @@ TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   expectReport("animation spring arrived", 10.0F);
 }
 
+TEST_F(SandboxTest, AClickedTagGoesFirstAndTheOthersMakeRoom) {
+  galleryPage(5, "Layout");
+  const glm::vec2 first = at("Tag-red", {-1.0F, 0.0F});
+  const glm::vec2 blue = at("Tag-blue", {-1.0F, 0.0F});
+  ASSERT_GT(blue.x, first.x + 20.0F);
+  click(at("Tag-blue"));
+  expectReport("tag blue$");
+  frame();
+  const float leaving = at("Tag-blue", {-1.0F, 0.0F}).x;
+  EXPECT_GT(leaving, first.x + 5.0F);  // on its way
+  EXPECT_LT(leaving, blue.x);
+  frames(30);
+  EXPECT_NEAR(at("Tag-blue", {-1.0F, 0.0F}).x, first.x, 0.01F);
+  EXPECT_GT(at("Tag-red", {-1.0F, 0.0F}).x, first.x + 20.0F);
+  click(at("Tag-blue"));  // the first one stays the first
+  expectReport("tag blue$");
+  frames(30);
+  EXPECT_NEAR(at("Tag-blue", {-1.0F, 0.0F}).x, first.x, 0.01F);
+}
+
 TEST_F(SandboxTest, AListBoundToAStateAddsSortsAndRemovesByKey) {
   galleryPage(6, "List");
   press(Key::Tab, {}, 2);  // To-do or 10000 rows, the field

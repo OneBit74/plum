@@ -511,7 +511,7 @@ TEST(TemplateFileTest, EveryEditableEngineComponentCanBeWrittenWithDesignatedIni
              FileDropTarget, SnapPoint, SnapAnchor, Focusable, Adjustable, FocusesParent, OutOfTabOrder, AcceptsText, KeepsFocus, FocusMovesToNextRow, NoFocusRing, FocusRingStyle,
              KeyboardShortcuts, FocusNavigation, TextField, NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown,
              ColorPicker, ProgressBar, TreeView, ListView, TableView, Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren,
-             ContextMenu, MenuBar, Tooltip, Modal, NativeWindow, UiTexture, ShowsUiTexture, Button, Accessible, Persist, Animated, Part, Behaviors>(world, seen);
+             ContextMenu, MenuBar, Tooltip, Modal, NativeWindow, UiTexture, ShowsUiTexture, Button, Accessible, Persist, Animated, LayoutTransition, Part, Behaviors>(world, seen);
 
   world.query_builder<const Reflection>().build().each([&](flecs::entity type, const Reflection& reflection) {
     if (reflection.role != ComponentRole::Editable && reflection.role != ComponentRole::Value) {

@@ -4,6 +4,7 @@
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
 #include "focus_search.hpp"
+#include "layout_transition.hpp"
 #include "scroll_parts.hpp"
 #include "text_field_parts.hpp"
 
@@ -604,8 +605,11 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
         sliding = sliding || detail::slidesUnder(e);
         continue;
       }
-      const ClipRect local = transformedBounds(glm::inverse(containerWorld->matrix) * world->matrix,
-                                               glm::vec2{0.0F}, rect->size);
+      // On the way to another place (LayoutTransition): that one.
+      const glm::mat3 inContainer = detail::runningTransitions(e.world()) != nullptr
+                                        ? detail::settledTransform(entity, e)
+                                        : glm::inverse(containerWorld->matrix) * world->matrix;
+      const ClipRect local = transformedBounds(inContainer, glm::vec2{0.0F}, rect->size);
       const ScrollContainer& scroll = e.get<ScrollContainer>();
       ScrollState& state = e.ensure<ScrollState>();
       const glm::vec2 ahead = state.destination() - state.offset;

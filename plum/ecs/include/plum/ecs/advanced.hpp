@@ -79,8 +79,13 @@ void detectLayoutChanges(const flecs::world& world);
 bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
 /// `renderer` measures and lays out text (dropdown popups).
 void updateWidgets(const flecs::world& world, const IRenderer& renderer);
+/// Finds what layout moved in containers with a LayoutTransition and moves what is on its way on.
+/// Once a frame and after every further layout: after updateLayoutIfChanged() (moves of
+/// updateLayout() are not seen) and before updateWorldTransforms().
+void updateLayoutTransitions(const flecs::world& world, const IRenderer& renderer);
 /// Computes WorldTransform2D for `root` and every entity below it. Entities without a
-/// Transform2D pass their parent's transform through unchanged.
+/// Transform2D pass their parent's transform through unchanged; children on their way to a new
+/// place (LayoutTransition) are where they are seen.
 void updateWorldTransforms(flecs::entity root);
 /// Same for the subtree of `entity`, whose parent's world transform is `parentWorld`
 /// (e.g. after moving one entity, without recomputing the whole scene).

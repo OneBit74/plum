@@ -78,7 +78,8 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
             ScrollContainer{},
             Persist{"list/rows"},  // scrolled where it was left, after a restart
             Themed{.radius = ThemeRadius::Window},  // rows clip to its rounded corners
-            ReorderableChildren{.kind = "row"});
+            ReorderableChildren{.kind = "row"},
+            LayoutTransition{});  // a dropped row and those it passed ease to their places
   // Logs the first rows' new order, for tools/web-interaction-test.mjs.
   list.observe<Reordered>([](flecs::entity self, Reordered&) {
     std::string order;

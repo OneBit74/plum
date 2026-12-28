@@ -2,7 +2,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list|table] [inspector] [size=WxH] [redraw] [cover=box|material]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll|moves|transition] [ui] [list|table] [inspector] [size=WxH] [redraw] [cover=box|material]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -15,6 +15,9 @@
 // "row", "paragraph" and "scroll" change one other thing every frame instead of the clock
 // (and leave out the wheel): a label in a list row, the wrapping paragraph, the list's
 // scroll offset. They show what a small change costs in re-layout.
+//
+// "moves" gives the list's first row another height every ten frames, which moves all the others;
+// "transition" does the same with a LayoutTransition on the list: all rows are on their way in every frame.
 //
 // "size=1920x1080": the window in logical pixels (default 1280x800). "redraw": every frame is
 // drawn whole, though through the buffer of partial redraws, as when everything changes; for
@@ -113,6 +116,7 @@ struct Screen {
   flecs::entity layoutRoot;
   flecs::entity list;
   flecs::entity clock;
+  flecs::entity firstRow;
   flecs::entity rowStatus;  // a label in the middle of the visible rows
   flecs::entity paragraph;
   int entities{};
@@ -211,7 +215,8 @@ Screen buildScreen(flecs::entity root, int rows, Rows kind) {
   }
   for (int i = 0; i < rows && kind == Rows::All; ++i) {
     flecs::entity status;
-    buildListRow(screen.list, i, status);
+    const flecs::entity made = buildListRow(screen.list, i, status);
+    screen.firstRow = i == 0 ? made : screen.firstRow;
     if (i == std::min(5, rows - 1)) {
       screen.rowStatus = status;
     }
@@ -320,12 +325,13 @@ int main(int argc, char** argv) {
       }
       kind = std::string_view{argv[i]} == "list" ? Rows::List : std::string_view{argv[i]} == "table" ? Rows::Table
                                                                                                      : kind;
-      for (const std::string_view name : {"row", "paragraph", "scroll", "clock"}) {
+      for (const std::string_view name : {"row", "paragraph", "scroll", "clock", "moves", "transition"}) {
         change = argv[i] == name ? name : change;
       }
     }
-    if (kind != Rows::All && change == "row") {
-      std::fprintf(stderr, "ui_bench: \"row\" changes a row that a \"list\" or \"table\" may not have\n");
+    const bool moves = change == "moves" || change == "transition";
+    if (kind != Rows::All && (change == "row" || moves)) {
+      std::fprintf(stderr, "ui_bench: \"%s\" changes a row that a \"list\" or \"table\" may not have\n", std::string{change}.c_str());
       return EXIT_FAILURE;
     }
     if (inspector && !dev::kAvailable) {
@@ -364,6 +370,9 @@ int main(int argc, char** argv) {
       if (cover == "material") {
         over.set<MaterialVisual>({.material = "tint"});
       }
+    }
+    if (change == "transition") {
+      screen.list.set<LayoutTransition>({});
     }
     // What scrolls: a table makes that part in its first update.
     flecs::entity scrolls = screen.list;
@@ -412,6 +421,8 @@ int main(int argc, char** argv) {
         screen.paragraph.get_mut<TextVisual>().text =
             "Saved " + std::to_string(frame % 1000) + " changes automatically and shared them with everyone on the project. "
             "Archived projects stay searchable for a year before they are removed.";
+      } else if (!still && moves && frame % 10 == 0) {
+        screen.firstRow.get_mut<LayoutItem>().height = SizeRule::fixed(frame % 20 == 0 ? 50.0F : 90.0F);
       } else if (!still && change == "scroll" && scrolls.has<ScrollContainer>()) {
         ScrollState& view = scrolls.get_mut<ScrollState>();
         view.offset.y = view.target.y = static_cast<float>((frame * 3) % 1500);
@@ -445,6 +456,7 @@ int main(int argc, char** argv) {
       lap(kLayout);
       updateWidgets(world, renderer);
       lap(kWidgets);
+      updateLayoutTransitions(world, renderer);
       updateWorldTransforms(root);
       updateSnapAttachments(world);
       lap(kTransforms);

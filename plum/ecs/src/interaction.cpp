@@ -27,6 +27,7 @@
 #include "ascii.hpp"
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
+#include "layout_transition.hpp"
 #include "pointer_shape.hpp"
 #include "snap.hpp"
 #include "stacking.hpp"
@@ -726,7 +727,9 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
       dragActive_ = false;
       dragPressPointer_ = at;
       dragStartPosition_ = moved.get<Transform2D>().position;
-      const glm::mat3 targetWorld = detail::parentWorld(moved) * localMatrix(moved.get<Transform2D>());
+      Transform2D shown = moved.get<Transform2D>();
+      shown.position += detail::layoutOffset(moved);  // grabbed on its way to its place
+      const glm::mat3 targetWorld = detail::parentWorld(moved) * localMatrix(shown);
       if (const std::optional<glm::vec2> grab = detail::toLocal(targetWorld, dragPressPointer_)) {
         dragGrabLocal_ = *grab;
       } else {
@@ -750,6 +753,9 @@ void PointerInteraction::release(flecs::entity root, const PointerButtonEvent& e
     updateDrag(at);
   }
   const bool dragged = dragActive_;
+  if (dragged && alive(dragTarget_)) {
+    detail::easeFromHere(dragTarget_);
+  }
   // Released on a snap point: the item stays there and follows it from now on.
   flecs::entity snapped;
   if (dragged && !event.cancelled && alive(snapHover_) && alive(dragTarget_)) {
@@ -798,6 +804,7 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
     dragActive_ = true;
     dragHandle_.add<Dragging>();
     dragTarget_.add<BeingDragged>();
+    detail::stopLayoutTransition(dragTarget_);
     // A snapped item dragged away leaves its point.
     if (const flecs::entity point = dragTarget_.target<SnappedTo>(); point.id() != 0) {
       dragTarget_.remove<SnappedTo>(point);

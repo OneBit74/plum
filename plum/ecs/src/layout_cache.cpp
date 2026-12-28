@@ -250,6 +250,11 @@ void detectLayoutChanges(const flecs::world& world) {
   }
 }
 
+const detail::LayoutNode* detail::keptLayoutNode(flecs::entity entity) {
+  const KeptLayouts* kept = entity.world().try_get<KeptLayouts>();
+  return kept != nullptr ? kept->store->find(entity.id()) : nullptr;
+}
+
 void detail::dropKeptLayout(flecs::entity root) {
   const KeptLayouts* kept = root.world().try_get<KeptLayouts>();
   if (kept == nullptr || kept->store->find(root.id()) == nullptr) {
