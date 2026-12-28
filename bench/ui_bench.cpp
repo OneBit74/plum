@@ -127,7 +127,7 @@ struct Screen {
   int entities{};
 };
 
-flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status, std::string wrapped = {}) {
+flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status, const std::string& wrapped = {}) {
   const flecs::entity item = row(list, {.width = SizeRule::grow()}, 12.0F, {10, 6, 10, 6})
                                  .set<BoxVisual>({})
                                  .set<Themed>({.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Control})

@@ -605,15 +605,24 @@ void setOrder(flecs::entity parent, const std::vector<flecs::entity_t>& order) {
   markLayoutDirty(parent);  // no event tells layout, and it keeps what is laid out inside an instance
 }
 
+// Whether all of `ids` are in `wanted`, in the same order.
+bool comeInOrder(const std::vector<flecs::entity_t>& ids, const std::vector<flecs::entity_t>& wanted) {
+  auto next = wanted.begin();
+  for (const flecs::entity_t id : ids) {
+    next = std::find(next, wanted.end(), id);
+    if (next == wanted.end()) {
+      return false;
+    }
+    ++next;
+  }
+  return true;
+}
+
 // Those of `now` that are not in the order of `wanted`, which has them all: the fewest that,
 // put elsewhere, leave the others in it (what is not in a longest increasing subsequence).
 std::unordered_set<flecs::entity_t> outOfOrder(const std::vector<flecs::entity_t>& now,
                                                const std::vector<flecs::entity_t>& wanted) {
-  auto next = wanted.begin();
-  if (std::ranges::all_of(now, [&](flecs::entity_t id) {
-        next = std::find(next, wanted.end(), id);
-        return next != wanted.end() && next++ != wanted.end();
-      })) {
+  if (comeInOrder(now, wanted)) {
     return {};  // nearly always
   }
   std::unordered_map<flecs::entity_t, std::size_t> places;
@@ -2118,11 +2127,7 @@ bool mayHavePlaced(flecs::entity entity, flecs::entity node) {
   }
   std::vector<flecs::entity_t> wanted;
   node.children([&wanted](flecs::entity child) { wanted.push_back(child.id()); });
-  auto next = wanted.begin();
-  return !std::ranges::all_of(here, [&](flecs::entity_t id) {
-    next = std::find(next, wanted.end(), id);
-    return next != wanted.end() && next++ != wanted.end();
-  });
+  return !comeInOrder(here, wanted);
 }
 
 }  // namespace

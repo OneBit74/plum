@@ -420,7 +420,7 @@ TEST_F(LayoutTransitionTest, FollowsKeyedLists) {
   const flecs::entity list = column(root);
   plum::State<std::vector<int>> items{{1, 2, 3}};
   std::vector<std::pair<int, flecs::entity>> made;
-  plum::bindEach(list, items, [](int item) { return item; }, [&](flecs::entity rows, plum::State<int> item) {
+  plum::bindEach(list, items, [](int item) { return item; }, [&](flecs::entity rows, const plum::State<int>& item) {
                    made.emplace_back(item.get(), row(rows));
                    return made.back().second; });
   const auto of = [&](int key) { return std::ranges::find(made, key, &std::pair<int, flecs::entity>::first)->second; };

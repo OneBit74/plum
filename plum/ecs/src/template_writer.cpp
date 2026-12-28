@@ -41,6 +41,9 @@ using detail::eachMember;
 using detail::isInstanceRoot;
 using detail::nodeOf;
 
+// Puts `name` before the path of names it leads to.
+void putBefore(std::string& path, const std::string& name) { path.insert(0, path.empty() ? name : name + "."); }
+
 // A piece of the file: `head`, items in between, `tail`. On one line when it fits, else
 // one item per line.
 struct Doc {
@@ -218,7 +221,7 @@ class Writer {
         if (named == nullptr || named->name.empty()) {
           return std::nullopt;
         }
-        path = named->name + (path.empty() ? "" : "." + path);
+        putBefore(path, named->name);
       }
     }
     return path;
@@ -383,7 +386,7 @@ class Writer {
           if (name.empty()) {
             return std::nullopt;
           }
-          path = name + (path.empty() ? "" : "." + path);
+          putBefore(path, name);
         }
       }
       return path;
