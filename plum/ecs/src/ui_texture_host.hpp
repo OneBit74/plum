@@ -8,7 +8,6 @@
 #include <vector>
 
 #include <flecs.h>
-#include <glm/glm.hpp>
 
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/ui.hpp"

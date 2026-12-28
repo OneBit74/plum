@@ -11,13 +11,11 @@
 #include "table_columns.hpp"
 #include "widget_parts.hpp"
 
-#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
 
 namespace plum::detail {
 namespace {

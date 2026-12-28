@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <optional>
 #include <string>
-#include <string_view>
 
 #include "ascii.hpp"
 #include "plum/text/utf8.hpp"

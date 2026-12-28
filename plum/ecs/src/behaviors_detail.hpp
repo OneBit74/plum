@@ -4,7 +4,6 @@
 // What templates.cpp, templates_reflection.cpp and behaviors.cpp share about behaviors.
 
 #include <memory>
-#include <string>
 #include <utility>
 #include <vector>
 

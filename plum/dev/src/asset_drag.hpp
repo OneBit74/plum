@@ -6,7 +6,6 @@
 // becomes a new child.
 
 #include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 

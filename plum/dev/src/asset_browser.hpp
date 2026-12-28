@@ -22,6 +22,7 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "plum/assets/font_cache.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/platform/clipboard.hpp"
 #include "plum/render/renderer.hpp"

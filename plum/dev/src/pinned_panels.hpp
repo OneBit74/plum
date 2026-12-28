@@ -5,7 +5,6 @@
 // tab of the Inspector's dock beside the panels that follow the selection. There is still one
 // selection: a pinned panel does not have its own, it only keeps showing its entity.
 
-#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>

@@ -12,7 +12,6 @@
 #include <glm/glm.hpp>
 
 #include "plum/ecs/focus.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "plum/platform/menu.hpp"
 
 namespace plum::detail {

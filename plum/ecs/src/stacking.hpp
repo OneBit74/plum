@@ -6,7 +6,6 @@
 
 #include <flecs.h>
 
-#include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
 
 namespace plum::detail {

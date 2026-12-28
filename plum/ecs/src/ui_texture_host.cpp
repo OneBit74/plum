@@ -7,7 +7,6 @@
 #include "plum/ecs/components.hpp"
 #include "plum/core/message.hpp"
 #include "plum/ecs/advanced.hpp"
-#include "plum/ecs/scene.hpp"
 #include "surface_scope.hpp"
 
 namespace plum::detail {

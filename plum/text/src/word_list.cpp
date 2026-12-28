@@ -6,7 +6,6 @@
 #include <limits>
 #include <span>
 #include <stdexcept>
-#include <string>
 #include <utility>
 
 #include "plum/core/profiling.hpp"

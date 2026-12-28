@@ -22,7 +22,6 @@
 #include "clone_detail.hpp"
 #include "entity_tree_walk.hpp"
 #include "plum/core/profiling.hpp"
-#include "plum/ecs/advanced.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/template_groups.hpp"
 #include "template_nodes.hpp"

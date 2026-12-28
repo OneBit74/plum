@@ -2,7 +2,6 @@
 // The fonts of a TextVisual's spans, for everything that measures or draws the text.
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <vector>

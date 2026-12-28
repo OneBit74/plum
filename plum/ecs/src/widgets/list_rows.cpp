@@ -4,7 +4,6 @@
 #include "list_rows.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <string>

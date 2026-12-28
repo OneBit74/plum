@@ -4,7 +4,6 @@
 #include "asked_paths.hpp"
 
 #include <algorithm>
-#include <stdexcept>
 #include <string_view>
 #include <system_error>
 #include <utility>

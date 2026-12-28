@@ -7,7 +7,6 @@
 #include <array>
 #include <format>
 #include <iterator>
-#include <memory>
 #include <utility>
 
 #include "plum/ecs/accessibility.hpp"

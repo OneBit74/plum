@@ -20,7 +20,6 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/native_window.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"

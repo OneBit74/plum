@@ -12,7 +12,6 @@
 
 #include <flecs.h>
 
-#include "clone_detail.hpp"
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/templates.hpp"

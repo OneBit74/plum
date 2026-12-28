@@ -3,7 +3,6 @@
 
 #include <functional>
 #include <memory>
-#include <string>
 
 #include "plum/platform/file_dialog.hpp"
 #include "plum/platform/window.hpp"

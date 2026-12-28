@@ -11,7 +11,6 @@
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
-#include "plum/ecs/scene.hpp"
 #include "surface_scope.hpp"
 
 namespace plum::detail {

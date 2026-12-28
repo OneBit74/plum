@@ -3,7 +3,6 @@
 
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/themes.hpp"
 
 #include "clipping.hpp"
 

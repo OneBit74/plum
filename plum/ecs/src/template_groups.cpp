@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <functional>
 #include <cstdint>
 #include <iterator>
 #include <string>

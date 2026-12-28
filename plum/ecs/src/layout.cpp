@@ -16,7 +16,6 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/text/text_layout.hpp"
-#include "plum/text/utf8.hpp"
 #include "layout_store.hpp"
 #include "layout_transition.hpp"
 #include "text_field_parts.hpp"

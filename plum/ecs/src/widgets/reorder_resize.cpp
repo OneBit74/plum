@@ -3,22 +3,15 @@
 #include "widget_parts.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <optional>
 
-#include "plum/core/profiling.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
-#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
-#include "plum/render/affine2d.hpp"
-#include "plum/text/utf8.hpp"
 
 namespace plum {
 

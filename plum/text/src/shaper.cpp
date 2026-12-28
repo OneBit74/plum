@@ -2,7 +2,6 @@
 #include "shaper.hpp"
 #include "plum/core/profiling.hpp"
 
-#include <algorithm>
 #include <stdexcept>
 #include <vector>
 

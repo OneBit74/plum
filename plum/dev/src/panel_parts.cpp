@@ -9,7 +9,6 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "plum/render/affine2d.hpp"
 #include "ascii.hpp"
 #include "entity_tree_walk.hpp"
 

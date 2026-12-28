@@ -5,7 +5,6 @@
 #include "detail_panel.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <iterator>
@@ -26,9 +25,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
-#include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "counted_step.hpp"
 #include "describe.hpp"
 #include "entity_tree.hpp"
 #include "entity_tree_walk.hpp"

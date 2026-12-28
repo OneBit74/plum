@@ -33,7 +33,6 @@
 #include "plum/render/path_fill.hpp"
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/text_layout.hpp"
-#include "plum/text/utf8.hpp"
 #include "plum_render_materials.hpp"
 
 namespace plum {

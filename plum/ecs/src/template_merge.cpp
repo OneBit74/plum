@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
-#include "plum/ecs/templates.hpp"
 #include "template_source.hpp"
 #include "templates_detail.hpp"
 

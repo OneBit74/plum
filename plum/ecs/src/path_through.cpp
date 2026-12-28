@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-#include <cmath>
 #include <functional>
 #include <vector>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/scene.hpp"
 #include "entity_tree_walk.hpp"
 
 namespace plum {

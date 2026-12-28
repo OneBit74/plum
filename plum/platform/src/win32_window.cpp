@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "win32_window.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <map>
 #include <memory>

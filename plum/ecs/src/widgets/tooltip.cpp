@@ -2,9 +2,6 @@
 // Tooltip: a small popup below the hovered entity after a delay.
 #include "widget_parts.hpp"
 
-#include <algorithm>
-
-#include "plum/ecs/animation.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"

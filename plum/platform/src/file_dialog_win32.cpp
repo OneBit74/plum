@@ -16,8 +16,6 @@
 #include <objbase.h>
 #include <shobjidl.h>
 
-#include "plum/core/file.hpp"
-
 namespace plum::detail {
 namespace {
 

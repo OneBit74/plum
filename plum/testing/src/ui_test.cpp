@@ -17,7 +17,6 @@
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
-#include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/platform/clipboard.hpp"
 #include "plum/render/affine2d.hpp"

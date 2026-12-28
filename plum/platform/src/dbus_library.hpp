@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <string>
 
 // libdbus's own types (it is not a dependency: its library is loaded when it is there).

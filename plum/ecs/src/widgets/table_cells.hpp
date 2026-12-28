@@ -7,7 +7,6 @@
 // comes from (a key, a press, Tab, a screen reader).
 
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <span>
 

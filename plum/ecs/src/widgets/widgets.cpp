@@ -2,28 +2,14 @@
 // Registration and updateWidgets(): runs every widget type each frame.
 #include "../keep_in_view.hpp"
 #include "menu_bar.hpp"
-#include "menu_parts.hpp"
 #include "widget_parts.hpp"
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/components.hpp"
-#include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/list_view.hpp"
-#include "plum/ecs/native_window.hpp"
-#include "plum/ecs/scene.hpp"
-#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/table_view.hpp"
-#include "plum/ecs/text_field.hpp"
-#include "plum/ecs/theme.hpp"
-#include "plum/render/affine2d.hpp"
-#include "plum/text/utf8.hpp"
 
 namespace plum {
 

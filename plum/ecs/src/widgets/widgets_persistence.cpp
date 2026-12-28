@@ -4,7 +4,6 @@
 #include "persist_kinds.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

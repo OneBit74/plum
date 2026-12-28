@@ -10,12 +10,10 @@
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
-#include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "entity_tree_walk.hpp"
 #include "scroll_parts.hpp"
-#include "text_field_parts.hpp"
 
 namespace plum {
 namespace {

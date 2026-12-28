@@ -2,7 +2,6 @@
 #include "template_saving.hpp"
 
 #include <algorithm>
-#include <utility>
 
 #include "entity_tree.hpp"
 

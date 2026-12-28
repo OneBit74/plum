@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <optional>
 #include <unordered_set>
 
 #include "behaviors_detail.hpp"

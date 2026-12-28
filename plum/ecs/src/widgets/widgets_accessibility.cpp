@@ -10,12 +10,10 @@
 #include <format>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
-#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace plum::detail {

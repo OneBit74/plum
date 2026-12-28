@@ -8,7 +8,6 @@
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
-#include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 

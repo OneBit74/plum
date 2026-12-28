@@ -9,7 +9,6 @@
 #include <map>
 #include <optional>
 #include <span>
-#include <string>
 
 #include <GLFW/glfw3.h>
 #define GLFW_EXPOSE_NATIVE_X11
