@@ -835,7 +835,9 @@ std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, 
   placeVirtualRows(container, made);
   for (const flecs::entity row : stale) {
     runBindingsIn(row);
-    detectLayoutChangesIn(row);  // in this frame: its height may be another one
+    if (row.has<LayoutRect>()) {   // (a new one is laid out in any case)
+      detectLayoutChangesIn(row);  // in this frame: its height may be another one
+    }
   }
   return made.rows;
 }

@@ -127,6 +127,9 @@ class VariedListTest : public testing_support::UiFixture {
     });
   }
 
+  // With PLUM_VERIFY_LAYOUT (ctest sets it): no layout that was reused was out of date.
+  void TearDown() override { EXPECT_EQ(world.get<LayoutCacheStats>().mismatches, 0U); }
+
   flecs::entity makeRow(flecs::entity parent, const State<Note>& note) {
     const flecs::entity row = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column}, LayoutItem{SizeRule::grow(), SizeRule::fit()});
     const flecs::entity content = spawn(row, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(note.peek().height)});
