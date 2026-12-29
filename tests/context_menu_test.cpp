@@ -65,9 +65,6 @@ class ContextMenuTest : public plum::testing_support::UiFixture {
     });
     return found;
   }
-  glm::vec2 centerOf(flecs::entity e) {
-    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
-  }
 
   flecs::entity row, other;
   std::vector<int> chosen_;
@@ -109,7 +106,7 @@ TEST_F(ContextMenuTest, CtrlClickOpensItWithTheMacStyleAndClicksNothing) {
   ASSERT_TRUE(popup().is_valid());
   EXPECT_EQ(popup().get<Transform2D>().position, glm::vec2(220, 206));
   // A plain click still chooses an item.
-  click(centerOf(item(2)));
+  click(center(item(2)));
   EXPECT_EQ(chosen_, std::vector<int>{2});
 }
 
@@ -144,10 +141,10 @@ TEST(ContextClicksTest, OnlyCtrlPressesAndTheirReleasesAreTaken) {
 TEST_F(ContextMenuTest, ClickingAnItemChoosesItAndClosesTheMenu) {
   rightClick({210, 205});
   frame();
-  click(centerOf(item(1)));  // disabled: nothing
+  click(center(item(1)));  // disabled: nothing
   EXPECT_TRUE(chosen_.empty());
   EXPECT_TRUE(popup().is_valid());
-  click(centerOf(item(2)));
+  click(center(item(2)));
   EXPECT_EQ(chosen_, std::vector<int>{2});
   frame();
   EXPECT_FALSE(popup().is_valid());
@@ -328,7 +325,7 @@ TEST_F(SubmenuTest, HoverOpensASubmenuBesideItsRowAndAClickChoosesInIt) {
   rightClick({210, 205});
   frame();
   const flecs::entity top = popupAt(0);
-  hover(centerOf(rowIn(top, 2)));
+  hover(center(rowIn(top, 2)));
   const flecs::entity share = popupAt(1);
   ASSERT_TRUE(share.is_valid());
   EXPECT_EQ(share.get<ContextMenuPopup>().level, 1);
@@ -336,12 +333,12 @@ TEST_F(SubmenuTest, HoverOpensASubmenuBesideItsRowAndAClickChoosesInIt) {
   const glm::vec2 topRight = glm::vec2{top.get<plum::WorldTransform2D>().matrix *
                                        glm::vec3{top.get<plum::LayoutRect>().size.x, 0.0F, 1.0F}};
   EXPECT_NEAR(share.get<Transform2D>().position.x, topRight.x - 2.0F, 0.01F);
-  EXPECT_NEAR(centerOf(rowIn(share, 0)).y, centerOf(rowIn(top, 2)).y, 0.5F);
+  EXPECT_NEAR(center(rowIn(share, 0)).y, center(rowIn(top, 2)).y, 0.5F);
   // Into the submenu and on to Link's submenu.
-  hover(centerOf(rowIn(share, 1)));
+  hover(center(rowIn(share, 1)));
   ASSERT_TRUE(popupAt(2).is_valid());
   EXPECT_EQ(ui.focus().focused(), top);  // the top menu keeps the keyboard
-  click(centerOf(rowIn(popupAt(2), 1)));
+  click(center(rowIn(popupAt(2), 1)));
   EXPECT_EQ(paths_, (std::vector<std::vector<int>>{{2, 1, 1}}));
   EXPECT_EQ(chosen_, std::vector<int>{1});  // index: within its own menu
   frame();
@@ -354,10 +351,10 @@ TEST_F(SubmenuTest, HoverOpensASubmenuBesideItsRowAndAClickChoosesInIt) {
 TEST_F(SubmenuTest, HoveringAPlainItemClosesTheSubmenu) {
   rightClick({210, 205});
   frame();
-  hover(centerOf(rowIn(popupAt(0), 2)));
+  hover(center(rowIn(popupAt(0), 2)));
   ASSERT_TRUE(popupAt(1).is_valid());
   const flecs::entity share = popupAt(1);
-  hover(centerOf(rowIn(popupAt(0), 3)));
+  hover(center(rowIn(popupAt(0), 3)));
   EXPECT_TRUE(row.get<plum::ContextMenuState>().submenus.empty());
   EXPECT_FALSE(share.is_alive());
   EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 3);
@@ -397,7 +394,7 @@ TEST_F(SubmenuTest, ASubmenuOpensToTheLeftWithoutRoomOnTheRight) {
   frame();
   frame();
   const flecs::entity top = popupAt(0);
-  hover(centerOf(rowIn(top, 2)));
+  hover(center(rowIn(top, 2)));
   const flecs::entity share = popupAt(1);
   ASSERT_TRUE(share.is_valid());
   const float topLeft = top.get<plum::WorldTransform2D>().matrix[2].x;
@@ -407,7 +404,7 @@ TEST_F(SubmenuTest, ASubmenuOpensToTheLeftWithoutRoomOnTheRight) {
 TEST_F(SubmenuTest, ASubmenuOpensOnlyAfterThePointerRestedOnItsRow) {
   rightClick({210, 205});
   frame();
-  const glm::vec2 at = centerOf(rowIn(popupAt(0), 2));
+  const glm::vec2 at = center(rowIn(popupAt(0), 2));
   frame({.position = at});
   frame({.position = at});
   EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);  // the highlight moves at once
@@ -425,7 +422,7 @@ TEST_F(SubmenuTest, ASubmenuOpensOnlyAfterThePointerRestedOnItsRow) {
 TEST_F(SubmenuTest, AClickOnASubmenuRowOpensItAtOnce) {
   rightClick({210, 205});
   frame();
-  click(centerOf(rowIn(popupAt(0), 2)));
+  click(center(rowIn(popupAt(0), 2)));
   ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
   EXPECT_EQ(row.get<plum::ContextMenuState>().submenus[0].highlighted, 0);
 }
@@ -434,16 +431,16 @@ TEST_F(SubmenuTest, CrossingARowOnTheWayIntoTheSubmenuKeepsItOpen) {
   rightClick({210, 205});
   frame();
   const flecs::entity top = popupAt(0);
-  hover(centerOf(rowIn(top, 2)));
+  hover(center(rowIn(top, 2)));
   const flecs::entity share = popupAt(1);
   ASSERT_TRUE(share.is_valid());
   // Diagonally down over Delete, towards the submenu's left edge.
-  const glm::vec2 overDelete{topRight(top).x - 4.0F, centerOf(rowIn(top, 3)).y};
+  const glm::vec2 overDelete{topRight(top).x - 4.0F, center(rowIn(top, 3)).y};
   frame({.position = overDelete});
   frame({.position = overDelete});
   EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);  // Share stays highlighted
   // On into the submenu, well within the delay: nothing switches.
-  const glm::vec2 mail = centerOf(rowIn(share, 0));
+  const glm::vec2 mail = center(rowIn(share, 0));
   frame({.position = mail});
   frame({.position = mail});
   rest(mail);
@@ -457,8 +454,8 @@ TEST_F(SubmenuTest, RestingOnACrossedRowSwitchesAfterTheDelay) {
   rightClick({210, 205});
   frame();
   const flecs::entity top = popupAt(0);
-  hover(centerOf(rowIn(top, 2)));
-  const glm::vec2 overDelete{topRight(top).x - 4.0F, centerOf(rowIn(top, 3)).y};
+  hover(center(rowIn(top, 2)));
+  const glm::vec2 overDelete{topRight(top).x - 4.0F, center(rowIn(top, 3)).y};
   frame({.position = overDelete});
   frame({.position = overDelete});
   ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
@@ -471,9 +468,9 @@ TEST_F(SubmenuTest, MovingAwayFromTheSubmenuHighlightsAtOnce) {
   rightClick({210, 205});
   frame();
   const flecs::entity top = popupAt(0);
-  hover(centerOf(rowIn(top, 2)));
+  hover(center(rowIn(top, 2)));
   // Down and to the left: away from the submenu.
-  const glm::vec2 delete_{centerOf(rowIn(top, 3)).x - 30.0F, centerOf(rowIn(top, 3)).y};
+  const glm::vec2 delete_{center(rowIn(top, 3)).x - 30.0F, center(rowIn(top, 3)).y};
   frame({.position = delete_});
   frame({.position = delete_});
   EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 3);
@@ -486,7 +483,7 @@ TEST_F(SubmenuTest, ASubmenuStaysInFrontOfItsMenuWhenTheMenuHasFocusOrIsPressed)
   rightClick({210, 205});
   frame();
   const flecs::entity top = popupAt(0);
-  hover(centerOf(rowIn(top, 2)));
+  hover(center(rowIn(top, 2)));
   const flecs::entity share = popupAt(1);
   ASSERT_TRUE(share.is_valid());
   ASSERT_EQ(ui.focus().focused(), top);
@@ -498,6 +495,6 @@ TEST_F(SubmenuTest, ASubmenuStaysInFrontOfItsMenuWhenTheMenuHasFocusOrIsPressed)
            plum::effectiveDrawOrder(sub).stack > plum::effectiveDrawOrder(top).stack;
   };
   EXPECT_TRUE(inFront());
-  frame({.position = centerOf(rowIn(top, 0)), .primaryDown = true});  // a press on the menu
+  frame({.position = center(rowIn(top, 0)), .primaryDown = true});  // a press on the menu
   EXPECT_TRUE(inFront());
 }

@@ -26,6 +26,7 @@
 #include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -33,6 +34,7 @@ using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
 
+using plum::testing_support::centerOf;
 using plum::testing_support::FakeAccess;
 using plum::testing_support::FakeWindow;
 using plum::testing_support::FakeWindowSystem;
@@ -111,8 +113,7 @@ TEST_F(NativeWindowTest, EachWindowTakesItsOwnPointerAndKeys) {
   FakeWindow& window = *system.made.at(0);
 
   // A click in the tool window at its first button (in the tool window's coordinates).
-  const plum::LayoutRect& rect = first.get<plum::LayoutRect>();
-  const glm::vec2 at = glm::vec2{first.get<plum::WorldTransform2D>().matrix * glm::vec3{rect.size * 0.5F, 1.0F}};
+  const glm::vec2 at = centerOf(first);
   window.pointerState = {.position = at, .primaryDown = true, .inside = true};
   frame();
   window.pointerState = {.position = at, .inside = true};
@@ -425,9 +426,7 @@ TEST_F(NativeWindowTest, AModalWindowBlocksTheOtherWindowsUntilItCloses) {
   mainButton.observe<plum::Click>([&](plum::Click&) { ++mainClicks; });
   frame();
   frame();
-  const plum::LayoutRect& rect = mainButton.get<plum::LayoutRect>();
-  const glm::vec2 at =
-      glm::vec2{mainButton.get<plum::WorldTransform2D>().matrix * glm::vec3{rect.size * 0.5F, 1.0F}};
+  const glm::vec2 at = centerOf(mainButton);
   const auto click = [&] {
     frame({}, {.position = at, .primaryDown = true, .inside = true});
     frame({}, {.position = at, .inside = true});
@@ -520,12 +519,9 @@ TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
     });
     return found;
   };
-  const auto center = [](flecs::entity e) {
-    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
-  };
   // Drag "Two" 150 px down, out of the bar (the tab itself stays on the bar's axis).
   const flecs::entity two = tabEntities(tabs).at(1);
-  const glm::vec2 from = center(two);
+  const glm::vec2 from = centerOf(two);
   const glm::vec2 out = from + glm::vec2{0, 150};
   frame({}, {.position = from, .primaryDown = true, .inside = true});
   frame({}, {.position = from + glm::vec2{0, 20}, .primaryDown = true, .inside = true});
@@ -562,9 +558,9 @@ TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
   // point, seen from the detached window (screen = its position + local).
   FakeWindow& window = *system.made[0];
   const flecs::entity lone = tabEntities(copy).at(0);
-  const glm::vec2 grab = center(lone);
+  const glm::vec2 grab = centerOf(lone);
   const std::vector<flecs::entity> mainTabs = tabEntities(tabs);
-  const glm::vec2 target = center(mainTabs[0]) + glm::vec2{mainTabs[0].get<plum::LayoutRect>().size.x * 0.4F, 0};
+  const glm::vec2 target = centerOf(mainTabs[0]) + glm::vec2{mainTabs[0].get<plum::LayoutRect>().size.x * 0.4F, 0};
   const glm::vec2 there = target - window.screenPosition();  // in the detached window's space
   window.pointerState = {.position = grab, .primaryDown = true, .inside = true};
   frame();
@@ -616,9 +612,6 @@ TEST_F(NativeWindowTest, ATabDraggedFromItsWindowShowsWhereItLandsAlsoInAnEmptie
     });
     return found;
   };
-  const auto center = [](flecs::entity e) {
-    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
-  };
   const auto tornCopy = [](flecs::entity window) {
     flecs::entity found;
     window.children([&](flecs::entity c) {
@@ -645,9 +638,9 @@ TEST_F(NativeWindowTest, ATabDraggedFromItsWindowShowsWhereItLandsAlsoInAnEmptie
   ASSERT_EQ(system.made.size(), 1U);
   FakeWindow& window = *system.made[0];
   const flecs::entity lone = tabEntities(tornCopy(detached)).at(0);
-  const glm::vec2 grab = center(lone);
+  const glm::vec2 grab = centerOf(lone);
   const std::vector<flecs::entity> mainTabs = tabEntities(tabs);
-  const glm::vec2 target = center(mainTabs[0]) + glm::vec2{mainTabs[0].get<plum::LayoutRect>().size.x * 0.4F, 0};
+  const glm::vec2 target = centerOf(mainTabs[0]) + glm::vec2{mainTabs[0].get<plum::LayoutRect>().size.x * 0.4F, 0};
   const glm::vec2 there = target - window.screenPosition();
   window.pointerState = {.position = grab, .primaryDown = true, .inside = true};
   frame();
@@ -684,8 +677,8 @@ TEST_F(NativeWindowTest, ATabDraggedFromItsWindowShowsWhereItLandsAlsoInAnEmptie
   ASSERT_TRUE(tabs.get<plum::Tabs>().labels.empty());
   FakeWindow& third = *system.made.at(1);  // "Three"'s window
   const flecs::entity three = tabEntities(tornCopy(last)).at(0);
-  const glm::vec2 grip = center(three);
-  const glm::vec2 onTabs = center(tabs);
+  const glm::vec2 grip = centerOf(three);
+  const glm::vec2 onTabs = centerOf(tabs);
   third.pointerState = {.position = grip, .primaryDown = true, .inside = true};
   frame();
   third.pointerState = {.position = grip + glm::vec2{20, 20}, .primaryDown = true, .inside = true};
@@ -762,14 +755,11 @@ TEST_F(NativeWindowTest, WithoutPlacesATornOffTabIsNotDroppedOnAnotherWindow) {
     });
     return found;
   };
-  const auto center = [](flecs::entity e) {
-    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
-  };
   // From its window to where the main window's bar would be if both began at the same place,
   // by way of far below: that is far enough from its own bar in any case.
   FakeWindow& window = *system.made[0];
-  const glm::vec2 grab = center(firstTab(detached));
-  const glm::vec2 out = center(firstTab(root)) + glm::vec2{0, 0};
+  const glm::vec2 grab = centerOf(firstTab(detached));
+  const glm::vec2 out = centerOf(firstTab(root)) + glm::vec2{0, 0};
   const glm::vec2 target = glm::distance(out, grab) > 60.0F ? out : grab + glm::vec2{0, 200};
   window.pointerState = {.position = grab, .primaryDown = true, .inside = true};
   frame();
@@ -888,8 +878,7 @@ TEST_F(NativeWindowTest, ATabCountsAsTornOffByItsDistanceFromTheTurnedBar) {
   const glm::mat3 barWorld = bar.get<plum::WorldTransform2D>().matrix;
   const glm::vec2 barSize = bar.get<plum::LayoutRect>().size;
   const auto onBar = [&](glm::vec2 local) { return glm::vec2{barWorld * glm::vec3{local, 1.0F}}; };
-  const glm::vec2 grab =
-      glm::vec2{two.get<plum::WorldTransform2D>().matrix * glm::vec3{two.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
+  const glm::vec2 grab = centerOf(two);
   // 60 px from the bar's middle along its normal (out of its lower edge): inside the bar's upright
   // bounding box, but well past the 40 px.
   const glm::vec2 far = onBar({barSize.x * 0.5F, barSize.y + 60.0F});
@@ -996,13 +985,10 @@ TEST_F(NativeWindowTest, ADropMeetsATurnedBarInTheBarsOwnCoordinates) {
   EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"One", "Two"}));
 }
 
-TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
+class NativeWindowWithoutSystemTest : public plum::testing_support::UiFixture {};
+
+TEST_F(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
   // A browser page (or no window system): the same code shows the window in the canvas.
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<plum::Transform2D>({});
   const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool", .size = {220, 120}});
   const flecs::entity apply = plum::makeButton(tool, "Apply");
   int asked = 0;
@@ -1035,26 +1021,21 @@ TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
     }
   });
   ASSERT_TRUE(close.is_valid());
-  const glm::vec2 at =
-      glm::vec2{close.get<plum::WorldTransform2D>().matrix * glm::vec3{close.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
+  const glm::vec2 at = centerOf(close);
   ui.update(root, {.pointer = {.position = at, .primaryDown = true, .inside = true}}, renderer);
   ui.update(root, {.pointer = {.position = at, .inside = true}}, renderer);
   EXPECT_EQ(asked, 1);
   ui.draw(root, renderer);
 }
 
-TEST(NativeWindowWithoutSystemTest, IsResizedByItsGripAndTheComponentFollows) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+TEST_F(NativeWindowWithoutSystemTest, IsResizedByItsGripAndTheComponentFollows) {
   // Turned, too: the grip follows the pointer in the window's own coordinates.
   for (const float turn : {0.0F, 0.5F}) {
-    const flecs::entity root = world.entity().set<plum::Transform2D>({.rotation = turn});
+    const flecs::entity turned = world.entity().set<plum::Transform2D>({.rotation = turn});
     const flecs::entity tool =
         plum::makeNativeWindow(world, {.title = "Tool", .size = {220, 120}, .position = glm::vec2{200, 50}});
     plum::spawn(tool, plum::LayoutItem{plum::SizeRule::fixed(100), plum::SizeRule::fixed(40)});
-    const auto frame = [&](const plum::UiInput& input = {}) { ui.update(root, input, renderer); };
+    const auto frame = [&](const plum::UiInput& input = {}) { ui.update(turned, input, renderer); };
     frame();
     frame();
     ASSERT_TRUE(tool.get<plum::InCanvasWindow>().grip.is_valid());
@@ -1081,31 +1062,21 @@ TEST(NativeWindowWithoutSystemTest, IsResizedByItsGripAndTheComponentFollows) {
     tool.ensure<plum::NativeWindow>().size = {260, 140};  // code still can
     frame();
     EXPECT_EQ(tool.get<plum::LayoutRect>().size, glm::vec2(260, 140)) << turn;
-    root.destruct();
+    turned.destruct();
   }
 }
 
-TEST(NativeWindowWithoutSystemTest, HasNoGripWhenItIsNotResizable) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<plum::Transform2D>({});
+TEST_F(NativeWindowWithoutSystemTest, HasNoGripWhenItIsNotResizable) {
   const flecs::entity asks = plum::makeNativeWindow(world, {.title = "Sure?", .size = {220, 120}, .resizable = false});
   ui.update(root, {}, renderer);
   EXPECT_FALSE(asks.get<plum::InCanvasWindow>().grip.is_valid());
   asks.children([](flecs::entity c) { EXPECT_FALSE(c.has<plum::ResizeHandle>()); });
 }
 
-TEST(NativeWindowWithoutSystemTest, OpensInFrontOfTheAppsWindowsOnHigherLayers) {
+TEST_F(NativeWindowWithoutSystemTest, OpensInFrontOfTheAppsWindowsOnHigherLayers) {
   // An OS window opens in front of the main window; its stand-in in the page must too, also
   // in front of app windows on a layer above 0 (the sandbox's Inspector opened behind its
   // Settings window in the browser, so a click on its Close button reached Settings).
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<plum::Transform2D>({});
   const flecs::entity settings = plum::makeWindow(root, {.width = plum::SizeRule::fixed(400), .layer = 3});
   plum::makeButton(settings, "Behind").ensure<plum::LayoutItem>().height = plum::SizeRule::fixed(400);
   ui.update(root, {}, renderer);
@@ -1114,18 +1085,12 @@ TEST(NativeWindowWithoutSystemTest, OpensInFrontOfTheAppsWindowsOnHigherLayers) 
   ui.update(root, {}, renderer);
   ui.update(root, {}, renderer);
   ASSERT_TRUE(tool.has<plum::InCanvasWindow>());
-  const glm::vec2 at =
-      glm::vec2{apply.get<plum::WorldTransform2D>().matrix * glm::vec3{apply.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
+  const glm::vec2 at = centerOf(apply);
   EXPECT_LT(at.x, 400.0F);  // over the Settings window
   EXPECT_EQ(plum::pick(root, at), apply);
 }
 
-TEST(NativeWindowWithoutSystemTest, ATornOffTabGetsAnInCanvasWindowThatClosesWhenEmpty) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<plum::Transform2D>({});
+TEST_F(NativeWindowWithoutSystemTest, ATornOffTabGetsAnInCanvasWindowThatClosesWhenEmpty) {
   const flecs::entity tabs = world.entity().child_of(plum::makeWindow(root)).set<plum::Tabs>(
       {.labels = {"One", "Two"}, .detachable = true});
   plum::makeLabel(tabs, "page one");
@@ -1150,12 +1115,7 @@ TEST(NativeWindowWithoutSystemTest, ATornOffTabGetsAnInCanvasWindowThatClosesWhe
   EXPECT_FALSE(window.is_alive());
 }
 
-TEST(NativeWindowWithoutSystemTest, TheCrossOfATornOffInCanvasWindowAsksToCloseItsTabs) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<plum::Transform2D>({});
+TEST_F(NativeWindowWithoutSystemTest, TheCrossOfATornOffInCanvasWindowAsksToCloseItsTabs) {
   const flecs::entity tabs = world.entity().child_of(plum::makeWindow(root)).set<plum::Tabs>(
       {.labels = {"One", "Two"}, .detachable = true});
   plum::makeLabel(tabs, "page one");
@@ -1173,8 +1133,7 @@ TEST(NativeWindowWithoutSystemTest, TheCrossOfATornOffInCanvasWindowAsksToCloseI
     }
   });
   ASSERT_TRUE(close.is_valid());
-  const glm::vec2 at =
-      glm::vec2{close.get<plum::WorldTransform2D>().matrix * glm::vec3{close.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
+  const glm::vec2 at = centerOf(close);
   ui.update(root, {.pointer = {.position = at, .primaryDown = true, .inside = true}}, renderer);
   ui.update(root, {.pointer = {.position = at, .inside = true}}, renderer);
   ui.update(root, {}, renderer);

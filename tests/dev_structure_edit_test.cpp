@@ -37,6 +37,7 @@
 #include "entity_tree.hpp"
 #include "panel_parts.hpp"
 #include "tree_edit.hpp"
+#include "ui_fixture.hpp"
 #include "watched_directory.hpp"
 #include "test_paths.hpp"
 
@@ -46,6 +47,7 @@ namespace {
 using ::testing::_;
 using ::testing::ElementsAre;
 using ::testing::Return;
+using testing_support::centerOf;
 using testing_support::DevModeTest;
 using testing_support::findInInspector;
 using testing_support::inInspector;
@@ -1292,9 +1294,6 @@ TEST_F(TemplateUsesTest, AClickOnAnInstanceOutlinesItInTheApplicationAndADoubleC
     settle();
   };
   const auto outlined = [&] { return dev::handlePosition(ui, dev::Handle::Move).value_or(glm::vec2{-1}); };
-  const auto centerOf = [](flecs::entity e) {
-    return glm::vec2{e.get<WorldTransform2D>().matrix * glm::vec3{e.get<LayoutRect>().size * 0.5F, 1}};
-  };
   clickRow(one);
   EXPECT_EQ(dev::selected(ui), card);
   EXPECT_EQ(outlined(), centerOf(one));

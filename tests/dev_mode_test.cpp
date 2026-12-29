@@ -33,6 +33,7 @@
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
 #include "test_paths.hpp"
+#include "ui_fixture.hpp"
 
 namespace plum {
 namespace {
@@ -291,8 +292,7 @@ TEST_F(DevModeTest, AnInPageInspectorTakesThePointerOverItAndTheKeysAfterAPressO
   dev::setEnabled(ui, true);
   frame();
   const flecs::entity close = window.get<InCanvasWindow>().close;
-  const LayoutRect& rect = close.get<LayoutRect>();
-  click(glm::vec2{close.get<WorldTransform2D>().matrix * glm::vec3{rect.size * 0.5F, 1.0F}});
+  click(testing_support::centerOf(close));
   EXPECT_FALSE(dev::isEnabled(ui));
   frame();
   EXPECT_FALSE(dev::inspectorWindow(ui).is_valid());

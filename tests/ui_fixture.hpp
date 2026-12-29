@@ -24,6 +24,11 @@
 
 namespace plum::testing_support {
 
+/// The middle of a laid-out entity in window pixels.
+[[nodiscard]] inline glm::vec2 centerOf(flecs::entity e) {
+  return transformPoint(e.get<WorldTransform2D>().matrix, e.get<LayoutRect>().size * 0.5F);
+}
+
 /// Tests whose frames differ (the pointer outside the window, a running clock) define their
 /// own frame(); the gestures here use this one.
 class UiFixture : public ::testing::Test {
@@ -53,10 +58,7 @@ class UiFixture : public ::testing::Test {
     }
     frame({}, std::move(events));
   }
-  /// The middle of a laid-out entity in window pixels.
-  [[nodiscard]] static glm::vec2 center(flecs::entity e) {
-    return transformPoint(e.get<WorldTransform2D>().matrix, e.get<LayoutRect>().size * 0.5F);
-  }
+  [[nodiscard]] static glm::vec2 center(flecs::entity e) { return centerOf(e); }
 
   flecs::world world;
   UiSystem ui;
