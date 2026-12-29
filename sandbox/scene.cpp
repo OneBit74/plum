@@ -32,9 +32,14 @@ Scene::Scene(const flecs::world& world, UiSystem& ui, const SceneServices& servi
   // settings and screen readers are set: the Inspector shares them. Nothing in builds
   // without dev tools.
   dev::install(ui, {.clipboard = services.clipboard});
-  // The sandbox's own component for the Inspector: edited there, and listed under
-  // "Sandbox" in its Add component list.
+  // The sandbox's own components for the Inspector, which calls them "not described" otherwise.
+  // Editable ones are edited there, and listed under "Sandbox" in its Add component list.
   reflect<ClickCounter>(world, ComponentRole::Editable, "Sandbox").member(&ClickCounter::clicks, "clicks");
+  reflect<Home>(world, ComponentRole::Editable, "Sandbox").member(&Home::position, "position");
+  // Shown, not edited: pauseMotion() sets it together with the animations it pauses.
+  reflect<DemoMotion>(world, ComponentRole::Computed).member(&DemoMotion::paused, "paused");
+  reflect<Anchor>(world, ComponentRole::Internal);  // for the tests only: not shown
+  describePicture(world);
   // The template files of sandbox/templates, compiled in. With dev tools the running
   // sandbox follows the files in the source tree: change gallery_card.plum and the
   // Gallery's cards change. Those named *.parchment.plum are versions for the template group

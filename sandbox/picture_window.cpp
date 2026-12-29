@@ -12,6 +12,7 @@
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/interaction.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
@@ -77,6 +78,11 @@ void makePictureWindow(flecs::entity root, IOwnTextures* textures) {
 }
 
 }  // namespace
+
+void describePicture(const flecs::world& world) {
+  // Computed: the Inspector shows the values as they change, but the film sets them.
+  reflect<Playhead>(world, ComponentRole::Computed).member(&Playhead::seconds, "seconds").member(&Playhead::picture, "picture");
+}
 
 void openPicture(flecs::entity root, IOwnTextures* textures) {
   if (const OpenPicture* open = root.world().try_get<OpenPicture>(); open != nullptr && open->window.is_alive()) {

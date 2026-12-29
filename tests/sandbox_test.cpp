@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -32,6 +33,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/template_groups.hpp"
@@ -431,6 +433,34 @@ TEST_F(SandboxTest, ThePictureWindowPlaysAndPausesItsFilm) {
   expectReport("picture window closed$");
   frames(2);
   EXPECT_EQ(shownIn(30), 0);
+}
+
+// The Inspector calls a component "not described" when the sandbox forgot to describe it.
+TEST_F(SandboxTest, ItsComponentsAreDescribedForTheInspector) {
+  click("PictureOpen");
+  expectReport("picture window opened$");
+  frames(3);
+  std::set<std::string> undescribed;
+  std::set<std::string> described;
+  const auto look = [&](const auto& self, flecs::entity entity) -> void {
+    entity.each([&](flecs::id id) {
+      if (id.is_pair() || !id.entity().has<flecs::Component>()) {
+        return;
+      }
+      const std::string path = id.entity().path("::", "").c_str();
+      if (!path.starts_with("flecs::")) {
+        (componentRole(id.entity()) ? described : undescribed).insert(path);
+      }
+    });
+    entity.children([&](flecs::entity child) { self(self, child); });
+  };
+  look(look, scene->root());
+  EXPECT_THAT(undescribed, ::testing::IsEmpty());
+  EXPECT_THAT(described, ::testing::Contains(::testing::EndsWith("Playhead")));
+
+  EXPECT_EQ(componentRole(world.component<sandbox::Anchor>()), ComponentRole::Internal);
+  EXPECT_EQ(componentRole(world.component<sandbox::Home>()), ComponentRole::Editable);
+  EXPECT_EQ(fieldsOf(world.component<sandbox::Home>()).size(), 1U);
 }
 
 TEST_F(SandboxTest, TheFilesWindowOpensTheSystemsDialogs) {
