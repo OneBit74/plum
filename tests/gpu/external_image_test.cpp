@@ -63,7 +63,7 @@ class ExternalImageTest : public testing_support::RendererTest {
     for (std::uint16_t half = 0; half < 2; ++half) {
       const auto view = static_cast<bgfx::ViewId>(views.first + half);
       bgfx::setViewFrameBuffer(view, buffer);
-      bgfx::setViewRect(view, 0, static_cast<std::uint16_t>(half * kSide / 2), kSide, kSide / 2);
+      bgfx::setViewRect(view, 0, static_cast<std::int16_t>(half * kSide / 2), kSide, kSide / 2);
       bgfx::setViewClear(view, BGFX_CLEAR_COLOR, rgba(half == 0 ? upper : lower));
       bgfx::touch(view);
     }

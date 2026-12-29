@@ -67,8 +67,8 @@ class PinnedPanelsTest : public DevModeTest {
   // The button that says `label` in `page`; invalid when it is hidden.
   [[nodiscard]] static flecs::entity button(flecs::entity page, std::string_view label) {
     flecs::entity found;
-    page.world().each([&](flecs::entity e, const Button& b) {
-      if (b.label.is_alive() && b.label.get<TextVisual>().text == label && dev::isShown(e)) {
+    page.world().each([&](flecs::entity e, const Button& its) {
+      if (its.label.is_alive() && its.label.get<TextVisual>().text == label && dev::isShown(e)) {
         for (flecs::entity p = e; p.id() != 0; p = p.parent()) {
           found = p == page ? e : found;
         }

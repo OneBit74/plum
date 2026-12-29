@@ -218,7 +218,7 @@ void addMarks(std::vector<TextSpan>& spans, const Found& found, int lesson, int 
 }
 
 // Keeps the matches in `text` marked.
-void markMatches(flecs::entity text, State<Found> found, State<bool> light, int lesson, int block) {
+void markMatches(flecs::entity text, const State<Found>& found, const State<bool>& light, int lesson, int block) {
   const bool code = text.has<TextField>();
   const auto spansOfText = [code](flecs::entity e) -> std::vector<TextSpan>& {
     return code ? e.ensure<TextField>().spans : e.ensure<TextVisual>().spans;
@@ -270,7 +270,7 @@ flecs::entity scrollToMatch(flecs::entity text, const Match& match) {
 }
 
 // Shows the current match whenever it is one of this lesson: opens the fold around it and scrolls.
-void followMatch(flecs::entity page, State<Found> found, int lesson, std::vector<ShownBlock> blocks) {
+void followMatch(flecs::entity page, const State<Found>& found, int lesson, std::vector<ShownBlock> blocks) {
   const auto mark = std::make_shared<flecs::entity>();  // the last one
   effect(page, [found, lesson, blocks = std::move(blocks), mark](flecs::entity self) {
     const Found& now = found.get();
@@ -507,7 +507,7 @@ void Tutorial::buildList(flecs::entity parent) const {
     text.modified<TextVisual>();
     text.set<LayoutItem>({.width = SizeRule::grow(), .minSize = {0, -1}});
     bindWith<Themed>(button, [current = current_, i](Themed& themed) { themed.box = current.get() == i ? ThemeColor::Raised : ThemeColor::Surface; });
-    bindText(button, [found = found_, label, i] {  // while finding: how often it is in that lesson
+    bindText(button, [found = found_, label = label, i] {  // while finding: how often it is in that lesson
       const std::size_t matches = matchesIn(found.get().matches, i).size();
       return matches == 0 ? label : label + "  (" + std::to_string(matches) + ")";
     });
