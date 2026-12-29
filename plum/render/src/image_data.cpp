@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <expected>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -181,14 +182,28 @@ ImageData forLinearBlending(const ImageData& image) {
   return withMips(image.width, image.height, std::move(level0), ColorBlending::Linear);
 }
 
+namespace {
+
+// For OpenEXR files: bimg's decoder for them (tinyexr) fills tables on first use, without a lock.
+// The other decoders write to nothing shared.
+std::unique_lock<std::mutex> lockForDecoding(std::span<const std::byte> encoded) {
+  static std::mutex mutex;
+  constexpr std::array kExr{std::byte{0x76}, std::byte{0x2f}, std::byte{0x31}, std::byte{0x01}};
+  return std::ranges::starts_with(encoded, kExr) ? std::unique_lock{mutex} : std::unique_lock<std::mutex>{};
+}
+
+}  // namespace
+
 ImageData decodeImage(std::span<const std::byte> encoded) {
   if (encoded.empty()) {  // bimg reads from it all the same
     throw std::runtime_error("decodeImage: no data (an empty file?)");
   }
   bx::DefaultAllocator allocator;
+  std::unique_lock<std::mutex> lock = lockForDecoding(encoded);
   bimg::ImageContainer* container = bimg::imageParse(
       &allocator, encoded.data(), static_cast<std::uint32_t>(encoded.size()),
       bimg::TextureFormat::RGBA8);
+  lock = {};
   if (container == nullptr) {
     throw std::runtime_error("decodeImage: not a readable image");
   }

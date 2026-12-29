@@ -11,6 +11,8 @@
 
 #include "plum/render/color_blending.hpp"
 
+// Nothing here keeps state: every function may be called from any thread, also at once.
+
 namespace plum {
 
 /// RGBA8 pixels with premultiplied alpha, rows top to bottom, followed by a full mipmap

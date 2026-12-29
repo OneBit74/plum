@@ -15,7 +15,8 @@
 // cannot be written, a template file that was taken. It goes to stderr, or where the program
 // wants it: a log file, a console of its own, a test that expects none.
 //
-//     plum::setMessageHandler([&log](const plum::Message& message) {
+//     plum::setMessageHandler([&log, &logMutex](const plum::Message& message) {
+//       const std::scoped_lock lock(logMutex);  // messages can come from several threads
 //       log.write(message.level, message.source, message.text);
 //     });
 
@@ -52,7 +53,9 @@ inline MessageSink& messageSink() {
 /// From now on `handler` gets the engine's messages instead of stderr; an empty one gives them
 /// back to stderr. One for the whole program, so set it first thing in main(). It is called on
 /// the thread that has the message, in the middle of the engine's work: keep the message or
-/// write it, and do not call the engine or throw.
+/// write it, and do not call the engine or throw. Several threads can be in it at once, so what
+/// it writes to needs a lock. Safe from any thread, but a thread may still be in the handler set
+/// before when this returns: what a handler uses must live until those threads are done.
 inline void setMessageHandler(MessageHandler handler) {
   auto next = handler ? std::make_shared<const MessageHandler>(std::move(handler)) : nullptr;
   detail::MessageSink& sink = detail::messageSink();
@@ -61,6 +64,7 @@ inline void setMessageHandler(MessageHandler handler) {
 }
 
 /// Sends a message where the engine's go (the engine does; a program's own can go along).
+/// Safe from any thread.
 inline void sendMessage(const Message& message) {
   std::shared_ptr<const MessageHandler> handler;
   {

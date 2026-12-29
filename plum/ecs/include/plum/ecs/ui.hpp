@@ -155,6 +155,8 @@ struct WindowInput {
 };
 }  // namespace detail
 
+/// The UI of a world: input, layout, widgets and drawing, once per frame. It and the world belong
+/// to one thread, the UI thread; others hand work over with uiPoster().
 class UiSystem {
  public:
   /// Registers the scene, interaction, layout, focus, text field (with `clipboard`; null:

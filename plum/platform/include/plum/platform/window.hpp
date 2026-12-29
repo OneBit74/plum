@@ -257,6 +257,8 @@ struct NativeWindowHandle {
   NativeWindowKind kind{NativeWindowKind::Default};
 };
 
+/// A window. It belongs to the UI thread, the one that main() runs on (macOS asks for that); only
+/// wake() may be called from others.
 class IWindow {
  public:
   virtual ~IWindow() = default;
@@ -384,7 +386,8 @@ class IWindow {
 
 /// The program's windows together: the main window (IWindow, from getWindowComponent())
 /// and those made later (dialogs, tool panels). The window system delivers the input of
-/// all windows at once, so a program with several windows polls and waits here.
+/// all windows at once, so a program with several windows polls and waits here. For the UI
+/// thread only.
 class IWindowSystem {
  public:
   virtual ~IWindowSystem() = default;

@@ -361,15 +361,18 @@ API is used) goes to stderr as `source: text`. A program takes it over, first th
 `setMessageHandler` (`core/message.hpp`):
 
 ```cpp
-plum::setMessageHandler([&log](const plum::Message& message) {
+plum::setMessageHandler([&log, &logMutex](const plum::Message& message) {
   if (message.level != plum::MessageLevel::Info) {  // Info, Warning, Error
+    const std::scoped_lock lock(logMutex);  // messages can come from several threads
     log << message.source << ": " << message.text << '\n';
   }
 });
 ```
 
 The handler runs on the thread that has the message, in the middle of the engine's work: write or
-keep the message (its texts are valid during the call only) and do not call the engine. An empty
+keep the message (its texts are valid during the call only) and do not call the engine. Several
+threads can be in it at once, hence the lock. One may still be in the old handler when
+`setMessageHandler` returns, so what a handler uses must outlive the threads that send messages. An empty
 handler gives the messages back to stderr. The texts are for people and may change; what a program
 has to decide by, functions return.
 
@@ -1028,6 +1031,28 @@ renderer's viewport as the available space (`layoutRoots(root)` lists them). So 
 window, popup and free-standing panel is laid out without being named. A root is sized by
 its `LayoutItem` (fit = its content, grow = the viewport) or, without one, fills the
 viewport. `makeWindow` gives windows a `LayoutItem`, so they fit their content.
+
+### Threads
+
+PLUM has one UI thread, the one that `main` runs on: windows, renderer, caches, the world, States and
+handles (`ImageHandle`, `FontHandle`) belong to it. A thread may carry a copy of a State in the function
+that it posts, but not read or set it; handles stay out of threads, as the last copy to go frees the
+image or font. Long work goes to threads of your own, which may call:
+
+| From any thread | |
+|---|---|
+| `UiPoster::post` | hands a function to the UI thread ([`UiPoster`](#other-threads-uiposter)): the way back for every result |
+| `decodeImage`, `loadImage`, `makeImage` and the rest of `render/image_data.hpp` | turn a file or pixels into an `ImageData`; post that, and give it to `IImageCache::add` on the UI thread |
+| `sendMessage`, `setMessageHandler` | the engine's [messages](#messages-of-the-engine) |
+| `IWindow::wake` | ends `waitEvents()`, as long as the window exists; `post` does it for you |
+
+Everything else is for the UI thread only, also where a function is `const`: `ImageHandle::id()` may
+load a file.
+
+**Do not let a worker wait for the UI thread.** Posted functions run at the start of an update, and
+while no window is visible (minimized, a covered window on Wayland) there are no updates. A worker that
+posts a question and waits for the answer waits as long, and a program that joins it at its end never
+ends. Post the result and go on. The web build has no threads.
 
 ### On-demand frames
 

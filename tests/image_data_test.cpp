@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "plum/render/image_data.hpp"
@@ -46,6 +47,20 @@ TEST(ImageDataTest, PremultipliesAndBuildsAFullMipChain) {
   EXPECT_EQ(pixelAt(image, 1, 0, 0), (std::array<int, 4>{red, green, 0, alpha}));
   EXPECT_EQ(image.levelWidth(2), 1U);
   EXPECT_EQ(image.levelHeight(2), 1U);
+}
+
+TEST(ImageDataTest, SeveralThreadsCanDecodeAtOnce) {
+  const plum::ImageData expected = plum::forLinearBlending(plum::loadImage(kImages / "icon-128.png"));
+  std::vector<plum::ImageData> decoded(4);
+  {
+    std::vector<std::jthread> threads;
+    for (plum::ImageData& image : decoded) {
+      threads.emplace_back([&image] { image = plum::forLinearBlending(plum::loadImage(kImages / "icon-128.png")); });
+    }
+  }
+  for (const plum::ImageData& image : decoded) {
+    EXPECT_EQ(image.pixels, expected.pixels);
+  }
 }
 
 TEST(ImageDataTest, ForLinearBlendingAlphaAndMipmapsWorkOnLight) {

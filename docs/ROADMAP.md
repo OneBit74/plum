@@ -18,9 +18,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` The Windows build never ran on a real PC (see 2.7).
    4. *Threads* (same analysis; one UI thread and `UiPoster` stay the design):
-      - `P1` Guide: a section on threads. What may be called from any thread (`UiPoster::post`, `IWindow::wake` while the window exists, `sendMessage`, `setMessageHandler`) and that all else is the UI thread's; posted work waits while no window is visible, so a worker that waits for an answer waits too; whether `decodeImage` and `makeImage` may run on workers (they look safe; to be checked).
-      - `P1` Headers: `IWindow`, `IRenderer`, `IClipboard`, `IUrlOpener`, the caches and `UiSystem` do not say that they belong to the UI thread, nor `ImageHandle::id()` that it may load a file and upload it although it is `const`.
-      - `P1` The message handler: say that it may run on several threads at once and still run when `setMessageHandler` returns; the guide's example writes to its log without a lock.
       - `P1` A ThreadSanitizer lane in `tools/check.sh` (only ASan and UBSan now; flecs is not instrumented).
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*

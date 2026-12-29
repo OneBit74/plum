@@ -77,7 +77,8 @@ class ImageHandle {
 
   /// The image to draw in a window with this many physical pixels per logical one
   /// (IRenderer::contentScale()): above 1 the file with twice the pixels, if there is one.
-  /// The first call for a file that was not needed before loads it.
+  /// The first call for a file that was not needed before loads it: it may read and decode the
+  /// file and upload it, although it is const.
   [[nodiscard]] ImageId id(float contentScale = 1.0F) const { return entry_ ? entry_->idFor(contentScale) : ImageId{}; }
   /// Size of the image in logical pixels: the pixels of the file, half those of an "@2x" one.
   [[nodiscard]] glm::uvec2 size() const { return entry_ ? entry_->size : glm::uvec2{0}; }
@@ -96,7 +97,8 @@ class ImageHandle {
   std::shared_ptr<const detail::ImageEntry> entry_;
 };
 
-/// Loads images once and shares them through ImageHandles.
+/// Loads images once and shares them through ImageHandles. For the UI thread only, the handles
+/// included; a worker makes an ImageData and posts it to add().
 class IImageCache {
  public:
   virtual ~IImageCache() = default;

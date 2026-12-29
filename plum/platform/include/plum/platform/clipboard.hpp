@@ -6,7 +6,7 @@
 
 namespace plum {
 
-/// The system clipboard (UTF-8 text only).
+/// The system clipboard (UTF-8 text only). For the UI thread only.
 class IClipboard {
  public:
   virtual ~IClipboard() = default;

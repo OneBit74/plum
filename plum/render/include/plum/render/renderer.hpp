@@ -62,6 +62,8 @@ struct TextureSurface {
   ImageId image{};
 };
 
+/// Draws into windows and textures, and keeps fonts, images and materials on the GPU. For the UI
+/// thread only, loading included: a worker prepares an ImageData and posts it (UiPoster).
 class IRenderer {
  public:
   virtual ~IRenderer() = default;
