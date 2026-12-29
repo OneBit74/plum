@@ -69,9 +69,9 @@ struct Affine2DParts {
   return {min, max};
 }
 
-/// Smallest factor by which the transform shrinks any direction (the smaller singular
-/// value of its linear part). Used to keep glyph dilation at least one pixel on screen.
-[[nodiscard]] inline float minScale(const glm::mat3& m) {
+namespace detail {
+// A singular value of the linear part of `m`: the smaller (sign -1) or the larger one (1).
+[[nodiscard]] inline float singularValue(const glm::mat3& m, float sign) {
   const float a = m[0][0];
   const float b = m[1][0];
   const float c = m[0][1];
@@ -79,20 +79,16 @@ struct Affine2DParts {
   const float sumSquares = (a * a) + (b * b) + (c * c) + (d * d);
   const float det = (a * d) - (b * c);
   const float root = std::sqrt(std::max((sumSquares * sumSquares) - (4.0F * det * det), 0.0F));
-  return std::sqrt(std::max((sumSquares - root) * 0.5F, 0.0F));
+  return std::sqrt(std::max((sumSquares + (sign * root)) * 0.5F, 0.0F));
 }
+}  // namespace detail
+
+/// Smallest factor by which the transform shrinks any direction (the smaller singular
+/// value of its linear part). Used to keep glyph dilation at least one pixel on screen.
+[[nodiscard]] inline float minScale(const glm::mat3& m) { return detail::singularValue(m, -1.0F); }
 
 /// Largest factor by which the transform stretches any direction (the larger singular value
 /// of its linear part): how finely curves are divided for the screen.
-[[nodiscard]] inline float maxScale(const glm::mat3& m) {
-  const float a = m[0][0];
-  const float b = m[1][0];
-  const float c = m[0][1];
-  const float d = m[1][1];
-  const float sumSquares = (a * a) + (b * b) + (c * c) + (d * d);
-  const float det = (a * d) - (b * c);
-  const float root = std::sqrt(std::max((sumSquares * sumSquares) - (4.0F * det * det), 0.0F));
-  return std::sqrt(std::max((sumSquares + root) * 0.5F, 0.0F));
-}
+[[nodiscard]] inline float maxScale(const glm::mat3& m) { return detail::singularValue(m, 1.0F); }
 
 }  // namespace plum
