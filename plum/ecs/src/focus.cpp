@@ -25,9 +25,10 @@
 #include "stacking.hpp"
 
 namespace plum {
-namespace {
 
-bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
+using detail::alive;
+
+namespace {
 
 bool keepsFocus(flecs::entity entity) {
   for (flecs::entity e = entity; alive(e); e = e.parent()) {

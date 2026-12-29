@@ -452,7 +452,7 @@ class Writer {
     entity.children([&](flecs::entity child) { nameReferences(child); });
   }
   void nameFor(flecs::entity target, const std::string& wanted) {
-    for (flecs::entity named = target; named.is_valid() && named.is_alive() && named.id() != 0 && named != root_;
+    for (flecs::entity named = target; detail::alive(named) && named != root_;
          named = named.parent()) {
       if (!pathFrom(root_, target) && partName(named).empty() && isOwn(named)) {
         names_.emplace(named.id(), freeName(wanted));
@@ -769,7 +769,7 @@ class Writer {
         "the reference " + cppName(component) + "::" + member.name + " of " + label(entity);
     for (const flecs::entity target : referencesIn(entity, component, member)) {
       const std::optional<std::string> path =
-          target.is_valid() && target.is_alive() ? pathFrom(root_, target) : std::nullopt;
+          detail::alive(target) ? pathFrom(root_, target) : std::nullopt;
       if (path) {
         doc.items.push_back({.head = literal(*path)});
       } else {
@@ -975,7 +975,7 @@ std::string detail::spelledValue(const flecs::world& world, flecs::entity type, 
 
 TemplateText writeTemplate(flecs::entity templ) {
   PLUM_ZONE_SCOPED;
-  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!detail::alive(templ) || !templ.has<Template>()) {
     return {.text = {}, .lost = {"not a template"}};
   }
   const flecs::world world = templ.world();

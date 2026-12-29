@@ -463,7 +463,7 @@ void UiSystem::updatePointerShape(std::vector<Frame>& frames) const {
     }
     detail::WindowInput& input = *frame.input;
     const flecs::entity held = input.pointer.pressed();
-    const bool holds = held.id() != 0 && held.is_alive();
+    const bool holds = detail::alive(held);
     input.shape = frame.blocked ? PointerShape::Arrow : pointerShapeOf(holds ? held : input.pointer.hovered());
     if (frame.window != nullptr) {
       frame.window->setPointerShape(input.shape);
@@ -490,7 +490,7 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
     }
     *input.fingerSpent = input.touch.spent();
     const flecs::entity focused = input.focus.focused();
-    const bool alive = focused.id() != 0 && focused.is_alive();
+    const bool alive = detail::alive(focused);
     for (const InputEvent& event : frame.events) {
       if (const auto* composed = std::get_if<CompositionEvent>(&event)) {
         input.composing = composed->text.empty() || !alive ? flecs::entity{} : focused;
@@ -676,7 +676,7 @@ bool UiSystem::wantsPointer(flecs::entity root, const PointerState& pointer) con
 
 bool UiSystem::wantsText() const {
   const flecs::entity focused = main_.focus.focused();
-  return focused.id() != 0 && focused.is_alive() && focused.has<AcceptsText>();
+  return detail::alive(focused) && focused.has<AcceptsText>();
 }
 
 float UiSystem::nextFrameIn(const flecs::world& world) {

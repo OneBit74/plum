@@ -41,8 +41,6 @@ struct RadioReady {};
 
 inline constexpr std::string_view kCheck = "\xE2\x9C\x93";  // U+2713 check mark
 
-bool alive(flecs::entity e);
-
 // A part's box: an explicit color, or a theme role (resolved when drawing, so theme
 // changes show at once). `interactive`: state colors (hover, press...) from it.
 void styleBox(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role, bool interactive);
@@ -218,7 +216,7 @@ const Item* itemAt(const std::vector<Item>& items, int index) {
 // would bring it back.
 template <typename Widget>
 const Widget* widgetOf(flecs::entity owner) {
-  return owner.is_valid() && owner.is_alive() ? owner.try_get<Widget>() : nullptr;
+  return alive(owner) ? owner.try_get<Widget>() : nullptr;
 }
 
 // --- Per widget type (one file each) ---

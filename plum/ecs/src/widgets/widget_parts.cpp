@@ -17,8 +17,6 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 
 namespace detail {
 
-bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
-
 bool takeWidgetsChanged(const flecs::world& world) {
   WidgetsChanged* changed = world.try_get_mut<WidgetsChanged>();
   const bool pending = changed != nullptr && changed->pending;

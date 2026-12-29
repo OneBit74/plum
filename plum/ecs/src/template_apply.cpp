@@ -30,12 +30,11 @@ namespace plum {
 namespace {
 
 using Kind = TemplateChange::Kind;
+using detail::alive;
 using detail::childrenOf;
 using detail::nodeOf;
 using detail::ValueLocation;
 using detail::valueOf;
-
-bool alive(flecs::entity entity) { return entity.is_valid() && entity.is_alive(); }
 
 // The entity of the instance whose template entity the change is about.
 flecs::entity holderOf(const TemplateChange& change) {

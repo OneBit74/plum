@@ -21,6 +21,7 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 #include "panel_parts.hpp"
 #include "template_saving.hpp"
 #include "template_versions.hpp"
@@ -431,7 +432,7 @@ void TemplatePanel::refreshTree() {
 }
 
 void TemplatePanel::remove(flecs::entity templ) {
-  if (!templ.is_valid() || !templ.is_alive()) {
+  if (!detail::alive(templ)) {
     return;
   }
   if (const flecs::entity user = StructureEditor::userOf(templ); user.is_valid()) {
@@ -452,7 +453,7 @@ void TemplatePanel::remove(flecs::entity templ) {
 
 void TemplatePanel::renameTo(const std::string& name) {
   // Only what was typed here: losing the focus to another template must not name that one.
-  if (!named_.is_valid() || !named_.is_alive() || name == shownName_) {
+  if (!detail::alive(named_) || name == shownName_) {
     return;
   }
   const std::string before = shownName_;
@@ -468,7 +469,7 @@ void TemplatePanel::renameTo(const std::string& name) {
 void TemplatePanel::saveAll() {
   std::vector<std::string> saved;
   std::string problems;
-  if (root_.is_valid() && root_.is_alive()) {
+  if (detail::alive(root_)) {
     flecs::world app = root_.world();
     for (const flecs::entity templ : detail::allTemplatesOf(app)) {
       if (!hasUnsavedChanges(templ)) {

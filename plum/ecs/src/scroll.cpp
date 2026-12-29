@@ -30,6 +30,9 @@
 #include "plum/render/affine2d.hpp"
 
 namespace plum {
+
+using detail::alive;
+
 namespace {
 
 // Where the pointer is for a container at scale 0: far outside.
@@ -48,8 +51,6 @@ constexpr float kHeldFastest = 4.0F;
 constexpr float kAutoScrollEdge = 16.0F;     // starts this far inside the edge
 constexpr float kAutoScrollSpeed = 12.0F;    // px/s per px past that line
 constexpr float kAutoScrollMaxDistance = 100.0F;
-
-bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
 bool axisEnabled(const ScrollContainer& scroll, int axis) {
   return axis == 0 ? scroll.horizontal : scroll.vertical;
@@ -271,7 +272,7 @@ std::vector<flecs::entity> scrollersAt(flecs::entity root, glm::vec2 point) {
   const flecs::entity front = nearestStackingContext(topmost);
   const flecs::entity modal = activeModal(root);
   const auto around = [&](flecs::entity e) {
-    for (flecs::entity p = topmost; p.id() != 0 && p.is_alive(); p = p.parent()) {
+    for (flecs::entity p = topmost; alive(p); p = p.parent()) {
       if (p == e) {
         return true;
       }
@@ -285,7 +286,7 @@ std::vector<flecs::entity> scrollersAt(flecs::entity root, glm::vec2 point) {
 }
 
 flecs::entity takesWheelAt(flecs::entity root, glm::vec2 point) {
-  for (flecs::entity e = pickTopmost(root, point); e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = pickTopmost(root, point); alive(e); e = e.parent()) {
     if (e.has<TakesWheel>()) {
       return e;
     }

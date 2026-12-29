@@ -1272,7 +1272,7 @@ std::expected<flecs::entity, TemplateFileError> readTemplate(const flecs::world&
 
 std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::string_view text) {
   PLUM_ZONE_SCOPED;
-  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!detail::alive(templ) || !templ.has<Template>()) {
     return std::unexpected{TemplateFileError{.line = 0, .message = "not a template"}};
   }
   const flecs::world world = templ.world();

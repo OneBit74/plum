@@ -16,6 +16,7 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 #include "tree_edit.hpp"
 
 namespace plum::dev {
@@ -80,7 +81,7 @@ flecs::entity TemplateUsesPanel::makeRow(flecs::entity parent, Kind kind, const 
 
 std::pair<std::string, std::string> TemplateUsesPanel::describe(Kind kind, const TemplateUse& use) const {
   const flecs::entity entity = shown_.is_valid() ? shown_.world().get_alive(use.entity) : flecs::entity{};
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!detail::alive(entity)) {
     return {};  // deleted since the last look
   }
   switch (kind) {
@@ -105,7 +106,7 @@ void TemplateUsesPanel::go(flecs::entity_t entity) const {
 
 flecs::entity TemplateUsesPanel::pointedOut() const {
   const List& list = lists_.at(Instances);
-  if (!shown_.is_valid() || !shown_.is_alive() || !isShown(list.rows)) {
+  if (!detail::alive(shown_) || !isShown(list.rows)) {
     return {};
   }
   const std::vector<std::uint64_t>& chosen = list.rows.get<ListView>().selection.keys;
@@ -114,7 +115,7 @@ flecs::entity TemplateUsesPanel::pointedOut() const {
 }
 
 void TemplateUsesPanel::refresh(flecs::entity entity) {
-  const bool templ = entity.is_valid() && entity.is_alive() && entity.has<Template>();
+  const bool templ = detail::alive(entity) && entity.has<Template>();
   const flecs::entity before = shown_;
   shown_ = templ ? entity : flecs::entity{};
   if (shown_ != before) {

@@ -7,6 +7,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/theme.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum::dev {
 namespace {
@@ -44,7 +45,7 @@ flecs::entity layoutComponent(flecs::entity entity) {
 }  // namespace
 
 std::optional<FieldOverride> overrideOf(flecs::entity entity, flecs::entity component, std::string_view field) {
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!detail::alive(entity)) {
     return std::nullopt;
   }
   const flecs::world world = entity.world();

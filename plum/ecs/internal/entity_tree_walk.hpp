@@ -18,9 +18,12 @@
 
 namespace plum::detail {
 
+/// Whether `entity` is one, and was not deleted. (is_alive() alone may not be asked of the entity 0.)
+[[nodiscard]] inline bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
+
 /// Whether `entity` is `root` or below it.
 [[nodiscard]] inline bool isWithin(flecs::entity entity, flecs::entity root) {
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
     if (e == root) {
       return true;
     }
@@ -30,7 +33,7 @@ namespace plum::detail {
 
 /// Whether the entity or an ancestor is Hidden.
 [[nodiscard]] inline bool hiddenInTree(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
     if (e.has<Hidden>()) {
       return true;
     }
@@ -47,7 +50,7 @@ namespace plum::detail {
 
 /// The entity's world transform, else its nearest ancestor's that has one (identity at the top).
 [[nodiscard]] inline glm::mat3 nearestWorld(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
     if (const WorldTransform2D* world = e.try_get<WorldTransform2D>()) {
       return world->matrix;
     }

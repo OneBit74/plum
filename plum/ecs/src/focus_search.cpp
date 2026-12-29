@@ -14,8 +14,6 @@
 namespace plum::detail {
 namespace {
 
-bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
-
 struct Axis {
   int along;   // 0: x, 1: y
   float sign;  // 1: right or down

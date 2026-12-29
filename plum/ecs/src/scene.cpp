@@ -140,7 +140,7 @@ void markStackingChanged(const flecs::world& world) {
 }
 
 void raiseAmongSiblings(flecs::entity context) {
-  if (context.id() == 0 || !context.is_alive() || !context.has<StackingContext>()) {
+  if (!detail::alive(context) || !context.has<StackingContext>()) {
     return;
   }
   const flecs::world world = context.world();
@@ -1160,7 +1160,7 @@ std::optional<glm::vec2> toLocal(flecs::entity entity, glm::vec2 point) {
 
 flecs::entity stackingContextOf(flecs::entity entity) {
   flecs::entity outermost;
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; detail::alive(e); e = e.parent()) {
     if (e.has<StackingContext>()) {
       outermost = e;
     }
@@ -1169,7 +1169,7 @@ flecs::entity stackingContextOf(flecs::entity entity) {
 }
 
 flecs::entity nearestStackingContext(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; detail::alive(e); e = e.parent()) {
     if (e.has<StackingContext>()) {
       return e;
     }

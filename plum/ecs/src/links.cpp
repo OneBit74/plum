@@ -13,6 +13,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/theme.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum {
 namespace {
@@ -139,7 +140,7 @@ void detail::placeTextLinks(const flecs::world& world) {
 void detail::sendClick(flecs::entity entity, Click& click, flecs::entity last) {
   // Looked for first: handlers may delete any of them.
   flecs::entity link;
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; detail::alive(e); e = e.parent()) {
     if (e.has<Link>()) {
       link = e;
       break;
@@ -148,7 +149,7 @@ void detail::sendClick(flecs::entity entity, Click& click, flecs::entity last) {
       break;
     }
   }
-  if (!bubble(entity, click, last) && link.id() != 0 && link.is_alive() && link.has<Link>()) {
+  if (!bubble(entity, click, last) && detail::alive(link) && link.has<Link>()) {
     activate(link);
   }
 }

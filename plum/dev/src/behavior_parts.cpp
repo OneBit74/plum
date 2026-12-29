@@ -16,6 +16,7 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "counted_step.hpp"
+#include "entity_tree_walk.hpp"
 #include "field_access.hpp"
 #include "field_editors.hpp"
 
@@ -47,7 +48,7 @@ void BehaviorPartRows::reset(flecs::entity target, flecs::entity parent) {
 }
 
 void BehaviorPartRows::refresh() {
-  if (!parent_.is_valid() || !parent_.is_alive() || !target_.is_alive() || !target_.has<Behaviors>()) {
+  if (!detail::alive(parent_) || !target_.is_alive() || !target_.has<Behaviors>()) {
     return;
   }
   const flecs::world app = target_.world();
@@ -79,7 +80,7 @@ flecs::entity BehaviorPartRows::choice(std::string_view name) const {
 }
 
 void BehaviorPartRows::build() {
-  if (box_.is_valid() && box_.is_alive()) {
+  if (detail::alive(box_)) {
     box_.destruct();
   }
   rows_.clear();

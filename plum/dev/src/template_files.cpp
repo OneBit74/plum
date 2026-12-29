@@ -25,6 +25,7 @@
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
+#include "entity_tree_walk.hpp"
 #include "file_watcher.hpp"
 #include "template_saving.hpp"
 #include "template_merge.hpp"
@@ -298,7 +299,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     PLUM_ZONE_SCOPED;
     std::set<std::string> edited;
     for (auto& [name, file] : files_) {
-      if (file.templ.is_valid() && file.templ.is_alive() && unsaved(file.templ)) {
+      if (detail::alive(file.templ) && unsaved(file.templ)) {
         edited.insert(name);
       }
     }
@@ -330,7 +331,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       std::vector<std::string> next;
       for (const std::string& name : std::exchange(left, {})) {
         File& file = files_[name];
-        const std::string before = file.templ.is_valid() && file.templ.is_alive() ? writeTemplate(file.templ).text : "";
+        const std::string before = detail::alive(file.templ) ? writeTemplate(file.templ).text : "";
         const std::optional<TemplateFileError> error = takeOne(name, file);
         const bool cause = changed.contains(name) || problemsBefore.contains(name);
         if (error) {
@@ -374,7 +375,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
   std::optional<TemplateFileError> takeOne(const std::string& name, File& file) {
     flecs::world world{world_};
     std::optional<TemplateFileError> error;
-    if (file.templ.is_valid() && file.templ.is_alive() && file.templ.has<Template>()) {
+    if (detail::alive(file.templ) && file.templ.has<Template>()) {
       if (const auto updated = updateTemplate(file.templ, file.content); !updated) {
         error = updated.error();
       }
@@ -413,7 +414,7 @@ struct WatchedFolders {
 };
 
 std::vector<std::shared_ptr<Folder>> foldersOf(flecs::entity templ) {
-  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!detail::alive(templ) || !templ.has<Template>()) {
     return {};
   }
   const WatchedFolders* watched = templ.world().try_get<WatchedFolders>();

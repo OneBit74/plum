@@ -29,6 +29,7 @@
 #include "ascii.hpp"
 #include "counted_step.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 #include "mixed_number.hpp"
 #include "panel_parts.hpp"
 #include "several_change.hpp"
@@ -196,7 +197,7 @@ std::string presentValue(const flecs::world& app, flecs::entity type, Editor kin
         return "none";
       }
       const flecs::entity entity = app.lookup(std::string{path}.c_str());
-      return entity.is_valid() && entity.is_alive() ? entityLabel(entity) : std::string{path} + " (gone)";
+      return alive(entity) ? entityLabel(entity) : std::string{path} + " (gone)";
     }
     case Editor::Struct:
     case Editor::Json:

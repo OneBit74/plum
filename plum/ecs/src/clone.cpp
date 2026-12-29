@@ -4,6 +4,7 @@
 
 #include "clone_detail.hpp"
 #include "describe.hpp"
+#include "entity_tree_walk.hpp"
 #include "given_by_widget.hpp"
 #include "value_json.hpp"
 
@@ -140,7 +141,7 @@ flecs::entity detail::copySubtree(flecs::entity source, flecs::entity parent, co
 }
 
 flecs::entity cloneSubtree(flecs::entity source, flecs::entity parent) {
-  if (!source.is_valid() || !source.is_alive() || !parent.is_valid() || !parent.is_alive()) {
+  if (!detail::alive(source) || !detail::alive(parent)) {
     return {};
   }
   for (flecs::entity p = parent; p.id() != 0; p = p.parent()) {

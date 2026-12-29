@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "behaviors_detail.hpp"
+#include "entity_tree_walk.hpp"
 #include "plum/core/message.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -334,7 +335,7 @@ std::vector<BehaviorPart> behaviorParts(const flecs::world& world, std::string_v
 }
 
 flecs::entity behaviorPart(flecs::entity entity, std::string_view name) {
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!detail::alive(entity)) {
     return {};
   }
   const std::string* alias = aliasOf(entity, name);
@@ -343,7 +344,7 @@ flecs::entity behaviorPart(flecs::entity entity, std::string_view name) {
 
 std::vector<BehaviorProblem> behaviorProblems(flecs::entity entity) {
   std::vector<BehaviorProblem> problems;
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!detail::alive(entity)) {
     return problems;
   }
   std::vector<flecs::entity> entities;

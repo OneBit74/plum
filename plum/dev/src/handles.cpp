@@ -21,6 +21,7 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 #include "pointer_shape.hpp"
 #include "several_change.hpp"
 #include "value_json.hpp"
@@ -987,7 +988,7 @@ bool HandleDrag::finish(UndoStack& history) {
   }
   // A template keeps its changes, also when its preview is gone.
   const flecs::entity named = entity_.is_alive() ? entity_ : instead_;
-  if (!started_ || !named.is_valid() || !named.is_alive()) {
+  if (!started_ || !detail::alive(named)) {
     return started_;
   }
   if (mode_ == Mode::Pivot) {

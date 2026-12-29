@@ -41,7 +41,7 @@ float ratioOf(const SplitPane& split, std::size_t pane) {
 }
 
 float sizeAlong(flecs::entity e, int axis) {
-  const LayoutRect* rect = e.is_valid() && e.is_alive() ? e.try_get<LayoutRect>() : nullptr;
+  const LayoutRect* rect = alive(e) ? e.try_get<LayoutRect>() : nullptr;
   return rect != nullptr ? rect->size[axis] : 0.0F;
 }
 

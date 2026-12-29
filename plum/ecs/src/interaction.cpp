@@ -36,6 +36,9 @@
 #include "plum/text/text_editor.hpp"
 
 namespace plum {
+
+using detail::alive;
+
 namespace {
 
 struct Candidate {
@@ -305,8 +308,6 @@ void pickBelow(flecs::entity root, glm::vec2 point, Candidate& best, bool& found
   pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found, filter, {});
 }
 
-bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
-
 // What the active modal under `root` leaves pickable: what is drawn with it or in front.
 PickFilter modalFloor(flecs::entity root, PickFilter filter) {
   const flecs::entity modal = activeModal(root);
@@ -440,7 +441,7 @@ PointerShape detail::turnedShape(PointerShape shape, const glm::mat3& world) {
 }
 
 PointerShape pointerShapeOf(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
     if (const PointerCursor* cursor = e.try_get<PointerCursor>()) {
       const WorldTransform2D* placement = e.try_get<WorldTransform2D>();
       return placement != nullptr ? detail::turnedShape(cursor->shape, placement->matrix) : cursor->shape;
@@ -685,7 +686,7 @@ void PointerInteraction::emitHeld(glm::vec2 at, bool released) {
 }
 
 void emitUserAction(flecs::entity target) {
-  for (flecs::entity e = target; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = target; alive(e); e = e.parent()) {
     e.emit<UserAction>();
   }
 }

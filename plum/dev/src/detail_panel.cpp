@@ -120,7 +120,7 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
   editTemplate_ = compose(makeButton(buttons, "Edit template", small),
                           Tooltip{.text = "Selects the template's entity: its changes reach every instance"});
   editTemplate_.observe<Click>([this](Click&) {
-    if (const InstanceOf* of = target_.is_valid() && target_.is_alive() ? target_.try_get<InstanceOf>() : nullptr;
+    if (const InstanceOf* of = detail::alive(target_) ? target_.try_get<InstanceOf>() : nullptr;
         of != nullptr) {
       actions_.select(target_.world().entity(of->node));
     }
@@ -420,7 +420,7 @@ void DetailPanel::showSeveral() {
 }
 
 flecs::entity DetailPanel::savedTemplate() const {
-  if (!target_.is_valid() || !target_.is_alive()) {
+  if (!detail::alive(target_)) {
     return {};
   }
   const flecs::entity templ = templateHolding(target_);
@@ -561,7 +561,7 @@ void DetailPanel::buildCrumbs() {
   if (several()) {
     chain.push_back(target_.id());  // the title says what: below, only those above it are shown
   }
-  for (flecs::entity e = several() ? commonParent() : target_; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = several() ? commonParent() : target_; detail::alive(e); e = e.parent()) {
     chain.push_back(e.id());
     if (e.has<Template>()) {
       break;  // above it is only the scope that holds the templates

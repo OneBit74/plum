@@ -34,7 +34,7 @@ flecs::entity dockOf(flecs::entity stack) { return dockSpaceOf(stack); }
 }  // namespace
 
 flecs::entity detail::dockSpaceOf(flecs::entity stack) {
-  for (flecs::entity e = stack.parent(); e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = stack.parent(); alive(e); e = e.parent()) {
     if (e.has<DockSpace>()) {
       return e;
     }
