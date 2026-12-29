@@ -39,6 +39,16 @@ struct Cloner {
   const detail::SubtreeCopy* options;
   std::vector<std::pair<flecs::entity, flecs::entity>> copies;  // source, copy
 
+  // With its value, if it has one.
+  void copyId(flecs::entity source, flecs::entity made, flecs::id id) const {
+    const ecs_type_info_t* info = ecs_get_type_info(world, id);
+    if (info != nullptr && info->size > 0) {
+      ecs_set_id(world, made, id, static_cast<std::size_t>(info->size), ecs_get_id(world, source, id));
+    } else {
+      ecs_add_id(world, made, id);
+    }
+  }
+
   flecs::entity copy(flecs::entity source, flecs::entity parent, bool root) {
     const flecs::entity made = world.entity().child_of(parent);
     copies.emplace_back(source, made);
@@ -54,12 +64,7 @@ struct Cloner {
         if (id.first() == flecs::ChildOf || id.first() == world.component<EcsIdentifier>()) {
           return;
         }
-        const ecs_type_info_t* info = ecs_get_type_info(world, id);
-        if (info != nullptr && info->size > 0) {
-          ecs_set_id(world, made, id, static_cast<std::size_t>(info->size), ecs_get_id(world, source, id));
-        } else {
-          ecs_add_id(world, made, id);
-        }
+        copyId(source, made, id);
         return;
       }
       const flecs::entity component = id.entity();
@@ -69,12 +74,7 @@ struct Cloner {
           (!detail::isCopiedComponent(component) && component != world.component<detail::GivenByWidgets>())) {
         return;
       }
-      const ecs_type_info_t* info = ecs_get_type_info(world, id);
-      if (info != nullptr && info->size > 0) {
-        ecs_set_id(world, made, id, static_cast<std::size_t>(info->size), ecs_get_id(world, source, id));
-      } else {
-        ecs_add_id(world, made, id);
-      }
+      copyId(source, made, id);
     });
     if ((!root || options->nameRoot) && source.name().length() > 0 && !parent.lookup(source.name().c_str())) {
       made.set_name(source.name().c_str());

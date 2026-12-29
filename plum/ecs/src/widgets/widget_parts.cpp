@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Helpers the widget files share.
 #include "widget_parts.hpp"
+#include "animation_clock.hpp"
 
 #include <chrono>
 
@@ -27,8 +28,8 @@ bool takeWidgetsChanged(const flecs::world& world) {
 }
 
 double widgetSeconds(const flecs::world& world) {
-  if (const AnimationClock* clock = world.try_get<AnimationClock>(); clock != nullptr && clock->started) {
-    return clock->last.seconds;
+  if (const std::optional<double> seconds = animationSeconds(world)) {
+    return *seconds;
   }
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }

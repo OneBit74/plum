@@ -16,7 +16,7 @@
 # Names without directory and extension; a name counts for its .hpp and .cpp. All of
 # src/widgets/ is in the layer "widgets".
 set(core
-  advanced after_events animation ascii bindings child_order clipping components double_click entity_tree_walk focus focus_search
+  advanced after_events animation animation_clock ascii bindings child_order clipping components double_click entity_tree_walk focus focus_search
   frames given_by_widget interaction keep_in_view key_fallbacks layout layout_cache layout_store layout_transition linked links modal path_through pointer_shape scene scroll scroll_parts snap spawn
   stacking text_field text_field_parts text_spans theme themes touch ui_steps ui_thread window_viewport)
 set(services

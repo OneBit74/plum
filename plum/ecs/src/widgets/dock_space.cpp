@@ -541,13 +541,7 @@ bool dockTab(flecs::entity tabs, int index, flecs::entity stack, DockSide side) 
   const bool before = side == DockSide::Left || side == DockSide::Top;
   const flecs::entity parent = stack.parent();
   // A stack with the target's options and no tabs yet: moveTab fills it.
-  const Tabs& options = stack.get<Tabs>();
-  const flecs::entity fresh = world.entity().set<Tabs>({.textSize = options.textSize,
-                                                        .vertical = options.vertical,
-                                                        .closable = options.closable,
-                                                        .reorderable = options.reorderable,
-                                                        .detachable = true,
-                                                        .group = options.group});
+  const flecs::entity fresh = freshStack(world, stack.get<Tabs>());
   if (!fresh.has<Tabs>()) {
     // Inside an event handler flecs defers operations (the new stack has no components
     // yet): all of it waits until the frame's events are delivered.
