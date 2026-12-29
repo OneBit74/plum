@@ -7,7 +7,6 @@
 // ratio x (room - dividers) while no pane is at its minimum.
 #include "child_order.hpp"
 #include "widget_parts.hpp"
-#include "../double_click.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +29,6 @@ namespace {
 
 constexpr float kDividerStep = 16.0F;  // pixels an arrow key moves a focused divider
 constexpr float kDividerPage = 80.0F;  // PageUp and PageDown
-constexpr float kClickWobble = 3.0F;  // pixels the pointer may move in a click
 
 int axisOf(const SplitPane& split) { return split.vertical ? 1 : 0; }
 
@@ -170,23 +168,16 @@ flecs::entity makeDivider(flecs::entity split) {
     }
     const float along = pointerAlong(split, held.position);
     DividerDrag drag = divider.get<DividerDrag>();
-    if (!drag.held) {  // the press: where it started
-      drag = {.before = sizes->x, .after = sizes->y, .pointer = along, .held = true, .lastClick = drag.lastClick};
+    if (!drag.gesture.held) {  // the press: where it started
+      drag.before = sizes->x;
+      drag.after = sizes->y;
     }
-    const float travel = along - drag.pointer;
-    drag.moved = drag.moved || std::abs(travel) > kClickWobble;
-    bool twice = false;
-    if (held.released) {
-      drag.held = false;
-      const double now = widgetSeconds(split.world());
-      twice = !drag.moved && drag.lastClick >= 0.0 && now - drag.lastClick < kDoubleClickSeconds;
-      drag.lastClick = drag.moved || twice ? -1.0 : now;
-    }
+    const DividerMove move = followDivider(split.world(), drag.gesture, along, held.released);
     divider.ensure<DividerDrag>() = drag;
-    if (drag.moved) {
+    if (drag.gesture.moved) {
       skipLayoutTransitions(split.world());  // it stays under the pointer
-      moveDivider(split, divider, drag.before, drag.after, drag.before + travel);
-    } else if (twice) {
+      moveDivider(split, divider, drag.before, drag.after, drag.before + move.travel);
+    } else if (move.twice) {
       resetShares(split, divider);
     }
   });

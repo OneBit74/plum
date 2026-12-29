@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Helpers the widget files share.
 #include "widget_parts.hpp"
+#include "../double_click.hpp"
 #include "animation_clock.hpp"
 
 #include <chrono>
@@ -32,6 +33,22 @@ double widgetSeconds(const flecs::world& world) {
     return *seconds;
   }
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+DividerMove followDivider(const flecs::world& world, DividerGesture& gesture, float along, bool released) {
+  constexpr float kClickWobble = 3.0F;  // pixels the pointer may move in a click
+  if (!gesture.held) {                  // the press
+    gesture = {.pointer = along, .held = true, .lastClick = gesture.lastClick};
+  }
+  DividerMove move{.travel = along - gesture.pointer};
+  gesture.moved = gesture.moved || std::abs(move.travel) > kClickWobble;
+  if (released) {
+    gesture.held = false;
+    const double now = widgetSeconds(world);
+    move.twice = !gesture.moved && gesture.lastClick >= 0.0 && now - gesture.lastClick < kDoubleClickSeconds;
+    gesture.lastClick = gesture.moved || move.twice ? -1.0 : now;
+  }
+  return move;
 }
 
 // A part's box: an explicit color, or a theme role (resolved when drawing, so theme
