@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Checkbox, toggle switch and radio group.
+#include "animation_clock.hpp"
 #include "widget_parts.hpp"
 
 #include <algorithm>
@@ -178,10 +179,10 @@ void updateToggle(flecs::entity e) {
   // The knob slides to its side (eased) on the animation clock; without one (or hidden, or
   // the first time) it jumps.
   KnobSlide& slide = e.ensure<KnobSlide>();
-  const AnimationClock* clock = e.world().try_get<AnimationClock>();
-  const double now = clock != nullptr && clock->started ? clock->last.seconds : 0.0;
+  const std::optional<double> clock = animationSeconds(e.world());
+  const double now = clock.value_or(0.0);
   const float target = t.on ? 1.0F : 0.0F;
-  if (slide.at < 0.0F || clock == nullptr || !clock->started || hiddenInTree(e)) {
+  if (slide.at < 0.0F || !clock || hiddenInTree(e)) {
     slide.at = target;
     slide.moving = false;
   } else if (slide.at != target) {

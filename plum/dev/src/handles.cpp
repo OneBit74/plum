@@ -21,6 +21,8 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
+#include "panel_parts.hpp"
 #include "pointer_shape.hpp"
 #include "several_change.hpp"
 #include "value_json.hpp"
@@ -99,14 +101,6 @@ constexpr std::array<glm::vec2, 8> kFractions{
   }
   const glm::vec2 local = transformPoint(glm::inverse(m), point);
   return std::abs(local.x) <= reach && std::abs(local.y) <= reach;
-}
-
-void setShown(flecs::entity e, bool shown) {
-  if (shown) {
-    e.remove<Hidden>();
-  } else {
-    e.add<Hidden>();
-  }
 }
 
 // At most one decimal: "12", "12.5".
@@ -470,12 +464,7 @@ std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {
 namespace {
 
 bool insideOneOf(flecs::entity entity, const std::unordered_set<flecs::entity_t>& ids) {
-  for (flecs::entity e = entity.parent(); e.id() != 0; e = e.parent()) {
-    if (ids.contains(e.id())) {
-      return true;
-    }
-  }
-  return false;
+  return detail::findAncestor(entity.parent(), [&](flecs::entity e) { return ids.contains(e.id()); }).is_valid();
 }
 
 // `entities` without those inside another of them.
@@ -987,7 +976,7 @@ bool HandleDrag::finish(UndoStack& history) {
   }
   // A template keeps its changes, also when its preview is gone.
   const flecs::entity named = entity_.is_alive() ? entity_ : instead_;
-  if (!started_ || !named.is_valid() || !named.is_alive()) {
+  if (!started_ || !detail::alive(named)) {
     return started_;
   }
   if (mode_ == Mode::Pivot) {

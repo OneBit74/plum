@@ -684,44 +684,36 @@ void DrawList::build(const ContentVersions& versions) {
     ClipRect bounds;
     MaterialId material = item.material;
     MaterialHandle shader{};
+    const auto take = [&](const auto& pending, auto& vertices) {
+      quad = static_cast<std::uint32_t>(vertices.size() / 4);
+      copyQuad(pending, item.quad, vertices);
+      const auto* corners = &vertices[std::size_t{quad} * 4];
+      hash = hashQuad(hash, corners);
+      bounds = quadBounds(corners);
+    };
     switch (item.kind) {
       case QuadKind::Box:
-        quad = static_cast<std::uint32_t>(boxVertices_.size() / 4);
-        copyQuad(pendingBoxes_, item.quad, boxVertices_);
-        hash = hashQuad(hash, &boxVertices_[std::size_t{quad} * 4]);
-        bounds = quadBounds(&boxVertices_[std::size_t{quad} * 4]);
+        take(pendingBoxes_, boxVertices_);
         break;
       case QuadKind::Glyph:
-        quad = static_cast<std::uint32_t>(glyphVertices_.size() / 4);
-        copyQuad(pendingGlyphs_, item.quad, glyphVertices_);
-        hash = hashQuad(hash, &glyphVertices_[std::size_t{quad} * 4]);
-        bounds = quadBounds(&glyphVertices_[std::size_t{quad} * 4]);
+        take(pendingGlyphs_, glyphVertices_);
         break;
       case QuadKind::Image:
-        quad = static_cast<std::uint32_t>(imageVertices_.size() / 4);
-        copyQuad(pendingImages_, item.quad, imageVertices_);
-        hash = hashQuad(hash, &imageVertices_[std::size_t{quad} * 4]);
-        bounds = quadBounds(&imageVertices_[std::size_t{quad} * 4]);
+        take(pendingImages_, imageVertices_);
         break;
       case QuadKind::Curve:
-        quad = static_cast<std::uint32_t>(curveVertices_.size() / 4);
-        copyQuad(pendingCurves_, item.quad, curveVertices_);
-        hash = hashQuad(hash, &curveVertices_[std::size_t{quad} * 4]);
-        bounds = quadBounds(&curveVertices_[std::size_t{quad} * 4]);
+        take(pendingCurves_, curveVertices_);
         break;
       case QuadKind::Material: {
         const MaterialUse& use = materialUses_[item.quad];
         material = use.texture;
         shader = use.shader;
-        quad = static_cast<std::uint32_t>(materialVertices_.size() / 4);
-        copyQuad(pendingMaterials_, item.quad, materialVertices_);
         hash = hashValue(hash, use.shader.id);
         hash = hashValue(hash, use.image ? std::uint64_t{indexOf(*use.image)} + 1 : std::uint64_t{0});
         if (const auto version = use.image ? versions.find(*use.image) : versions.end(); version != versions.end()) {
           hash = hashValue(hash, version->second);
         }
-        hash = hashQuad(hash, &materialVertices_[std::size_t{quad} * 4]);
-        bounds = quadBounds(&materialVertices_[std::size_t{quad} * 4]);
+        take(pendingMaterials_, materialVertices_);
         break;
       }
     }

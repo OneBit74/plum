@@ -36,6 +36,9 @@
 #include "plum/text/text_editor.hpp"
 
 namespace plum {
+
+using detail::alive;
+
 namespace {
 
 struct Candidate {
@@ -305,8 +308,6 @@ void pickBelow(flecs::entity root, glm::vec2 point, Candidate& best, bool& found
   pickSubtree(root, glm::mat3{1.0F}, point, {}, sequence, best, found, filter, {});
 }
 
-bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
-
 // What the active modal under `root` leaves pickable: what is drawn with it or in front.
 PickFilter modalFloor(flecs::entity root, PickFilter filter) {
   const flecs::entity modal = activeModal(root);
@@ -357,6 +358,33 @@ Draggable confinedLimits(flecs::entity target, Draggable draggable) {
   draggable.min = low;
   draggable.max = high;
   return draggable;
+}
+
+// The drag is no longer over `hover`, which had the tag `Over`. It hears of that, unless the
+// drag ends there (`endsAt`).
+template <class Over, class Leave>
+void leaveHover(flecs::entity& hover, flecs::entity endsAt, const flecs::entity& target, const flecs::entity& handle) {
+  if (alive(hover)) {
+    hover.remove<Over>();
+    if (hover != endsAt) {
+      hover.emit<Leave>({target, handle});
+    }
+  }
+  hover = flecs::entity{};
+}
+
+// The drag is over `to` (or nothing) instead of `hover`.
+template <class Over, class Enter, class Leave>
+void moveHover(flecs::entity& hover, flecs::entity to, const flecs::entity& target, const flecs::entity& handle) {
+  if (to == hover) {
+    return;
+  }
+  leaveHover<Over, Leave>(hover, {}, target, handle);
+  hover = alive(to) ? to : flecs::entity{};
+  if (alive(hover)) {
+    hover.add<Over>();
+    hover.emit<Enter>({target, handle});
+  }
 }
 
 }  // namespace
@@ -440,7 +468,7 @@ PointerShape detail::turnedShape(PointerShape shape, const glm::mat3& world) {
 }
 
 PointerShape pointerShapeOf(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
     if (const PointerCursor* cursor = e.try_get<PointerCursor>()) {
       const WorldTransform2D* placement = e.try_get<WorldTransform2D>();
       return placement != nullptr ? detail::turnedShape(cursor->shape, placement->matrix) : cursor->shape;
@@ -685,7 +713,7 @@ void PointerInteraction::emitHeld(glm::vec2 at, bool released) {
 }
 
 void emitUserAction(flecs::entity target) {
-  for (flecs::entity e = target; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = target; alive(e); e = e.parent()) {
     e.emit<UserAction>();
   }
 }
@@ -877,18 +905,7 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
 }
 
 void PointerInteraction::setDropHover(flecs::entity target) {
-  if (target == dropHover_) {
-    return;
-  }
-  if (alive(dropHover_)) {
-    dropHover_.remove<DropHovered>();
-    dropHover_.emit<DragLeave>({dragTarget_, dragHandle_});
-  }
-  dropHover_ = alive(target) ? target : flecs::entity{};
-  if (alive(dropHover_)) {
-    dropHover_.add<DropHovered>();
-    dropHover_.emit<DragEnter>({dragTarget_, dragHandle_});
-  }
+  moveHover<DropHovered, DragEnter, DragLeave>(dropHover_, target, dragTarget_, dragHandle_);
 }
 
 // What the drag carries: items snapped into the dragged subtree, repeated for items
@@ -898,12 +915,7 @@ void PointerInteraction::liftCarried() {
   dropCarried();
   const flecs::world world = dragTarget_.world();
   const auto within = [](flecs::entity entity, const std::vector<flecs::entity>& roots) {
-    for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-      if (std::ranges::find(roots, e) != roots.end()) {
-        return true;
-      }
-    }
-    return false;
+    return detail::findAncestor(entity, [&](flecs::entity e) { return std::ranges::contains(roots, e); }).is_valid();
   };
   std::vector<std::pair<flecs::entity, flecs::entity>> snapped;
   world.query_builder().with<SnappedTo>(flecs::Wildcard).build().each([&](flecs::entity item) {
@@ -941,35 +953,12 @@ void PointerInteraction::dropCarried() {
 }
 
 void PointerInteraction::setSnapHover(flecs::entity point) {
-  if (point == snapHover_) {
-    return;
-  }
-  if (alive(snapHover_)) {
-    snapHover_.remove<SnapHovered>();
-    snapHover_.emit<SnapLeave>({dragTarget_, dragHandle_});
-  }
-  snapHover_ = alive(point) ? point : flecs::entity{};
-  if (alive(snapHover_)) {
-    snapHover_.add<SnapHovered>();
-    snapHover_.emit<SnapEnter>({dragTarget_, dragHandle_});
-  }
+  moveHover<SnapHovered, SnapEnter, SnapLeave>(snapHover_, point, dragTarget_, dragHandle_);
 }
 
 void PointerInteraction::endDrag(flecs::entity dropTarget, flecs::entity snapPoint) {
-  if (alive(snapHover_)) {
-    snapHover_.remove<SnapHovered>();
-    if (snapHover_ != snapPoint) {
-      snapHover_.emit<SnapLeave>({dragTarget_, dragHandle_});
-    }
-  }
-  snapHover_ = flecs::entity{};
-  if (alive(dropHover_)) {
-    dropHover_.remove<DropHovered>();
-    if (dropHover_ != dropTarget) {
-      dropHover_.emit<DragLeave>({dragTarget_, dragHandle_});
-    }
-  }
-  dropHover_ = flecs::entity{};
+  leaveHover<SnapHovered, SnapLeave>(snapHover_, snapPoint, dragTarget_, dragHandle_);
+  leaveHover<DropHovered, DragLeave>(dropHover_, dropTarget, dragTarget_, dragHandle_);
   dropCarried();
   if (alive(dragTarget_)) {
     dragTarget_.remove<BeingDragged>();

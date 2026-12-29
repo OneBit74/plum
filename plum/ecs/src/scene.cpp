@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/scene.hpp"
 
+#include "child_order.hpp"
 #include "entity_tree_walk.hpp"
 #include "text_spans.hpp"
 #include "plum/core/message.hpp"
@@ -94,15 +95,7 @@ void rebuildRanks(const flecs::world& world, StackRanks& ranks) {
 }  // namespace
 
 flecs::entity parentContext(flecs::entity entity) {
-  if (entity.has<Modal>()) {
-    return {};
-  }
-  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
-    if (p.has<StackingContext>()) {
-      return p;
-    }
-  }
-  return {};
+  return entity.has<Modal>() ? flecs::entity{} : ancestorWith<StackingContext>(entity.parent());
 }
 
 StackRank stackRank(flecs::entity context) {
@@ -140,7 +133,7 @@ void markStackingChanged(const flecs::world& world) {
 }
 
 void raiseAmongSiblings(flecs::entity context) {
-  if (context.id() == 0 || !context.is_alive() || !context.has<StackingContext>()) {
+  if (!detail::alive(context) || !context.has<StackingContext>()) {
     return;
   }
   const flecs::world world = context.world();
@@ -1140,9 +1133,7 @@ void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
       }
     }
   });
-  const flecs::world world = parent.world().get_world();
-  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
-  markLayoutDirty(parent);  // a new order: no event tells layout
+  detail::setChildOrder(parent, order);
   if (const detail::TemplateSteps* templates = detail::linkedModules().templates; templates != nullptr) {
     templates->childrenPlaced(parent);  // nor templates
     if (left != parent && left.id() != 0) {
@@ -1160,7 +1151,7 @@ std::optional<glm::vec2> toLocal(flecs::entity entity, glm::vec2 point) {
 
 flecs::entity stackingContextOf(flecs::entity entity) {
   flecs::entity outermost;
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; detail::alive(e); e = e.parent()) {
     if (e.has<StackingContext>()) {
       outermost = e;
     }
@@ -1169,12 +1160,7 @@ flecs::entity stackingContextOf(flecs::entity entity) {
 }
 
 flecs::entity nearestStackingContext(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
-    if (e.has<StackingContext>()) {
-      return e;
-    }
-  }
-  return {};
+  return detail::ancestorWith<StackingContext>(entity);
 }
 
 void bringToFront(flecs::entity context) {
@@ -1216,17 +1202,10 @@ void submitDrawables(flecs::entity root, IRenderer& renderer) {
 
 void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& view) {
   PLUM_ZONE_SCOPED;
-  glm::mat3 parent{1.0F};
-  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
-    if (const WorldTransform2D* world = p.try_get<WorldTransform2D>()) {
-      parent = world->matrix;
-      break;
-    }
-  }
   // In the stacking context around it: nested ones keep that one's layer.
   const detail::StackScope scope = scopeAt(entity.parent());
   const SubtreePass pass{entity, scope, view};
-  submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, scope,
+  submitSubtree(entity, view.transform * detail::parentWorld(entity), detail::SceneClip{.rect = view.clip}, scope,
                 {.renderer = renderer, .subtree = &pass, .moving = detail::runningTransitions(entity.world())});
 }
 

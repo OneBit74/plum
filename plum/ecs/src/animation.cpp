@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "animation_clock.hpp"
 #include "entity_tree_walk.hpp"
 
 namespace plum {
@@ -137,8 +138,7 @@ constexpr float kSpringMaxGap = 1.0F;
 AnimationTracks* tracksOf(const flecs::world& world) { return world.try_get_mut<AnimationTracks>(); }
 
 double now(const flecs::world& world) {
-  const AnimationClock* clock = world.try_get<AnimationClock>();
-  return clock != nullptr && clock->started ? clock->last.seconds : 0.0;
+  return detail::animationSeconds(world).value_or(0.0);
 }
 
 bool same(glm::vec4 a, glm::vec4 b, int size) {

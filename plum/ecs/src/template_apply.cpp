@@ -15,6 +15,7 @@
 
 #include <flecs.h>
 
+#include "child_order.hpp"
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -30,12 +31,11 @@ namespace plum {
 namespace {
 
 using Kind = TemplateChange::Kind;
+using detail::alive;
 using detail::childrenOf;
 using detail::nodeOf;
 using detail::ValueLocation;
 using detail::valueOf;
-
-bool alive(flecs::entity entity) { return entity.is_valid() && entity.is_alive(); }
 
 // The entity of the instance whose template entity the change is about.
 flecs::entity holderOf(const TemplateChange& change) {
@@ -139,17 +139,6 @@ void eachAdded(flecs::entity entity, const Instance& instance, const F& visit) {
   }
 }
 
-// The components of `entity` whose values can refer to entities.
-std::vector<flecs::entity> describedComponents(flecs::entity entity) {
-  std::vector<flecs::entity> components;
-  entity.each([&](flecs::id id) {
-    if (!id.is_pair() && componentRole(id.entity()) == ComponentRole::Editable) {
-      components.push_back(id.entity());
-    }
-  });
-  return components;
-}
-
 std::string refersOutside(flecs::entity target, flecs::entity root) {
   return "it refers to " + quoted(target) + ", which " + root.name().c_str() + " does not have";
 }
@@ -166,7 +155,7 @@ std::string additionProblem(flecs::entity entity, flecs::entity root, const Inst
     if (stranger.is_valid() || e.has(flecs::Observer) || e.has(flecs::System)) {
       return;
     }
-    for (const flecs::entity component : describedComponents(e)) {
+    for (const flecs::entity component : detail::editableComponents(e)) {
       if (const flecs::entity found = strangerIn(e.world(), valueOf(e, component), instance, own); found.is_valid()) {
         stranger = found;
         return;
@@ -307,7 +296,7 @@ flecs::entity detail::applyAddition(const TemplateChange& change) {
     return {};
   }
   for (const auto& [from, copy] : copies) {
-    for (const flecs::entity component : describedComponents(copy)) {
+    for (const flecs::entity component : detail::editableComponents(copy)) {
       if (const std::optional<ValueLocation> value = valueOf(copy, component);
           value && pointIntoTemplate(world, *value, instance)) {
         copy.modified(component);
@@ -332,8 +321,7 @@ flecs::entity detail::applyAddition(const TemplateChange& change) {
       }
       order.push_back(child.id());
     }
-    into.add(flecs::OrderedChildren);
-    ecs_set_child_order(world, into, order.data(), static_cast<std::int32_t>(order.size()));
+    detail::orderChildren(into, order);
   }
   templateChanged(into);
   templateChanged(added);  // a variant's

@@ -12,6 +12,7 @@
 
 #include <flecs.h>
 
+#include "child_order.hpp"
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/templates.hpp"
@@ -41,12 +42,7 @@ bool isHandler(flecs::entity entity) { return entity.has(flecs::Observer) || ent
 
 // The components of `entity` that files hold.
 std::vector<flecs::entity> fileComponents(flecs::entity entity) {
-  std::vector<flecs::entity> components;
-  entity.each([&](flecs::id id) {
-    if (!id.is_pair() && detail::isFileComponent(id.entity())) {
-      components.push_back(id.entity());
-    }
-  });
+  std::vector<flecs::entity> components = detail::componentsWhere(entity, detail::isFileComponent);
   std::ranges::sort(components, {}, [](flecs::entity c) { return c.id(); });
   return components;
 }
@@ -397,8 +393,7 @@ class Updater {
     if (now == ids) {
       return;
     }
-    parent.add(flecs::OrderedChildren);
-    ecs_set_child_order(world_, parent, ids.data(), static_cast<std::int32_t>(ids.size()));
+    detail::orderChildren(parent, ids);
   }
 
   flecs::world world_;

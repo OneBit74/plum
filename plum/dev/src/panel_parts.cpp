@@ -139,7 +139,7 @@ Foldable makeFoldable(flecs::entity parent, const std::string& title, float text
   return parts;
 }
 
-bool isShown(flecs::entity e) { return e.is_valid() && e.is_alive() && !detail::hiddenInTree(e); }
+bool isShown(flecs::entity e) { return detail::alive(e) && !detail::hiddenInTree(e); }
 
 bool isOnPanel(flecs::entity panel, glm::vec2 at) {
   return isShown(panel) && detail::localInRect(panel, at).has_value();

@@ -80,6 +80,10 @@ enum class EntityIcon : std::uint8_t { Window, Button, Control, Text, Image, Pat
 /// already: its current row, where the keyboard is, stays.
 [[nodiscard]] std::optional<ItemSelection> selectionToShow(const TreeView& view, const Selection& selected,
                                                            std::span<const flecs::entity> roots, const EntityTreeFilter& filter);
+/// Gives `tree` (a TreeView) the items, the expanded keys and, unless nullopt, the selection;
+/// nothing is written when it has them.
+void showItems(flecs::entity tree, std::vector<TreeItem> items, std::vector<std::uint64_t> expanded,
+               std::optional<ItemSelection> selection);
 
 /// `entities` as the tree lists them from the top down, without those inside another of them.
 [[nodiscard]] std::vector<flecs::entity> outermostInOrder(std::span<const flecs::entity> entities);

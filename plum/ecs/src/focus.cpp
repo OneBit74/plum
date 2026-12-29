@@ -25,17 +25,14 @@
 #include "stacking.hpp"
 
 namespace plum {
+
+using detail::alive;
+
 namespace {
 
-bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
-
 bool keepsFocus(flecs::entity entity) {
-  for (flecs::entity e = entity; alive(e); e = e.parent()) {
-    if (e.has<KeepsFocus>() || e.has<ScrollbarTrack>()) {
-      return true;
-    }
-  }
-  return false;
+  return detail::findAncestor(entity, [](flecs::entity e) { return e.has<KeepsFocus>() || e.has<ScrollbarTrack>(); })
+      .is_valid();
 }
 
 // What a press at `at` (window pixels) that hits `pressed` gives the focus to (invalid: nothing has

@@ -12,6 +12,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/ui.hpp"
 #include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -329,14 +330,11 @@ TEST_F(SnapTest, ChainsOfAttachmentsSettleInOnePass) {
   expectNear(positionOf(wire), {130, 100});
 }
 
+class SnapUiTest : public plum::testing_support::UiFixture {};
+
 // Through UiSystem: dragging a node carries the item snapped to its socket in the same
 // frame, though the item is no child of the node.
-TEST(SnapUiTest, DraggingANodeCarriesItsSnappedItemsInTheSameFrame) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<Transform2D>({});
+TEST_F(SnapUiTest, DraggingANodeCarriesItsSnappedItemsInTheSameFrame) {
   const flecs::entity node = world.entity()
                                  .child_of(root)
                                  .set<Transform2D>({.position = {100, 100}})
@@ -361,12 +359,7 @@ TEST(SnapUiTest, DraggingANodeCarriesItsSnappedItemsInTheSameFrame) {
 }
 
 // A laid-out descendant: its place comes from layout, and that place is what snaps.
-TEST(SnapUiTest, ALaidOutDescendantCanBeTheAnchor) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<Transform2D>({});
+TEST_F(SnapUiTest, ALaidOutDescendantCanBeTheAnchor) {
   const flecs::entity point = world.entity().child_of(root).set<Transform2D>({.position = {300, 300}}).set<SnapPoint>({});
   const flecs::entity item = world.entity()
                                  .child_of(root)
@@ -391,11 +384,7 @@ TEST(SnapUiTest, ALaidOutDescendantCanBeTheAnchor) {
 // While a node is dragged it draws above its siblings; what it carries (an end snapped to
 // its socket, an item snapped onto that end, the wire through the end) rises with it, so
 // the node never covers them. Unrelated items stay where they are.
-TEST(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
+TEST_F(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
   std::vector<plum::Box> boxes;
   std::vector<float> pathZ;
   ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const plum::Box& box) { boxes.push_back(box); });
@@ -408,7 +397,6 @@ TEST(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
     }
     return -1.0F;
   };
-  const flecs::entity root = world.entity().set<Transform2D>({});
   const flecs::entity node = world.entity()
                                  .child_of(root)
                                  .set<Transform2D>({.position = {100, 100}})

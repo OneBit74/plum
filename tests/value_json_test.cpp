@@ -98,6 +98,10 @@ TEST_F(ValueJsonTest, EscapesAreReadAsJsonDefinesThem) {
   EXPECT_EQ(read(R"("\u00e9\u20AC\ud83d\ude00")"), "\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
   EXPECT_EQ(read(R"("a\u0022b\u005cc\/d")"), "a\"b\\c/d");
   EXPECT_EQ(read(R"("\\u0041")"), R"(\u0041)");  // an escaped backslash, no escape after it
+  // Half a surrogate pair is no character: U+FFFD, so that the text stays UTF-8.
+  const std::string replaced = "\xEF\xBF\xBD";
+  EXPECT_EQ(read(R"("a\ud800b")"), "a" + replaced + "b");
+  EXPECT_EQ(read(R"("\udc00\ud83d\u0041")"), replaced + replaced + "A");
   EXPECT_FALSE(read(R"("\u00g1")"));
   EXPECT_FALSE(read(R"("open)"));
 }

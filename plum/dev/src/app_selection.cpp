@@ -5,6 +5,7 @@
 
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/native_window.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum::dev {
 
@@ -161,12 +162,9 @@ void AppSelection::updateHover(UiSystem& ui, const IRenderer& renderer) {
 void AppSelection::showHandles(UiSystem& ui, const IRenderer& renderer) {
   const Selection selected = state_.allInApplication();
   const auto windowOf = [&](flecs::entity entity) {
-    for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-      if (e == state_.appRoot || (e.has<NativeWindow>() && ui.nativeWindow(e) != nullptr)) {
-        return e;
-      }
-    }
-    return flecs::entity{};
+    return detail::findAncestor(entity, [&](flecs::entity e) {
+      return e == state_.appRoot || (e.has<NativeWindow>() && ui.nativeWindow(e) != nullptr);
+    });
   };
   selectionWindow_ = windowOf(selected.current);
   if (selected.several()) {  // those in one window: the current one's, else the first there is

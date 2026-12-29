@@ -8,11 +8,8 @@
 #include "entity_tree_walk.hpp"
 
 namespace plum {
-namespace {
 
-bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
-
-}  // namespace
+using detail::alive;
 
 void updatePathsThrough(const flecs::world& world) {
   PLUM_ZONE_SCOPED;

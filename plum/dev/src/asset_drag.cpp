@@ -135,7 +135,7 @@ void AssetDrag::update() {
 
 void AssetDrag::showLabel(const std::string& text, glm::vec2 at) {
   const flecs::entity window = state_.windowOf(assets_.tree());
-  if (!label_.is_valid() || !label_.is_alive()) {
+  if (!detail::alive(label_)) {
     label_ = spawn(window, floatingAt({0.0F, 0.0F}), DrawOrder{.z = kLabelZ},
                         LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 4, 8, 4}},
                         LayoutItem{SizeRule::fit(), SizeRule::fit()}, surface(ThemeColor::Raised, ThemeRadius::Control),
@@ -155,7 +155,7 @@ void AssetDrag::showLabel(const std::string& text, glm::vec2 at) {
 }
 
 void AssetDrag::hideLabel() {
-  if (label_.is_valid() && label_.is_alive()) {
+  if (detail::alive(label_)) {
     label_.destruct();
     requestFrame(state_.window.world());
   }

@@ -27,25 +27,21 @@
 #include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using namespace plum;
-using testing_support::FakeWindow;
-using testing_support::FakeWindowSystem;
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
+using testing_support::centerOf;
+using testing_support::FakeWindow;
+using testing_support::FakeWindowSystem;
 
 // A pressable box (no text, so no fonts are needed).
 flecs::entity pressable(flecs::entity parent, glm::vec4 color) {
   return spawn(parent, BoxVisual{.color = color}, LayoutItem{SizeRule::fixed(80), SizeRule::fixed(40)}, Interactive{});
-}
-
-// Where `entity`'s middle is in its window.
-glm::vec2 middleOf(flecs::entity entity) {
-  const LayoutRect& rect = entity.get<LayoutRect>();
-  return glm::vec2{entity.get<WorldTransform2D>().matrix * glm::vec3{rect.size * 0.5F, 1.0F}};
 }
 
 class TwoWorldsTest : public ::testing::Test {
@@ -150,12 +146,12 @@ TEST_F(TwoWorldsTest, EachWorldTakesOnlyItsOwnWindowsInput) {
   frame();
   FakeWindow& window = *system.made.at(0);
 
-  clickIn(window, middleOf(devButton));
+  clickIn(window, centerOf(devButton));
   EXPECT_EQ(devClicks, 1);
   EXPECT_EQ(appClicks, 0);
 
   window.pointerState = {};
-  clickInMain(middleOf(appButton));
+  clickInMain(centerOf(appButton));
   EXPECT_EQ(appClicks, 1);
   EXPECT_EQ(devClicks, 1);
 }
@@ -177,7 +173,7 @@ TEST_F(TwoWorldsTest, AnApplicationModalDialogDoesNotBlockTheOtherWorldsWindow) 
   FakeWindow& inspectorWindow = *system.made[1];
   const int focusedBefore = dialogWindow.focused;
 
-  clickIn(inspectorWindow, middleOf(devButton));
+  clickIn(inspectorWindow, centerOf(devButton));
   EXPECT_EQ(devClicks, 1);  // the Inspector keeps working while the application waits
   EXPECT_EQ(dialogWindow.focused, focusedBefore);  // and the dialog is not brought forward
 }

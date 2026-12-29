@@ -8,23 +8,17 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <exception>
 #include <functional>
 #include <memory>
-#include <optional>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <bgfx/bgfx.h>
-#include <fruit/fruit.h>
 
-#include "test_windows.hpp"
-#include "plum/platform/window_component.hpp"
+#include "renderer_test.hpp"
 #include "plum/render/color_blending.hpp"
 #include "plum/render/image_data.hpp"
 #include "plum/render/path.hpp"
-#include "plum/render/renderer_component.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/text_layout.hpp"
@@ -37,15 +31,6 @@ using namespace plum;
 constexpr glm::vec4 kWhite{1, 1, 1, 1};
 constexpr glm::vec4 kBlack{0, 0, 0, 1};
 
-using Services = fruit::Injector<IRenderer, IWindow, IWindowSystem>;
-
-fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent(ColorBlending blending) {
-  return fruit::createComponent()
-      .registerProvider([] { return WindowConfig{.title = "linear blending test", .width = 320, .height = 240, .visible = testing_support::testWindowsShown()}; })
-      .install(getWindowComponent)
-      .install(getRendererComponentWith, blending);
-}
-
 // `over` drawn over the opaque `under`, mixed as light.
 glm::vec3 mixedLight(glm::vec4 over, glm::vec3 under) {
   glm::vec3 result{};
@@ -55,69 +40,33 @@ glm::vec3 mixedLight(glm::vec4 over, glm::vec3 under) {
   return result;
 }
 
-class LinearBlendingTest : public ::testing::Test {
+class LinearBlendingTest : public testing_support::RendererTest {
  protected:
+  LinearBlendingTest() : RendererTest(testWindow("linear blending test", 320, 240), ColorBlending::Linear) {}
   void SetUp() override {
     if (std::getenv("PLUM_COLOR_BLENDING") != nullptr) {
       GTEST_SKIP() << "PLUM_COLOR_BLENDING decides, not the test";
     }
-    start(ColorBlending::Linear);
+    startWith(ColorBlending::Linear);
   }
 
-  void start(ColorBlending blending) {
-    services.reset();  // one bgfx at a time
-    try {
-      services = std::make_unique<Services>(getComponent, blending);
-    } catch (const std::exception& error) {
-      GTEST_SKIP() << "no GPU or display: " << error.what();
+  void startWith(ColorBlending blending) {
+    start(blending);
+    if (!IsSkipped()) {
+      ASSERT_EQ(renderer->stats().blending, blending);
     }
-    window = services->get<IWindow*>();
-    renderer = services->get<IRenderer*>();
-    scale = window->contentScale();
-    ASSERT_EQ(renderer->stats().blending, blending);
   }
 
-  Screenshot capture(const std::function<void()>& draws, SurfaceId surface = kMainSurface) const {
-    std::optional<Screenshot> shot;
-    for (int i = 0; i < 30 && !shot; ++i) {
-      window->pollEvents();
-      renderer->beginFrame(window->framebufferSize(), scale);
-      draws();
-      if (i == 0) {
-        renderer->requestScreenshot([&shot](const Screenshot& s) { shot = s; }, surface);
-      }
-      renderer->endFrame();
-    }
-    if (!shot) {
-      throw std::runtime_error("no screenshot arrived");
-    }
-    return *shot;
-  }
-
-  void box(glm::vec2 topLeft, glm::vec2 size, glm::vec4 color, float z = 0.0F) const {
-    renderer->drawBox({.center = topLeft + (size * 0.5F), .size = size, .color = color, .z = z});
-  }
   // Black behind everything.
   void black() const { box({-10, -10}, {400, 300}, kBlack, -10); }
 
-  [[nodiscard]] glm::vec3 pixel(const Screenshot& shot, glm::vec2 at) const {
-    const auto x = static_cast<std::size_t>(at.x * scale);
-    const auto y = static_cast<std::size_t>(at.y * scale);
-    const std::uint8_t* p = &shot.rgba[((y * shot.width) + x) * 4];
-    return glm::vec3{p[0], p[1], p[2]} / 255.0F;
-  }
   // The color at a point (logical pixels) is `color`, within `off` of 255.
   void expectPixel(const Screenshot& shot, glm::vec2 at, glm::vec3 color, float off = 2.0F) const {
-    const glm::vec3 shown = pixel(shot, at);
+    const glm::ivec3 shown = pixel(shot, at);
     for (int c = 0; c < 3; ++c) {
-      EXPECT_NEAR(shown[c] * 255.0F, color[c] * 255.0F, off) << "channel " << c << " at " << at.x << ", " << at.y;
+      EXPECT_NEAR(shown[c], color[c] * 255.0F, off) << "channel " << c << " at " << at.x << ", " << at.y;
     }
   }
-
-  std::unique_ptr<Services> services;
-  IWindow* window{nullptr};
-  IRenderer* renderer{nullptr};
-  float scale{1.0F};
 };
 
 TEST_F(LinearBlendingTest, MixesLightAndKeepsOpaqueColors) {
@@ -307,7 +256,7 @@ TEST_F(LinearBlendingTest, TextStrokesAndFillsCoverLight) {
     });
   };
   const Screenshot linear = picture();
-  start(ColorBlending::Srgb);
+  startWith(ColorBlending::Srgb);
   if (HasFatalFailure() || IsSkipped()) {
     return;
   }

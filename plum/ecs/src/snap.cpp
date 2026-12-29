@@ -26,9 +26,10 @@
 #include "stacking.hpp"
 
 namespace plum {
-namespace {
 
-bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
+using detail::alive;
+
+namespace {
 
 glm::vec2 origin(const glm::mat3& world) { return glm::vec2{world[2]}; }
 

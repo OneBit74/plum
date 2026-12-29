@@ -1,4 +1,6 @@
-bgfx (commit 61b4c8b), Wayland: presenting without vsync waits for nobody and does not tear.
+bgfx (commit 61b4c8b), Wayland: presenting without vsync waits for nobody and does not tear, and
+further windows follow their size.
+
 The renderer turns vsync off there, as presenting with it waits for ever once nobody sees the
 window. Two things were left:
 
@@ -8,8 +10,12 @@ window. Two things were left:
 - Vulkan: without vsync bgfx takes "immediate" before "mailbox". On Wayland Mesa has the former
   where the compositor allows tearing.
 
-Test: WaylandTest.AWindowMayOpenWhereNobodySeesIt (tools/wayland-test.sh), on OpenGL. Tearing
-shows on a real screen only. Check on every bgfx upgrade that both places are as they were.
+On OpenGL a Wayland surface has the size of its wl_egl_window. bgfx resizes the main window's
+only: any other window kept the size it was made with, and its picture was cut from the top.
+Test: WaylandTest.AnotherWindowsPictureHasItsNewSize.
+
+Test of the first: WaylandTest.AWindowMayOpenWhereNobodySeesIt (tools/wayland-test.sh), on OpenGL. Tearing
+shows on a real screen only. Check on every bgfx upgrade that all these places are as they were.
 
 --- a/src/glcontext_egl.cpp
 +++ b/src/glcontext_egl.cpp
@@ -27,6 +33,50 @@ shows on a real screen only. Check on every bgfx upgrade that both places are as
  			GL_CHECK(glClearColor(0.0f, 0.0f, 0.0f, 0.0f) );
  			GL_CHECK(glClear(GL_COLOR_BUFFER_BIT) );
  			swapBuffers();
+@@ -1173,6 +1180,18 @@
+ 		}
+ 	}
+ 
++#	if BX_PLATFORM_LINUX
++	void GlContext::resizeSwapChain(SwapChainGL* _swapChain, int32_t _width, int32_t _height)
++	{
++		// The size of a Wayland surface is that of its wl_egl_window; elsewhere EGL asks the window.
++		if (NULL != _swapChain
++		&&  NULL != _swapChain->m_eglWindow)
++		{
++			wl_egl_window_resize(_swapChain->m_eglWindow, _width, _height, 0, 0);
++		}
++	}
++#	endif // BX_PLATFORM_LINUX
++
+ 	void GlContext::makeCurrent(SwapChainGL* _swapChain)
+ 	{
+ 		if (m_current != _swapChain)
+--- a/src/glcontext_egl.h
++++ b/src/glcontext_egl.h
+@@ -66,6 +66,9 @@
+ 		uint64_t getCaps() const;
+ 		SwapChainGL* createSwapChain(void* _nwh, int32_t _width, int32_t _height);
+ 		void destroySwapChain(SwapChainGL*  _swapChain);
++#if BX_PLATFORM_LINUX
++		void resizeSwapChain(SwapChainGL* _swapChain, int32_t _width, int32_t _height);
++#endif // BX_PLATFORM_LINUX
+ 		void swap(SwapChainGL* _swapChain = NULL, bool _vsync = true);
+ 		void makeCurrent(SwapChainGL* _swapChain = NULL);
+ 
+--- a/src/renderer_gl.cpp
++++ b/src/renderer_gl.cpp
+@@ -8665,6 +8665,10 @@
+ 		m_desc   = _desc;
+ 		m_width  = _desc.width;
+ 		m_height = _desc.height;
++
++#if BX_PLATFORM_LINUX && BGFX_USE_EGL
++		s_renderGL->m_glctx.resizeSwapChain(m_swapChain, int32_t(_desc.width), int32_t(_desc.height) );
++#endif // BX_PLATFORM_LINUX && BGFX_USE_EGL
+ 
+ 		destroySwapChainFbo();
+ 		createSwapChainFbo(_desc);
 --- a/src/renderer_vk.cpp
 +++ b/src/renderer_vk.cpp
 @@ -11731,8 +11731,10 @@

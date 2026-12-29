@@ -9,6 +9,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/ui.hpp"
 #include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -123,14 +124,11 @@ TEST_F(PathThroughTest, ClearingLastRebuildsAndAReplacedPathVisualIsNotKept) {
   EXPECT_EQ(built.size(), 3U);
 }
 
+class PathThroughUiTest : public plum::testing_support::UiFixture {};
+
 // Through UiSystem: a wire end snapped to a socket on a dragged node, and the wire through
 // both ends, all follow within the frame of the drag.
-TEST(PathThroughUiTest, AWireFollowsASnappedEndInTheFrameOfTheDrag) {
-  flecs::world world;
-  plum::UiSystem ui{world};
-  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
-  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
-  const flecs::entity root = world.entity().set<Transform2D>({});
+TEST_F(PathThroughUiTest, AWireFollowsASnappedEndInTheFrameOfTheDrag) {
   const flecs::entity node = world.entity()
                                  .child_of(root)
                                  .set<Transform2D>({.position = {100, 100}})

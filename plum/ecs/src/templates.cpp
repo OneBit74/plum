@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "behaviors_detail.hpp"
+#include "child_order.hpp"
 #include "clone_detail.hpp"
 #include "entity_tree_walk.hpp"
 #include "template_nodes.hpp"
@@ -102,8 +103,12 @@ struct TemplateRegistry {
 
 }  // namespace detail
 
+std::vector<flecs::entity> detail::editableComponents(flecs::entity entity) {
+  return componentsWhere(entity, [](flecs::entity component) { return componentRole(component) == ComponentRole::Editable; });
+}
+
 flecs::entity detail::templateRootOf(flecs::entity entity) {
-  for (flecs::entity e = entity; e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
     if (e.has<Template>()) {
       return e;
     }
@@ -116,6 +121,7 @@ flecs::entity detail::templateRootOf(flecs::entity entity) {
 
 namespace {
 
+using detail::alive;
 using detail::childrenOf;
 using detail::ComponentSnapshot;
 using detail::Copies;
@@ -528,13 +534,7 @@ void copyValue(const flecs::world& world, flecs::entity from, flecs::entity to, 
 void pointIntoInstance(const InstanceMap& copies, const InstanceMap& map,
                        const std::unordered_set<flecs::entity_t>& nodes) {
   for (const auto& [node, copy] : copies) {
-    std::vector<flecs::entity> components;
-    copy.each([&](flecs::id id) {
-      if (!id.is_pair() && componentRole(id.entity()) == ComponentRole::Editable) {
-        components.push_back(id.entity());
-      }
-    });
-    for (const flecs::entity component : components) {
+    for (const flecs::entity component : detail::editableComponents(copy)) {
       if (const std::optional<detail::ValueLocation> value = detail::valueOf(copy, component);
           value && detail::redirectReferences(copy.world(), *value,
                                               [&](flecs::entity_t target) { return inInstance(target, map, nodes); })) {
@@ -594,15 +594,6 @@ std::vector<flecs::entity> anchoredOrder(const std::vector<flecs::entity>& child
   }
   std::ranges::copy(waiting, std::back_inserter(order));
   return order;
-}
-
-void setOrder(flecs::entity parent, const std::vector<flecs::entity_t>& order) {
-  if (!parent.has(flecs::OrderedChildren)) {
-    parent.add(flecs::OrderedChildren);
-  }
-  const flecs::world world = parent.world().get_world();
-  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
-  markLayoutDirty(parent);  // no event tells layout, and it keeps what is laid out inside an instance
 }
 
 // Whether all of `ids` are in `wanted`, in the same order.
@@ -712,8 +703,22 @@ bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateC
   for (const flecs::entity child : children) {
     order.push_back(child.id());
   }
-  setOrder(parent, order);
+  detail::setChildOrder(parent, order);
   return true;
+}
+
+// Puts `made` under `parent` where `node`, which it was made from, is among its siblings in the
+// template.
+void reorderAround(flecs::entity node, flecs::entity parent, flecs::entity made, const InstanceMap& map) {
+  std::vector<flecs::entity_t> order;
+  std::vector<flecs::entity_t> before;
+  for (const flecs::entity child : childrenOf(node.parent())) {
+    order.push_back(child.id());
+    if (child != node) {
+      before.push_back(child.id());
+    }
+  }
+  (void)reorder(parent, order, before, map, {made.id()});
 }
 
 const ComponentSnapshot* findComponent(const NodeSnapshot& node, flecs::entity_t id) {
@@ -1011,7 +1016,7 @@ bool recallOrder(const flecs::world& world, flecs::entity instance, flecs::entit
   if (order == now) {
     return false;
   }
-  setOrder(parent, order);
+  detail::setChildOrder(parent, order);
   return true;
 }
 
@@ -1430,7 +1435,7 @@ flecs::entity detail::newTemplate(const flecs::world& world, std::string_view na
 flecs::entity detail::newVariant(const flecs::world& world, std::string_view name, flecs::entity base) {
   const flecs::entity scope = detail::scopeForNew(world);
   const std::string text{name};
-  if (text.empty() || scope.lookup(text.c_str(), false).is_valid() || !base.is_valid() || !base.is_alive() ||
+  if (text.empty() || scope.lookup(text.c_str(), false).is_valid() || !alive(base) ||
       !base.has<Template>()) {
     return {};
   }
@@ -1466,7 +1471,7 @@ flecs::entity instantiate(flecs::entity parent, flecs::entity templ) {
 }
 
 flecs::entity detail::copyTemplate(flecs::entity parent, flecs::entity templ) {
-  if (!parent.is_valid() || !parent.is_alive() || !templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!alive(parent) || !alive(templ) || !templ.has<Template>()) {
     return {};
   }
   const flecs::world world = templ.world();
@@ -1620,21 +1625,21 @@ flecs::entity templateFrom(flecs::entity source, std::string_view name, bool mak
 }  // namespace
 
 flecs::entity makeTemplateFrom(flecs::entity source, std::string_view name, bool makeInstance) {
-  if (!source.is_valid() || !source.is_alive()) {
+  if (!alive(source)) {
     return {};
   }
   return templateFrom(source, name, makeInstance, source.has<Template>() && baseOf(source).is_valid());
 }
 
 flecs::entity makeVariantFrom(flecs::entity instance, std::string_view name) {
-  if (!instance.is_valid() || !instance.is_alive() || instance.has<Template>() || !isInstanceRoot(instance)) {
+  if (!alive(instance) || instance.has<Template>() || !isInstanceRoot(instance)) {
     return {};
   }
   return templateFrom(instance, name, true, true);
 }
 
 flecs::entity baseOf(flecs::entity templ) {
-  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!alive(templ) || !templ.has<Template>()) {
     return {};
   }
   const flecs::entity node = nodeOf(templ);
@@ -1643,7 +1648,7 @@ flecs::entity baseOf(flecs::entity templ) {
 
 std::vector<flecs::entity> variantsOf(flecs::entity templ) {
   std::vector<flecs::entity> variants;
-  if (templ.is_valid() && templ.is_alive()) {
+  if (alive(templ)) {
     const flecs::world world = templ.world();
     std::ranges::copy_if(templatesOf(world), std::back_inserter(variants),
                          [&](flecs::entity other) { return baseOf(other) == templ; });
@@ -1670,7 +1675,7 @@ flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent) {
 
 flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity parent, Copies& copies,
                                        const std::function<bool(flecs::entity)>& include) {
-  if (!source.is_valid() || !source.is_alive() || !parent.is_valid() || !parent.is_alive()) {
+  if (!alive(source) || !alive(parent)) {
     return {};
   }
   const flecs::entity into = templateRootOf(parent);
@@ -1680,12 +1685,7 @@ flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity paren
   if (source.has<Template>()) {
     return instantiate(parent, source);
   }
-  for (flecs::entity p = parent; p.is_valid() && p.id() != 0; p = p.parent()) {
-    if (p == source) {
-      return {};
-    }
-  }
-  if (wouldNest(source, into)) {
+  if (isWithin(parent, source) || wouldNest(source, into)) {
     return {};
   }
   // The template's own part names, not those inside nested instances.
@@ -1726,7 +1726,7 @@ flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity paren
 
 bool renameTemplate(flecs::entity templ, std::string_view name) {
   const std::vector<flecs::entity> versions = detail::versionsInGroups(templ);
-  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!alive(templ) || !templ.has<Template>()) {
     return false;
   }
   const flecs::world world = templ.world();
@@ -1748,12 +1748,12 @@ bool renameTemplate(flecs::entity templ, std::string_view name) {
 }
 
 bool usesTemplate(flecs::entity templ, flecs::entity other) {
-  return templ.is_valid() && templ.is_alive() && other.is_valid() && detail::templateUses(templ, other);
+  return alive(templ) && other.is_valid() && detail::templateUses(templ, other);
 }
 
 std::vector<flecs::entity> instancesOf(flecs::entity templ) {
   std::vector<flecs::entity> instances;
-  if (!templ.is_valid() || !templ.is_alive()) {
+  if (!alive(templ)) {
     return instances;
   }
   templ.world().each([&](flecs::entity entity, const InstanceOf& of) {
@@ -1765,7 +1765,7 @@ std::vector<flecs::entity> instancesOf(flecs::entity templ) {
 }
 
 void templateChanged(flecs::entity entity) {
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!alive(entity)) {
     return;
   }
   const flecs::entity root = templateRootOf(entity);
@@ -1854,7 +1854,7 @@ bool detail::switchInstances(const flecs::world& world, const std::vector<ShownV
       return false;
     }
     for (const auto& [node, part] : entry.second) {
-      if (part.holder.is_valid() && part.holder.is_alive()) {
+      if (alive(part.holder)) {
         part.holder.destruct();
       }
     }
@@ -1872,19 +1872,11 @@ bool detail::switchInstances(const flecs::world& world, const std::vector<ShownV
     return changed;
   }
   const InstancesByTemplate found = allInstancesOf(world, roots);
-  const auto isBelow = [&](flecs::entity entity) {
-    for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-      if (e == below) {
-        return true;
-      }
-    }
-    return false;
-  };
   for (const ShownVersion& version : versions) {
     for (const flecs::entity from : version.others) {
       std::vector<flecs::entity> instances = found.at(from.id());
       std::erase_if(instances, [&](flecs::entity e) {
-        return !e.is_alive() || !followsShownVersion(e, from) || (below.is_valid() && !isBelow(e)) ||
+        return !e.is_alive() || !followsShownVersion(e, from) || (below.is_valid() && !isWithin(e, below)) ||
                (templatesOnly && !e.has(flecs::Prefab));
       });
       if (instances.empty()) {
@@ -2011,7 +2003,7 @@ void detail::moveParked(flecs::entity from, flecs::entity to, const std::functio
   if (auto moved = parked.extract(from.id()); !moved.empty()) {
     if (const auto old = parked.find(to.id()); old != parked.end()) {
       for (const auto& [node, part] : old->second) {
-        if (part.holder.is_valid() && part.holder.is_alive()) {
+        if (alive(part.holder)) {
           part.holder.destruct();
         }
       }
@@ -2023,16 +2015,16 @@ void detail::moveParked(flecs::entity from, flecs::entity to, const std::functio
 }
 
 bool isTemplateEntity(flecs::entity entity) {
-  return entity.is_valid() && entity.is_alive() && templateRootOf(entity).is_valid();
+  return alive(entity) && templateRootOf(entity).is_valid();
 }
 
 flecs::entity templateOf(flecs::entity entity) {
-  const flecs::entity node = entity.is_valid() && entity.is_alive() ? nodeOf(entity) : flecs::entity{};
+  const flecs::entity node = alive(entity) ? nodeOf(entity) : flecs::entity{};
   return node.is_valid() ? templateRootOf(node) : flecs::entity{};
 }
 
 flecs::entity instanceRoot(flecs::entity entity) {
-  const flecs::entity made = entity.is_valid() && entity.is_alive() ? nodeOf(entity) : flecs::entity{};
+  const flecs::entity made = alive(entity) ? nodeOf(entity) : flecs::entity{};
   if (!made.is_valid()) {
     return {};
   }
@@ -2043,7 +2035,7 @@ flecs::entity instanceRoot(flecs::entity entity) {
   const flecs::entity root = templateRootOf(made);
   flecs::entity nearest;  // one of another template, with nothing added in between
   bool added = false;
-  for (flecs::entity e = entity.parent(); e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = entity.parent(); alive(e); e = e.parent()) {
     const flecs::entity node = nodeOf(e);
     added = added || !node.is_valid();
     if (node.is_valid() && node.has<Template>()) {
@@ -2063,7 +2055,7 @@ flecs::entity detail::instanceHolding(flecs::entity entity) {
 
 bool detail::canHoldPartsOf(flecs::entity parent, flecs::entity holding) {
   const flecs::entity root = nodeOf(holding);
-  for (flecs::entity e = parent; e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = parent; alive(e); e = e.parent()) {
     if (e == holding) {
       return true;
     }
@@ -2089,7 +2081,7 @@ void detail::putInto(flecs::entity entity, flecs::entity parent, flecs::entity n
   if (!std::ranges::contains(order, entity.id())) {
     order.push_back(entity.id());
   }
-  setOrder(parent, order);
+  detail::setChildOrder(parent, order);
 }
 
 void detail::notePlace(flecs::entity entity) {
@@ -2182,7 +2174,7 @@ std::vector<flecs::entity> detail::placedParts(flecs::entity instance, flecs::en
 }
 
 flecs::entity part(flecs::entity instance, std::string_view path) {
-  if (!instance.is_valid() || !instance.is_alive()) {
+  if (!alive(instance)) {
     return {};
   }
   flecs::entity current = instance;
@@ -2221,7 +2213,7 @@ flecs::entity part(flecs::entity instance, std::string_view path) {
 
 std::vector<std::string> partPaths(flecs::entity instance) {
   std::vector<std::string> paths;
-  if (!instance.is_valid() || !instance.is_alive()) {
+  if (!alive(instance)) {
     return paths;
   }
   std::unordered_set<std::string> seen;  // part() finds the first of a path
@@ -2301,7 +2293,7 @@ std::optional<std::string> templateValue(flecs::entity entity, flecs::entity nod
 }  // namespace
 
 bool isOverridden(flecs::entity entity, flecs::entity component, std::string_view field) {
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!alive(entity)) {
     return false;
   }
   if (hasOverride(entity, component.id(), field)) {
@@ -2326,7 +2318,7 @@ bool isOverridden(flecs::entity entity, flecs::entity component, std::string_vie
 }
 
 bool revertOverride(flecs::entity entity, flecs::entity component, std::string_view field) {
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!alive(entity)) {
     return false;
   }
   const flecs::entity node = nodeOf(entity);
@@ -2386,7 +2378,7 @@ std::vector<flecs::entity> missingChildren(flecs::entity node, const InstanceMap
 }  // namespace
 
 std::vector<flecs::entity> removedParts(flecs::entity entity) {
-  const flecs::entity node = entity.is_valid() && entity.is_alive() ? nodeOf(entity) : flecs::entity{};
+  const flecs::entity node = alive(entity) ? nodeOf(entity) : flecs::entity{};
   const flecs::entity instance = node.is_valid() ? instanceRoot(entity) : flecs::entity{};
   if (!instance.is_valid()) {
     return {};
@@ -2396,7 +2388,7 @@ std::vector<flecs::entity> removedParts(flecs::entity entity) {
 }
 
 flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
-  if (!instance.is_valid() || !instance.is_alive() || !node.is_valid() || !node.is_alive()) {
+  if (!alive(instance) || !alive(node)) {
     return {};
   }
   const flecs::entity root = nodeOf(instance);
@@ -2440,15 +2432,7 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
       copyNode(node, into, [&](flecs::entity child) { return !map.contains(child.id()); }, copies, true);
   map.insert(copies.begin(), copies.end());
   pointIntoInstance(copies, map, nodes);
-  std::vector<flecs::entity_t> order;
-  std::vector<flecs::entity_t> before;
-  for (const flecs::entity child : childrenOf(node.parent())) {
-    order.push_back(child.id());
-    if (child != node) {
-      before.push_back(child.id());
-    }
-  }
-  (void)reorder(into, order, before, map, {made.id()});
+  reorderAround(node, into, made, map);
   // What refers to it in the template does here again.
   for (const Reference& reference : following) {
     if (Targets wanted = mappedTargets(world, reference.targets, map, nodes);
@@ -2463,7 +2447,7 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
 }
 
 bool restorePlace(flecs::entity entity) {
-  const flecs::entity instance = entity.is_valid() && entity.is_alive() ? detail::instanceHolding(entity) : flecs::entity{};
+  const flecs::entity instance = alive(entity) ? detail::instanceHolding(entity) : flecs::entity{};
   if (!instance.is_valid()) {
     return false;
   }
@@ -2476,15 +2460,7 @@ bool restorePlace(flecs::entity entity) {
   }
   forgetPlace(entity);
   detail::putInto(entity, parent->second);
-  std::vector<flecs::entity_t> order;
-  std::vector<flecs::entity_t> before;
-  for (const flecs::entity child : childrenOf(node.parent())) {
-    order.push_back(child.id());
-    if (child != node) {
-      before.push_back(child.id());
-    }
-  }
-  (void)reorder(parent->second, order, before, map, {entity.id()});
+  reorderAround(node, parent->second, entity, map);
   markLayoutDirty(instance);
   templateChanged(instance);
   detail::checkBehaviorsAround(instance);
@@ -2543,7 +2519,7 @@ bool detail::isAsGivenByWidget(flecs::entity entity, flecs::entity component) {
 
 std::vector<TemplateChange> changesOf(flecs::entity instance) {
   std::vector<TemplateChange> changes;
-  const flecs::entity root = instance.is_valid() && instance.is_alive() ? nodeOf(instance) : flecs::entity{};
+  const flecs::entity root = alive(instance) ? nodeOf(instance) : flecs::entity{};
   if (!root.is_valid()) {
     return changes;
   }
@@ -2554,11 +2530,8 @@ std::vector<TemplateChange> changesOf(flecs::entity instance) {
   }
   const InstanceMap map = mapInstance(whole, templ, nodesOf(templ));
   const auto authored = [](flecs::entity entity) {
-    std::vector<flecs::entity> components;
-    entity.each([&](flecs::id id) {
-      if (!id.is_pair() && isTemplateData(id.entity()) && componentRole(id.entity()) != ComponentRole::Computed) {
-        components.push_back(id.entity());
-      }
+    std::vector<flecs::entity> components = detail::componentsWhere(entity, [](flecs::entity component) {
+      return isTemplateData(component) && componentRole(component) != ComponentRole::Computed;
     });
     std::ranges::sort(components, {}, [](flecs::entity c) { return c.id(); });
     return components;

@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "plum/core/utf8.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/platform/window.hpp"
 
@@ -34,25 +35,6 @@ void eachCodepoint(std::u16string_view text, const F& use) {
     } else {
       use(unit >= 0xD800 && unit <= 0xDFFF ? char32_t{0xFFFD} : unit);
     }
-  }
-}
-
-inline void appendUtf8(std::string& out, char32_t c) {
-  const auto byte = [&out](char32_t value) { out += static_cast<char>(static_cast<unsigned char>(value)); };
-  if (c < 0x80) {
-    byte(c);
-  } else if (c < 0x800) {
-    byte(0xC0 | (c >> 6U));
-    byte(0x80 | (c & 0x3FU));
-  } else if (c < 0x10000) {
-    byte(0xE0 | (c >> 12U));
-    byte(0x80 | ((c >> 6U) & 0x3FU));
-    byte(0x80 | (c & 0x3FU));
-  } else {
-    byte(0xF0 | (c >> 18U));
-    byte(0x80 | ((c >> 12U) & 0x3FU));
-    byte(0x80 | ((c >> 6U) & 0x3FU));
-    byte(0x80 | (c & 0x3FU));
   }
 }
 

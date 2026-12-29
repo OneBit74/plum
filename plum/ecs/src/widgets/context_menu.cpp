@@ -198,20 +198,11 @@ flecs::entity rowAt(flecs::entity popup, int index) {
   return found;
 }
 
-std::optional<ClipRect> screenRect(flecs::entity e) {
-  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-  const std::optional<glm::vec2> size = seenSize(e);
-  if (world == nullptr || !size) {
-    return std::nullopt;
-  }
-  return transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
-}
-
 // A submenu beside the row that opened it: to the right of its menu, or to the left when
 // there is no room; moved up when it would leave the window at the bottom.
 void placeSubmenu(flecs::entity popup, flecs::entity parentPopup, flecs::entity parentRow, const IRenderer& renderer) {
-  const std::optional<ClipRect> menuRect = screenRect(parentPopup);
-  const std::optional<ClipRect> row = screenRect(parentRow);
+  const std::optional<ClipRect> menuRect = laidOutBounds(parentPopup);
+  const std::optional<ClipRect> row = laidOutBounds(parentRow);
   const LayoutRect* size = popup.try_get<LayoutRect>();
   if (!menuRect || !row || size == nullptr) {
     return;
@@ -250,8 +241,8 @@ bool aimingAtSubmenu(const ContextMenuState& m, std::size_t level, glm::vec2 fro
   if (level >= m.submenus.size() || glm::distance(from, to) < kMinMove) {
     return false;
   }
-  const std::optional<ClipRect> sub = screenRect(m.submenus[level].popup);
-  const std::optional<ClipRect> menu = screenRect(popupAt(m, level));
+  const std::optional<ClipRect> sub = laidOutBounds(m.submenus[level].popup);
+  const std::optional<ClipRect> menu = laidOutBounds(popupAt(m, level));
   if (!sub || !menu) {
     return false;
   }

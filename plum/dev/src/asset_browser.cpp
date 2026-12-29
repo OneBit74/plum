@@ -25,6 +25,7 @@
 #include "plum/render/image_data.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/utf8.hpp"
+#include "entity_tree_walk.hpp"
 #include "panel_parts.hpp"
 #include "ascii.hpp"
 
@@ -511,7 +512,7 @@ void AssetBrowser::refresh(double seconds) {
 
 // Back to the note alone. The preview's shares of the image or font go with its entities.
 void AssetBrowser::clear() {
-  if (image_.is_valid() && image_.is_alive()) {
+  if (detail::alive(image_)) {
     image_.destruct();
   }
   image_ = {};

@@ -21,6 +21,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/render/affine2d.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum {
 
@@ -37,24 +38,8 @@ struct AccessConnection {
   bool connected{false};
 };
 
-// Where the entity is, in window pixels: its upright bounds.
-std::optional<ClipRect> boundsOf(flecs::entity e) {
-  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-  if (world == nullptr) {
-    return std::nullopt;
-  }
-  if (const std::optional<glm::vec2> size = seenSize(e)) {
-    return transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
-  }
-  if (const BoxVisual* box = e.try_get<BoxVisual>()) {
-    const glm::vec2 topLeft = -box->pivot * box->size;
-    return transformedBounds(world->matrix, topLeft, topLeft + box->size);
-  }
-  return std::nullopt;
-}
-
 void setBounds(flecs::entity e, AccessNode& node) {
-  if (const std::optional<ClipRect> bounds = boundsOf(e)) {
+  if (const std::optional<ClipRect> bounds = windowBounds(e)) {
     node.min = bounds->min;
     node.max = bounds->max;
   }
@@ -330,12 +315,8 @@ class TreeBuilder {
   }
 
   [[nodiscard]] std::uint64_t focusNode(flecs::entity focused) const {
-    for (flecs::entity e = focused; e.is_valid() && e.id() != 0; e = e.parent()) {
-      if (index_.contains(e.id())) {
-        return e.id();
-      }
-    }
-    return kAccessWindowNode;
+    const flecs::entity node = findAncestor(focused, [&](flecs::entity e) { return index_.contains(e.id()); });
+    return node.is_valid() ? node.id() : kAccessWindowNode;
   }
 
   std::vector<AccessNode> take() { return std::move(nodes_); }
@@ -364,7 +345,7 @@ class TreeBuilder {
 };
 
 glm::vec2 centerOf(flecs::entity e) {
-  const ClipRect bounds = boundsOf(e).value_or(ClipRect{glm::vec2{0.0F}, glm::vec2{0.0F}});
+  const ClipRect bounds = windowBounds(e).value_or(ClipRect{glm::vec2{0.0F}, glm::vec2{0.0F}});
   return (bounds.min + bounds.max) * 0.5F;
 }
 

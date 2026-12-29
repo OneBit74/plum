@@ -1312,23 +1312,18 @@ class BgfxRenderer : public IRenderer {
     if (!view) {
       return;
     }
-    const float width = static_cast<float>(surface.size.width);
-    const float height = static_cast<float>(surface.size.height);
-    const glm::mat4 projection = glm::ortho(0.0F, width, height, 0.0F, -1.0F, 1.0F);
-    bgfx::setViewFrameBuffer(*view, surface.swapChain);
-    bgfx::setViewRect(*view, 0, 0, static_cast<std::uint16_t>(surface.size.width),
-                      static_cast<std::uint16_t>(surface.size.height));
-    bgfx::setViewClear(*view, BGFX_CLEAR_NONE);
-    bgfx::setViewTransform(*view, nullptr, glm::value_ptr(projection));
-    bgfx::setViewMode(*view, bgfx::ViewMode::Sequential);
+    // One projection for every size. On OpenGL each window has a context, and they share the
+    // programs: bgfx leaves out a projection that the program has, but a context does not see
+    // what another one set (the canvas's draws, just before). So this context's stays the same.
+    setUpPresent(*view, surface, glm::vec2{1.0F});
     const bgfx::TextureHandle canvas = bgfx::getTexture(surface.canvas);
     const bool host = surface.kind == SurfaceKind::Host;
     const bool holdsLight = blending_ == ColorBlending::Linear && !surface.canvasRaw;
     const bool takesLight = host && hostSrgb_;
     if (holdsLight == takesLight) {
-      pipelines_->submitBlit(*view, canvas, width, height, host);
+      pipelines_->submitBlit(*view, canvas, 1.0F, 1.0F, host);
     } else {
-      pipelines_->submitConverted(*view, canvas, width, height, holdsLight, host);
+      pipelines_->submitConverted(*view, canvas, 1.0F, 1.0F, holdsLight, host);
     }
     surface.outlinesShown = debugDamage_ && !surface.redraw.empty();
     if (surface.outlinesShown) {
@@ -1341,9 +1336,22 @@ class BgfxRenderer : public IRenderer {
                         .borderColor = {1.0F, 0.2F, 0.2F, 0.9F}});
       }
       outline.build();
-      pipelines_->useBlending(ColorBlending::Srgb);  // not into the canvas
-      pipelines_->submitBoxes(*view, outline.boxVertices());
+      if (const std::optional<bgfx::ViewId> over = takeView(surface)) {
+        setUpPresent(*over, surface, {surface.size.width, surface.size.height});
+        pipelines_->useBlending(ColorBlending::Srgb);  // not into the canvas
+        pipelines_->submitBoxes(*over, outline.boxVertices());
+      }
     }
+  }
+  // A view of the whole window (or the host's picture), which is `extent` wide and high in it.
+  static void setUpPresent(bgfx::ViewId view, const Surface& surface, glm::vec2 extent) {
+    const glm::mat4 projection = glm::ortho(0.0F, extent.x, extent.y, 0.0F, -1.0F, 1.0F);
+    bgfx::setViewFrameBuffer(view, surface.swapChain);
+    bgfx::setViewRect(view, 0, 0, static_cast<std::uint16_t>(surface.size.width),
+                      static_cast<std::uint16_t>(surface.size.height));
+    bgfx::setViewClear(view, BGFX_CLEAR_NONE);
+    bgfx::setViewTransform(view, nullptr, glm::value_ptr(projection));
+    bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
   }
 
   // Submits the batches; with partial redraws once per redrawn area they reach, cut to it.

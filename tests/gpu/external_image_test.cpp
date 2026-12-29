@@ -9,23 +9,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <functional>
 #include <memory>
 #include <cstdio>
 #include <optional>
-#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <bgfx/bgfx.h>
-#include <fruit/fruit.h>
 #include <glm/gtc/constants.hpp>
 
-#include "plum/platform/window_component.hpp"
-#include "plum/render/renderer_component.hpp"
+#include "renderer_test.hpp"
 #include "test_materials.hpp"
-#include "test_windows.hpp"
 
 namespace {
 
@@ -37,67 +32,9 @@ constexpr glm::vec4 kBlue{0, 0, 1, 1};
 constexpr glm::vec4 kBlack{0, 0, 0, 1};
 constexpr std::uint16_t kSide = 64;
 
-class ExternalImageTest : public ::testing::Test {
+class ExternalImageTest : public testing_support::RendererTest {
  protected:
-  using Services = fruit::Injector<IRenderer, IWindow, IWindowSystem>;
-  using Draws = std::function<void()>;
-
-  static fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
-    return fruit::createComponent()
-        .registerProvider([] { return WindowConfig{.title = "external image test", .width = 320, .height = 200, .visible = testing_support::testWindowsShown()}; })
-        .install(getWindowComponent)
-        .install(getRendererComponent);
-  }
-
-  void SetUp() override {
-    try {
-      services = std::make_unique<Services>(getComponent);
-    } catch (const std::exception& error) {
-      GTEST_SKIP() << "no GPU or display: " << error.what();
-    }
-    window = services->get<IWindow*>();
-    renderer = services->get<IRenderer*>();
-    renderer->setPartialRedraw(true);
-  }
-
-  void frame(const Draws& draws) const {
-    window->pollEvents();
-    renderer->beginFrame(window->framebufferSize(), window->contentScale());
-    draws();
-    renderer->endFrame();
-  }
-  // What `surface` shows in the first of the frames with `draws`.
-  [[nodiscard]] Screenshot capture(const Draws& draws, SurfaceId surface = kMainSurface) const {
-    std::optional<Screenshot> shot;
-    for (int i = 0; i < 30 && !shot; ++i) {
-      frame([&] {
-        if (i == 0) {
-          renderer->requestScreenshot([&shot](const Screenshot& s) { shot = s; }, surface);
-        }
-        draws();
-      });
-    }
-    if (!shot) {
-      throw std::runtime_error("no screenshot arrived");
-    }
-    return *shot;
-  }
-  [[nodiscard]] int keptOfTen(const Draws& draws) const {
-    int kept = 0;
-    for (int i = 0; i < 10; ++i) {
-      frame(draws);
-      kept += renderer->stats().presented ? 0 : 1;
-    }
-    return kept;
-  }
-  [[nodiscard]] glm::ivec3 pixel(const Screenshot& shot, glm::vec2 at) const {
-    const float scale = window->contentScale();
-    const auto x = static_cast<std::size_t>(at.x * scale);
-    const auto y = static_cast<std::size_t>(at.y * scale);
-    const std::uint8_t* p = &shot.rgba[((y * shot.width) + x) * 4];
-    return {p[0], p[1], p[2]};
-  }
-  static glm::ivec3 rgb(glm::vec4 color) { return glm::ivec3{glm::vec3{color} * 255.0F}; }
+  ExternalImageTest() : RendererTest(testWindow("external image test", 320, 200)) {}
 
   // The program's side: a texture that can be updated, kSide pixels wide and high.
   static bgfx::TextureHandle makeTexture() {
@@ -126,7 +63,7 @@ class ExternalImageTest : public ::testing::Test {
     for (std::uint16_t half = 0; half < 2; ++half) {
       const auto view = static_cast<bgfx::ViewId>(views.first + half);
       bgfx::setViewFrameBuffer(view, buffer);
-      bgfx::setViewRect(view, 0, static_cast<std::uint16_t>(half * kSide / 2), kSide, kSide / 2);
+      bgfx::setViewRect(view, 0, static_cast<std::int16_t>(half * kSide / 2), kSide, kSide / 2);
       bgfx::setViewClear(view, BGFX_CLEAR_COLOR, rgba(half == 0 ? upper : lower));
       bgfx::touch(view);
     }
@@ -137,13 +74,6 @@ class ExternalImageTest : public ::testing::Test {
   void show(ImageId image, glm::vec2 center = {50, 50}, float rotation = 0) const {
     renderer->drawImage({.image = image, .center = center, .size = {64, 64}, .rotation = rotation, .z = 1});
   }
-  void box(glm::vec2 topLeft, glm::vec2 size, glm::vec4 color) const {
-    renderer->drawBox({.center = topLeft + (size * 0.5F), .size = size, .color = color});
-  }
-
-  std::unique_ptr<Services> services;
-  IWindow* window{nullptr};
-  IRenderer* renderer{nullptr};
 };
 
 TEST_F(ExternalImageTest, ATextureIsShownAndCostsNothingUntilItChanges) {

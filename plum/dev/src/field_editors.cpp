@@ -29,6 +29,7 @@
 #include "ascii.hpp"
 #include "counted_step.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 #include "mixed_number.hpp"
 #include "panel_parts.hpp"
 #include "several_change.hpp"
@@ -196,7 +197,7 @@ std::string presentValue(const flecs::world& app, flecs::entity type, Editor kin
         return "none";
       }
       const flecs::entity entity = app.lookup(std::string{path}.c_str());
-      return entity.is_valid() && entity.is_alive() ? entityLabel(entity) : std::string{path} + " (gone)";
+      return alive(entity) ? entityLabel(entity) : std::string{path} + " (gone)";
     }
     case Editor::Struct:
     case Editor::Json:
@@ -513,7 +514,7 @@ void FieldEditors::addReadOnly(flecs::entity parent, const FieldAccess& access, 
         makeSwatch(row).set<FieldEditor>({access.component.id(), access.field});
     const flecs::entity hex = makeLabel(row, "", size_, ThemeColor::Text);
     hex.ensure<TextVisual>().features = "tnum";
-    Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = access.field, .editor = swatch, .show = {}, .shown = {}}));
+    Row& r = addRow(access, access.field, swatch);
     r.show = [swatch, hex, app, &r](const std::string& json) {
       if (const std::optional<glm::vec4> color = parseJson<glm::vec4>(app, json)) {
         setSwatchColor(swatch, *color);
@@ -534,7 +535,7 @@ FieldEditors::Row& FieldEditors::addReadOnlyLine(flecs::entity parent, const Fie
   const flecs::entity value = spawn(row, TextVisual{.size = size_, .features = "tnum", .wrap = true},
                                     Themed{.text = ThemeColor::Text}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                     FieldEditor{access.component.id(), path});
-  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = value, .show = {}, .shown = {}}));
+  Row& r = addRow(access, path, value);
   r.show = [value, present = std::move(present), &r](const std::string& json) {
     setText(value, r.mixed ? kMixed : present(json));
     return true;
@@ -563,8 +564,8 @@ void FieldEditors::addTransformParts(flecs::entity parent, const FieldAccess& ac
   });
 }
 
-FieldEditors::Row& FieldEditors::keep(std::unique_ptr<Row> row) {
-  rows_.push_back(std::move(row));
+FieldEditors::Row& FieldEditors::addRow(const FieldAccess& access, std::string path, flecs::entity editor) {
+  rows_.push_back(std::make_unique<Row>(Row{.access = access, .path = std::move(path), .editor = editor, .show = {}, .shown = {}}));
   return *rows_.back();
 }
 
@@ -582,7 +583,7 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
                         .width = width,
                         .textSize = size_},
             FieldEditor{access.component.id(), path});
-  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
+  Row& r = addRow(access, path, editor);
   editor.observe<ValueChanged>([this, &r, real](ValueChanged& changed) {
     if (std::isnan(changed.value)) {  // MixedNumber: Escape ended the drag
       takeBack(r);
@@ -609,7 +610,7 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
 
 FieldEditors::Row& FieldEditors::checkbox(flecs::entity row, const FieldAccess& access, std::string path) {
   const flecs::entity editor = spawn(row, Checkbox{.textSize = size_}, FieldEditor{access.component.id(), path});
-  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = std::move(path), .editor = editor, .show = {}, .shown = {}}));
+  Row& r = addRow(access, std::move(path), editor);
   editor.observe<Toggled>([this, &r](Toggled& toggled) { write(r, toggled.on ? "true" : "false", false); });
   r.show = [editor, &r](const std::string& json) {
     const bool on = !r.mixed && trimmed(json) == "true";
@@ -634,7 +635,7 @@ FieldEditors::Row& FieldEditors::dropdown(flecs::entity row, const FieldAccess& 
   const std::string path = joined(access.field, access.member);
   const flecs::entity editor = spawn(row, Dropdown{.options = names, .textSize = size_, .maxVisible = 10},
                                      LayoutItem{SizeRule::fixed(150), SizeRule::fit()}, FieldEditor{access.component.id(), path});
-  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
+  Row& r = addRow(access, path, editor);
   editor.observe<SelectionChanged>([this, &r, names](SelectionChanged& changed) {
     if (changed.index >= 0 && static_cast<std::size_t>(changed.index) < names.size()) {
       write(r, "\"" + names[static_cast<std::size_t>(changed.index)] + "\"", false);
@@ -672,7 +673,7 @@ FieldEditors::Row& FieldEditors::text(flecs::entity row, const FieldAccess& acce
   const std::string path = joined(access.field, access.member);
   const flecs::entity editor = spawn(row, TextField{.textSize = size_}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                      FieldEditor{access.component.id(), path});
-  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
+  Row& r = addRow(access, path, editor);
   const flecs::world app = access.component.world();
   editor.observe<TextChanged>([this, &r, editor, app] {
     write(r, jsonString(app, editor.get<TextField>().text), true);  // as typed: one undo step per burst
@@ -704,7 +705,7 @@ FieldEditors::Row& FieldEditors::color(flecs::entity row, flecs::entity below, c
       picker.add<Hidden>();
     }
   });
-  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = picker, .show = {}, .shown = {}}));
+  Row& r = addRow(access, path, picker);
   const flecs::world app = access.component.world();
   picker.observe<ColorChanged>([this, &r, app](ColorChanged& changed) {
     write(r, valueToJson(app, app.component<glm::vec4>(), &changed.color).value_or(""), true);
@@ -734,7 +735,7 @@ FieldEditors::Row& FieldEditors::json(flecs::entity row, const FieldAccess& acce
   const flecs::entity editor = spawn(row, TextField{.textSize = size_}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                      FieldEditor{access.component.id(), whole.field},
                                      Tooltip{.text = "JSON; Enter applies"});
-  Row& r = keep(std::make_unique<Row>(Row{.access = whole, .path = whole.field, .editor = editor, .show = {}, .shown = {}}));
+  Row& r = addRow(whole, whole.field, editor);
   const auto apply = [this, &r, editor] {
     if (const std::string& text = editor.get<TextField>().text; !r.mixed || !text.empty()) {
       write(r, text, false);

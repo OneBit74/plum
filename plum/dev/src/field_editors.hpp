@@ -93,7 +93,7 @@ class FieldEditors {
   Row& color(flecs::entity row, flecs::entity below, const FieldAccess& access);
   Row& json(flecs::entity row, const FieldAccess& access);
   [[nodiscard]] flecs::entity fieldRow(flecs::entity parent, const std::string& name, int depth);
-  Row& keep(std::unique_ptr<Row> row);
+  Row& addRow(const FieldAccess& access, std::string path, flecs::entity editor);
   // Writes a row's field and records the change as an undo step.
   void write(Row& row, std::string_view json, bool mergeable);
   void writeSeveral(Row& row, std::string_view json, bool mergeable);

@@ -30,6 +30,9 @@
 #include "plum/render/affine2d.hpp"
 
 namespace plum {
+
+using detail::alive;
+
 namespace {
 
 // Where the pointer is for a container at scale 0: far outside.
@@ -48,8 +51,6 @@ constexpr float kHeldFastest = 4.0F;
 constexpr float kAutoScrollEdge = 16.0F;     // starts this far inside the edge
 constexpr float kAutoScrollSpeed = 12.0F;    // px/s per px past that line
 constexpr float kAutoScrollMaxDistance = 100.0F;
-
-bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
 bool axisEnabled(const ScrollContainer& scroll, int axis) {
   return axis == 0 ? scroll.horizontal : scroll.vertical;
@@ -99,12 +100,7 @@ bool isArrow(Key key) { return key == Key::Left || key == Key::Right || key == K
 // scrolling keys.
 template <typename Tag>
 bool isInside(flecs::entity entity) {
-  for (flecs::entity e = entity; alive(e); e = e.parent()) {
-    if (e.has<Tag>()) {
-      return true;
-    }
-  }
-  return false;
+  return detail::ancestorWith<Tag>(entity).is_valid();
 }
 
 // Whether a widget `entity` is in uses a scrolling key itself.
@@ -270,22 +266,14 @@ std::vector<flecs::entity> scrollersAt(flecs::entity root, glm::vec2 point) {
   // front window sits in (a nested window inside an outer window's list chains to it).
   const flecs::entity front = nearestStackingContext(topmost);
   const flecs::entity modal = activeModal(root);
-  const auto around = [&](flecs::entity e) {
-    for (flecs::entity p = topmost; p.id() != 0 && p.is_alive(); p = p.parent()) {
-      if (p == e) {
-        return true;
-      }
-    }
-    return false;
-  };
   std::erase_if(chain, [&](flecs::entity e) {
-    return (nearestStackingContext(e) != front && !around(e)) || (modal.is_valid() && !topmost.is_valid());
+    return (nearestStackingContext(e) != front && !detail::isWithin(topmost, e)) || (modal.is_valid() && !topmost.is_valid());
   });
   return chain;
 }
 
 flecs::entity takesWheelAt(flecs::entity root, glm::vec2 point) {
-  for (flecs::entity e = pickTopmost(root, point); e.id() != 0 && e.is_alive(); e = e.parent()) {
+  for (flecs::entity e = pickTopmost(root, point); alive(e); e = e.parent()) {
     if (e.has<TakesWheel>()) {
       return e;
     }

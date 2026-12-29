@@ -2,6 +2,7 @@
 // Rows only for what a scroll container shows (virtual_rows.hpp): the slots in view, their
 // height, the spacers for the rest.
 #include "virtual_rows.hpp"
+#include "entity_tree_walk.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -86,12 +87,10 @@ RowsInView rowsInView(flecs::entity container, flecs::entity firstChild, float r
 }
 
 flecs::entity rowScroller(flecs::entity container) {
-  for (flecs::entity e = container; e.is_valid() && e.id() != 0; e = e.parent()) {
-    if (const ScrollContainer* around = e.try_get<ScrollContainer>(); around != nullptr && around->vertical) {
-      return e;
-    }
-  }
-  return {};
+  return detail::findAncestor(container, [](flecs::entity e) {
+    const ScrollContainer* around = e.try_get<ScrollContainer>();
+    return around != nullptr && around->vertical;
+  });
 }
 
 float measuredRowHeight(std::span<const flecs::entity> rows) {

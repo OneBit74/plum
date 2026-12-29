@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The Inspector's structure editing; see tree_edit.hpp.
 #include "tree_edit.hpp"
+#include "child_order.hpp"
 #include "counted_step.hpp"
 
 #include <algorithm>
@@ -47,6 +48,7 @@ flecs::entity holder(const flecs::world& world) {
   return world.entity().child_of(found.is_valid() ? found : world.entity("plum-dev-deleted"));
 }
 
+using detail::alive;
 using detail::childrenOf;
 
 int indexIn(flecs::entity parent, flecs::entity entity) {
@@ -74,9 +76,7 @@ void placeAt(flecs::entity entity, flecs::entity parent, int index) {
     }
     entity.child_of(parent);
   }
-  if (!parent.has(flecs::OrderedChildren)) {
-    parent.add(flecs::OrderedChildren);  // takes the order it has now
-  }
+  parent.add(flecs::OrderedChildren);  // takes the order it has now
   std::vector<flecs::entity_t> order;
   for (const flecs::entity child : childrenOf(parent)) {
     if (child != entity) {
@@ -85,9 +85,7 @@ void placeAt(flecs::entity entity, flecs::entity parent, int index) {
   }
   const auto at = std::min(static_cast<std::size_t>(std::max(index, 0)), order.size());
   order.insert(order.begin() + static_cast<std::ptrdiff_t>(at), entity.id());
-  const flecs::world world = parent.world().get_world();
-  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
-  markLayoutDirty(parent);
+  detail::setChildOrder(parent, order);
 }
 
 bool isRoot(flecs::entity entity) {
@@ -95,12 +93,8 @@ bool isRoot(flecs::entity entity) {
 }
 
 bool insideDeleted(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-    if (e.name() == "plum-dev-deleted" && e.parent().id() == 0) {
-      return true;
-    }
-  }
-  return false;
+  return detail::findAncestor(entity, [](flecs::entity e) { return e.name() == "plum-dev-deleted" && e.parent().id() == 0; })
+      .is_valid();
 }
 
 // An entity in the scene or set aside (deleted): undo and redo move it between the two.
@@ -664,12 +658,7 @@ std::string freeTemplateName(const flecs::world& world, const std::string& name)
 }  // namespace
 
 flecs::entity templateHolding(flecs::entity entity) {
-  for (flecs::entity e = entity; e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
-    if (e.has<Template>()) {
-      return e;
-    }
-  }
-  return {};
+  return detail::ancestorWith<Template>(entity);
 }
 
 bool isPreview(flecs::entity entity) {
@@ -688,7 +677,7 @@ std::vector<flecs::entity> applicationInstances(flecs::entity templ) {
 }
 
 bool isInherited(flecs::entity entity) {
-  const InstanceOf* of = entity.is_valid() && entity.is_alive() ? entity.try_get<InstanceOf>() : nullptr;
+  const InstanceOf* of = alive(entity) ? entity.try_get<InstanceOf>() : nullptr;
   if (of == nullptr || !templateHolding(entity).is_valid()) {
     return false;
   }
@@ -698,7 +687,7 @@ bool isInherited(flecs::entity entity) {
 
 std::string leavingProblem(flecs::entity entity, flecs::entity target, TreeDropPlace place) {
   const flecs::entity holding = isInherited(entity) ? detail::instanceHolding(entity) : flecs::entity{};
-  if (!holding.is_valid() || !target.is_valid() || !target.is_alive() ||
+  if (!holding.is_valid() || !alive(target) ||
       detail::canHoldPartsOf(place == TreeDropPlace::Inside ? target : target.parent(), holding)) {
     return {};
   }
@@ -708,14 +697,14 @@ std::string leavingProblem(flecs::entity entity, flecs::entity target, TreeDropP
 }
 
 bool isAddition(flecs::entity entity) {
-  if (!entity.is_valid() || !entity.is_alive() || entity.has<Template>() || isInherited(entity) ||
+  if (!alive(entity) || entity.has<Template>() || isInherited(entity) ||
       !templateHolding(entity).is_valid()) {
     return false;
   }
   return templateOf(entity.parent()).is_valid();
 }
 
-bool isSetAside(flecs::entity entity) { return entity.is_valid() && entity.is_alive() && insideDeleted(entity); }
+bool isSetAside(flecs::entity entity) { return alive(entity) && insideDeleted(entity); }
 
 namespace {
 // The menu's rows: index in the menu -> command (separators are -1).
@@ -841,9 +830,9 @@ flecs::entity makeControl(flecs::entity parent, NewEntity kind) {
 
 std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard) {
   const bool movable = StructureEditor::canMove(selected);
-  const bool isTemplate = selected.is_valid() && selected.is_alive() && selected.has<Template>();
+  const bool isTemplate = alive(selected) && selected.has<Template>();
   std::vector<MenuItem> templates;
-  if (selected.is_valid() && selected.is_alive()) {
+  if (alive(selected)) {
     flecs::world app = selected.world();
     const flecs::entity inside = templateHolding(selected);
     for (const flecs::entity templ : templatesOf(app)) {
@@ -920,12 +909,12 @@ std::optional<TreeCommand> treeMenuCommand(const std::vector<int>& path) {
 }
 
 bool StructureEditor::canMove(flecs::entity entity) {
-  return entity.is_valid() && entity.is_alive() && !isRoot(entity) && !entity.has<WidgetPart>() &&
+  return alive(entity) && !isRoot(entity) && !entity.has<WidgetPart>() &&
          !entity.has(flecs::Observer) && !insideDeleted(entity);
 }
 
 bool StructureEditor::canVary(flecs::entity entity) {
-  if (!entity.is_valid() || !entity.is_alive() || insideDeleted(entity)) {
+  if (!alive(entity) || insideDeleted(entity)) {
     return false;
   }
   return entity.has<Template>() ||
@@ -933,23 +922,21 @@ bool StructureEditor::canVary(flecs::entity entity) {
 }
 
 bool StructureEditor::canCopy(flecs::entity entity) {
-  return canMove(entity) || (entity.is_valid() && entity.is_alive() && entity.has<Template>());
+  return canMove(entity) || (alive(entity) && entity.has<Template>());
 }
 
 bool StructureEditor::canHoldChildren(flecs::entity entity) {
-  return entity.is_valid() && entity.is_alive() && !entity.has<WidgetPart>() && !entity.has(flecs::Observer) &&
+  return alive(entity) && !entity.has<WidgetPart>() && !entity.has(flecs::Observer) &&
          !insideDeleted(entity);
 }
 
 bool StructureEditor::canMoveTo(flecs::entity entity, flecs::entity target, TreeDropPlace place) {
-  if (!canMove(entity) || !target.is_valid() || !target.is_alive() || target == entity ||
+  if (!canMove(entity) || !alive(target) || target == entity ||
       !leavingProblem(entity, target, place).empty()) {
     return false;
   }
-  for (flecs::entity p = target; p.id() != 0; p = p.parent()) {
-    if (p == entity) {
-      return false;  // into its own subtree
-    }
+  if (detail::isWithin(target, entity)) {
+    return false;  // into its own subtree
   }
   // The scene's entities and a template's do not mix (a template's are flecs prefabs).
   const flecs::entity from = templateHolding(entity);
@@ -996,7 +983,7 @@ flecs::entity StructureEditor::add(flecs::entity parent, NewEntity kind) {
 }
 
 bool StructureEditor::canUseAsset(flecs::entity entity, AssetKind kind) {
-  if (!entity.is_valid() || !entity.is_alive() || insideDeleted(entity)) {
+  if (!alive(entity) || insideDeleted(entity)) {
     return false;
   }
   return kind == AssetKind::Image || (kind == AssetKind::Font && entity.has<TextVisual>());
@@ -1111,7 +1098,7 @@ flecs::entity StructureEditor::variant(flecs::entity entity) {
 }
 
 bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
-  const std::string before = templ.is_valid() && templ.is_alive() ? templ.name().c_str() : "";
+  const std::string before = alive(templ) ? templ.name().c_str() : "";
   if (!isPlainName(name) || !renameTemplate(templ, name)) {
     return false;
   }
@@ -1257,7 +1244,7 @@ bool StructureEditor::revert(const std::vector<TemplateChange>& changes) {
   for (const TemplateChange& change : changes) {
     if (change.kind != Kind::EntityMoved) {
       ordered.push_back(change);
-    } else if (change.entity.is_valid() && change.entity.is_alive()) {
+    } else if (alive(change.entity)) {
       moved.push_back(change.entity);
     }
   }
@@ -1275,7 +1262,7 @@ bool StructureEditor::revert(const std::vector<TemplateChange>& changes) {
       putMovedBack();
     }
     const TemplateChange& change = *at;
-    if (!change.entity.is_valid() || !change.entity.is_alive() || insideDeleted(change.entity)) {
+    if (!alive(change.entity) || insideDeleted(change.entity)) {
       continue;  // gone with another one
     }
     bool did = false;
@@ -1408,7 +1395,7 @@ void StructureEditor::nameParts(const std::vector<UnnamedPart>& parts) {
 }
 
 bool StructureEditor::addComponent(flecs::entity entity, flecs::entity component) {
-  if (!entity.is_valid() || !entity.is_alive() || entity.has(component)) {
+  if (!alive(entity) || entity.has(component)) {
     return false;
   }
   putComponent(entity, component, std::nullopt);
@@ -1419,7 +1406,7 @@ bool StructureEditor::addComponent(flecs::entity entity, flecs::entity component
 }
 
 bool StructureEditor::removeComponent(flecs::entity entity, flecs::entity component) {
-  if (!entity.is_valid() || !entity.is_alive() || !entity.has(component)) {
+  if (!alive(entity) || !entity.has(component)) {
     return false;
   }
   std::optional<std::string> value = readField(entity, component, "");
@@ -1431,7 +1418,7 @@ bool StructureEditor::removeComponent(flecs::entity entity, flecs::entity compon
 }
 
 flecs::entity StructureEditor::duplicate(flecs::entity entity) {
-  if (entity.is_valid() && entity.is_alive() && entity.has<Template>()) {
+  if (alive(entity) && entity.has<Template>()) {
     const flecs::entity twin = makeTemplateFrom(entity, freeTemplateName(entity.world(), entity.name().c_str()));
     if (twin.is_valid()) {
       ++writes_;
@@ -1474,7 +1461,7 @@ flecs::entity StructureEditor::paste(flecs::entity source, flecs::entity parent)
 
 bool StructureEditor::remove(flecs::entity entity) {
   const bool unusedTemplate =
-      entity.is_valid() && entity.is_alive() && entity.has<Template>() && !userOf(entity).is_valid();
+      alive(entity) && entity.has<Template>() && !userOf(entity).is_valid();
   if (!canMove(entity) && !unusedTemplate) {
     return false;
   }
@@ -1534,7 +1521,7 @@ std::string countOf(std::size_t count) { return std::to_string(count) + (count =
 
 // Why `entity` cannot be deleted, copied or moved (canMove()).
 std::string fixedProblem(flecs::entity entity) {
-  if (!entity.is_valid() || !entity.is_alive() || insideDeleted(entity)) {
+  if (!alive(entity) || insideDeleted(entity)) {
     return "One of them is gone.";
   }
   const std::string name = entityShortLabel(entity);
@@ -1583,7 +1570,7 @@ std::string StructureEditor::moveProblem(std::span<const flecs::entity> entities
   if (stays == entities.end()) {
     return {};
   }
-  if (!target.is_valid() || !target.is_alive()) {
+  if (!alive(target)) {
     return "The place to move to is gone.";
   }
   if (const std::string problem = leavingProblem(*stays, target, place); !problem.empty()) {
@@ -1600,15 +1587,11 @@ std::string StructureEditor::pasteProblem(std::span<const flecs::entity> sources
     return problem;
   }
   if (!canHoldChildren(parent)) {
-    return parent.is_valid() && parent.is_alive() ? entityShortLabel(parent) + " cannot have others inside." : "Select where to paste.";
+    return alive(parent) ? entityShortLabel(parent) + " cannot have others inside." : "Select where to paste.";
   }
   const flecs::entity into = templateHolding(parent);
   for (const flecs::entity source : sources) {
-    bool inside = false;
-    for (flecs::entity p = parent; p.id() != 0; p = p.parent()) {
-      inside = inside || p == source;
-    }
-    if (inside || (into.is_valid() && (source == into || usesTemplate(source, into) || wouldNest(source, into)))) {
+    if (detail::isWithin(parent, source) || (into.is_valid() && (source == into || usesTemplate(source, into) || wouldNest(source, into)))) {
       return entityShortLabel(source) + " cannot go into itself.";
     }
   }

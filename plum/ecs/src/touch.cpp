@@ -16,6 +16,9 @@
 #include "scroll_parts.hpp"
 
 namespace plum {
+
+using detail::alive;
+
 namespace {
 
 constexpr float kSlop = 8.0F;             // logical pixels a finger moves before it is no tap
@@ -26,8 +29,6 @@ constexpr float kGlideStop = 20.0F;       // px/s: slower than that it ends
 constexpr float kGlideFastest = 8000.0F;  // px/s
 constexpr float kPixelsPerStep = 48.0F;   // that two fingers move, per wheel step
 constexpr float kPinchStep = 1.25F;       // how much further apart they are after one
-
-bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
 int mainAxis(glm::vec2 v) { return std::abs(v.x) > std::abs(v.y) ? 0 : 1; }
 

@@ -6,10 +6,12 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <expected>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include <bimg/decode.h>
 #include <bx/allocator.h>
@@ -222,14 +224,12 @@ File openImage(const std::filesystem::path& path) {
 }  // namespace
 
 ImageData loadImage(const std::filesystem::path& path) {
-  const File file = openImage(path);
-  std::vector<char> bytes;
-  char chunk[64 * 1024];
-  for (std::size_t n = 0; (n = std::fread(chunk, 1, sizeof(chunk), file.get())) > 0;) {
-    bytes.insert(bytes.end(), chunk, chunk + n);
+  const std::expected<std::vector<char>, std::error_code> bytes = detail::readFile<std::vector<char>>(path);
+  if (!bytes) {
+    throw std::runtime_error("cannot read image: " + pathText(path) + ": " + bytes.error().message());
   }
   try {
-    return decodeImage(std::as_bytes(std::span{bytes}));
+    return decodeImage(std::as_bytes(std::span{*bytes}));
   } catch (const std::runtime_error& error) {
     throw std::runtime_error(pathText(path) + ": " + error.what());
   }

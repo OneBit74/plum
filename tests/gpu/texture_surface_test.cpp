@@ -7,21 +7,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <exception>
-#include <functional>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <fruit/fruit.h>
 #include <glm/gtc/constants.hpp>
 
-#include "test_windows.hpp"
-#include "plum/platform/window_component.hpp"
-#include "plum/render/renderer_component.hpp"
+#include "renderer_test.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "test_paths.hpp"
@@ -35,87 +28,9 @@ constexpr glm::vec4 kGreen{0, 1, 0, 1};
 constexpr glm::vec4 kBlue{0, 0, 1, 1};
 constexpr glm::vec4 kBlack{0, 0, 0, 1};
 
-class TextureSurfaceTest : public ::testing::Test {
+class TextureSurfaceTest : public testing_support::RendererTest {
  protected:
-  using Services = fruit::Injector<IRenderer, IWindow, IWindowSystem>;
-  using Draws = std::function<void()>;
-
-  static fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
-    return fruit::createComponent()
-        .registerProvider([] { return WindowConfig{.title = "texture surface test", .width = 320, .height = 200, .visible = testing_support::testWindowsShown()}; })
-        .install(getWindowComponent)
-        .install(getRendererComponent);
-  }
-
-  void SetUp() override {
-    try {
-      services = std::make_unique<Services>(getComponent);
-    } catch (const std::exception& error) {
-      GTEST_SKIP() << "no GPU or display: " << error.what();
-    }
-    window = services->get<IWindow*>();
-    renderer = services->get<IRenderer*>();
-    renderer->setPartialRedraw(true);
-  }
-
-  // A frame with `draws` into the main window; they may begin other surfaces.
-  void frame(const Draws& draws) {
-    window->pollEvents();
-    renderer->beginFrame(window->framebufferSize(), window->contentScale());
-    draws();
-    renderer->endFrame();
-  }
-  // The window in the first of the frames with `draws`.
-  Screenshot capture(const Draws& draws) {
-    std::optional<Screenshot> shot;
-    for (int i = 0; i < 30 && !shot; ++i) {
-      frame([&] {
-        if (i == 0) {
-          renderer->requestScreenshot([&shot](const Screenshot& s) { shot = s; });
-        }
-        draws();
-      });
-    }
-    if (!shot) {
-      throw std::runtime_error("no screenshot arrived");
-    }
-    return *shot;
-  }
-  // How many of ten frames with `draws` reached neither the window nor the GPU.
-  int keptOfTen(const Draws& draws) {
-    int kept = 0;
-    for (int i = 0; i < 10; ++i) {
-      frame(draws);
-      kept += renderer->stats().presented ? 0 : 1;
-    }
-    return kept;
-  }
-  // A color in the middle of a flat area, logical pixels.
-  [[nodiscard]] glm::ivec3 pixel(const Screenshot& shot, glm::vec2 at) const {
-    const float scale = window->contentScale();
-    const auto x = static_cast<std::size_t>(at.x * scale);
-    const auto y = static_cast<std::size_t>(at.y * scale);
-    const std::uint8_t* p = &shot.rgba[((y * shot.width) + x) * 4];
-    return {p[0], p[1], p[2]};
-  }
-  static glm::ivec3 rgb(glm::vec4 color) { return glm::ivec3{glm::vec3{color} * 255.0F}; }
-  static int maxError(const Screenshot& a, const Screenshot& b) {
-    if (a.rgba.size() != b.rgba.size()) {
-      return 256;
-    }
-    int error = 0;
-    for (std::size_t i = 0; i < a.rgba.size(); ++i) {
-      error = std::max(error, std::abs(static_cast<int>(a.rgba[i]) - static_cast<int>(b.rgba[i])));
-    }
-    return error;
-  }
-  void box(glm::vec2 topLeft, glm::vec2 size, glm::vec4 color, float z = 0) const {
-    renderer->drawBox({.center = topLeft + (size * 0.5F), .size = size, .color = color, .z = z});
-  }
-
-  std::unique_ptr<Services> services;
-  IWindow* window{nullptr};
-  IRenderer* renderer{nullptr};
+  TextureSurfaceTest() : RendererTest(testWindow("texture surface test", 320, 200)) {}
 };
 
 // Boxes, text, strokes, an image and clips; with `ground`, opaque everywhere.

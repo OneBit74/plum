@@ -5,15 +5,11 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <exception>
 #include <memory>
 #include <optional>
 #include <thread>
 
-#include <fruit/fruit.h>
-
-#include "plum/platform/window_component.hpp"
-#include "plum/render/renderer_component.hpp"
+#include "renderer_test.hpp"
 #include "window_pixels.hpp"
 
 namespace {
@@ -24,15 +20,6 @@ using testing_support::windowPixels;
 // Also in tools/wayland-test.sh, where the compositor has to be told.
 constexpr glm::ivec2 kMainPlace{40, 60};
 constexpr glm::ivec2 kToolPlace{640, 60};
-
-fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
-  return fruit::createComponent()
-      .registerProvider([] {
-        return WindowConfig{.title = "main", .width = 480, .height = 320, .position = kMainPlace};
-      })
-      .install(getWindowComponent)
-      .install(getRendererComponent);
-}
 
 glm::ivec3 pixelAt(const Screenshot& shot, glm::vec2 at) {
   const std::size_t i = ((static_cast<std::size_t>(at.y) * shot.width) + static_cast<std::size_t>(at.x)) * 4;
@@ -51,22 +38,19 @@ std::size_t differences(const Screenshot& a, const Screenshot& b) {
   return count;
 }
 
-class WindowContentTest : public ::testing::Test {
+class WindowContentTest : public testing_support::RendererTest {
  protected:
+  WindowContentTest() : RendererTest(WindowConfig{.title = "main", .width = 480, .height = 320, .position = kMainPlace}) {}
   void SetUp() override {
-    try {
-      injector_ = std::make_unique<fruit::Injector<IRenderer, IWindow, IWindowSystem>>(getComponent);
-    } catch (const std::exception& error) {
-      GTEST_SKIP() << "no GPU or display: " << error.what();
+    RendererTest::SetUp();
+    if (IsSkipped()) {
+      return;
     }
-    main = injector_->get<IWindow*>();
-    system = injector_->get<IWindowSystem*>();
-    renderer = injector_->get<IRenderer*>();
+    system = services->get<IWindowSystem*>();
     // Beside the main window: X11 keeps no picture of what another window covers.
     tool = system->createWindow({.title = "tool", .width = 200, .height = 160, .position = kToolPlace});
     ASSERT_NE(tool, nullptr);
     toolSurface = renderer->addSurface(*tool);
-    renderer->setPartialRedraw(true);
   }
   void TearDown() override {
     if (tool != nullptr) {
@@ -75,9 +59,9 @@ class WindowContentTest : public ::testing::Test {
   }
 
   // One frame: in each window a box that moves with the window's step.
-  void frame() {
+  void drawBoth() {
     system->pollEvents();
-    renderer->beginFrame(main->framebufferSize(), 1.0F);
+    renderer->beginFrame(window->framebufferSize(), 1.0F);
     renderer->drawBox({.center = {240, 60}, .size = {440, 80}, .color = {1, 0, 0, 1}});
     renderer->drawBox({.center = {40 + (20 * mainStep), 200}, .size = {30, 60}, .color = {0, 1, 0, 1}});
     renderer->beginSurface(toolSurface, tool->framebufferSize(), 1.0F);
@@ -88,7 +72,7 @@ class WindowContentTest : public ::testing::Test {
   bool settle() {
     int kept = 0;
     for (int i = 0; i < 300 && kept < 10; ++i) {
-      frame();
+      drawBoth();
       kept = renderer->stats().presented ? 0 : kept + 1;
       std::this_thread::sleep_for(std::chrono::milliseconds{5});
     }
@@ -108,22 +92,17 @@ class WindowContentTest : public ::testing::Test {
     return shot;
   }
   [[nodiscard]] std::optional<Screenshot> mainPicture() const {
-    return pictureWith(*main, kMainPlace, {40 + (20 * mainStep), 200}, {0, 255, 0});
+    return pictureWith(*window, kMainPlace, {40 + (20 * mainStep), 200}, {0, 255, 0});
   }
   [[nodiscard]] std::optional<Screenshot> toolPicture() const {
     return pictureWith(*tool, kToolPlace, {20 + (10 * toolStep), 80}, {0, 0, 255});
   }
 
-  IWindow* main{nullptr};
   IWindowSystem* system{nullptr};
-  IRenderer* renderer{nullptr};
   std::unique_ptr<IWindow> tool;
   SurfaceId toolSurface{};
   float mainStep{0};
   float toolStep{0};
-
- private:
-  std::unique_ptr<fruit::Injector<IRenderer, IWindow, IWindowSystem>> injector_;
 };
 
 TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
@@ -138,12 +117,12 @@ TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
   // Only the tool window changes, several times: more often than a swap chain has pictures.
   for (int i = 1; i <= 8; ++i) {
     toolStep = static_cast<float>(i);
-    frame();
+    drawBoth();
     EXPECT_TRUE(renderer->stats().presented);
     toolBefore = toolPicture();
     ASSERT_TRUE(toolBefore);
     EXPECT_EQ(pixelAt(*toolBefore, {20 + (10 * i), 80}), glm::ivec3(0, 0, 255)) << "tool window, change " << i;
-    const std::optional<Screenshot> now = windowPixels(*main, kMainPlace);
+    const std::optional<Screenshot> now = windowPixels(*window, kMainPlace);
     ASSERT_TRUE(now);
     EXPECT_EQ(differences(*now, *mainBefore), 0U) << "the main window changed with the tool window's change " << i;
   }
@@ -151,7 +130,7 @@ TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
   std::optional<Screenshot> mainNow;
   for (int i = 1; i <= 8; ++i) {
     mainStep = static_cast<float>(i);
-    frame();
+    drawBoth();
     mainNow = mainPicture();
     ASSERT_TRUE(mainNow);
     EXPECT_EQ(pixelAt(*mainNow, {40 + (20 * i), 200}), glm::ivec3(0, 255, 0)) << "main window, change " << i;
@@ -161,10 +140,10 @@ TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
   }
   // Nothing changes: no window is drawn into, both keep their pictures.
   for (int i = 0; i < 60; ++i) {
-    frame();
+    drawBoth();
     EXPECT_FALSE(renderer->stats().presented);
   }
-  EXPECT_EQ(differences(*windowPixels(*main, kMainPlace), *mainNow), 0U);
+  EXPECT_EQ(differences(*windowPixels(*window, kMainPlace), *mainNow), 0U);
   EXPECT_EQ(differences(*windowPixels(*tool, kToolPlace), *toolBefore), 0U);
 
   // What the X server shows after all those partly drawn frames is the frame.
@@ -173,7 +152,7 @@ TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
   renderer->requestScreenshot([&](const Screenshot& s) { mainShot = s; }, kMainSurface);
   renderer->requestScreenshot([&](const Screenshot& s) { toolShot = s; }, toolSurface);
   for (int i = 0; i < 30 && (!mainShot || !toolShot); ++i) {
-    frame();
+    drawBoth();
   }
   ASSERT_TRUE(mainShot && toolShot);
   EXPECT_EQ(differences(*mainShot, *mainNow), 0U);

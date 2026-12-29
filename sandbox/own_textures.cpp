@@ -74,14 +74,14 @@ class OwnTextures final : public IOwnTextures {
     renderer_->imageChanged(filmImage_);
 
     // A bar that goes up and down before a ground; clearing views is all the drawing it takes.
-    const auto y = static_cast<std::uint16_t>(52.0F + (44.0F * std::sin(t * 2.0F)));
+    const auto y = static_cast<std::int16_t>(52.0F + (44.0F * std::sin(t * 2.0F)));
     clear(views_.first, 0, 0, kDrawnSize, kDrawnSize, 0x26324aff);
     clear(static_cast<bgfx::ViewId>(views_.first + 1), 16, y, kDrawnSize - 32, 24, 0xf2a65aff);
     renderer_->imageChanged(drawnImage_);
   }
 
  private:
-  void clear(bgfx::ViewId view, std::uint16_t x, std::uint16_t y, std::uint16_t width, std::uint16_t height, std::uint32_t rgba) const {
+  void clear(bgfx::ViewId view, std::int16_t x, std::int16_t y, std::uint16_t width, std::uint16_t height, std::uint32_t rgba) const {
     bgfx::setViewFrameBuffer(view, drawn_);
     bgfx::setViewRect(view, x, y, width, height);
     bgfx::setViewClear(view, BGFX_CLEAR_COLOR, rgba);

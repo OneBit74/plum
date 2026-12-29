@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "../double_click.hpp"
 #include "../layout_store.hpp"
 #include "access_kinds.hpp"
 #include "entity_tree_walk.hpp"
@@ -43,7 +42,6 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 namespace {
 
 constexpr float kKeyStep = 16.0F;      // pixels Shift+Left and Shift+Right change a width by
-constexpr float kClickWobble = 3.0F;   // pixels the pointer may move in a click
 constexpr float kDefaultHeight = 200.0F;
 constexpr float kGrabBefore = 5.0F;  // a divider's grab area before and after the column's edge
 constexpr float kGrabAfter = 4.0F;
@@ -76,14 +74,10 @@ struct ColumnDrag {
   glm::vec2 pointer{0.0F};  // window pixels
   bool cancelled{false};    // Escape: nothing more until the release
 };
-// The divider after a column: where its drag started (the column's width and the pointer's x in
-// the table's own coordinates).
+// The divider after a column: its drag, and the column's width when that started.
 struct TableDivider {
   float width{0.0F};
-  float pointer{0.0F};
-  bool held{false};
-  bool moved{false};       // the pointer went further than a click's wobble
-  double lastClick{-1.0};  // widget time of the last click, -1: none
+  DividerGesture gesture{};
 };
 // A divider's line.
 struct TableDividerLine {};
@@ -183,22 +177,14 @@ void onDividerHeld(flecs::entity divider, const PointerHeld& held) {
     return;
   }
   TableDivider drag = divider.get<TableDivider>();
-  if (!drag.held) {  // the press: where it started
-    drag = {.width = data->widths[column], .pointer = pointer->x, .held = true, .lastClick = drag.lastClick};
+  if (!drag.gesture.held) {  // the press: where it started
+    drag.width = data->widths[column];
   }
-  const float travel = pointer->x - drag.pointer;
-  drag.moved = drag.moved || std::abs(travel) > kClickWobble;
-  bool twice = false;
-  if (held.released) {
-    drag.held = false;
-    const double now = widgetSeconds(table.world());
-    twice = !drag.moved && drag.lastClick >= 0.0 && now - drag.lastClick < kDoubleClickSeconds;
-    drag.lastClick = drag.moved || twice ? -1.0 : now;
-  }
+  const DividerMove move = followDivider(table.world(), drag.gesture, pointer->x, held.released);
   divider.ensure<TableDivider>() = drag;
-  if (drag.moved) {
-    resizeColumn(table, *data, column, std::max(drag.width + travel, 1.0F));
-  } else if (twice) {
+  if (drag.gesture.moved) {
+    resizeColumn(table, *data, column, std::max(drag.width + move.travel, 1.0F));
+  } else if (move.twice) {
     data->refit = true;  // by what is in view now
     table.world().get_world().ensure<WidgetsChanged>().pending = true;
     resizeColumn(table, *data, column, 0.0F);

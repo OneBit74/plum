@@ -11,8 +11,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <exception>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -20,15 +18,11 @@
 #include <string_view>
 #include <vector>
 
-#include <fruit/fruit.h>
-
-#include "test_windows.hpp"
-#include "plum/platform/window_component.hpp"
+#include "renderer_test.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/render/color_blending.hpp"
 #include "plum/render/image_data.hpp"
 #include "plum/render/material.hpp"
-#include "plum/render/renderer_component.hpp"
 #include "test_materials.hpp"
 
 namespace {
@@ -40,31 +34,14 @@ constexpr int kWidth = 320;
 constexpr int kHeight = 200;
 
 // Both ways of mixing colors: a shader returns the same values for either.
-class GpuMaterialTest : public ::testing::TestWithParam<ColorBlending> {
+class GpuMaterialTest : public testing_support::RendererTest, public ::testing::WithParamInterface<ColorBlending> {
  protected:
-  using Services = fruit::Injector<IRenderer, IWindow, IWindowSystem>;
-  using Draws = std::function<void()>;
-
-  static fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent(ColorBlending blending) {
-    return fruit::createComponent()
-        .registerProvider([] { return WindowConfig{.title = "material test", .width = kWidth, .height = kHeight, .visible = testing_support::testWindowsShown()}; })
-        .install(getWindowComponent)
-        .install(getRendererComponentWith, blending);
-  }
-
+  GpuMaterialTest() : RendererTest(testWindow("material test", kWidth, kHeight), GetParam()) {}
   void SetUp() override {
     if (std::getenv("PLUM_COLOR_BLENDING") != nullptr) {
       GTEST_SKIP() << "PLUM_COLOR_BLENDING decides, not the test";
     }
-    try {
-      services = std::make_unique<Services>(getComponent, GetParam());
-    } catch (const std::exception& error) {
-      GTEST_SKIP() << "no GPU or display: " << error.what();
-    }
-    window = services->get<IWindow*>();
-    renderer = services->get<IRenderer*>();
-    renderer->setPartialRedraw(true);
-    scale = window->contentScale();
+    RendererTest::SetUp();
   }
 
   [[nodiscard]] MaterialHandle add(std::string_view name) const { return renderer->addMaterial(shader(name)); }
@@ -76,39 +53,18 @@ class GpuMaterialTest : public ::testing::TestWithParam<ColorBlending> {
     return *found;
   }
 
-  void frame(const Draws& draws) const {
-    window->pollEvents();
-    renderer->beginFrame(window->framebufferSize(), scale);
-    renderer->drawBox({.center = {160, 100}, .size = {400, 300}, .color = kGround, .z = -10});
-    draws();
-    renderer->endFrame();
-  }
-  [[nodiscard]] Screenshot capture(const Draws& draws) const {
-    std::optional<Screenshot> shot;
-    for (int i = 0; i < 30 && !shot; ++i) {
-      frame([&] {
-        if (i == 0) {
-          renderer->requestScreenshot([&shot](const Screenshot& s) { shot = s; });
-        }
-        draws();
-      });
-    }
-    if (!shot) {
-      throw std::runtime_error("no screenshot arrived");
-    }
-    return *shot;
+  // Over the ground.
+  void frame(const Draws& draws) const override {
+    RendererTest::frame([&] {
+      renderer->drawBox({.center = {160, 100}, .size = {400, 300}, .color = kGround, .z = -10});
+      draws();
+    });
   }
 
-  [[nodiscard]] glm::vec3 pixel(const Screenshot& shot, glm::vec2 at) const {
-    const auto x = static_cast<std::size_t>(at.x * scale);
-    const auto y = static_cast<std::size_t>(at.y * scale);
-    const std::uint8_t* p = &shot.rgba[((y * shot.width) + x) * 4];
-    return glm::vec3{p[0], p[1], p[2]};
-  }
   // Where the middle of the pixel at `at` is, in logical pixels.
   [[nodiscard]] glm::vec2 middleOfPixel(glm::vec2 at) const { return (glm::floor(at * scale) + 0.5F) / scale; }
   void expectPixel(const Screenshot& shot, glm::vec2 at, glm::vec3 color, float off = 1.5F) const {
-    const glm::vec3 shown = pixel(shot, at);
+    const glm::ivec3 shown = pixel(shot, at);
     for (int c = 0; c < 3; ++c) {
       EXPECT_NEAR(shown[c], color[c] * 255.0F, off) << "channel " << c << " at " << at.x << ", " << at.y;
     }
@@ -123,21 +79,6 @@ class GpuMaterialTest : public ::testing::TestWithParam<ColorBlending> {
     }
     return result;
   }
-  static int maxError(const Screenshot& a, const Screenshot& b) {
-    if (a.rgba.size() != b.rgba.size()) {
-      return 256;
-    }
-    int error = 0;
-    for (std::size_t i = 0; i < a.rgba.size(); ++i) {
-      error = std::max(error, std::abs(static_cast<int>(a.rgba[i]) - static_cast<int>(b.rgba[i])));
-    }
-    return error;
-  }
-
-  std::unique_ptr<Services> services;
-  IWindow* window{nullptr};
-  IRenderer* renderer{nullptr};
-  float scale{1.0F};
 };
 
 INSTANTIATE_TEST_SUITE_P(Blending, GpuMaterialTest, ::testing::Values(ColorBlending::Srgb, ColorBlending::Linear),
@@ -250,7 +191,7 @@ TEST_P(GpuMaterialTest, AnImageLooksAsDrawnByItself) {
   for (float y : {30.0F, 90.0F, 150.0F}) {
     for (const glm::vec2 off : {glm::vec2{-30, -15}, {-30, 15}, {-10, 0}, {10, 5}, {30, -15}, {30, 15}}) {
       const glm::vec2 at = glm::vec2{60, y} + off;
-      expectPixel(shaded, at, pixel(plain, at) / 255.0F, 3.0F);
+      expectPixel(shaded, at, glm::vec3{pixel(plain, at)} / 255.0F, 3.0F);
     }
   }
   EXPECT_NE(pixel(shaded, {30, 135}), pixel(shaded, {30, 165}));
@@ -260,7 +201,7 @@ TEST_P(GpuMaterialTest, AnImageLooksAsDrawnByItself) {
     renderer->drawMaterial({.material = material, .center = {60, 30}, .size = {80, 48}, .parameters = {{{-2, 0, 0, 0}}}, .image = images[0]});
     renderer->drawMaterial({.material = material, .center = {160, 30}, .size = {80, 48}, .color = {0.5F, 1, 1, 1}});
   });
-  expectPixel(moved, {90, 30}, {0, pixel(moved, {90, 30}).g / 255.0F, 60.0F / 255.0F}, 2.0F);
+  expectPixel(moved, {90, 30}, {0, static_cast<float>(pixel(moved, {90, 30}).g) / 255.0F, 60.0F / 255.0F}, 2.0F);
   expectPixel(moved, {160, 30}, {0.5F, 1, 1}, 1.0F);
 }
 

@@ -37,10 +37,10 @@ flecs::entity activeModal(flecs::entity root) {
 }
 
 bool blockedByModal(flecs::entity entity, flecs::entity modal) {
-  if (!modal.is_valid() || !modal.is_alive()) {
+  if (!detail::alive(modal)) {
     return false;
   }
-  if (!entity.is_valid() || !entity.is_alive()) {
+  if (!detail::alive(entity)) {
     return true;
   }
   const EffectiveDrawOrder mine = effectiveDrawOrder(entity);

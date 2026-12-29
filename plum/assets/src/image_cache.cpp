@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/image_cache.hpp"
 #include "plum/assets/library_assets.hpp"
-#include "asked_paths.hpp"
+#include "live_entries.hpp"
 
 #include <algorithm>
 #include <string_view>
@@ -55,8 +55,7 @@ namespace detail {
 // Shared between the cache and its entries, so entries can unregister themselves.
 struct ImageCacheCore {
   IRenderer* renderer{};  // reset when the cache is destroyed
-  std::unordered_map<std::string, std::weak_ptr<const ImageEntry>> loaded;  // by file
-  AskedPaths<ImageEntry> asked;
+  LiveEntries<ImageEntry> entries;
   std::weak_ptr<const ImageEntry> placeholder;
 };
 
@@ -71,13 +70,7 @@ ImageEntry::~ImageEntry() {
       }
     }
   }
-  core->asked.release(*this);
-  if (!key.empty()) {
-    const auto it = core->loaded.find(key);
-    if (it != core->loaded.end() && it->second.expired()) {
-      core->loaded.erase(it);
-    }
-  }
+  core->entries.release(*this);
 }
 
 bool ImageEntry::loaded(std::size_t index) const {
@@ -134,16 +127,14 @@ class ImageCache final : public IImageCache {
     PLUM_ZONE_SCOPED_N("ImageCache::load");
     PLUM_ZONE_TEXT(pathText(path).c_str(), pathText(path).size());
     const std::string asked = pathText(path);
-    if (auto live = core_->asked.find(asked)) {
+    if (auto live = core_->entries.findAsked(asked)) {
       return ImageHandle{std::move(live)};
     }
     const std::filesystem::path file = fileOf(path);
     const std::string key = pathText(file);
-    if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {
-      if (auto live = it->second.lock()) {
-        core_->asked.remember(asked, live);
-        return ImageHandle{std::move(live)};
-      }
+    if (auto live = core_->entries.findFile(key)) {
+      core_->entries.remember(asked, live);
+      return ImageHandle{std::move(live)};
     }
     auto entry = std::make_shared<detail::ImageEntry>();
     entry->core = core_;
@@ -155,8 +146,7 @@ class ImageCache final : public IImageCache {
     if (std::ranges::none_of(entry->variants, [](const detail::ImageVariant& v) { return v.state == State::Loaded; })) {
       return placeholder();  // the reason was logged
     }
-    core_->loaded[key] = entry;
-    core_->asked.remember(asked, entry);
+    core_->entries.remember(asked, entry);
     return ImageHandle{std::move(entry)};
   }
 
@@ -171,29 +161,25 @@ class ImageCache final : public IImageCache {
 
   bool reload(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("ImageCache::reload");
-    core_->asked.clear();
+    core_->entries.forgetAsked();
     const std::filesystem::path file = fileOf(path);
     const std::string name = pathText(file);
     std::vector<std::pair<std::shared_ptr<const detail::ImageEntry>, std::size_t>> users;  // and which variant it is
-    for (const auto& [key, weak] : core_->loaded) {
-      const std::filesystem::path own = pathFromText(key);
-      const std::size_t index = isDoubleScaleFile(own) || key != name ? 1 : 0;
-      if (key != name && (isDoubleScaleFile(own) || pathText(doubleScaleFile(own)) != name)) {
-        continue;
-      }
-      std::shared_ptr<const detail::ImageEntry> entry = weak.lock();
-      if (entry == nullptr) {
-        continue;
+    core_->entries.each([&](const std::shared_ptr<const detail::ImageEntry>& entry) {
+      const std::filesystem::path own = pathFromText(entry->key);
+      const std::size_t index = isDoubleScaleFile(own) || entry->key != name ? 1 : 0;
+      if (entry->key != name && (isDoubleScaleFile(own) || pathText(doubleScaleFile(own)) != name)) {
+        return;
       }
       detail::ImageVariant& variant = entry->variants[index];
       if (index == 1 && variant.state == State::Waiting) {
         // Read when a window needs it; until then there may be none.
         std::error_code error;
         variant.state = std::filesystem::exists(file, error) ? State::Waiting : State::None;
-        continue;
+        return;
       }
-      users.emplace_back(std::move(entry), index);
-    }
+      users.emplace_back(entry, index);
+    });
     if (users.empty()) {
       return false;
     }
@@ -227,7 +213,7 @@ class ImageCache final : public IImageCache {
     return true;
   }
 
-  [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
+  [[nodiscard]] std::size_t loadedCount() const override { return core_->entries.size(); }
 
   [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
 

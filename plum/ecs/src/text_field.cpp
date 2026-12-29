@@ -736,7 +736,7 @@ void updateTextFields(const flecs::world& world, const PointerInteraction& inter
   // A press in the field being composed in keeps what is shown (before the loop: a handler
   // of TextChanged may change the world).
   if (const flecs::entity pressed = interaction.pressedThisFrame() ? interaction.pressTarget() : flecs::entity{};
-      pressed.id() != 0 && pressed.is_alive() && pressed.has<TextField>()) {
+      alive(pressed) && pressed.has<TextField>()) {
     commitComposition(pressed, *editField(pressed));
   }
   world.each([&](flecs::entity entity, TextField& options, TextFieldState& state, const LayoutRect& rect,

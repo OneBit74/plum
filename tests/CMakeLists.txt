@@ -29,6 +29,7 @@ add_executable(plum_tests
   guide_examples_test.cpp
   file_dialog_test.cpp
   file_drop_test.cpp
+  file_test.cpp
   ${PROJECT_SOURCE_DIR}/plum/platform/src/file_dialogs.cpp
   focus_test.cpp
   ${PROJECT_SOURCE_DIR}/plum/platform/src/glfw_keys.cpp

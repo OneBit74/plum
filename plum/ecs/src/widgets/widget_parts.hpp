@@ -41,8 +41,6 @@ struct RadioReady {};
 
 inline constexpr std::string_view kCheck = "\xE2\x9C\x93";  // U+2713 check mark
 
-bool alive(flecs::entity e);
-
 // A part's box: an explicit color, or a theme role (resolved when drawing, so theme
 // changes show at once). `interactive`: state colors (hover, press...) from it.
 void styleBox(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role, bool interactive);
@@ -218,7 +216,7 @@ const Item* itemAt(const std::vector<Item>& items, int index) {
 // would bring it back.
 template <typename Widget>
 const Widget* widgetOf(flecs::entity owner) {
-  return owner.is_valid() && owner.is_alive() ? owner.try_get<Widget>() : nullptr;
+  return alive(owner) ? owner.try_get<Widget>() : nullptr;
 }
 
 // --- Per widget type (one file each) ---
@@ -301,17 +299,27 @@ void stepNumber(flecs::entity number, double steps);
 void setUpProgressBar(flecs::entity bar);
 void updateProgressBar(flecs::entity bar);
 
+// A press on a divider (of a split or of a table's columns): a drag, a click or a double click.
+struct DividerGesture {
+  float pointer{0.0F};     // where the press was, along the axis, in the owner's coordinates
+  bool held{false};
+  bool moved{false};       // the pointer went further than a click's wobble
+  double lastClick{-1.0};  // widget time of the last click (a press without a move), -1: none
+};
+struct DividerMove {
+  float travel{0.0F};  // from where the press was
+  bool twice{false};   // the release of a double click
+};
+// The divider was held (or let go) with the pointer at `along`.
+DividerMove followDivider(const flecs::world& world, DividerGesture& gesture, float along, bool released);
+
 // split_pane.cpp
 struct SplitPaneReady {};
-// On a divider: where its drag started (the two panes' sizes and the pointer along the
-// axis, in the split's own coordinates) and whether it is held.
+// On a divider: its drag, and the two panes' sizes when that started.
 struct DividerDrag {
   float before{0.0F};
   float after{0.0F};
-  float pointer{0.0F};
-  bool held{false};
-  bool moved{false};         // the pointer went further than a click's wobble
-  double lastClick{-1.0};    // widget time of the last click (a press without a move), -1: none
+  DividerGesture gesture{};
 };
 // On a split: the shares it goes back to on a double click on a divider. `current` is what
 // the widget last saw or wrote itself; ratios that differ from it were set by code and

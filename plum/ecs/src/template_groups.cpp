@@ -41,8 +41,8 @@ TemplateGroups* groupsOf(const flecs::world& world) {
   return ecs_should_quit(real.c_ptr()) ? nullptr : real.try_get_mut<TemplateGroups>();
 }
 
-bool isGroup(flecs::entity group) { return group.is_valid() && group.is_alive() && group.has<TemplateGroup>(); }
-bool isTemplate(flecs::entity templ) { return templ.is_valid() && templ.is_alive() && templ.has<Template>(); }
+bool isGroup(flecs::entity group) { return detail::alive(group) && group.has<TemplateGroup>(); }
+bool isTemplate(flecs::entity templ) { return detail::alive(templ) && templ.has<Template>(); }
 
 flecs::entity groupScope(const flecs::world& world) {
   return world.entity("plum::templateGroups").add(flecs::OrderedChildren);

@@ -128,40 +128,34 @@ std::vector<PathPiece> splitAtStops(const FlatSubpath& subpath, const Stroke& st
   return pieces;
 }
 
+// `value` of the stops at `offset`: mixed linearly between two of them.
+template <class Stop, class Value>
+Value valueAt(const std::vector<Stop>& stops, Value Stop::* value, float offset, Value fallback) {
+  if (stops.empty()) {
+    return fallback;
+  }
+  if (offset <= stops.front().offset) {
+    return stops.front().*value;
+  }
+  for (std::size_t i = 1; i < stops.size(); ++i) {
+    const Stop& from = stops[i - 1];
+    const Stop& to = stops[i];
+    if (offset <= to.offset) {
+      const float span = to.offset - from.offset;
+      return glm::mix(from.*value, to.*value, span > 0.0F ? (offset - from.offset) / span : 1.0F);
+    }
+  }
+  return stops.back().*value;
+}
+
 }  // namespace
 
 glm::vec4 colorAt(const std::vector<ColorStop>& stops, float offset, glm::vec4 fallback) {
-  if (stops.empty()) {
-    return fallback;
-  }
-  if (offset <= stops.front().offset) {
-    return stops.front().color;
-  }
-  for (std::size_t i = 1; i < stops.size(); ++i) {
-    if (offset <= stops[i].offset) {
-      const float span = stops[i].offset - stops[i - 1].offset;
-      const float f = span > 0.0F ? (offset - stops[i - 1].offset) / span : 1.0F;
-      return glm::mix(stops[i - 1].color, stops[i].color, f);
-    }
-  }
-  return stops.back().color;
+  return valueAt(stops, &ColorStop::color, offset, fallback);
 }
 
 float widthAt(const std::vector<WidthStop>& stops, float offset, float fallback) {
-  if (stops.empty()) {
-    return fallback;
-  }
-  if (offset <= stops.front().offset) {
-    return stops.front().width;
-  }
-  for (std::size_t i = 1; i < stops.size(); ++i) {
-    if (offset <= stops[i].offset) {
-      const float span = stops[i].offset - stops[i - 1].offset;
-      const float f = span > 0.0F ? (offset - stops[i - 1].offset) / span : 1.0F;
-      return glm::mix(stops[i - 1].width, stops[i].width, f);
-    }
-  }
-  return stops.back().width;
+  return valueAt(stops, &WidthStop::width, offset, fallback);
 }
 
 float widestWidth(const Stroke& stroke) {

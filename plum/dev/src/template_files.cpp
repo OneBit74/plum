@@ -5,6 +5,7 @@
 #include "plum/dev/template_files.hpp"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -24,6 +25,7 @@
 #include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
+#include "entity_tree_walk.hpp"
 #include "file_watcher.hpp"
 #include "template_saving.hpp"
 #include "template_merge.hpp"
@@ -38,13 +40,9 @@ using Contents = std::map<std::string, std::string>;  // by path below the folde
 
 bool isTemplateFile(const fs::path& file) { return file.extension() == ".plum"; }
 
-std::optional<std::string> readFile(const fs::path& path) {
-  std::ifstream file{path, std::ios::binary};
-  if (!file) {
-    return std::nullopt;
-  }
-  std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-  return file.bad() ? std::nullopt : std::optional{std::move(text)};
+std::optional<std::string> textOf(const fs::path& path) {
+  std::expected<std::string, std::error_code> text = detail::readFile(path);
+  return text ? std::optional{std::move(*text)} : std::nullopt;
 }
 
 // Through a file beside it, so a crash or a full disk leaves the old one. Empty: written.
@@ -160,7 +158,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     const FileStamps stamps = FileWatcher::look(pathOfName(directory_), isTemplateFile);  // before reading: a change meanwhile is seen later
     Contents contents;
     for (const auto& [file, stamp] : stamps) {
-      if (std::optional<std::string> text = readFile(pathOfName(directory_) / pathOfName(file))) {
+      if (std::optional<std::string> text = textOf(pathOfName(directory_) / pathOfName(file))) {
         contents.emplace(file, std::move(*text));
       }
     }
@@ -172,7 +170,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
           Contents changed;
           std::vector<std::string> unread;
           for (const std::string& file : seen.changed) {
-            if (std::optional<std::string> text = readFile(folder / pathOfName(file))) {
+            if (std::optional<std::string> text = textOf(folder / pathOfName(file))) {
               changed.emplace(file, std::move(*text));
             } else {
               unread.push_back(file);
@@ -194,7 +192,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
   // newer one.
   void takeSeen(Contents contents) {
     std::erase_if(contents, [this](const auto& seen) {
-      return readFile(pathOfName(directory_) / pathOfName(seen.first)) != seen.second;
+      return textOf(pathOfName(directory_) / pathOfName(seen.first)) != seen.second;
     });
     take(contents, false);
   }
@@ -212,7 +210,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     const auto known = std::ranges::find(files_, templ, [](const auto& f) { return f.second.templ; });
     result.file = known != files_.end() ? known->first : fileNameFor(templ);
     const fs::path path = pathOfName(directory_) / pathOfName(result.file);
-    const std::optional<std::string> onDisk = readFile(path);
+    const std::optional<std::string> onDisk = textOf(path);
     std::string text = written.text;
     if (!detail::canBeRead(templ, text)) {
       reasons.emplace_back("what is written could not be read again");
@@ -301,7 +299,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     PLUM_ZONE_SCOPED;
     std::set<std::string> edited;
     for (auto& [name, file] : files_) {
-      if (file.templ.is_valid() && file.templ.is_alive() && unsaved(file.templ)) {
+      if (detail::alive(file.templ) && unsaved(file.templ)) {
         edited.insert(name);
       }
     }
@@ -333,7 +331,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
       std::vector<std::string> next;
       for (const std::string& name : std::exchange(left, {})) {
         File& file = files_[name];
-        const std::string before = file.templ.is_valid() && file.templ.is_alive() ? writeTemplate(file.templ).text : "";
+        const std::string before = detail::alive(file.templ) ? writeTemplate(file.templ).text : "";
         const std::optional<TemplateFileError> error = takeOne(name, file);
         const bool cause = changed.contains(name) || problemsBefore.contains(name);
         if (error) {
@@ -377,7 +375,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
   std::optional<TemplateFileError> takeOne(const std::string& name, File& file) {
     flecs::world world{world_};
     std::optional<TemplateFileError> error;
-    if (file.templ.is_valid() && file.templ.is_alive() && file.templ.has<Template>()) {
+    if (detail::alive(file.templ) && file.templ.has<Template>()) {
       if (const auto updated = updateTemplate(file.templ, file.content); !updated) {
         error = updated.error();
       }
@@ -416,7 +414,7 @@ struct WatchedFolders {
 };
 
 std::vector<std::shared_ptr<Folder>> foldersOf(flecs::entity templ) {
-  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!detail::alive(templ) || !templ.has<Template>()) {
     return {};
   }
   const WatchedFolders* watched = templ.world().try_get<WatchedFolders>();

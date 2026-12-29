@@ -14,6 +14,7 @@
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
+#include "entity_tree_walk.hpp"
 #include "tree_edit.hpp"
 #include "template_versions.hpp"
 
@@ -140,7 +141,7 @@ flecs::entity TemplatePreview::root(flecs::entity templ) const {
 }
 
 flecs::entity TemplatePreview::standsFor(flecs::entity entity) const {
-  if (previews_.empty() || !entity.is_valid() || !entity.is_alive() || !isPreview(entity)) {
+  if (previews_.empty() || !detail::alive(entity) || !isPreview(entity)) {
     return {};
   }
   for (flecs::entity e = entity; e.is_valid() && e.id() != 0; e = e.parent()) {

@@ -19,6 +19,7 @@
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "child_order.hpp"
 #include "entity_tree_walk.hpp"
 #include "template_nodes.hpp"
 #include "template_source.hpp"
@@ -192,7 +193,7 @@ void TemplateBuilder::place(const Place& place) {
   std::rotate(std::ranges::find(children, place.sibling), added, children.end());
   std::vector<flecs::entity_t> order;
   std::ranges::transform(children, std::back_inserter(order), [](flecs::entity e) { return e.id(); });
-  ecs_set_child_order(world_, place.parent, order.data(), static_cast<std::int32_t>(order.size()));
+  detail::orderChildren(place.parent, order);
 }
 
 void TemplateBuilder::move(flecs::entity instance, const std::string& path, const std::string& parent) {
@@ -1272,7 +1273,7 @@ std::expected<flecs::entity, TemplateFileError> readTemplate(const flecs::world&
 
 std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::string_view text) {
   PLUM_ZONE_SCOPED;
-  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+  if (!detail::alive(templ) || !templ.has<Template>()) {
     return std::unexpected{TemplateFileError{.line = 0, .message = "not a template"}};
   }
   const flecs::world world = templ.world();

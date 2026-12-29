@@ -159,16 +159,7 @@ void EntitiesPanel::refresh() {
     }
   }
   std::optional<ItemSelection> selection = selectionToShow(view, state_.selected, tops, filter_);
-  if (items != view.items || expanded != view.expanded || selection) {
-    TreeView& changed = tree_.ensure<TreeView>();
-    changed.items = std::move(items);
-    changed.expanded = std::move(expanded);
-    if (selection) {
-      changed.selected = selection->current;
-      changed.selection = std::move(*selection);
-    }
-    tree_.modified<TreeView>();
-  }
+  showItems(tree_, std::move(items), std::move(expanded), std::move(selection));
 }
 
 }  // namespace plum::dev
