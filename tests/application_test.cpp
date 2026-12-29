@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -135,6 +136,26 @@ TEST(ApplicationTest, KeepsDrawingWhileTheOsRunsAnEventLoopOfItsOwn) {
     EXPECT_EQ(frames, 6);
   }
   EXPECT_FALSE(system.frame);  // the Application removed it
+}
+
+TEST(ApplicationTest, AnExceptionOfTheCallbackLeavesRunAndItCanRunAgain) {
+  NiceMock<MockWindow> window;
+  NiceMock<MockRenderer> renderer;
+  TrackingWindowSystem system;
+  int frames = 0;
+  ON_CALL(window, shouldClose()).WillByDefault([&] { return frames >= 4; });
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  plum::Application* app = injector.get<plum::Application*>();
+  app->setWindowSystem(&system);
+  EXPECT_THROW(app->run([](plum::IRenderer&) { throw std::runtime_error("the program's"); }), std::runtime_error);
+  system.frame();  // not running any more: the callback is gone
+  EXPECT_EQ(frames, 0);
+  system.tracked = 3;
+  app->run([&](plum::IRenderer&) { ++frames; });
+  EXPECT_EQ(system.polls, 2);
+  EXPECT_EQ(frames, 4);  // three of them in the OS's loop
 }
 
 // Windows whose presenting does not wait for the screen, as on Wayland: it takes a picture

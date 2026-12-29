@@ -614,7 +614,7 @@ in the same commit (see `CLAUDE.md`).
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
   under a second lock of its own; `runPosted` swaps the vector out under the first lock and runs it
-  on the UI thread. Replacing the wake function takes the second lock, so it returns when no thread
+  on the UI thread; when one throws, those after it go back to the front of the queue. Replacing the wake function takes the second lock, so it returns when no thread
   is in the old one. The end of the world closes the queue: it takes no more, what is left is
   destroyed on the UI thread, and the wake function goes.
   The GLFW wake is an atomic flag (read as input by the next poll) plus

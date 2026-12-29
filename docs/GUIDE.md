@@ -3015,6 +3015,12 @@ asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake i
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
 
+An exception from a posted function leaves `UiSystem::update`. What was posted after it is not lost: it
+stays, in order, for the next update, and the function that threw is not run again. The rest of that update
+does not happen, and the frame's input is gone. A program that wants to go on catches around `update`,
+inside its frame callback, and calls `draw` all the same: the window then shows the UI as it was. Uncaught,
+the exception ends `Application::run`, which can be called again.
+
 A worker may go on when the program ends, as the detached one above. The end of the world drops what
 was posted and not run, on the UI thread, and ends the waking; what is posted later is not run, and is
 destroyed on the worker. The window must live until then: declare the world after what makes the

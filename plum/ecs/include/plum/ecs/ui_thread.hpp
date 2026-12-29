@@ -29,6 +29,9 @@ struct PostedQueue;
 /// order they were posted. With on-demand frames the loop may be asleep: setUiWakeup()
 /// gives the poster a way to wake it (IWindow::wake()).
 ///
+/// An exception from a posted function leaves UiSystem::update. What was posted after it stays, in
+/// order, for the next update.
+///
 /// A poster may outlive the world, as in the detached thread above. What was posted and not run
 /// is destroyed with the world, on the UI thread; what is posted later is not run.
 class UiPoster {

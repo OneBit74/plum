@@ -16,6 +16,9 @@ patch version (0.3.1) does not.
   now.
 - *Fixed:* a font, image or word list that could be read only in part counted as a shorter file; it counts as one that
   cannot be read now, and the message says why.
+- *Fixed:* when a function posted with `UiPoster` threw, those posted after it were lost. They run in the next update
+  now; the exception leaves `UiSystem::update` as before.
+- *Fixed:* after an exception had left `Application::run`, resizing a window could call the frame callback that was gone.
 - *Fixed:* on Wayland with OpenGL, every window but the first was drawn cut off after its size changed.
 
 ## 0.3.0 (2026-12-28)
