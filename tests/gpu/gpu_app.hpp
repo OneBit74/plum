@@ -10,7 +10,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +18,7 @@
 #include <fruit/fruit.h>
 #include <gtest/gtest.h>
 
+#include "capture.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/components.hpp"
@@ -58,18 +58,7 @@ class GpuAppTest : public ::testing::Test {
 
   /// What a frame looks like, drawn at the time of the last one until its picture arrives.
   Screenshot capture(const PointerState& pointer = {}, const std::function<void()>& extra = {}) {
-    std::optional<Screenshot> shot;
-    for (int i = 0; i < 30 && !shot; ++i) {
-      draw(pointer, extra, [&] {
-        if (i == 0) {
-          renderer->requestScreenshot([&shot](const Screenshot& s) { shot = s; });
-        }
-      });
-    }
-    if (!shot) {
-      throw std::runtime_error("no screenshot arrived");
-    }
-    return *shot;
+    return captureFirst(*renderer, [&](const std::function<void()>& beforeEnd) { draw(pointer, extra, beforeEnd); });
   }
 
   IWindow* window{nullptr};
