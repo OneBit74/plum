@@ -25,11 +25,12 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 9. [Recipes](#recipes)
 10. [Drawing without the ECS](#drawing-without-the-ecs)
 11. [Materials: shaders of your own](#materials-shaders-of-your-own)
-12. [Assets: images and fonts](#assets-images-and-fonts)
-13. [Widgets in a library](#widgets-in-a-library)
-14. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
-15. [Testing a UI](#testing-a-ui)
-16. [Pitfalls](#pitfalls)
+12. [Your own textures: video, cameras, 3D views](#your-own-textures-video-cameras-3d-views)
+13. [Assets: images and fonts](#assets-images-and-fonts)
+14. [Widgets in a library](#widgets-in-a-library)
+15. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
+16. [Testing a UI](#testing-a-ui)
+17. [Pitfalls](#pitfalls)
 
 ## Conventions
 
@@ -70,7 +71,7 @@ and may change in any version:
   `dev/inspector_parts.hpp` (what the Inspector is made of, for tests).
 - What is **experimental**, because it is new or has not run where it is meant to:
   [native Wayland](#wayland), [embedding](#embedding-in-a-game), [UI in a texture](#ui-in-a-texture),
-  [materials](#materials-shaders-of-your-own),
+  [materials](#materials-shaders-of-your-own), [textures of your own](#your-own-textures-video-cameras-3d-views),
   [template groups](#template-groups-other-versions-for-a-theme), [`UiTest`](#testing-a-ui), [linear blending](#color-blending) and Direct3D 11
   on [Windows](#windows-cross-compiled).
 - New functions in the services' interfaces (`IWindow`, `IRenderer`...). Programs call these; one
@@ -6466,6 +6467,9 @@ it, cost nothing; when it did change, the places that show it are drawn again in
 frame. `beginSurface` with another size resizes it; the image's id stays.
 `removeSurface(id)` frees both. For a UI in a texture see [UI in a texture](#ui-in-a-texture).
 
+**Textures of your own.** `addExternalImage`, `imageChanged` and `reserveViews`, see
+[Your own textures](#your-own-textures-video-cameras-3d-views).
+
 **Materials.** `addMaterial(shader)` makes a [material](#materials-shaders-of-your-own) from a
 compiled shader and throws, naming it, when the GPU's driver refuses it; `drawMaterial(MaterialBox{...})`
 draws a rectangle with it, placed, rounded and clipped like a `Box`; `removeMaterial(handle)`
@@ -6573,6 +6577,80 @@ around it costs as much as a box of the same size.
 `gl_` variables or textures of your own. Positions and time have `highp`. Other limits: there is
 one image per element, and a shader changed while the program runs is not taken until the
 next build.
+
+## Your own textures: video, cameras, 3D views
+
+**Experimental**, see [What stays compatible](#what-stays-compatible).
+
+A picture that changes all the time, or that the GPU draws, is a texture your program makes with
+bgfx. PLUM shows it like any other image and draws it again when you say that it changed. PLUM
+does not decode video or play sound; that takes a library such as FFmpeg.
+
+The program has to use the same bgfx library as PLUM. With the installed package or inside
+PLUM's build link `bgfx::bgfx`.
+
+**Pixels from the program** (video, a camera, a plot):
+
+```cpp
+// Once. No pixels here: bgfx cannot update a texture that was made with some.
+bgfx::TextureHandle film = bgfx::createTexture2D(1280, 720, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_UVW_CLAMP);
+const plum::ImageId image = renderer.addExternalImage({.texture = film.idx, .size = {1280, 720}});
+plum::spawn(window, plum::LayoutItem{plum::SizeRule::fixed(640), plum::SizeRule::fixed(360)},
+            plum::ImageVisual{.image = plum::ImageHandle::borrowed(image, {1280, 720})});
+
+// For each new picture, on the UI thread.
+bgfx::updateTexture2D(film, 0, 0, 0, 0, 1280, 720, bgfx::copy(rgba.data(), rgba.size()));
+renderer.imageChanged(image);
+```
+
+A thread that decodes hands its pictures over with [`UiPoster::post`](#other-threads-uiposter),
+which also wakes a loop that draws [on demand](#on-demand-frames). A change made without a post or
+input needs `requestFrame(world)`: `imageChanged` asks for no frame.
+
+**Pictures the GPU draws** (a 3D view, YUV turned into colors by a shader of yours) go into a frame
+buffer. bgfx draws its views in the order of their ids, so yours have to come before PLUM's:
+
+```cpp
+// Once, before the first frame.
+const plum::ViewRange views = renderer.reserveViews(1);  // bgfx's view 0 is yours
+bgfx::FrameBufferHandle scene = bgfx::createFrameBuffer(800, 600, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
+const plum::ImageId image = renderer.addExternalImage(
+    {.texture = bgfx::getTexture(scene).idx, .size = {800, 600}, .renderTarget = true});
+
+// When the scene changed.
+bgfx::setViewFrameBuffer(views.first, scene);
+bgfx::setViewRect(views.first, 0, 0, 800, 600);
+drawScene(views.first);  // your bgfx::submit calls
+renderer.imageChanged(image);
+```
+
+With `renderTarget` the picture is the right way up on OpenGL too, where the bottom row of what
+the GPU draws comes first. In a program that [embeds](#embedding-in-a-game) PLUM the views are
+divided by the program already, and `reserveViews` throws.
+
+What to know:
+
+- `imageChanged(image)` belongs before the `endFrame()` of the frame that shall show the change
+  (in the function given to `Application::run` that is always so). Everything that shows
+  the image is drawn again, in all windows; what does not show it is not. While you do not call it,
+  the image costs nothing.
+- **Draw into your frame buffers within the frame** (in the function given to `Application::run`),
+  and call `setViewFrameBuffer` each time you draw, not once at the start: when the window has a new
+  size, bgfx takes the frame buffers from all views, at `beginFrame()`. What was submitted before
+  is then lost. Updating a texture has no such limit.
+- Everything an image can do works: `cornerRadii`, `tint`, `uv`, turning, clipping,
+  [materials](#materials-shaders-of-your-own), images along paths.
+- **Do not call `bgfx::frame()`**, `reset` or `shutdown`: PLUM does.
+- **Colors** are premultiplied by alpha; opaque pictures need nothing. With
+  [linear blending](#color-blending) make the texture with `BGFX_TEXTURE_SRGB` as well.
+- **No mipmaps** are made: a picture drawn at less than half its size flickers in fine details,
+  unless the texture has mipmaps of your own.
+- **Another size** is another texture: remove the image and add the new one.
+- **At the end** call `removeImage(image)`, and destroy the texture after the `endFrame()` that
+  follows, or once no more frames are drawn. PLUM never destroys it. `ImageHandle::borrowed`
+  removes nothing either; what still shows a removed image draws nothing.
+
+The sandbox does both (Settings > Picture...; `sandbox/own_textures.cpp`).
 
 ## Assets: images and fonts
 

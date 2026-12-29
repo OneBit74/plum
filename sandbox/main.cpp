@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <memory>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
+#include "own_textures.hpp"
 #include "sandbox.hpp"
 #include "scene.hpp"
 
@@ -157,9 +159,11 @@ int main() {
     SettingsStore* settings = injector.get<SettingsStore*>();
     ui.setSettings(settings, "window/main");  // and the main window's place and size
     report("settings in %s", settings->location().empty() ? "memory only" : settings->location().c_str());
+    // The Picture window's textures, made with bgfx by the sandbox itself.
+    const std::unique_ptr<IOwnTextures> ownTextures = makeOwnTextures(*injector.get<IRenderer*>());
     // Everything on the screen (scene.cpp). After the window system, settings and screen
     // readers are set: the Inspector shares them.
-    Scene scene{world, ui, {.images = images, .fonts = injector.get<IFontCache*>(), .settings = settings, .access = access, .clipboard = injector.get<IClipboard*>(), .renderer = injector.get<IRenderer*>(), .address = injector.get<IPageAddress*>()}};
+    Scene scene{world, ui, {.images = images, .fonts = injector.get<IFontCache*>(), .settings = settings, .access = access, .clipboard = injector.get<IClipboard*>(), .renderer = injector.get<IRenderer*>(), .address = injector.get<IPageAddress*>(), .ownTextures = ownTextures.get()}};
     startCpuMeasurement();
     // Frames only when something changes (input, motion, a blinking caret...);
     // SANDBOX_CONTINUOUS=1 draws every display refresh instead.

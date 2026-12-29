@@ -11,20 +11,11 @@
 #include <fruit/fruit.h>
 
 #include "plum/render/color_blending.hpp"
+#include "plum/render/external_image.hpp"
 #include "plum/render/image.hpp"
 #include "plum/render/renderer.hpp"
 
 namespace plum {
-
-/// bgfx's view ids from `first` on. bgfx draws views in the order of their ids.
-struct ViewRange {
-  std::uint16_t first{0};
-  std::uint16_t count{0};
-};
-
-/// A bgfx::FrameBufferHandle's or bgfx::TextureHandle's `idx` that names none. As a frame
-/// buffer: the back buffer.
-inline constexpr std::uint16_t kNoHandle = 0xFFFF;
 
 /// What the host gives the renderer. The views are the renderer's alone: it sets their
 /// rectangle, frame buffer, transform, mode and clear flags, and resets them when it goes.

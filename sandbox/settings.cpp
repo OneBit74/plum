@@ -254,7 +254,7 @@ void setDemoMotion(bool on) {
 // Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
 // Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.
 // "Reset..." asks first, in a modal dialog.
-flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
+flecs::entity buildSettings(flecs::entity root, SettingsStore& store, IOwnTextures* textures) {
   const Settings settings = loadSettings(store);
   const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});
   const flecs::entity sound = spawn(window, Checkbox{.label = "Sound"}, Anchor{"SoundCheckbox"});
@@ -342,6 +342,11 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   compose(makeButton(more, "Keys\u2026"), Anchor{"KeysOpen"},
           Tooltip{.text = "What a key is in your keyboard layout, and where it lies"})
       .observe<Click>([root](Click&) { afterEvents(root.world(), [root] { openKeys(root); }); });
+  // A row of its own: a longer one would go under the Gallery.
+  const flecs::entity evenMore = spawn(window, rowLayout(6));
+  compose(makeButton(evenMore, "Picture\u2026"), Anchor{"PictureOpen"},
+          Tooltip{.text = "Textures the program fills itself, as a video player does"})
+      .observe<Click>([root, textures](Click&) { afterEvents(root.world(), [root, textures] { openPicture(root, textures); }); });
   // Right click in the window: the same settings from a menu with submenus, whose check
   // marks follow the States too.
   window

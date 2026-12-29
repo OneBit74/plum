@@ -19,6 +19,9 @@ class CountingRenderer final : public plum::IRenderer {
   bool removeFont(plum::FontId /*font*/) override { return false; }
   plum::ImageId addImage(const plum::ImageData& /*image*/) override { return {}; }
   bool removeImage(plum::ImageId /*image*/) override { return false; }
+  plum::ImageId addExternalImage(const plum::ExternalTexture& /*texture*/) override { return {}; }
+  bool imageChanged(plum::ImageId /*image*/) override { return false; }
+  plum::ViewRange reserveViews(std::uint16_t count) override { return {.first = 0, .count = count}; }
   plum::MaterialHandle addMaterial(const plum::MaterialShader& /*shader*/) override { return {}; }
   bool removeMaterial(plum::MaterialHandle /*material*/) override { return false; }
   void beginFrame(plum::FramebufferSize /*size*/, float /*contentScale*/) override {}

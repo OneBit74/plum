@@ -20,6 +20,8 @@
 
 namespace sandbox {
 
+class IOwnTextures;  // own_textures.hpp
+
 /// What the scene uses; all of it outlives the scene.
 struct SceneServices {
   plum::IImageCache* images;
@@ -29,6 +31,7 @@ struct SceneServices {
   plum::IClipboard* clipboard;
   plum::IRenderer* renderer;
   plum::IPageAddress* address;
+  IOwnTextures* ownTextures{nullptr};  // null: no GPU to make them with (tests)
 };
 
 class Scene {

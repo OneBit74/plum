@@ -76,6 +76,7 @@
 #include "plum/render/box.hpp"
 #include "plum/render/clip_rect.hpp"
 #include "plum/render/color_blending.hpp"
+#include "plum/render/external_image.hpp"
 #include "plum/render/image.hpp"
 #include "plum/render/image_data.hpp"
 #include "plum/render/material.hpp"

@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <string_view>
 #include <vector>
 
@@ -312,6 +313,32 @@ TEST_F(EmbeddedRendererTest, TexturesAreForTheHostsSceneAndItsFrameBuffersForThe
   EXPECT_EQ(embedded->textureHandle(texture.image), kNoHandle);
   embedded->setFrameBuffer(kNoHandle);
   bgfx::destroy(ownBuffer);
+}
+
+// A frame buffer the host draws into, as an image of the UI; the views are the host's to divide.
+TEST_F(EmbeddedRendererTest, TheUiShowsTheHostsFrameBuffer) {
+  embed({.views = {.first = 5, .count = 10}});
+  EXPECT_THROW((void)renderer->reserveViews(1), std::runtime_error);
+  const bgfx::FrameBufferHandle scene = bgfx::createFrameBuffer(32, 32, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
+  const ImageId image = renderer->addExternalImage({.texture = bgfx::getTexture(scene).idx, .size = {32, 32}, .renderTarget = true});
+  for (const auto& [clear, color] : {std::pair{0xff0000ffU, kRed}, std::pair{0x0000ffffU, kBlue}}) {
+    bgfx::setViewFrameBuffer(1, scene);
+    bgfx::setViewRect(1, 0, 0, 32, 32);
+    bgfx::setViewClear(1, BGFX_CLEAR_COLOR, clear);
+    bgfx::touch(1);
+    EXPECT_TRUE(renderer->imageChanged(image));
+    const HostCallbacks::Picture shot = capture([&] {
+      hostView(4);
+      bgfx::setViewClear(4, BGFX_CLEAR_COLOR, kGreenClear);
+      bgfx::touch(4);
+      draw([&] { renderer->drawImage({.image = image, .center = {50, 30}, .size = {60, 40}}); });
+    });
+    expectPixel(shot, {50, 30}, color);
+    expectPixel(shot, {150, 90}, kGreen);
+  }
+  EXPECT_TRUE(renderer->removeImage(image));
+  engine.reset();
+  bgfx::destroy(scene);
 }
 
 // Colors mix within the UI as its blending says and with the host's picture as the host's frame

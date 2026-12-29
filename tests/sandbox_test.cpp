@@ -41,6 +41,7 @@
 #include "fake_system_menu.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
+#include "own_textures.hpp"
 #include "sandbox.hpp"
 #include "scene.hpp"
 #include "test_paths.hpp"
@@ -71,6 +72,15 @@ void findWordList() {
   }
 }
 
+// Two images nobody fills; counts the pictures asked for.
+class FakeOwnTextures : public sandbox::IOwnTextures {
+ public:
+  int shown{0};
+  [[nodiscard]] ImageHandle film() const override { return ImageHandle::borrowed(ImageId{60}, {320, 180}); }
+  [[nodiscard]] ImageHandle drawn() const override { return ImageHandle::borrowed(ImageId{61}, {128, 128}); }
+  void showAt(double /*seconds*/) override { ++shown; }
+};
+
 class SandboxTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -91,7 +101,7 @@ class SandboxTest : public ::testing::Test {
     ui->setFileDialogs(&dialogs);
     ui->setSettings(&settings, "window/main");
     scene.emplace(world, *ui,
-                  sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(), .settings = &settings, .access = &access, .clipboard = &clipboard, .renderer = &renderer, .address = &address});
+                  sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(), .settings = &settings, .access = &access, .clipboard = &clipboard, .renderer = &renderer, .address = &address, .ownTextures = &ownTextures});
     window.pointerState.inside = true;
     frames(4);
   }
@@ -251,6 +261,7 @@ class SandboxTest : public ::testing::Test {
   FakeFileDialogs dialogs;
   FakeClipboard clipboard;
   FakePageAddress address;
+  FakeOwnTextures ownTextures;
   FakeAccess access;
   FakeWindow window{{.title = "sandbox", .width = 1280, .height = 720}, 1.0F};
   SettingsStore settings;
@@ -392,6 +403,34 @@ TEST_F(SandboxTest, TheTurnedScreenTakesThePointerTheWheelAndKeys) {
   expectReport("screen window closed$");
   frames(2);
   EXPECT_EQ(world.count<UiTexture>(), 0);
+}
+
+// Textures of the program's own: new pixels only while the film plays and the window is open.
+TEST_F(SandboxTest, ThePictureWindowPlaysAndPausesItsFilm) {
+  click("PictureOpen");
+  expectReport("picture window opened$");
+  frames(3);
+  const auto shownIn = [this](int count) {
+    const int before = ownTextures.shown;
+    frames(count);
+    return ownTextures.shown - before;
+  };
+  EXPECT_GT(shownIn(30), 5);
+  EXPECT_CALL(renderer, drawImage(_)).Times(::testing::AnyNumber());
+  EXPECT_CALL(renderer, drawImage(::testing::Field(&Image::image, ImageId{60}))).Times(::testing::AtLeast(2));
+  EXPECT_CALL(renderer, drawImage(::testing::Field(&Image::image, ImageId{61}))).Times(::testing::AtLeast(1));
+  ui->draw(scene->root(), renderer);
+  ::testing::Mock::VerifyAndClearExpectations(&renderer);
+  click("PicturePlay");
+  expectReport("picture paused$");
+  EXPECT_EQ(shownIn(30), 0);
+  click("PicturePlay");
+  expectReport("picture plays$");
+  EXPECT_GT(shownIn(30), 5);
+  click("PictureClose");
+  expectReport("picture window closed$");
+  frames(2);
+  EXPECT_EQ(shownIn(30), 0);
 }
 
 TEST_F(SandboxTest, TheFilesWindowOpensTheSystemsDialogs) {

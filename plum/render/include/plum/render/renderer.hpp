@@ -9,6 +9,7 @@
 #include "plum/platform/window.hpp"
 #include "plum/render/box.hpp"
 #include "plum/render/color_blending.hpp"
+#include "plum/render/external_image.hpp"
 #include "plum/render/image.hpp"
 #include "plum/render/image_data.hpp"
 #include "plum/render/material.hpp"
@@ -79,8 +80,28 @@ class IRenderer {
   virtual ImageId addImage(const ImageData& image) = 0;
   /// Frees an image's atlas slot or texture. Safe mid-frame: draws already queued this
   /// frame still complete. Returns false for unknown or already removed ids, and for a
-  /// texture surface's image (removeSurface()).
+  /// texture surface's image (removeSurface()). An external image's texture stays the
+  /// program's, which may destroy it after the endFrame() that follows.
   virtual bool removeImage(ImageId image) = 0;
+  /// Experimental. An image that is a texture of the program's own (video, a 3D view), drawn
+  /// like any other. The renderer only reads it: it neither fills nor destroys it, makes no
+  /// mipmaps, and learns of new pixels from imageChanged(). The texture must live until the
+  /// image is removed (removeImage()); one of another size is another image. Throws
+  /// std::invalid_argument without a texture, and for a size of zero or above the GPU's limit.
+  virtual ImageId addExternalImage(const ExternalTexture& texture) = 0;
+  /// Experimental. The pixels of an external image changed, or will by the bgfx calls made
+  /// before the next endFrame(): what shows it is drawn again in that frame, in every window.
+  /// It draws no frame by itself (on-demand frames: requestFrame()). Returns false for unknown
+  /// or removed ids and for images that are not external.
+  virtual bool imageChanged(ImageId image) = 0;
+  /// Experimental. Gives the program bgfx's views 0 to count - 1, for drawing into frame buffers
+  /// of its own that external images show: they run before all of the renderer's. Draw into them
+  /// between beginFrame() and endFrame(), and set a view's frame buffer each time: when the
+  /// main window has a new size, beginFrame() resets bgfx, which takes the frame buffers from all
+  /// views. This call itself belongs outside of a frame; another one changes the number. Throws std::invalid_argument
+  /// for more than half of bgfx's views, and std::runtime_error for an embedded renderer, whose
+  /// host has divided the views itself.
+  virtual ViewRange reserveViews(std::uint16_t count) = 0;
 
   /// Makes a material from a compiled shader; its bytes are not kept. Throws std::runtime_error,
   /// naming it, when it was not compiled for the graphics API in use or the GPU's driver

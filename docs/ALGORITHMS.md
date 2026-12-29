@@ -428,7 +428,8 @@ in the same commit (see `CLAUDE.md`).
   once for all windows, or not at all when none is drawn. Views are handed out per frame
   in order (per drawn window: a clear view, one per layer used, a present view) instead of
   fixed ids (layer N was view 1 + N), so bgfx's view order keeps each window's passes in
-  order and the 256-view limit applies to the layers used in all windows together.
+  order and the 256-view limit applies to the layers used in all windows together. Views the
+  program reserved (`reserveViews`) are the first ids, so its frame buffers are drawn before.
   Because a view's role changes between frames, every use sets its clear flags, frame
   buffer, rect, transform and mode. Screenshots are matched to requests by name (bgfx
   delivers them in its window order).
@@ -449,7 +450,10 @@ in the same commit (see `CLAUDE.md`).
   the count into the footprints of that image's quads: they no longer match the last
   frame's, so the places that show the image are damage. A texture surface counts up when its
   own plan has damage, before the surfaces after it are built, so they follow in the same
-  frame. The map is empty in programs without such images and is not looked at then.
+  frame. An external image (a texture of the program's own) counts up when the program calls
+  `imageChanged`, which also forces a GPU frame when nothing shows the image, as the program's
+  uploads and draws wait in bgfx's command buffer. The map is empty in programs without such
+  images and is not looked at then.
 
 ## Frame loop
 
