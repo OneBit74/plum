@@ -38,8 +38,8 @@ rules='
 ^(sandbox|tutorial|examples)/web/                          web
 ^tools/web-[a-z-]+\.(sh|mjs)$                              web
 ^tests/gpu/accessibility_macos_test\.cpp$                  tidy
-^plum/.*/src/[a-z_]+_cocoa\.cpp$                           tidy asan
-^tests/check_[a-z0-9_]+\.cmake$                            linux asan windows portable
+^plum/.*/src/[a-z_]+_cocoa\.cpp$                           tidy asan tsan
+^tests/check_[a-z0-9_]+\.cmake$                            linux asan tsan windows portable
 ^tools/(check|lane-files)\.sh$                              -
 ^tools/tidy\.py$                                            tidy
 ^tools/starter-test\.sh$                                    template

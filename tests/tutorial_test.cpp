@@ -301,7 +301,7 @@ class TutorialExampleTest : public plum::testing_support::UiFixture {
     return found;
   }
   std::vector<std::shared_ptr<plum::SlugFont>> loaded;
-  plum::AssetConfig assets{.root = kLessons / "../../assets"};
+  plum::AssetConfig assets{.root = kLessons / "../../assets", .imagesInBackground = false};
   std::optional<fruit::Injector<plum::IFontCache>> fonts;
   std::optional<fruit::Injector<plum::IImageCache>> images;
   flecs::entity page;

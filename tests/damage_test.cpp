@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <random>
+#include <set>
 #include <vector>
 
 #include "damage.hpp"
@@ -72,6 +77,63 @@ TEST(DamageTest, ChangesCoveredByAnUnchangedOpaqueQuadOnTopDoNotCount) {
                             kViewport).rects.size() > 0U);
   // Sticking out of the window: it counts.
   EXPECT_TRUE(computeDamage(a, frame({box({300, 200}, {20, 20}), window}), kViewport).rects.size() > 0U);
+}
+
+// Many quads: what covers a change is then looked up in a grid. The answer has to be the one that
+// comparing all with all gives.
+TEST(DamageTest, WithManyQuadsTheSameOnesAreCovered) {
+  std::mt19937 random{7};
+  const auto between = [&random](float low, float high) { return std::uniform_real_distribution<float>{low, high}(random); };
+  std::size_t hidden = 0;
+  std::size_t shown = 0;
+  for (int round = 0; round < 6; ++round) {
+    std::vector<QuadFootprint> before;
+    std::vector<QuadFootprint> after;
+    std::uint64_t hash = 0;
+    for (int i = 0; i < 600; ++i) {
+      // Some reach out of the window or lie outside of it.
+      const glm::vec2 at{between(-150, 900), between(-150, 700)};
+      if (i % 2 == 0) {
+        const float most = i % 100 == 0 ? 700.0F : 150.0F;  // a few large ones
+        const ClipRect area{at, at + glm::vec2{between(1, most), between(1, most)}};
+        before.push_back({.hash = ++hash, .bounds = area, .opaque = area});
+        after.push_back(before.back());
+      } else {
+        const ClipRect area{at, at + glm::vec2{between(1, 12), between(1, 12)}};
+        before.push_back({.hash = ++hash, .bounds = area});
+        after.push_back({.hash = ++hash, .bounds = {area.min + glm::vec2{3.0F}, area.max + glm::vec2{3.0F}}});
+      }
+    }
+    std::ranges::shuffle(after, random);  // the drawing order changed as well
+    // The same frames, with what is covered taken out by hand and nothing left that covers.
+    const auto uncovered = [&](const std::vector<QuadFootprint>& quads, const std::vector<QuadFootprint>& other) {
+      std::set<std::uint64_t> kept;
+      for (const QuadFootprint& q : other) {
+        kept.insert(q.hash);
+      }
+      std::vector<QuadFootprint> left = quads;
+      for (std::size_t i = 0; i < quads.size(); ++i) {
+        left[i].opaque.reset();
+        const ClipRect& b = quads[i].bounds;
+        const bool covered = std::any_of(quads.begin() + static_cast<std::ptrdiff_t>(i) + 1, quads.end(), [&](const QuadFootprint& q) {
+          return q.opaque && kept.contains(q.hash) && q.opaque->min.x <= b.min.x && q.opaque->min.y <= b.min.y &&
+                 q.opaque->max.x >= b.max.x && q.opaque->max.y >= b.max.y;
+        });
+        if (!kept.contains(quads[i].hash)) {
+          ++(covered ? hidden : shown);
+          if (covered) {
+            left[i].bounds = {{-9000, -9000}, {-8990, -8990}};  // nowhere in the window
+          }
+        }
+      }
+      return left;
+    };
+    const Damage expected = computeDamage(uncovered(before, after), uncovered(after, before), kViewport, 1.0F, 2.0F, 1000);
+    const Damage damage = computeDamage(before, after, kViewport, 1.0F, 2.0F, 1000);
+    EXPECT_EQ(damage.rects, expected.rects) << "round " << round;
+  }
+  EXPECT_GT(hidden, 300U);  // both happened, often
+  EXPECT_GT(shown, 300U);
 }
 
 TEST(DamageTest, RoundedCornersAndBlurDoNotHide) {

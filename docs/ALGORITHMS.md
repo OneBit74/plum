@@ -397,7 +397,10 @@ in the same commit (see `CLAUDE.md`).
   occurrence of a hash pairs with the k-th, in about linear time. Unmatched quads, in either
   frame, are damage.
 - **Occlusion.** Damage is dropped when an unchanged opaque quad drawn later contains it
-  (a linear scan over the few opaque quads).
+  (a linear scan over the few opaque quads). When changes times opaque quads exceed 65536, a grid of
+  16x16 cells over the window lists the opaque quads by the cells they reach: one that contains the
+  damage contains its top left corner, so only that corner's cell is asked. Quads reaching over more
+  than a quarter of the cells stay in a list of their own, asked first. The answer is the same.
 - **Merging rectangles.** When there are more than 64, first one per 64-pixel grid cell;
   then greedy merging while two overlap or touch or their union adds little area; then the
   cheapest pairs until at most 8 remain. The result is disjoint, so each area is cleared
@@ -614,7 +617,7 @@ in the same commit (see `CLAUDE.md`).
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
   under a second lock of its own; `runPosted` swaps the vector out under the first lock and runs it
-  on the UI thread. Replacing the wake function takes the second lock, so it returns when no thread
+  on the UI thread; when one throws, those after it go back to the front of the queue. Replacing the wake function takes the second lock, so it returns when no thread
   is in the old one. The end of the world closes the queue: it takes no more, what is left is
   destroyed on the UI thread, and the wake function goes.
   The GLFW wake is an atomic flag (read as input by the next poll) plus
@@ -1661,11 +1664,21 @@ in the same commit (see `CLAUDE.md`).
   the layout's record of what it read contains the font's id. No pixels are changed under an
   old id, so textures stay immutable and nothing asks for a content version. Image sizes in
   components are compared with the handle's before and after. Cost: nothing without a watcher.
+- **Images in the background** (`plum/assets/src/image_loader.cpp`). One worker with a queue of jobs
+  under a mutex; it reads, decodes, makes the mipmaps and, for linear blending, converts. `load()` takes
+  the size from the file's header (bimg's `imageParseInfo` on the first 64 KB, else on the whole file).
+  A job points back to its entry and variant, which only the UI thread follows; an entry that goes
+  clears that pointer and marks the job, so the worker skips it or its result is dropped. `uploadLoaded()`
+  hands finished jobs to the renderer in their order: one, and more while they fit into 16 MB. The worker
+  pauses while 128 MB of finished pixels wait (no window is visible, so nobody takes them). While
+  anything is on its way `UiSystem` asks for 60 frames a second, as for an animation; the worker wakes
+  nobody. A failure starts the other file of a pair, else the entry shows the placeholder and
+  leaves the cache's maps, so that the next `load()` tries again.
 - **Images of two resolutions** (`ImageEntry`): a handle holds up to two files, `name.png` and
   `name@2x.png`, each none, waiting, loaded or failed. `ImageHandle::id(contentScale)` picks
-  the second above a scale of 1, loads it if it is waiting and falls back to the other one;
+  the second above a scale of 1, starts loading it if it is waiting and gives the other one meanwhile, or when it fails;
   the scene asks with the scale of the window being drawn. Loading a handle reads one of them
-  (for the renderer's scale at that moment) and, when both exist, the ordinary one's PNG
+  (for the renderer's scale at that moment) and, when both exist, the ordinary one's
   header, which gives the logical size.
 - **Dependency injection** with Fruit: services form a graph checked at compile time;
   per-entity data lives in flecs, never in services.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/image_cache.hpp"
 #include "plum/assets/library_assets.hpp"
+#include "image_loader.hpp"
 #include "live_entries.hpp"
 
 #include <algorithm>
@@ -54,12 +55,100 @@ namespace detail {
 
 // Shared between the cache and its entries, so entries can unregister themselves.
 struct ImageCacheCore {
+  using State = ImageVariant::State;
+
   IRenderer* renderer{};  // reset when the cache is destroyed
+  std::unique_ptr<ImageLoader> loader;  // null: load() loads, in the calling thread
   LiveEntries<ImageEntry> entries;
   std::weak_ptr<const ImageEntry> placeholder;
+
+  // Gets a waiting variant, now or on the worker.
+  void start(const ImageEntry& entry, std::size_t index) {
+    ImageVariant& variant = entry.variants[index];
+    auto job = std::make_shared<ImageJob>();
+    job->file = variant.file;
+    job->forLinearBlending = renderer->colorBlending() == ColorBlending::Linear;
+    job->entry = &entry;
+    job->variant = index;
+    variant.state = State::Loading;
+    variant.job = job;
+    if (loader != nullptr) {
+      loader->add(std::move(job));
+    } else {
+      loadNow(*job);
+      deliver(*job);
+    }
+  }
+
+  // The worker leaves it out, or its result goes nowhere.
+  static void cancel(ImageVariant& variant) {
+    if (variant.job != nullptr) {
+      variant.job->cancelled = true;
+      variant.job->entry = nullptr;
+      variant.job = nullptr;
+    }
+  }
+
+  // A job is done: its image to the renderer, or what is shown without it.
+  void deliver(ImageJob& job) {
+    if (job.entry == nullptr) {
+      return;  // cancelled
+    }
+    const ImageEntry& entry = *job.entry;
+    ImageVariant& variant = entry.variants[job.variant];
+    const std::shared_ptr<ImageJob> held = std::move(variant.job);  // `job` itself
+    if (job.error.empty()) {
+      try {
+        variant.id = renderer->addImage(job.image);  // throws for images it cannot take
+        variant.state = State::Loaded;
+        if (entry.size == glm::uvec2{0}) {
+          const glm::uvec2 pixels{job.image.width, job.image.height};
+          entry.size = job.variant == 0 ? pixels : halfOf(pixels);
+        }
+        return;
+      } catch (const std::exception& error) {
+        job.error = error.what();
+      }
+    }
+    say(MessageLevel::Warning, "image cache", "%s", job.error.c_str());
+    variant.state = State::Failed;
+    const std::size_t other = 1 - job.variant;
+    if (entry.variants[other].state == State::Waiting) {
+      start(entry, other);
+    } else if (entry.variants[other].state == State::None || entry.variants[other].state == State::Failed) {
+      entry.missing = true;
+      entry.placeholder = missingImage();
+      entries.forget(entry);  // the next load() tries again
+    }
+  }
+
+  // The missing-image look, shared by every failed load while any of them is alive.
+  std::shared_ptr<const ImageEntry> missingImage() {
+    std::shared_ptr<const ImageEntry> live = placeholder.lock();
+    if (live == nullptr) {
+      live = upload(makeMissingImage());
+      live->missing = true;
+      placeholder = live;
+    }
+    return live;
+  }
+
+  [[nodiscard]] std::shared_ptr<const ImageEntry> upload(const ImageData& image) const;
+  std::weak_ptr<ImageCacheCore> self;
 };
 
+std::shared_ptr<const ImageEntry> ImageCacheCore::upload(const ImageData& image) const {
+  auto entry = std::make_shared<ImageEntry>();
+  entry->core = self.lock();
+  entry->variants[0] = {.state = State::Loaded, .file = {}, .id = renderer->addImage(image)};
+  entry->size = {image.width, image.height};
+  return entry;
+}
+
 ImageEntry::~ImageEntry() {
+  for (ImageVariant& variant : variants) {
+    ImageCacheCore::cancel(variant);
+  }
   if (core == nullptr) {
     return;  // never finished registering, or borrowed
   }
@@ -73,34 +162,26 @@ ImageEntry::~ImageEntry() {
   core->entries.release(*this);
 }
 
-bool ImageEntry::loaded(std::size_t index) const {
-  ImageVariant& variant = variants[index];
-  if (variant.state == ImageVariant::State::Waiting && core->renderer != nullptr) {
-    PLUM_ZONE_SCOPED_N("ImageCache: load a file");
-    try {
-      const ImageData image = loadImage(variant.file);
-      variant.id = core->renderer->addImage(image);  // throws for images it cannot take
-      variant.state = ImageVariant::State::Loaded;
-      if (size == glm::uvec2{0}) {
-        const glm::uvec2 pixels{image.width, image.height};
-        size = index == 0 ? pixels : halfOf(pixels);
-      }
-    } catch (const std::exception& error) {
-      detail::say(MessageLevel::Warning, "image cache", "%s", error.what());
-      variant.state = ImageVariant::State::Failed;
-    }
-  }
-  return variant.state == ImageVariant::State::Loaded;
-}
-
 ImageId ImageEntry::idFor(float contentScale) const {
+  using State = ImageVariant::State;
   const std::size_t wanted = contentScale > 1.0F ? 1 : 0;
   for (const std::size_t index : {wanted, 1 - wanted}) {
-    if (loaded(index)) {
+    // The other one is loaded only when the wanted one cannot be (deliver() starts it then).
+    if (variants[index].state == State::Waiting && core->renderer != nullptr &&
+        (index == wanted || variants[wanted].state == State::None || variants[wanted].state == State::Failed)) {
+      core->start(*this, index);
+    }
+    if (variants[index].state == State::Loaded) {
       return variants[index].id;
     }
   }
-  return {};
+  return placeholder != nullptr ? placeholder->variants[0].id : kNoImage;
+}
+
+bool ImageEntry::loading() const {
+  using State = ImageVariant::State;
+  const auto is = [this](State state) { return std::ranges::any_of(variants, [state](const ImageVariant& v) { return v.state == state; }); };
+  return is(State::Loading) && !is(State::Loaded);
 }
 
 }  // namespace detail
@@ -117,11 +198,20 @@ class ImageCache final : public IImageCache {
   INJECT(ImageCache(IRenderer* renderer, AssetConfig* config))
       : core_(std::make_shared<detail::ImageCacheCore>()), root_(config->root) {
     core_->renderer = renderer;
+    core_->self = core_;
+#if !defined(__EMSCRIPTEN__)  // no threads
+    if (config->imagesInBackground) {
+      core_->loader = std::make_unique<detail::ImageLoader>();
+    }
+#endif
   }
 
   ImageCache(const ImageCache&) = delete;
   ImageCache& operator=(const ImageCache&) = delete;
-  ~ImageCache() override { core_->renderer = nullptr; }
+  ~ImageCache() override {
+    core_->loader = nullptr;  // waits for the file it is at
+    core_->renderer = nullptr;
+  }
 
   ImageHandle load(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("ImageCache::load");
@@ -140,11 +230,14 @@ class ImageCache final : public IImageCache {
     entry->core = core_;
     entry->key = key;
     findFiles(file, *entry);
-    // One file at once, to know whether this is an image; the likely one, the other when a
-    // window needs it.
-    (void)entry->idFor(core_->renderer->contentScale());
-    if (std::ranges::none_of(entry->variants, [](const detail::ImageVariant& v) { return v.state == State::Loaded; })) {
-      return placeholder();  // the reason was logged
+    const float scale = core_->renderer->contentScale();
+    if (core_->loader != nullptr && !knowSize(*entry, scale)) {
+      return ImageHandle{core_->missingImage()};  // the reason was logged
+    }
+    // The likely one of the files; the other when a window needs it.
+    (void)entry->idFor(scale);
+    if (entry->missing) {
+      return ImageHandle{core_->missingImage()};
     }
     core_->entries.remember(asked, entry);
     return ImageHandle{std::move(entry)};
@@ -152,10 +245,10 @@ class ImageCache final : public IImageCache {
 
   ImageHandle add(const ImageData& image) override {
     try {
-      return ImageHandle{upload(image)};
+      return ImageHandle{core_->upload(image)};
     } catch (const std::exception& error) {
       detail::say(MessageLevel::Warning, "image cache", "%s", error.what());
-      return placeholder();
+      return ImageHandle{core_->missingImage()};
     }
   }
 
@@ -203,6 +296,7 @@ class ImageCache final : public IImageCache {
       if (variant.state == State::Loaded) {
         core_->renderer->removeImage(variant.id);
       }
+      detail::ImageCacheCore::cancel(variant);  // what was being read is out of date
       variant = {.state = State::Loaded, .file = file, .id = ids[i]};
       if (index == 0) {
         entry->size = pixels;
@@ -213,12 +307,41 @@ class ImageCache final : public IImageCache {
     return true;
   }
 
+  void finishLoading() override {
+    PLUM_ZONE_SCOPED_N("ImageCache::finishLoading");
+    while (core_->loader != nullptr) {
+      const std::shared_ptr<detail::ImageJob> job = core_->loader->wait();
+      if (job == nullptr) {
+        return;
+      }
+      core_->deliver(*job);
+    }
+  }
+
+  [[nodiscard]] bool isLoading() const override { return core_->loader != nullptr && core_->loader->busy(); }
+
+  bool uploadLoaded() override {
+    if (core_->loader == nullptr) {
+      return false;
+    }
+    std::shared_ptr<detail::ImageJob> job = core_->loader->take();
+    const bool any = job != nullptr;
+    for (std::size_t room = kUploadBytes; job != nullptr; job = core_->loader->take(room)) {
+      PLUM_ZONE_SCOPED_N("ImageCache: upload");
+      core_->deliver(*job);
+      room -= std::min(room, job->image.pixels.size());
+    }
+    return any;
+  }
+
   [[nodiscard]] std::size_t loadedCount() const override { return core_->entries.size(); }
 
   [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
 
  private:
   using State = detail::ImageVariant::State;
+
+  static constexpr std::size_t kUploadBytes = std::size_t{16} * 1024 * 1024;  // per uploadLoaded()
 
   [[nodiscard]] std::filesystem::path fileOf(const std::filesystem::path& path) const {
     return detail::assetFile(root_, path);
@@ -250,23 +373,28 @@ class ImageCache final : public IImageCache {
     }
   }
 
-  // The missing-image look, shared by every failed load while any of them is alive.
-  ImageHandle placeholder() {
-    if (auto live = core_->placeholder.lock()) {
-      return ImageHandle{std::move(live)};
+  // The size of an image whose pixels come later, from the start of its file: of the one that a
+  // window of that scale shows, else of the other. False when neither is an image.
+  static bool knowSize(detail::ImageEntry& entry, float contentScale) {
+    const std::size_t wanted = contentScale > 1.0F ? 1 : 0;
+    for (const std::size_t index : {wanted, 1 - wanted}) {
+      detail::ImageVariant& variant = entry.variants[index];
+      if (variant.state != State::Waiting) {
+        continue;
+      }
+      if (entry.size != glm::uvec2{0}) {
+        return true;  // findFiles() looked at the pair
+      }
+      try {
+        const glm::uvec2 pixels = imageFileSize(variant.file);
+        entry.size = index == 0 ? pixels : halfOf(pixels);
+        return true;
+      } catch (const std::exception& unreadable) {
+        detail::say(MessageLevel::Warning, "image cache", "%s", unreadable.what());
+        variant.state = State::Failed;
+      }
     }
-    std::shared_ptr<const detail::ImageEntry> entry = upload(makeMissingImage(), true);
-    core_->placeholder = entry;
-    return ImageHandle{std::move(entry)};
-  }
-
-  std::shared_ptr<const detail::ImageEntry> upload(const ImageData& image, bool missing = false) {
-    auto entry = std::make_shared<detail::ImageEntry>();
-    entry->missing = missing;
-    entry->core = core_;
-    entry->variants[0] = {.state = State::Loaded, .file = {}, .id = core_->renderer->addImage(image)};
-    entry->size = {image.width, image.height};
-    return entry;
+    return false;
   }
 
   std::shared_ptr<detail::ImageCacheCore> core_;

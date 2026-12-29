@@ -66,7 +66,7 @@ constexpr glm::vec4 kInk{0.96F, 0.96F, 0.98F, 1.0F};
 fruit::Component<IRenderer, IWindow, IImageCache, IFontCache> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "Inspector clip", .width = 1600, .height = 900, .visible = false}; })
-      .registerProvider([] { return AssetConfig{.root = PLUM_GUIDE_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = PLUM_GUIDE_ASSETS_DIR, .imagesInBackground = false}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getImageCacheComponent)

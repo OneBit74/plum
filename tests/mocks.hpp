@@ -37,6 +37,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(FontId, addFont, (std::shared_ptr<SlugFont>), (override));
   MOCK_METHOD(std::shared_ptr<SlugFont>, font, (FontId), (const, override));
   MOCK_METHOD(bool, removeFont, (FontId), (override));
+  MOCK_METHOD(ColorBlending, colorBlending, (), (const, override));
   MOCK_METHOD(ImageId, addImage, (const ImageData&), (override));
   MOCK_METHOD(bool, removeImage, (ImageId), (override));
   MOCK_METHOD(ImageId, addExternalImage, (const ExternalTexture&), (override));

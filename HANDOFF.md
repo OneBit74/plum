@@ -32,7 +32,7 @@ Why (owner, 2026-12-25; lesson 12 of the tutorial tells it to readers): together
 
 ## Current state (2026-12-24)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (2255 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (2292 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev, testing), `template/` and `widget-template/` (what a new program or widget library starts from), `sandbox/`, `examples/`, `tutorial/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -76,7 +76,7 @@ Pitfalls found so far:
 - Wayland, presenting with vsync: waits for ever once nobody sees the window (minimized, covered, another workspace). The renderer turns vsync off there and `Application` waits for a frame callback instead (`readyForFrame`), which needs `nix/glfw-wayland-suspended.patch` and `nix/bgfx-wayland-present.patch`: check both on every upgrade of GLFW and bgfx. A loop without `Application` has to wait itself.
 - Linux/X11: composed text needs `nix/glfw-x11-preedit.patch`; `text_input_x11.cpp` compiles without it, but then accepted text is all that arrives. GLFW 3.4 also needs `nix/glfw-x11-wait-timeout.patch`: without it `glfwCreateWindow` and `glfwGetWindowFrameSize` could spin forever waiting for the window manager (one that is still starting, or never answers). Window managers also move and size windows with a delay, hidden ones too: tests poll until it is done. GPU access outside NixOS may need nixGL.
 - Debug preset links `compile_commands.json` into the source root for clangd.
-- Sanitizers: preset `asan` (ASan+UBSan, the `asan` lane); flecs itself is uninstrumented.
+- Sanitizers: preset `asan` (ASan+UBSan, the `asan` lane) and `tsan` (data races, the `tsan` lane); flecs itself is uninstrumented.
 - `PLUM_VERIFY_LAYOUT=1` (set for all ctest runs) re-lays out cached roots and counts mismatches; it must stay 0.
 
 ## Roadmap

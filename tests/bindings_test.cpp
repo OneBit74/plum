@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -582,6 +583,43 @@ TEST_F(BindingsTest, WorkPostedFromAnotherThreadRunsOnTheUiThreadInOrderAndWakes
   frame();
   EXPECT_EQ(seen, (std::vector<int>{1, 2, 3}));
   EXPECT_EQ(label.get<plum::TextVisual>().text, "3");  // posts run before the bindings
+}
+
+TEST(UiPosterTest, AnExceptionReachesTheCallerAndWhatWasPostedAfterItRunsNextTime) {
+  const flecs::world world;
+  plum::registerUiThreadComponents(world);
+  int wakes = 0;
+  plum::setUiWakeup(world, [&wakes] { ++wakes; });
+  const plum::UiPoster poster = plum::uiPoster(world);
+  std::vector<int> ran;
+  poster.post([&] { ran.push_back(1); });
+  poster.post([&] {
+    ran.push_back(2);
+    poster.post([&] { ran.push_back(5); });  // posted meanwhile: after those that waited before it
+    throw std::runtime_error("the second");
+  });
+  poster.post([&] { ran.push_back(3); });
+  poster.post([&] { ran.push_back(4); });
+  wakes = 0;
+  EXPECT_THROW(plum::runPosted(world), std::runtime_error);
+  EXPECT_EQ(ran, (std::vector<int>{1, 2}));
+  EXPECT_EQ(wakes, 2);  // for the one posted, and for those left: a sleeping loop goes on
+  plum::runPosted(world);
+  EXPECT_EQ(ran, (std::vector<int>{1, 2, 3, 4, 5}));
+  plum::runPosted(world);
+  EXPECT_EQ(ran.size(), 5U);  // each ran once
+}
+
+TEST(UiPosterTest, AnExceptionOfTheLastActionLeavesNothingToRun) {
+  const flecs::world world;
+  plum::registerUiThreadComponents(world);
+  int wakes = 0;
+  const plum::UiPoster poster = plum::uiPoster(world);
+  poster.post([] { throw std::runtime_error("the only one"); });
+  plum::setUiWakeup(world, [&wakes] { ++wakes; });
+  EXPECT_THROW(plum::runPosted(world), std::runtime_error);
+  EXPECT_EQ(wakes, 0);
+  EXPECT_NO_THROW(plum::runPosted(world));
 }
 
 // Tells on which thread the last copy of what holds it was destroyed.

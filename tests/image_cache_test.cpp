@@ -10,11 +10,15 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/ui.hpp"
 #include "ids.hpp"
 #include "mocks.hpp"
 #include "test_image_cache.hpp"
@@ -49,7 +53,7 @@ class ImageCacheTest : public ::testing::Test {
 
   NiceMock<plum::testing_support::MockRenderer> renderer;
   plum::IRenderer* rendererInterface = &renderer;
-  plum::AssetConfig config{plum::testing_support::testAssets()};
+  plum::AssetConfig config{.root = plum::testing_support::testAssets(), .imagesInBackground = false};
   std::optional<fruit::Injector<plum::IImageCache>> injector;
   plum::IImageCache* cache{};
   plum::ImageId nextId{100};
@@ -372,6 +376,192 @@ TEST_F(ImageVisualPathTest, HandlesStillWorkWithoutAPath) {
   const flecs::entity e = world.entity().set<plum::ImageVisual>({.image = generated});
   EXPECT_EQ(e.get<plum::ImageVisual>().image, generated);
   EXPECT_EQ(e.get<plum::ImageVisual>().size, glm::vec2(1.0F, 1.0F));
+}
+
+// --- Loading in the background ---
+
+class BackgroundImagesTest : public ImageCacheTest {
+ protected:
+  BackgroundImagesTest() {
+    config = {.root = folder, .imagesInBackground = true};
+    std::filesystem::create_directories(folder);
+    std::filesystem::copy_file(plum::testing_support::testAssets() / "images/pixels-4x2.png", folder / "a.png");
+  }
+  ~BackgroundImagesTest() override {
+    injector.reset();
+    std::filesystem::remove_all(folder);
+  }
+
+  // Its header is whole, its pixels are not.
+  void putDamaged(const std::string& name) {
+    std::filesystem::copy_file(folder / "a.png", folder / name);
+    std::filesystem::resize_file(folder / name, 45);
+  }
+  // 1500 x 1500 pixels: 12 MB with the mipmaps.
+  void putLarge(const std::string& name) {
+    std::vector<char> tga(18 + (std::size_t{1500} * 1500 * 3));
+    tga[2] = 2, tga[12] = tga[14] = static_cast<char>(1500 % 256), tga[13] = tga[15] = 1500 / 256, tga[16] = 24;
+    std::ofstream{folder / name, std::ios::binary}.write(tga.data(), static_cast<std::streamsize>(tga.size()));
+  }
+
+  std::filesystem::path folder = std::filesystem::temp_directory_path() /
+                                 ("plum-background-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+};
+
+TEST_F(BackgroundImagesTest, TheSizeIsKnownBeforeThePixels) {
+  const ImageHandle a = cache->load("a.png");
+  EXPECT_EQ(a.size(), glm::uvec2(4, 2));
+  EXPECT_TRUE(a.isLoading());
+  EXPECT_FALSE(a.isMissing());
+  EXPECT_EQ(a.id(), plum::kNoImage);
+  EXPECT_EQ(cache->load("a.png"), a);  // the same one, on its way
+  EXPECT_TRUE(cache->isLoading());
+  EXPECT_EQ(added, 0);  // the renderer is not called in between, whatever the worker has done by now
+
+  cache->finishLoading();
+  EXPECT_FALSE(a.isLoading());
+  EXPECT_FALSE(cache->isLoading());
+  EXPECT_EQ(a.id(), plum::ImageId{100});
+  EXPECT_EQ(added, 1);
+  cache->finishLoading();  // nothing left: returns
+}
+
+TEST_F(BackgroundImagesTest, WhatIsNoImageIsMissingAtOnce) {
+  std::ofstream{folder / "text.png"} << "no image";
+  EXPECT_TRUE(cache->load("text.png").isMissing());
+  EXPECT_TRUE(cache->load("nowhere.png").isMissing());
+  EXPECT_FALSE(cache->isLoading());
+}
+
+TEST_F(BackgroundImagesTest, DamagedPixelsShowThePlaceholderInTheImagesSize) {
+  putDamaged("bad.png");
+  std::optional<ImageHandle> bad = cache->load("bad.png");
+  EXPECT_TRUE(bad->isLoading());
+  EXPECT_FALSE(bad->isMissing());
+  cache->finishLoading();
+  EXPECT_FALSE(bad->isLoading());
+  EXPECT_TRUE(bad->isMissing());
+  EXPECT_EQ(bad->size(), glm::uvec2(4, 2));
+  EXPECT_EQ(bad->id(), plum::ImageId{100});  // the checkerboard
+  EXPECT_EQ(cache->loadedCount(), 0U);
+
+  // A later load() tries again; the old handle stays as it is.
+  std::filesystem::copy_file(folder / "a.png", folder / "bad.png", std::filesystem::copy_options::overwrite_existing);
+  const ImageHandle good = cache->load("bad.png");
+  cache->finishLoading();
+  EXPECT_FALSE(good.isMissing());
+  EXPECT_TRUE(bad->isMissing());
+  bad.reset();
+  EXPECT_EQ(removed, std::vector<plum::ImageId>{plum::ImageId{100}});
+  EXPECT_EQ(cache->load("bad.png"), good);  // found by its path still
+}
+
+TEST_F(BackgroundImagesTest, WhatTheRendererRejectsIsMissingLater) {
+  const ImageHandle a = cache->load("a.png");
+  bool full = true;
+  EXPECT_CALL(renderer, addImage(_)).Times(2).WillRepeatedly([&](const plum::ImageData&) {
+    if (std::exchange(full, false)) {
+      throw std::runtime_error("no room");
+    }
+    return plum::ImageId{7};  // the placeholder
+  });
+  cache->finishLoading();
+  EXPECT_TRUE(a.isMissing());
+  EXPECT_EQ(a.id(), plum::ImageId{7});
+}
+
+TEST_F(BackgroundImagesTest, AnImageNobodyWantsAnyMoreIsNotUploaded) {
+  std::optional<ImageHandle> a = cache->load("a.png");
+  a.reset();
+  EXPECT_EQ(cache->loadedCount(), 0U);
+  cache->finishLoading();
+  EXPECT_EQ(added, 0);
+  EXPECT_TRUE(removed.empty());
+}
+
+TEST_F(BackgroundImagesTest, TheCacheMayEndWhileImagesAreLoading) {
+  std::vector<ImageHandle> images;
+  for (const std::string name : {"1.tga", "2.tga", "3.tga"}) {
+    putLarge(name);
+    images.push_back(cache->load(name));
+  }
+  injector.reset();
+  EXPECT_EQ(images[2].id(), plum::kNoImage);
+  images.clear();
+  EXPECT_EQ(added, 0);
+  EXPECT_TRUE(removed.empty());
+}
+
+TEST_F(BackgroundImagesTest, UntilTheFineFileIsThereTheOtherIsShown) {
+  std::filesystem::copy_file(folder / "a.png", folder / "a@2x.png");
+  const ImageHandle a = cache->load("a.png");
+  cache->finishLoading();
+  ASSERT_EQ(a.id(1.0F), plum::ImageId{100});
+  EXPECT_EQ(a.id(2.0F), plum::ImageId{100});  // starts loading the other
+  EXPECT_TRUE(cache->isLoading());
+  EXPECT_FALSE(a.isLoading());  // there is something to show
+  cache->finishLoading();
+  EXPECT_EQ(a.id(2.0F), plum::ImageId{101});
+  EXPECT_EQ(a.id(1.0F), plum::ImageId{100});
+}
+
+TEST_F(BackgroundImagesTest, WhenTheFineFileIsDamagedTheOtherIsLoaded) {
+  ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(2.0F));
+  putDamaged("a@2x.png");
+  const ImageHandle a = cache->load("a.png");
+  cache->finishLoading();
+  EXPECT_FALSE(a.isMissing());
+  EXPECT_EQ(a.id(2.0F), plum::ImageId{100});
+}
+
+TEST_F(BackgroundImagesTest, OneFrameDoesNotUploadManyLargeImages) {
+  std::vector<ImageHandle> images;
+  for (const std::string name : {"1.tga", "2.tga", "3.tga"}) {
+    putLarge(name);
+    images.push_back(cache->load(name));
+  }
+  while (added < 3) {
+    const int before = added;
+    const bool any = cache->uploadLoaded();
+    EXPECT_LE(added - before, 1);  // two take more than 16 MB
+    EXPECT_EQ(any, added > before);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_FALSE(cache->uploadLoaded());
+}
+
+TEST_F(BackgroundImagesTest, TheWorkerPreparesImagesForLinearBlending) {
+  ON_CALL(renderer, colorBlending()).WillByDefault(::testing::Return(plum::ColorBlending::Linear));
+  const ImageHandle a = cache->load("a.png");
+  EXPECT_CALL(renderer, addImage(::testing::Field(&plum::ImageData::blending, plum::ColorBlending::Linear)));
+  cache->finishLoading();
+}
+
+TEST_F(BackgroundImagesTest, TheUiAsksForFramesUntilImagesAreThere) {
+  nextId = plum::ImageId{};  // as the renderer's first image: an image like the others
+  flecs::world world;
+  plum::UiSystem ui(world);
+  plum::registerImageAssets(world, *cache);
+  const flecs::entity root = world.entity().set<plum::Transform2D>({});
+  const flecs::entity image = plum::spawn(root, plum::ImageVisual{.path = "a.png"});
+  EXPECT_EQ(image.get<plum::ImageVisual>().size, glm::vec2(4, 2));
+  std::vector<plum::ImageId> drawn;
+  ON_CALL(renderer, drawImage(_)).WillByDefault([&drawn](const plum::Image& shown) { drawn.push_back(shown.image); });
+  const auto frame = [&] {
+    drawn.clear();
+    ui.update(root, {}, renderer);
+    ui.draw(root, renderer);
+    return plum::UiSystem::nextFrameIn(world);
+  };
+  frame();
+  while (image.get<plum::ImageVisual>().image.isLoading()) {
+    EXPECT_THAT(drawn, ::testing::Each(plum::kNoImage));
+    const float next = frame();
+    EXPECT_LE(next, 0.1F);  // also after the one that uploaded it
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(drawn, std::vector<plum::ImageId>{plum::ImageId{}});  // in the frame that uploaded it
+  EXPECT_GT(frame(), 1.0F);  // at rest
 }
 
 }  // namespace

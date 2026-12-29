@@ -63,7 +63,7 @@ class FontHandle {
 };
 
 /// Loads fonts once and shares them through FontHandles. Fonts start with printable ASCII;
-/// other characters get their glyphs on demand when text uses them.
+/// other characters get their glyphs on demand when text uses them. For the UI thread only.
 class IFontCache {
  public:
   virtual ~IFontCache() = default;

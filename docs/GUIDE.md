@@ -361,15 +361,18 @@ API is used) goes to stderr as `source: text`. A program takes it over, first th
 `setMessageHandler` (`core/message.hpp`):
 
 ```cpp
-plum::setMessageHandler([&log](const plum::Message& message) {
+plum::setMessageHandler([&log, &logMutex](const plum::Message& message) {
   if (message.level != plum::MessageLevel::Info) {  // Info, Warning, Error
+    const std::scoped_lock lock(logMutex);  // messages can come from several threads
     log << message.source << ": " << message.text << '\n';
   }
 });
 ```
 
 The handler runs on the thread that has the message, in the middle of the engine's work: write or
-keep the message (its texts are valid during the call only) and do not call the engine. An empty
+keep the message (its texts are valid during the call only) and do not call the engine. Several
+threads can be in it at once, hence the lock. One may still be in the old handler when
+`setMessageHandler` returns, so what a handler uses must outlive the threads that send messages. An empty
 handler gives the messages back to stderr. The texts are for people and may change; what a program
 has to decide by, functions return.
 
@@ -558,6 +561,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 | `windows` | the Windows cross build and its tests in Wine |
 | `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
 | `asan` | the tests with AddressSanitizer and UndefinedBehaviorSanitizer (preset `asan`) |
+| `tsan` | the tests without a window with ThreadSanitizer, which finds data races between threads (preset `tsan`) |
 | `template` | the project templates (`template/`, `widget-template/`), built with nix as a new project would |
 
 Commands that open windows (GPU tests, `guide_images`) must not start at the same time as in
@@ -614,7 +618,7 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   artifacts `web-screenshots` and `sandbox-windows-x86_64`. When all of it passed for a push to
   `main`, the pages the browser tests ran on are published with GitHub Pages (the repository's
   settings must name "GitHub Actions" as the source of its pages).
-- `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` lane, and `macos-sdk`: the unit tests and
+- `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` and `tsan` lanes, and `macos-sdk`: the unit tests and
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
   Windows ones also on Windows; the unit tests of the ARM64 one only there) and drafts a GitHub release with them, their checksums and the
@@ -802,7 +806,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `SettingsStore` | `getSettingsComponent()` | `SettingsConfig` |
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
-`WindowConfig{title, width, height, visible, applicationId}`, `AssetConfig{root}` and
+`WindowConfig{title, width, height, visible, applicationId}`, `AssetConfig{root, imagesInBackground}` and
 `SettingsConfig{saveBetweenRuns, application, path}` are plain structs you provide (`visible = false` opens a
 hidden window, for rendering without showing anything; `applicationId` connects the windows with
 the program's icon on Linux, see [Packages of your own program](#packages-of-your-own-program); see
@@ -1029,6 +1033,28 @@ window, popup and free-standing panel is laid out without being named. A root is
 its `LayoutItem` (fit = its content, grow = the viewport) or, without one, fills the
 viewport. `makeWindow` gives windows a `LayoutItem`, so they fit their content.
 
+### Threads
+
+PLUM has one UI thread, the one that `main` runs on: windows, renderer, caches, the world, States and
+handles (`ImageHandle`, `FontHandle`) belong to it. A thread may carry a copy of a State in the function
+that it posts, but not read or set it; handles stay out of threads, as the last copy to go frees the
+image or font. Long work goes to threads of your own, which may call:
+
+| From any thread | |
+|---|---|
+| `UiPoster::post` | hands a function to the UI thread ([`UiPoster`](#other-threads-uiposter)): the way back for every result |
+| `decodeImage`, `loadImage`, `makeImage` and the rest of `render/image_data.hpp` | turn a file or pixels into an `ImageData`; post that, and give it to `IImageCache::add` on the UI thread |
+| `sendMessage`, `setMessageHandler` | the engine's [messages](#messages-of-the-engine) |
+| `IWindow::wake` | ends `waitEvents()`, as long as the window exists; `post` does it for you |
+
+Everything else is for the UI thread only, also where a function is `const`. Images need no thread of
+yours: the image cache [loads files on its own](#assets-images-and-fonts).
+
+**Do not let a worker wait for the UI thread.** Posted functions run at the start of an update, and
+while no window is visible (minimized, a covered window on Wayland) there are no updates. A worker that
+posts a question and waits for the answer waits as long, and a program that joins it at its end never
+ends. Post the result and go on. The web build has no threads.
+
 ### On-demand frames
 
 By default `Application` draws a frame every display refresh. With
@@ -1045,7 +1071,7 @@ asks for to keep its CPU line current):
   what moves on its own: `Animated` callbacks and animations (`animate`) that are not paused
   and not inside a `Hidden` subtree (every frame while they move; a tween's delay asks for
   the frame it ends), children on their way to a new place (`LayoutTransition`), materials that use the time, while visible, smooth scrolling and auto-scroll, indeterminate progress bars,
-  a sliding switch knob,
+  images that are loading, a sliding switch knob,
   the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
   from your own code when something changes without input (a timer, a network reply);
   requests are forgotten when a frame is drawn. A `State` that changed after the frame's
@@ -1558,7 +1584,7 @@ destroying the entity or replacing the component releases it.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `path` | `std::string` | empty | Asset path, loaded through the image cache (`registerImageAssets`) whenever the component is set. A missing file shows a magenta/black placeholder. |
+| `path` | `std::string` | empty | Asset path, loaded through the image cache (`registerImageAssets`) whenever the component is set. A missing file shows a magenta/black placeholder, one that is still [loading](#assets-images-and-fonts) nothing. |
 | `image` | `ImageHandle` | empty | The image itself; used when `path` is empty (filled in from `path` otherwise). |
 | `size` | `vec2` | `{0, 0}` | Drawn size; zero becomes the image's own size, one logical pixel per pixel of the file (half that for a `name@2x.png`, see [Assets](#assets-images-and-fonts)). Ignored when laid out. |
 | `tint` | color | white | Multiplied with the image. |
@@ -3014,6 +3040,12 @@ std::thread([poster, progress] {                          // progress: a State<i
 asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake it
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
+
+An exception from a posted function leaves `UiSystem::update`. What was posted after it is not lost: it
+stays, in order, for the next update, and the function that threw is not run again. The rest of that update
+does not happen, and the frame's input is gone. A program that wants to go on catches around `update`,
+inside its frame callback, and calls `draw` all the same: the window then shows the UI as it was. Uncaught,
+the exception ends `Application::run`, which can be called again.
 
 A worker may go on when the program ends, as the detached one above. The end of the world drops what
 was posted and not run, on the UI thread, and ends the waking; what is posted later is not run, and is
@@ -6656,9 +6688,23 @@ The sandbox does both (Settings > Picture...; `sandbox/own_textures.cpp`).
 
 - **Images:** `IImageCache::load(path)` loads PNG/JPEG/TGA/BMP once per path and returns an
   `ImageHandle` (reference-counted; the last copy frees the image; `ImageHandle::borrowed(id,
-  size)` is one for an image that something else frees). `add(ImageData)`
+  size)` is one for an image that something else frees; an empty one has the id `kNoImage`). `add(ImageData)`
   uploads generated pixels (`makeImage(w, h, rgba)`). Small images share atlas pages and draw
   in one batch. Failures give the placeholder checkerboard.
+- **Loading takes no time from the frames.** `load` returns before the pixels are there: it reads the
+  size from the start of the file, so layout is right from the first frame, and a thread of the
+  cache's reads and decodes the rest. Until then the image is drawn as nothing, for a small one a frame
+  or two. For a large one show something of your own while `handle.isLoading()` (the sandbox: Settings >
+  Picture..., "Load a large one"). `UiSystem` uploads what is ready at the start of an update and asks
+  for frames while `isLoading()` of the cache; a program without it calls
+  `uploadLoaded()` once per frame. Of a pair with `@2x`, the file that is loaded already is shown until the other
+  is there.
+  - `isMissing()` is known at once for a file that is not there or no image. For one with damaged
+    pixels only the worker finds out: it is true once `isLoading()` ends, and the checkerboard has the
+    image's size.
+  - `finishLoading()` waits for all images: before a first frame that has to be complete.
+  - `AssetConfig{.root = ..., .imagesInBackground = false}` loads within `load`, for tests and tools that
+    look at the frame they just drew. `UiTest` does so, and the web build always, as it has no threads.
 - **Images for fine screens:** put `name@2x.png`, the same picture with twice the pixels, beside
   `name.png` and go on naming `name.png` everywhere. A window with more than one physical pixel
   per logical one draws the finer file, others the ordinary one; two windows on different

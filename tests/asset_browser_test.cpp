@@ -84,7 +84,7 @@ class AssetBrowserTest : public ::testing::Test {
     ON_CALL(renderer, drawBox(_)).WillByDefault([this](const Box& box) { boxes.push_back({current, box}); });
     ON_CALL(renderer, drawImage(_)).WillByDefault([this](const Image& image) { images.push_back({current, image}); });
 
-    config.root = folder;
+    config = {.root = folder, .imagesInBackground = false};
     injector = std::make_unique<fruit::Injector<IImageCache, IFontCache>>(getCaches, static_cast<IRenderer*>(&renderer), &config);
     world = std::make_unique<flecs::world>();
     ui = std::make_unique<UiSystem>(*world);

@@ -46,6 +46,19 @@
       }
     },
     {
+      "name": "tsan",
+      "inherits": "base",
+      "displayName": "Debug with ThreadSanitizer, without the GPU tests",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
+        "PLUM_TEST_SHARDS": "10",
+        "PLUM_DEV_TOOLS": "ON"
+      }
+    },
+    {
       "name": "gles",
       "inherits": "base",
       "displayName": "Debug against bgfx built for OpenGL ES 3.0 (WebGL2 shader path); use `nix develop .#gles`",
@@ -138,6 +151,10 @@
       "configurePreset": "asan"
     },
     {
+      "name": "tsan",
+      "configurePreset": "tsan"
+    },
+    {
       "name": "gles",
       "configurePreset": "gles"
     },
@@ -199,6 +216,13 @@
     {
       "name": "asan",
       "configurePreset": "asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
       "output": {
         "outputOnFailure": true
       }

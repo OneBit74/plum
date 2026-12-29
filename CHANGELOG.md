@@ -12,10 +12,28 @@ patch version (0.3.1) does not.
   program made with bgfx as an image, for video, cameras and 3D views; `imageChanged` tells that it has new pixels, and
   `reserveViews` gives the program bgfx views that are drawn before the UI. A class of your own that
   implements `IRenderer` needs all three.
+- **Images load in the background** (a frame that shows a PNG of 12 megapixels for the first time: 10 ms instead of 273).
+  `IImageCache::load` returns at once with the right `size()`; a thread reads and
+  decodes the file, and the image shows a moment later. New: `ImageHandle::isLoading`, `IImageCache::isLoading`,
+  `finishLoading` and `uploadLoaded`. *It may behave otherwise:* an image is drawn as nothing in its first frame or
+  two; `isMissing()` of a file with damaged pixels is true only when loading has ended; `ImageHandle::id()` is
+  `kNoImage` until then. A program that uses the cache without `UiSystem` has to call `uploadLoaded()` once per frame.
+  `AssetConfig{.imagesInBackground = false}` brings the old way back, and suits tests that build their own cache
+  (`UiTest` has it already).
+- *Faster:* `imageFileSize` reads the header only, for every format.
+- **Threads:** the guide says what may be called from other threads ("Threads"), and the headers what may not. New in the
+  promise: `decodeImage`, `makeImage` and the rest of `render/image_data.hpp` work on any thread.
+- *Faster:* frames in which thousands of things change while thousands of opaque boxes stay (a probe with 10000 of each:
+  11 ms instead of 545 to find what to redraw).
+- *Fixed:* the id of an empty `ImageHandle` was that of the first image uploaded, which `IRenderer::drawImage` then drew.
+  It is the new `kNoImage`.
 - *Fixed:* JSON with half a surrogate pair (`"\ud800"`) in a component's text gave text that was not UTF-8; it is U+FFFD
   now.
 - *Fixed:* a font, image or word list that could be read only in part counted as a shorter file; it counts as one that
   cannot be read now, and the message says why.
+- *Fixed:* when a function posted with `UiPoster` threw, those posted after it were lost. They run in the next update
+  now; the exception leaves `UiSystem::update` as before.
+- *Fixed:* after an exception had left `Application::run`, resizing a window could call the frame callback that was gone.
 - *Fixed:* on Wayland with OpenGL, every window but the first was drawn cut off after its size changed.
 
 ## 0.3.0 (2026-12-28)

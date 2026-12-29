@@ -83,7 +83,7 @@ class DocsExamplesTest : public ::testing::Test {
 
   NiceMock<plum::testing_support::MockRenderer> renderer;
   plum::IRenderer* rendererInterface = &renderer;
-  plum::AssetConfig config{plum::testing_support::testAssets()};
+  plum::AssetConfig config{.root = plum::testing_support::testAssets(), .imagesInBackground = false};
   std::vector<std::shared_ptr<plum::SlugFont>> fonts;
   std::optional<fruit::Injector<plum::IFontCache, plum::IImageCache>> assets;
   plum::FontHandle font;

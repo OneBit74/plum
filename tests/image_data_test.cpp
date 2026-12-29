@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "plum/render/image_data.hpp"
@@ -46,6 +47,20 @@ TEST(ImageDataTest, PremultipliesAndBuildsAFullMipChain) {
   EXPECT_EQ(pixelAt(image, 1, 0, 0), (std::array<int, 4>{red, green, 0, alpha}));
   EXPECT_EQ(image.levelWidth(2), 1U);
   EXPECT_EQ(image.levelHeight(2), 1U);
+}
+
+TEST(ImageDataTest, SeveralThreadsCanDecodeAtOnce) {
+  const plum::ImageData expected = plum::forLinearBlending(plum::loadImage(kImages / "icon-128.png"));
+  std::vector<plum::ImageData> decoded(4);
+  {
+    std::vector<std::jthread> threads;
+    for (plum::ImageData& image : decoded) {
+      threads.emplace_back([&image] { image = plum::forLinearBlending(plum::loadImage(kImages / "icon-128.png")); });
+    }
+  }
+  for (const plum::ImageData& image : decoded) {
+    EXPECT_EQ(image.pixels, expected.pixels);
+  }
 }
 
 TEST(ImageDataTest, ForLinearBlendingAlphaAndMipmapsWorkOnLight) {
@@ -132,6 +147,42 @@ TEST(ImageDataTest, TellsAFilesSizeAlsoWhenItIsNoPng) {
   const std::filesystem::path file = std::filesystem::path{::testing::TempDir()} / "plum-size-test.tga";
   std::ofstream{file, std::ios::binary}.write(tga.data(), tga.size());
   EXPECT_EQ(plum::imageFileSize(file), glm::uvec2(3, 1));
+  std::filesystem::remove(file);
+}
+
+// Files that end with their header: the pixels are not looked at.
+TEST(ImageDataTest, TellsASizeFromTheHeaderAlone) {
+  const std::filesystem::path file = std::filesystem::path{::testing::TempDir()} / "plum-header-test";
+  const auto sizeOf = [&file](const std::vector<unsigned char>& bytes) {
+    std::ofstream{file, std::ios::binary}.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return plum::imageFileSize(file);
+  };
+  std::ifstream png{kImages / "pixels-4x2.png", std::ios::binary};
+  std::vector<unsigned char> pngStart(40);
+  png.read(reinterpret_cast<char*>(pngStart.data()), 40);
+  EXPECT_EQ(sizeOf(pngStart), glm::uvec2(4, 2));
+
+  // BMP: 14 bytes for the file, 40 for the image; 300 x 200 pixels of 24 bits.
+  std::vector<unsigned char> bmp(54);
+  bmp[0] = 'B', bmp[1] = 'M', bmp[10] = 54, bmp[14] = 40;
+  bmp[18] = 300 % 256, bmp[19] = 300 / 256, bmp[22] = 200, bmp[26] = 1, bmp[28] = 24;
+  EXPECT_EQ(sizeOf(bmp), glm::uvec2(300, 200));
+
+  // JPEG: the frame header (SOF0) of 640 x 480 pixels, three components.
+  const std::vector<unsigned char> frame{0xFF, 0xC0, 0, 17, 8, 480 / 256, 480 % 256, 640 / 256, 640 % 256, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1};
+  std::vector<unsigned char> jpeg{0xFF, 0xD8};
+  jpeg.insert(jpeg.end(), frame.begin(), frame.end());
+  EXPECT_EQ(sizeOf(jpeg), glm::uvec2(640, 480));
+  // As cameras write it: previews before it, more than what is read at first.
+  jpeg = {0xFF, 0xD8};
+  for (int i = 0; i < 2; ++i) {
+    jpeg.insert(jpeg.end(), {0xFF, 0xE1, 0xFF, 0xFF});
+    jpeg.resize(jpeg.size() + 0xFFFD);
+  }
+  jpeg.insert(jpeg.end(), frame.begin(), frame.end());
+  EXPECT_EQ(sizeOf(jpeg), glm::uvec2(640, 480));
+
+  EXPECT_THROW((void)sizeOf({'n', 'o', ' ', 'i', 'm', 'a', 'g', 'e'}), std::runtime_error);
   std::filesystem::remove(file);
 }
 

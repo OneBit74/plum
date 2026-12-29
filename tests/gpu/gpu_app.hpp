@@ -73,7 +73,7 @@ class GpuAppTest : public ::testing::Test {
   static fruit::Component<IRenderer, IWindow, IWindowSystem, IFontCache, IImageCache> getComponent(WindowConfig* config) {
     return fruit::createComponent()
         .bindInstance(*config)
-        .registerProvider([] { return AssetConfig{.root = plum::testing_support::testAssets()}; })
+        .registerProvider([] { return AssetConfig{.root = plum::testing_support::testAssets(), .imagesInBackground = false}; })
         .install(getWindowComponent)
         .install(getRendererComponent)
         .install(getFontCacheComponent)

@@ -257,7 +257,7 @@ class SandboxTest : public ::testing::Test {
   }
 
   ::testing::NiceMock<MockRenderer> renderer;
-  AssetConfig config{plum::testing_support::testAssets()};
+  AssetConfig config{.root = plum::testing_support::testAssets(), .imagesInBackground = false};
   std::vector<std::shared_ptr<SlugFont>> fonts;
   std::optional<fruit::Injector<IFontCache, IImageCache>> caches;
   FakeFileDialogs dialogs;
@@ -433,6 +433,31 @@ TEST_F(SandboxTest, ThePictureWindowPlaysAndPausesItsFilm) {
   expectReport("picture window closed$");
   frames(2);
   EXPECT_EQ(shownIn(30), 0);
+}
+
+// With a worker, as in the program.
+class SandboxLoadingTest : public SandboxTest {
+ protected:
+  SandboxLoadingTest() { config.imagesInBackground = true; }
+};
+
+TEST_F(SandboxLoadingTest, ALargePictureLoadsWhileTheFilmGoesOn) {
+  click("PictureOpen");
+  expectReport("picture window opened$");
+  click("PictureLoad");
+  expectReport("large picture 4000x3000 loading$");
+  const int before = ownTextures.shown;
+  int drawn = 0;
+  // The worker takes real time, which the test's clock does not follow.
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+  while (!reported("large picture loaded$") && !reported("large picture missing$") && std::chrono::steady_clock::now() < end) {
+    frame();
+    ++drawn;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  expectReport("large picture loaded$");
+  EXPECT_GT(drawn, 5);
+  EXPECT_GT(ownTextures.shown, before);
 }
 
 // The Inspector calls a component "not described" when the sandbox forgot to describe it.

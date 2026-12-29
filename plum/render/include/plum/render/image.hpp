@@ -15,6 +15,10 @@ namespace plum {
 /// carry a generation), even after their slot is reused.
 enum class ImageId : std::uint32_t {};
 
+/// The id of no image: drawn, it is nothing. An empty ImageHandle has it, and one whose image is
+/// still loading. (ImageId{} is an image, a renderer's first.)
+inline constexpr ImageId kNoImage{0xFFFFFFFF};
+
 /// How the part of an image between its `slices` fills its place along one axis.
 enum class ImageRepeat : std::uint8_t {
   Stretch,  // one copy, as long as the place

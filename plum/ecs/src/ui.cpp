@@ -13,8 +13,10 @@
 #include "plum/ecs/advanced.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/frames.hpp"
 #include "plum/ecs/links.hpp"
 #include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "access_kinds.hpp"
 #include "entity_tree_walk.hpp"
@@ -27,6 +29,8 @@
 
 namespace plum {
 namespace {
+
+constexpr float kLoadingFrameSeconds = 1.0F / 60.0F;  // how often to look for loaded images
 
 bool isLayoutRoot(flecs::entity container) {
   if (container.has<Hidden>()) {
@@ -243,6 +247,9 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
 void UiSystem::updateWorldState(flecs::entity root, double seconds, IRenderer& renderer) {
   const flecs::world world = root.world();
   runPosted(world);  // what other threads handed over (UiPoster)
+  if (IImageCache* images = imageCache(world); images != nullptr && images->uploadLoaded()) {
+    requestFrame(world);  // more may be ready, and other worlds may share the cache
+  }
   updateTemplates(world);  // changes reach the instances before anything reads them
   updateAnimations(world, seconds);
   updateBindings(world);  // States changed by code, posts and animations reach their widgets
@@ -750,6 +757,10 @@ void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
     dev_->afterDraw(*this, root, renderer);
   }
 #endif
+  // What is loading shows as soon as it is there. Asked here, as drawing starts loading files too.
+  if (const IImageCache* images = imageCache(root.world()); images != nullptr && images->isLoading()) {
+    requestFrame(root.world(), kLoadingFrameSeconds);
+  }
 }
 
 }  // namespace plum

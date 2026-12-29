@@ -25,7 +25,8 @@ namespace plum {
   });
 }
 
-/// Opens addresses in the user's browser or mail program (a new tab on the web).
+/// Opens addresses in the user's browser or mail program (a new tab on the web). For the UI
+/// thread only.
 class IUrlOpener {
  public:
   virtual ~IUrlOpener() = default;

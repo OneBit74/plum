@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/ui_thread.hpp"
 
+#include <cstddef>
+#include <iterator>
 #include <mutex>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -32,6 +35,24 @@ namespace {
 void replaceWake(detail::PostedQueue& queue, std::function<void()> wake) {
   const std::scoped_lock lock(queue.wakeMutex);
   queue.wake.swap(wake);
+}
+
+// Actions that were taken out and not run: before what was posted meanwhile, and the loop is told.
+void putBack(detail::PostedQueue& queue, std::span<std::function<void()>> actions) {
+  if (actions.empty()) {
+    return;
+  }
+  {
+    const std::scoped_lock lock(queue.mutex);
+    if (queue.closed) {
+      return;  // the caller destroys them
+    }
+    queue.actions.insert(queue.actions.begin(), std::make_move_iterator(actions.begin()), std::make_move_iterator(actions.end()));
+  }
+  const std::scoped_lock lock(queue.wakeMutex);
+  if (queue.wake) {
+    queue.wake();
+  }
 }
 
 // World singleton holding the queue, which posters may keep for longer than the world lives: its end
@@ -106,8 +127,14 @@ void runPosted(const flecs::world& world) {
     const std::scoped_lock lock(queue->mutex);
     actions.swap(queue->actions);
   }
-  for (std::function<void()>& action : actions) {
-    action();
+  std::size_t next = 0;
+  try {
+    while (next < actions.size()) {
+      actions[next++]();
+    }
+  } catch (...) {
+    putBack(*queue, std::span{actions}.subspan(next));  // the caller gets the exception, the next update these
+    throw;
   }
 }
 

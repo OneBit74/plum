@@ -13,6 +13,23 @@
 #endif
 
 namespace plum {
+namespace {
+
+// Gives a variable a value until the end of the scope, exceptions included.
+template <typename T>
+class SetWhile {
+ public:
+  SetWhile(T& variable, T value) : variable_{variable}, before_{std::exchange(variable, value)} {}
+  SetWhile(const SetWhile&) = delete;
+  SetWhile& operator=(const SetWhile&) = delete;
+  ~SetWhile() { variable_ = before_; }
+
+ private:
+  T& variable_;
+  T before_;
+};
+
+}  // namespace
 
 double Application::steadyNow() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -119,14 +136,13 @@ void Application::frameAfterPoll(const FrameCallback& onFrame) {
     nextFrameAt_ = std::numeric_limits<double>::infinity();  // the frame asks for the next one
   }
   lastFrameAt_ = now();
-  inFrame_ = true;
+  const SetWhile inFrame{inFrame_, true};
   renderer_->beginFrame(window_->framebufferSize(), window_->contentScale());
   if (onFrame) {
     PLUM_ZONE_SCOPED_N("Frame callback");
     onFrame(*renderer_);
   }
   renderer_->endFrame();
-  inFrame_ = false;
   ++drawnFrames_;
   PLUM_FRAME_MARK;
 }
@@ -149,7 +165,7 @@ void Application::run(const FrameCallback& onFrame) {
       },
       &loop, 0, true);
 #else
-  running_ = &onFrame;
+  const SetWhile running{running_, &onFrame};
   while (!window_->shouldClose()) {
     if (!visible()) {
       // Paused: sleep until something happens (restoring the window is an event) instead
@@ -191,7 +207,6 @@ void Application::run(const FrameCallback& onFrame) {
     }
     runFrame(onFrame);
   }
-  running_ = nullptr;
 #endif
 }
 

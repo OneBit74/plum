@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: MPL-2.0
 # One lane of the project's checks, for the source tree this script is in. The one place
 # that says what a lane does: tools/check.sh runs them all on the Mac, hosted CI
-# (.github/workflows) runs `linux`, `web`, `windows`, `asan` and `macos-sdk` through it.
+# (.github/workflows) runs `linux`, `web`, `windows`, `asan`, `tsan` and `macos-sdk` through it.
 # `macos-sdk` is hosted CI's alone: it needs Xcode 26.4 or its command line tools.
 #
-#   tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template|macos-sdk
+#   tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|tsan|template|macos-sdk
 #
 # PLUM_CHECK_PROFILES: where the dev shells' profiles go (GC roots; default .nix-profiles).
 # PLUM_SCREENSHOTS: where the web lane puts its screenshots (default build/web).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template|macos-sdk}"
+lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|tsan|template|macos-sdk}"
 profiles="${PLUM_CHECK_PROFILES:-$PWD/.nix-profiles}"
 mkdir -p "$profiles"
 
@@ -76,6 +76,17 @@ case "$lane" in
       export ASAN_OPTIONS=detect_stack_use_after_return=1
       ctest --preset asan -j 8 -LE "package|gpu"
       tools/with-window-lock.sh ctest --preset asan -L gpu'
+    count_files default dev
+    ;;
+  tsan)
+    # Data races. Without the GPU tests: they start no threads of their own, and the drivers are
+    # not built with it. The package test cannot link this build's libraries, as with asan. One test
+    # is left out: it draws 5000 frames of the sandbox, which takes 9 minutes here, on one thread.
+    in_shell default dev '
+      cmake --preset tsan
+      cmake --build --preset tsan
+      export GTEST_FILTER=-SandboxTest.NothingAsksForFramesWithoutDemoMotion
+      ctest --preset tsan -j "$(getconf _NPROCESSORS_ONLN)" -LE "package|gpu"'
     count_files default dev
     ;;
   linux)

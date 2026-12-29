@@ -33,7 +33,7 @@ constexpr float kMargin = 32.0F;  // around what an example drew: room for shado
 fruit::Component<IRenderer, IWindow, IImageCache, IFontCache> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "guide images", .width = 960, .height = 640, .visible = false}; })
-      .registerProvider([] { return AssetConfig{.root = PLUM_GUIDE_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = PLUM_GUIDE_ASSETS_DIR, .imagesInBackground = false}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getImageCacheComponent)
