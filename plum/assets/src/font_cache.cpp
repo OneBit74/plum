@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/library_assets.hpp"
-#include "asked_paths.hpp"
+#include "live_entries.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -20,8 +20,7 @@ namespace detail {
 
 struct FontCacheCore {
   IRenderer* renderer{};  // reset when the cache is destroyed
-  std::unordered_map<std::string, std::weak_ptr<const FontEntry>> loaded;  // by file
-  AskedPaths<FontEntry> asked;
+  LiveEntries<FontEntry> entries;
   std::vector<std::string> wordFiles;  // the files of `words`
   WordLists words;
 };
@@ -33,11 +32,7 @@ FontEntry::~FontEntry() {
   if (core->renderer != nullptr) {
     core->renderer->removeFont(id);
   }
-  core->asked.release(*this);
-  const auto it = core->loaded.find(key);
-  if (it != core->loaded.end() && it->second.expired()) {
-    core->loaded.erase(it);
-  }
+  core->entries.release(*this);
 }
 
 }  // namespace detail
@@ -77,16 +72,14 @@ class FontCache final : public IFontCache {
     PLUM_ZONE_SCOPED_N("FontCache::load");
     PLUM_ZONE_TEXT(pathText(path).c_str(), pathText(path).size());
     const std::string asked = pathText(path);
-    if (auto live = core_->asked.find(asked)) {
+    if (auto live = core_->entries.findAsked(asked)) {
       return FontHandle{std::move(live)};
     }
     const std::filesystem::path file = fileOf(path);
     const std::string key = pathText(file);
-    if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {
-      if (auto live = it->second.lock()) {
-        core_->asked.remember(asked, live);
-        return FontHandle{std::move(live)};
-      }
+    if (auto live = core_->entries.findFile(key)) {
+      core_->entries.remember(asked, live);
+      return FontHandle{std::move(live)};
     }
     auto entry = std::make_shared<detail::FontEntry>();
     try {
@@ -104,29 +97,26 @@ class FontCache final : public IFontCache {
     entry->core = core_;
     entry->key = key;
     std::shared_ptr<const detail::FontEntry> shared = std::move(entry);
-    core_->loaded[key] = shared;
-    core_->asked.remember(asked, shared);
+    core_->entries.remember(asked, shared);
     return FontHandle{std::move(shared)};
   }
 
   bool reload(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("FontCache::reload");
-    core_->asked.clear();
+    core_->entries.forgetAsked();
     const std::filesystem::path file = fileOf(path);
-    const auto it = core_->loaded.find(pathText(file));
-    const std::shared_ptr<const detail::FontEntry> entry = it != core_->loaded.end() ? it->second.lock() : nullptr;
+    const std::shared_ptr<const detail::FontEntry> entry = core_->entries.findFile(pathText(file));
     if (entry == nullptr) {
       return false;
     }
     entry->font->reload(FontFace{file});
     addAgain(*entry);
-    for (const auto& [key, weak] : core_->loaded) {
-      const std::shared_ptr<const detail::FontEntry> user = weak.lock();
-      if (user != nullptr && std::ranges::contains(user->fallbacks, entry)) {
+    core_->entries.each([&](const std::shared_ptr<const detail::FontEntry>& user) {
+      if (std::ranges::contains(user->fallbacks, entry)) {
         user->font->setFallbacks(user->font->fallbacks());  // forgets what was shaped with the old one
         addAgain(*user);
       }
-    }
+    });
     return true;
   }
 
@@ -161,7 +151,7 @@ class FontCache final : public IFontCache {
     }
   }
 
-  [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
+  [[nodiscard]] std::size_t loadedCount() const override { return core_->entries.size(); }
 
   [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
 
@@ -171,12 +161,10 @@ class FontCache final : public IFontCache {
   }
 
   void passWordsOn() const {
-    for (const auto& [key, weak] : core_->loaded) {
-      if (const std::shared_ptr<const detail::FontEntry> entry = weak.lock()) {
-        entry->font->setWordLists(core_->words);
-        addAgain(*entry);
-      }
-    }
+    core_->entries.each([this](const std::shared_ptr<const detail::FontEntry>& entry) {
+      entry->font->setWordLists(core_->words);
+      addAgain(*entry);
+    });
   }
 
   // The same font under a new id: layouts and drawn frames remember fonts by it.
