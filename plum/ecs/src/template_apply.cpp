@@ -15,6 +15,7 @@
 
 #include <flecs.h>
 
+#include "child_order.hpp"
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -331,8 +332,7 @@ flecs::entity detail::applyAddition(const TemplateChange& change) {
       }
       order.push_back(child.id());
     }
-    into.add(flecs::OrderedChildren);
-    ecs_set_child_order(world, into, order.data(), static_cast<std::int32_t>(order.size()));
+    detail::orderChildren(into, order);
   }
   templateChanged(into);
   templateChanged(added);  // a variant's

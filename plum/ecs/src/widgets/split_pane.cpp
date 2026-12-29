@@ -5,6 +5,7 @@
 // dividers fixed sizes: the row overflows by the dividers' total, and layout takes that from
 // the panes in proportion to their sizes (shrink 1), so each pane ends up exactly
 // ratio x (room - dividers) while no pane is at its minimum.
+#include "child_order.hpp"
 #include "widget_parts.hpp"
 #include "../double_click.hpp"
 
@@ -324,9 +325,7 @@ void updateSplitPane(flecs::entity split) {
   });
   if (current != order) {
     order.insert(order.end(), rest.begin(), rest.end());
-    const flecs::world world = split.world().get_world();
-    ecs_set_child_order(world.c_ptr(), split.id(), order.data(), static_cast<std::int32_t>(order.size()));
-    markLayoutDirty(split);  // a new order: no event tells layout
+    setChildOrder(split, order);
   }
 
   // Sizes: the panes' shares as percents of the room, the dividers fixed.

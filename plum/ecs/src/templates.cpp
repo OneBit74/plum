@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "behaviors_detail.hpp"
+#include "child_order.hpp"
 #include "clone_detail.hpp"
 #include "entity_tree_walk.hpp"
 #include "template_nodes.hpp"
@@ -597,15 +598,6 @@ std::vector<flecs::entity> anchoredOrder(const std::vector<flecs::entity>& child
   return order;
 }
 
-void setOrder(flecs::entity parent, const std::vector<flecs::entity_t>& order) {
-  if (!parent.has(flecs::OrderedChildren)) {
-    parent.add(flecs::OrderedChildren);
-  }
-  const flecs::world world = parent.world().get_world();
-  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
-  markLayoutDirty(parent);  // no event tells layout, and it keeps what is laid out inside an instance
-}
-
 // Whether all of `ids` are in `wanted`, in the same order.
 bool comeInOrder(const std::vector<flecs::entity_t>& ids, const std::vector<flecs::entity_t>& wanted) {
   auto next = wanted.begin();
@@ -713,7 +705,7 @@ bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateC
   for (const flecs::entity child : children) {
     order.push_back(child.id());
   }
-  setOrder(parent, order);
+  detail::setChildOrder(parent, order);
   return true;
 }
 
@@ -1012,7 +1004,7 @@ bool recallOrder(const flecs::world& world, flecs::entity instance, flecs::entit
   if (order == now) {
     return false;
   }
-  setOrder(parent, order);
+  detail::setChildOrder(parent, order);
   return true;
 }
 
@@ -2090,7 +2082,7 @@ void detail::putInto(flecs::entity entity, flecs::entity parent, flecs::entity n
   if (!std::ranges::contains(order, entity.id())) {
     order.push_back(entity.id());
   }
-  setOrder(parent, order);
+  detail::setChildOrder(parent, order);
 }
 
 void detail::notePlace(flecs::entity entity) {

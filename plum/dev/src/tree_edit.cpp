@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The Inspector's structure editing; see tree_edit.hpp.
 #include "tree_edit.hpp"
+#include "child_order.hpp"
 #include "counted_step.hpp"
 
 #include <algorithm>
@@ -75,9 +76,7 @@ void placeAt(flecs::entity entity, flecs::entity parent, int index) {
     }
     entity.child_of(parent);
   }
-  if (!parent.has(flecs::OrderedChildren)) {
-    parent.add(flecs::OrderedChildren);  // takes the order it has now
-  }
+  parent.add(flecs::OrderedChildren);  // takes the order it has now
   std::vector<flecs::entity_t> order;
   for (const flecs::entity child : childrenOf(parent)) {
     if (child != entity) {
@@ -86,9 +85,7 @@ void placeAt(flecs::entity entity, flecs::entity parent, int index) {
   }
   const auto at = std::min(static_cast<std::size_t>(std::max(index, 0)), order.size());
   order.insert(order.begin() + static_cast<std::ptrdiff_t>(at), entity.id());
-  const flecs::world world = parent.world().get_world();
-  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
-  markLayoutDirty(parent);
+  detail::setChildOrder(parent, order);
 }
 
 bool isRoot(flecs::entity entity) {

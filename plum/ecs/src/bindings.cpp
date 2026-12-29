@@ -13,6 +13,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
+#include "child_order.hpp"
 #include "focus_search.hpp"
 
 namespace plum {
@@ -150,12 +151,7 @@ void placeRows(flecs::entity container, std::span<const flecs::entity> rows, std
   if (current == order) {
     return;
   }
-  if (!container.has(flecs::OrderedChildren)) {
-    container.add(flecs::OrderedChildren);
-  }
-  const flecs::world world = container.world().get_world();
-  ecs_set_child_order(world.c_ptr(), container.id(), order.data(), static_cast<std::int32_t>(order.size()));
-  markLayoutDirty(container);  // a new order: no event tells layout
+  setChildOrder(container, order);
 }
 
 }  // namespace detail

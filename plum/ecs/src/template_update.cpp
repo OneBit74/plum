@@ -12,6 +12,7 @@
 
 #include <flecs.h>
 
+#include "child_order.hpp"
 #include "entity_tree_walk.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/templates.hpp"
@@ -397,8 +398,7 @@ class Updater {
     if (now == ids) {
       return;
     }
-    parent.add(flecs::OrderedChildren);
-    ecs_set_child_order(world_, parent, ids.data(), static_cast<std::int32_t>(ids.size()));
+    detail::orderChildren(parent, ids);
   }
 
   flecs::world world_;
