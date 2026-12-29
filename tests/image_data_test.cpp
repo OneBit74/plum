@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <array>
@@ -100,6 +101,16 @@ TEST(ImageDataTest, UnfinishedFilesDoNotCrash) {
   for (std::size_t length = 0; length < whole.size() / 2; ++length) {
     const std::vector<char> start(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(length));  // of its own, for the sanitizer
     EXPECT_THROW((void)plum::decodeImage(std::as_bytes(std::span{start})), std::runtime_error) << length;
+  }
+}
+
+// A folder opens like a file on macOS and Linux, and fails when it is read.
+TEST(ImageDataTest, SaysWhenAFileCannotBeRead) {
+  try {
+    (void)plum::loadImage(kImages);
+    FAIL() << "a folder is no image";
+  } catch (const std::runtime_error& error) {
+    EXPECT_THAT(error.what(), ::testing::HasSubstr("cannot read image"));
   }
 }
 

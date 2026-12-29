@@ -14,6 +14,8 @@ patch version (0.3.1) does not.
   implements `IRenderer` needs all three.
 - *Fixed:* JSON with half a surrogate pair (`"\ud800"`) in a component's text gave text that was not UTF-8; it is U+FFFD
   now.
+- *Fixed:* a font, image or word list that could be read only in part counted as a shorter file; it counts as one that
+  cannot be read now, and the message says why.
 
 ## 0.3.0 (2026-12-28)
 

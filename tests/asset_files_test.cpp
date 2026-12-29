@@ -18,6 +18,7 @@
 
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
+#include "plum/core/message.hpp"
 #include "plum/dev/asset_files.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/advanced.hpp"
@@ -285,6 +286,11 @@ TEST_F(AssetFilesTest, WordListsCountForAllFontsAndLayOutTextsAgain) {
   EXPECT_EQ(first.font()->shape(text)->pieces.size(), 1U);
   EXPECT_FALSE(fonts->loadWords("no.words"));
   EXPECT_FALSE(fonts->loadWords("fonts/text.ttf")) << "no word list";
+  std::string said;
+  setMessageHandler([&said](const Message& message) { said += message.text; });
+  EXPECT_FALSE(fonts->loadWords("fonts")) << "a folder opens on some systems, but cannot be read";
+  setMessageHandler({});
+  EXPECT_THAT(said, HasSubstr("cannot read the file"));
   EXPECT_EQ(first.id(), before);
 
   EXPECT_TRUE(fonts->loadWords(thai));

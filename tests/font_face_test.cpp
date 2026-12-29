@@ -124,6 +124,16 @@ TEST(FontFaceTest, ThrowsForMissingFile) {
   EXPECT_THROW(FontFace{kFonts / "does-not-exist.ttf"}, std::runtime_error);
 }
 
+// A folder opens like a file on macOS and Linux, and fails when it is read.
+TEST(FontFaceTest, SaysWhenAFileCannotBeRead) {
+  try {
+    const FontFace face{kFonts};
+    FAIL() << "a folder is no font";
+  } catch (const std::runtime_error& error) {
+    EXPECT_NE(std::string{error.what()}.find("cannot read font"), std::string::npos) << error.what();
+  }
+}
+
 TEST(CubicToQuadraticTest, StaysWithinToleranceAndKeepsEndpointsExact) {
   const glm::vec2 p0{0.0F, 0.0F};
   const glm::vec2 c1{0.1F, 0.9F};

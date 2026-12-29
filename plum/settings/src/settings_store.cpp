@@ -3,10 +3,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <limits>
+#include <system_error>
 #include <utility>
 
 #include "plum/core/file.hpp"
@@ -66,20 +67,13 @@ std::size_t separator(std::string_view line) {
 }
 
 // The file's text, empty when there is no such file; nullopt when it cannot be read.
-std::optional<std::string> readFile(const std::filesystem::path& path) {
-  std::FILE* file = openFile(path, "rb");
-  if (file == nullptr) {
-    return errno == ENOENT || errno == ENOTDIR ? std::optional{std::string{}} : std::nullopt;
+std::optional<std::string> savedText(const std::filesystem::path& path) {
+  std::expected<std::string, std::error_code> text = detail::readFile(path);
+  if (text) {
+    return std::move(*text);
   }
-  std::string text;
-  char buffer[4096];
-  std::size_t read = 0;
-  while ((read = std::fread(buffer, 1, sizeof buffer, file)) > 0) {
-    text.append(buffer, read);
-  }
-  const bool failed = std::ferror(file) != 0;
-  std::fclose(file);
-  return failed ? std::nullopt : std::optional{std::move(text)};
+  const bool none = text.error() == std::errc::no_such_file_or_directory || text.error() == std::errc::not_a_directory;
+  return none ? std::optional{std::string{}} : std::nullopt;
 }
 
 class FileBackend final : public ISettingsBackend {
@@ -90,7 +84,7 @@ class FileBackend final : public ISettingsBackend {
     // Windows does not let another copy replace a file that is open. Too long a wait does not
     // matter otherwise: the file is replaced as a whole.
     const detail::FileLock lock(lockPath(), detail::FileLock::Make::No);
-    const std::optional<std::string> text = readFile(path_);
+    const std::optional<std::string> text = savedText(path_);
     if (!text) {
       detail::say(MessageLevel::Error, "settings", "cannot read %s; it is left as it is, this run saves no settings",
                   pathText(path_).c_str());
@@ -108,7 +102,7 @@ class FileBackend final : public ISettingsBackend {
     if (lock.busy()) {
       return false;  // not a problem to report: another copy is writing, the store tries again
     }
-    const std::optional<std::string> saved = readFile(path_);
+    const std::optional<std::string> saved = savedText(path_);
     const bool written = saved && write(*saved, change);
     if (!written && !warned_) {
       warned_ = true;  // once: a read-only directory would otherwise warn at every try

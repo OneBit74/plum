@@ -4,10 +4,11 @@
 #include "asked_paths.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <exception>
+#include <expected>
 #include <memory>
 #include <stdexcept>
+#include <system_error>
 #include <unordered_map>
 
 #include "plum/core/file.hpp"
@@ -136,7 +137,12 @@ class FontCache final : public IFontCache {
       return true;
     }
     try {
-      core_->words.push_back(std::make_shared<const WordList>(readFile(file)));
+      std::expected<std::vector<unsigned char>, std::error_code> bytes = detail::readFile<std::vector<unsigned char>>(file);
+      if (!bytes) {
+        throw std::runtime_error("cannot read the file: " + bytes.error().message());
+      }
+      bytes->shrink_to_fit();  // the list keeps them
+      core_->words.push_back(std::make_shared<const WordList>(std::move(*bytes)));
     } catch (const std::exception& error) {
       detail::say(MessageLevel::Warning, "font cache", "%s: %s (lines do not break between its words)", pathText(path).c_str(),
                   error.what());
@@ -162,19 +168,6 @@ class FontCache final : public IFontCache {
  private:
   [[nodiscard]] std::filesystem::path fileOf(const std::filesystem::path& path) const {
     return detail::assetFile(root_, path);
-  }
-  static std::vector<unsigned char> readFile(const std::filesystem::path& file) {
-    const std::unique_ptr<std::FILE, int (*)(std::FILE*)> opened{openFile(file, "rb"), std::fclose};
-    if (opened == nullptr) {
-      throw std::runtime_error("cannot open the file");
-    }
-    std::vector<unsigned char> bytes;
-    unsigned char part[16384];
-    while (const std::size_t count = std::fread(part, 1, sizeof(part), opened.get())) {
-      bytes.insert(bytes.end(), part, part + count);
-    }
-    bytes.shrink_to_fit();
-    return bytes;
   }
 
   void passWordsOn() const {

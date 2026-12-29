@@ -5,6 +5,7 @@
 #include "plum/dev/template_files.hpp"
 
 #include <algorithm>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -38,13 +39,9 @@ using Contents = std::map<std::string, std::string>;  // by path below the folde
 
 bool isTemplateFile(const fs::path& file) { return file.extension() == ".plum"; }
 
-std::optional<std::string> readFile(const fs::path& path) {
-  std::ifstream file{path, std::ios::binary};
-  if (!file) {
-    return std::nullopt;
-  }
-  std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-  return file.bad() ? std::nullopt : std::optional{std::move(text)};
+std::optional<std::string> textOf(const fs::path& path) {
+  std::expected<std::string, std::error_code> text = detail::readFile(path);
+  return text ? std::optional{std::move(*text)} : std::nullopt;
 }
 
 // Through a file beside it, so a crash or a full disk leaves the old one. Empty: written.
@@ -160,7 +157,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     const FileStamps stamps = FileWatcher::look(pathOfName(directory_), isTemplateFile);  // before reading: a change meanwhile is seen later
     Contents contents;
     for (const auto& [file, stamp] : stamps) {
-      if (std::optional<std::string> text = readFile(pathOfName(directory_) / pathOfName(file))) {
+      if (std::optional<std::string> text = textOf(pathOfName(directory_) / pathOfName(file))) {
         contents.emplace(file, std::move(*text));
       }
     }
@@ -172,7 +169,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
           Contents changed;
           std::vector<std::string> unread;
           for (const std::string& file : seen.changed) {
-            if (std::optional<std::string> text = readFile(folder / pathOfName(file))) {
+            if (std::optional<std::string> text = textOf(folder / pathOfName(file))) {
               changed.emplace(file, std::move(*text));
             } else {
               unread.push_back(file);
@@ -194,7 +191,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
   // newer one.
   void takeSeen(Contents contents) {
     std::erase_if(contents, [this](const auto& seen) {
-      return readFile(pathOfName(directory_) / pathOfName(seen.first)) != seen.second;
+      return textOf(pathOfName(directory_) / pathOfName(seen.first)) != seen.second;
     });
     take(contents, false);
   }
@@ -212,7 +209,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     const auto known = std::ranges::find(files_, templ, [](const auto& f) { return f.second.templ; });
     result.file = known != files_.end() ? known->first : fileNameFor(templ);
     const fs::path path = pathOfName(directory_) / pathOfName(result.file);
-    const std::optional<std::string> onDisk = readFile(path);
+    const std::optional<std::string> onDisk = textOf(path);
     std::string text = written.text;
     if (!detail::canBeRead(templ, text)) {
       reasons.emplace_back("what is written could not be read again");

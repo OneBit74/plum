@@ -2,9 +2,11 @@
 #include "plum/text/font_face.hpp"
 
 #include <algorithm>
-#include <cstdio>
+#include <expected>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 #include <ft2build.h>
@@ -115,15 +117,11 @@ FontFace::FontFace(const std::filesystem::path& path) : impl_(std::make_unique<I
   }
   impl_->library.reset(library);
 
-  // C stdio: libc++'s ifstream traps in WebAssembly builds (see loadImage).
-  if (std::FILE* file = openFile(path, "rb")) {
-    unsigned char chunk[65536];
-    std::size_t read = 0;
-    while ((read = std::fread(chunk, 1, sizeof(chunk), file)) > 0) {
-      impl_->bytes.insert(impl_->bytes.end(), chunk, chunk + read);
-    }
-    std::fclose(file);
+  std::expected<std::vector<unsigned char>, std::error_code> bytes = detail::readFile<std::vector<unsigned char>>(path);
+  if (!bytes) {
+    throw std::runtime_error("cannot read font: " + pathText(path) + ": " + bytes.error().message());
   }
+  impl_->bytes = std::move(*bytes);
   FT_Face face = nullptr;
   if (impl_->bytes.empty() ||
       FT_New_Memory_Face(library, impl_->bytes.data(), static_cast<FT_Long>(impl_->bytes.size()), 0,
