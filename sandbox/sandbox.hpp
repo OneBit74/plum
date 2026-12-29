@@ -150,6 +150,8 @@ void sendScreenInput(UiSystem& ui, flecs::entity root, const UiInput& input);
 // picture_window.cpp: textures of the program's own, opened from the Settings window as well;
 // null without a GPU.
 void openPicture(flecs::entity root, IOwnTextures* textures);
+/// Its component for the Inspector.
+void describePicture(const flecs::world& world);
 // keys_window.cpp: the keyboard, opened from the Settings window as well.
 void openKeys(flecs::entity root);
 // gallery.cpp: the Screen reader page's lines (whether one is connected, the tree's size, the
