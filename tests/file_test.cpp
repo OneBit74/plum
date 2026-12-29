@@ -2,6 +2,7 @@
 // Reading whole files (plum/core/file.hpp).
 #include "plum/core/file.hpp"
 
+#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -19,7 +20,10 @@ namespace fs = std::filesystem;
 class ReadFileTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    folder = fs::path{::testing::TempDir()} / "plum-read-file-test";
+    // Of its own: ctest runs the tests at the same time.
+    const std::string test = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    folder = fs::path{::testing::TempDir()} /
+             ("plum-read-file-" + test + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(folder);
   }
   void TearDown() override { fs::remove_all(folder); }
