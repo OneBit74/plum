@@ -112,7 +112,7 @@
           inherit stdenv;
           src = flecsSrc;
         };
-        # On Linux bgfx plus two changes for Wayland (nix/bgfx-wayland-present.patch); elsewhere as it is.
+        # On Linux bgfx plus changes for Wayland (nix/bgfx-wayland-present.patch); elsewhere as it is.
         bgfxSrc =
           if isLinux then
             pkgs.applyPatches {

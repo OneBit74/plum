@@ -16,6 +16,7 @@ patch version (0.3.1) does not.
   now.
 - *Fixed:* a font, image or word list that could be read only in part counted as a shorter file; it counts as one that
   cannot be read now, and the message says why.
+- *Fixed:* on Wayland with OpenGL, every window but the first was drawn cut off after its size changed.
 
 ## 0.3.0 (2026-12-28)
 

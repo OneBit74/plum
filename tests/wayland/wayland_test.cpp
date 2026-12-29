@@ -9,6 +9,7 @@
 #include <array>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -378,6 +379,32 @@ TEST_F(WaylandTest, AWindowMayOpenWhereNobodySeesIt) {
   EXPECT_FALSE(windowField("wayland elsewhere", "app_id", false).empty());
   EXPECT_TRUE(framesUntil([&] { return !tool->isVisible(); }));
   EXPECT_TRUE(main->isVisible());
+}
+
+// OpenGL kept the size a further window was made with: its picture was cut, from the top.
+TEST_F(WaylandTest, AnotherWindowsPictureHasItsNewSize) {
+  openTool({.title = "wayland tool", .width = 200, .height = 160});
+  EXPECT_TRUE(framesUntil([] { return !windowField("wayland tool", "app_id", false).empty(); }));
+  tell("wayland tool", "resize set 400 px 320 px");
+  EXPECT_TRUE(framesUntil([&] { return tool->framebufferSize() == FramebufferSize{400, 320}; }));
+  std::optional<Screenshot> shot;
+  renderer->requestScreenshot([&](const Screenshot& s) { shot = s; }, toolSurface);
+  for (int i = 0; i < 30 && !shot; ++i) {
+    system->pollEvents();
+    renderer->beginFrame(main->framebufferSize(), main->contentScale());
+    renderer->beginSurface(toolSurface, tool->framebufferSize(), tool->contentScale());
+    renderer->drawBox({.center = {20, 20}, .size = {40, 40}, .color = {0, 0, 1, 1}});
+    renderer->drawBox({.center = {380, 300}, .size = {40, 40}, .color = {1, 0, 0, 1}});
+    renderer->endFrame();
+  }
+  ASSERT_TRUE(shot);
+  ASSERT_EQ(shot->width, 400U);
+  const auto pixel = [&](std::size_t x, std::size_t y) {
+    const std::uint8_t* p = &shot->rgba[((y * shot->width) + x) * 4];
+    return glm::ivec3{p[0], p[1], p[2]};
+  };
+  EXPECT_EQ(pixel(20, 20), glm::ivec3(0, 0, 255));
+  EXPECT_EQ(pixel(380, 300), glm::ivec3(255, 0, 0));
 }
 
 // GLFW asks for title bars through libdecor, or itself where that is missing.
