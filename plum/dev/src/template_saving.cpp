@@ -2,10 +2,37 @@
 #include "template_saving.hpp"
 
 #include <algorithm>
+#include <utility>
 
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "entity_tree.hpp"
+#include "panel_parts.hpp"
 
 namespace plum::dev {
+
+SaveButtons::SaveButtons(flecs::entity parent, const ButtonStyle& style, const ButtonStyle& names,
+                         std::function<void()> saveAnyway, std::function<void()> nameParts)
+    : saveAnyway_(compose(makeButton(parent, "Save anyway", style), Hidden{},
+                          Tooltip{.text = "Writes the file although the things named below are lost"})),
+      nameParts_(compose(makeButton(parent, "Name parts", names), Hidden{},
+                         Tooltip{.text = "Gives the entities without a part name one, in the template they come from, and "
+                                         "saves that and this one. Undo takes the names back; they can be changed like "
+                                         "every Part"})) {
+  saveAnyway_.observe<Click>([run = std::move(saveAnyway)](Click&) { run(); });
+  nameParts_.observe<Click>([run = std::move(nameParts)](Click&) { run(); });
+}
+
+void SaveButtons::show(const SaveReport& report) {
+  unnamed_ = report.unnamed;
+  setShown(saveAnyway_, report.status == SaveStatus::Refused);
+  setShown(nameParts_, !unnamed_.empty());
+}
+
+void SaveButtons::hide() {
+  setShown(saveAnyway_, false);
+  setShown(nameParts_, false);
+}
 
 SaveReport saveAndReport(flecs::entity templ, bool force) {
   const TemplateSave result = saveTemplate(templ, {.force = force});

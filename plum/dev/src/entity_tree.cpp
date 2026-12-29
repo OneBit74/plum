@@ -391,6 +391,22 @@ std::optional<ItemSelection> selectionToShow(const TreeView& view, const Selecti
   return ItemSelection{.mode = view.selection.mode, .keys = std::move(keys), .current = current, .anchor = current};
 }
 
+void showItems(flecs::entity tree, std::vector<TreeItem> items, std::vector<std::uint64_t> expanded,
+               std::optional<ItemSelection> selection) {
+  const TreeView& view = tree.get<TreeView>();
+  if (items == view.items && expanded == view.expanded && !selection) {
+    return;
+  }
+  TreeView& changed = tree.ensure<TreeView>();
+  changed.items = std::move(items);
+  changed.expanded = std::move(expanded);
+  if (selection) {
+    changed.selected = selection->current;
+    changed.selection = std::move(*selection);
+  }
+  tree.modified<TreeView>();
+}
+
 std::vector<flecs::entity> outermostInOrder(std::span<const flecs::entity> entities) {
   if (entities.size() < 2) {
     return {entities.begin(), entities.end()};

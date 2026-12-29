@@ -177,9 +177,7 @@ class DetailPanel {
   flecs::entity revertAll_;
   flecs::entity applyAll_;
   flecs::entity save_;        // the template to its file, while it has unsaved changes
-  flecs::entity saveAnyway_;  // ... although the file would lose something
-  flecs::entity nameParts_;   // ... with names for what has none (unnamed_)
-  std::vector<UnnamedPart> unnamed_;
+  SaveButtons refused_;       // ... although the file would lose something, or with names
   flecs::entity notice_;      // what could not be applied, what came of saving
   // A top-level field of an editable component: its name's label, its Revert and Apply buttons.
   struct Mark {

@@ -135,11 +135,7 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, SelectionTrai
   accent.role = ThemeColor::Accent;
   save_ = compose(makeButton(buttons, "Save", accent), Hidden{}, Tooltip{});
   save_.observe<Click>([this](Click&) { save(false); });
-  saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
-                        Tooltip{.text = "Writes the file although the things named below are lost"});
-  saveAnyway_.observe<Click>([this](Click&) { save(true); });
-  nameParts_ = compose(makeButton(buttons, "Name parts", accent), Hidden{}, Tooltip{.text = kNamePartsTip});
-  nameParts_.observe<Click>([this](Click&) { nameAndSave(); });
+  refused_ = SaveButtons(buttons, small, accent, [this] { save(true); }, [this] { nameAndSave(); });
   notice_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
   notice_.ensure<TextVisual>().wrap = true;
   problems_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
@@ -165,8 +161,7 @@ void DetailPanel::show(const Selection& selection) {
   others_ = selection.others;
   built_ = false;
   notify("", ThemeColor::Danger);
-  setShown(saveAnyway_, false);
-  setShown(nameParts_, false);
+  refused_.hide();
   requestFrame(panel_.world());  // built before the Inspector's next update
 }
 
@@ -340,11 +335,6 @@ void DetailPanel::showTrail() {
 }
 
 void DetailPanel::showOrigin() {
-  const auto setShown = [](flecs::entity e, bool shown) {
-    if (shown == e.has<Hidden>()) {
-      shown ? e.remove<Hidden>() : e.add<Hidden>();
-    }
-  };
   if (several()) {
     showSeveral();
     return;
@@ -377,8 +367,7 @@ void DetailPanel::showOrigin() {
   }
   setShown(save_, unsaved);
   if (!unsaved) {
-    setShown(saveAnyway_, false);
-    setShown(nameParts_, false);
+    refused_.hide();
   }
   setShown(origin_, !text.empty());
   setText(originText_, text);
@@ -414,9 +403,10 @@ void DetailPanel::showSeveral() {
                                 ? " Select one alone to see what it does differently from its template."
                                 : ""));
   setShown(origin_, true);
-  for (const flecs::entity one : {editTemplate_, revertAll_, applyAll_, save_, saveAnyway_, nameParts_, problems_}) {
+  for (const flecs::entity one : {editTemplate_, revertAll_, applyAll_, save_, problems_}) {
     setShown(one, false);
   }
+  refused_.hide();
 }
 
 flecs::entity DetailPanel::savedTemplate() const {
@@ -437,16 +427,14 @@ void DetailPanel::save(bool force) {
 
 void DetailPanel::nameAndSave() {
   if (const flecs::entity templ = savedTemplate(); templ.is_valid()) {
-    showSaved(dev::nameAndSave(editor_, templ, unnamed_));
+    showSaved(dev::nameAndSave(editor_, templ, refused_.unnamed()));
   }
 }
 
 void DetailPanel::showSaved(const SaveReport& report) {
   const bool done = report.status == SaveStatus::Saved || report.status == SaveStatus::Unchanged;
   notify(report.text, done ? ThemeColor::TextDim : ThemeColor::Danger);
-  setShown(saveAnyway_, report.status == SaveStatus::Refused);
-  unnamed_ = report.unnamed;
-  setShown(nameParts_, !unnamed_.empty());
+  refused_.show(report);
   ++writes_;  // every panel looks again what is unsaved
 }
 

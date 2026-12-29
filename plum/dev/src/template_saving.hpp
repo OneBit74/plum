@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -8,14 +9,10 @@
 
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/template_file.hpp"
+#include "plum/ecs/widgets.hpp"
 #include "tree_edit.hpp"
 
 namespace plum::dev {
-
-/// The tooltip of the panels' button for nameAndSave().
-inline constexpr const char* kNamePartsTip =
-    "Gives the entities without a part name one, in the template they come from, and saves that and this one. "
-    "Undo takes the names back; they can be changed like every Part";
 
 /// What came of saving a template, for the panels that have a Save button.
 struct SaveReport {
@@ -32,6 +29,25 @@ struct SaveReport {
 /// Gives `parts` a part name, as one undo step, saves the templates they are in and then
 /// `templ`, unless one of the others could not be saved.
 [[nodiscard]] SaveReport nameAndSave(StructureEditor& editor, flecs::entity templ, const std::vector<UnnamedPart>& parts);
+
+/// "Save anyway" and "Name parts": what can be done about a refused save. Hidden without one.
+class SaveButtons {
+ public:
+  SaveButtons() = default;
+  /// Puts them in `parent`. `names`: the style of "Name parts"; the actions are for a click.
+  SaveButtons(flecs::entity parent, const ButtonStyle& style, const ButtonStyle& names, std::function<void()> saveAnyway,
+              std::function<void()> nameParts);
+
+  void show(const SaveReport& report);
+  void hide();
+  /// What nameAndSave() is to name: the last report's.
+  [[nodiscard]] const std::vector<UnnamedPart>& unnamed() const { return unnamed_; }
+
+ private:
+  flecs::entity saveAnyway_;
+  flecs::entity nameParts_;
+  std::vector<UnnamedPart> unnamed_;
+};
 
 /// Whether `templ` has a file in a folder that is followed (template_files.cpp).
 [[nodiscard]] bool hasWatchedFile(flecs::entity templ);

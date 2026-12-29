@@ -48,8 +48,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   const auto button = [&](const char* label, const char* tip, auto run) {
     const flecs::entity made = compose(makeButton(buttons, label, small), Tooltip{.text = tip});
     made.observe<Click>([this, run](Click&) {
-      saveAnyway_.add<Hidden>();
-      nameParts_.add<Hidden>();
+      refused_.hide();
       say("");
       run();
     });
@@ -71,15 +70,10 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   save_ = button("Save", "Writes the selected template to its file, a new one to a file named after it", [this] { save(false); });
   button("Save all", "Writes every template with unsaved changes to its file; one whose file would lose something is "
                      "left as it is and named below", [this] { saveAll(); });
-  saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
-                        Tooltip{.text = "Writes the file although the things named below are lost"});
-  saveAnyway_.observe<Click>([this](Click&) { save(true); });
-  nameParts_ = compose(makeButton(buttons, "Name parts", small), Hidden{}, Tooltip{.text = kNamePartsTip});
-  nameParts_.observe<Click>([this](Click&) {
+  refused_ = SaveButtons(buttons, small, small, [this] { save(true); }, [this] {
     if (current_.is_valid()) {
-      showSaved(nameAndSave(editor_, current_, unnamed_));
-    }
-  });
+      showSaved(nameAndSave(editor_, current_, refused_.unnamed()));
+    } });
 
   addGroupRow(small);
 
@@ -149,8 +143,7 @@ void TemplatePanel::addGroupRow(const ButtonStyle& style) {
   const LayoutContainer row{.direction = LayoutDirection::Row, .gap = 4, .align = LayoutAlign::Center, .wrap = true};
   const auto button = [&](flecs::entity parent, const char* label, const char* tip, auto run) {
     compose(makeButton(parent, label, style), Tooltip{.text = tip}).template observe<Click>([this, run](Click&) {
-      saveAnyway_.add<Hidden>();
-      nameParts_.add<Hidden>();
+      refused_.hide();
       say("");
       run();
     });
@@ -419,16 +412,7 @@ void TemplatePanel::refreshTree() {
     }
   }
   std::optional<ItemSelection> selection = selectionToShow(view, current_.is_valid() ? selected_ : Selection{}, roots, filter);
-  if (items != view.items || expanded != view.expanded || selection) {
-    TreeView& changed = tree_.ensure<TreeView>();
-    changed.items = std::move(items);
-    changed.expanded = std::move(expanded);
-    if (selection) {
-      changed.selected = selection->current;
-      changed.selection = std::move(*selection);
-    }
-    tree_.modified<TreeView>();
-  }
+  showItems(tree_, std::move(items), std::move(expanded), std::move(selection));
 }
 
 void TemplatePanel::remove(flecs::entity templ) {
@@ -500,8 +484,7 @@ void TemplatePanel::saveAll() {
 }
 
 void TemplatePanel::save(bool force) {
-  saveAnyway_.add<Hidden>();
-  nameParts_.add<Hidden>();
+  refused_.hide();
   if (!current_.is_valid()) {
     say("Select a template to save");
     return;
@@ -511,9 +494,7 @@ void TemplatePanel::save(bool force) {
 
 void TemplatePanel::showSaved(const SaveReport& report) {
   seenWrites_ = -1;  // look again
-  setShown(saveAnyway_, report.status == SaveStatus::Refused);
-  unnamed_ = report.unnamed;
-  setShown(nameParts_, !unnamed_.empty());
+  refused_.show(report);
   say(report.text);
 }
 

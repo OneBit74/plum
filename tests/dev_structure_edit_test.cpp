@@ -499,6 +499,27 @@ TEST_F(TemplateSaveTest, TheDetailsSaveTheTemplateTheyChange) {
   press("Save");
   EXPECT_TRUE(says("Not saved, plain.plum would lose:")) << ::testing::PrintToString(inspectorTexts());
   EXPECT_EQ(content("plain.plum"), before);
+  // Asked twice, both panels go on offering it.
+  const auto saveInTemplates = [&] {
+    const flecs::entity save = findInInspector<Tooltip>(ui, [](const Tooltip& tip) { return tip.text.starts_with("Writes the selected template"); });
+    ASSERT_TRUE(save.is_valid());
+    inInspector(ui, [save] { save.emit<Click>({}); });
+    frame();
+    frame();
+  };
+  const auto offersAnyway = [&](flecs::entity buttons) {
+    bool shown = false;
+    buttons.children([&](flecs::entity e) {
+      shown = shown || (e.has<Button>() && !e.has<Hidden>() && e.get<Button>().label.get<TextVisual>().text == "Save anyway");
+    });
+    return shown;
+  };
+  const flecs::entity templatesSave = findInInspector<Tooltip>(ui, [](const Tooltip& tip) { return tip.text.starts_with("Writes the selected template"); });
+  for (int i = 0; i < 2; ++i) {
+    saveInTemplates();
+    EXPECT_TRUE(offersAnyway(templatesSave.parent())) << "press " << i;
+    press("Save");
+  }
   press("Save anyway");
   EXPECT_NE(content("plain.plum"), before);
   EXPECT_FALSE(dev::hasUnsavedChanges(plain));

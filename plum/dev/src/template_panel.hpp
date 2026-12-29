@@ -65,9 +65,7 @@ class TemplatePanel {
   std::function<void(flecs::entity)> select_;
   flecs::entity name_;  // the selected template's name, a text field
   flecs::entity save_;  // stands out while the selected template is unsaved
-  flecs::entity saveAnyway_;
-  flecs::entity nameParts_;  // names for what has none (unnamed_), and saves
-  std::vector<UnnamedPart> unnamed_;
+  SaveButtons refused_;
   flecs::entity status_;
   // What there is for template groups folds away: folded at first where there are none.
   static constexpr flecs::entity_t kGroupsKey = 1;

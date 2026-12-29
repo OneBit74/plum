@@ -22,6 +22,7 @@
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
 #include "entity_tree_walk.hpp"
+#include "panel_parts.hpp"
 #include "pointer_shape.hpp"
 #include "several_change.hpp"
 #include "value_json.hpp"
@@ -100,14 +101,6 @@ constexpr std::array<glm::vec2, 8> kFractions{
   }
   const glm::vec2 local = transformPoint(glm::inverse(m), point);
   return std::abs(local.x) <= reach && std::abs(local.y) <= reach;
-}
-
-void setShown(flecs::entity e, bool shown) {
-  if (shown) {
-    e.remove<Hidden>();
-  } else {
-    e.add<Hidden>();
-  }
 }
 
 // At most one decimal: "12", "12.5".
