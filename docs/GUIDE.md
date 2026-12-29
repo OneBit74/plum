@@ -561,6 +561,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 | `windows` | the Windows cross build and its tests in Wine |
 | `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
 | `asan` | the tests with AddressSanitizer and UndefinedBehaviorSanitizer (preset `asan`) |
+| `tsan` | the tests without a window with ThreadSanitizer, which finds data races between threads (preset `tsan`) |
 | `template` | the project templates (`template/`, `widget-template/`), built with nix as a new project would |
 
 Commands that open windows (GPU tests, `guide_images`) must not start at the same time as in
@@ -617,7 +618,7 @@ The workflows in `.github/workflows` run on pushes to `main`, on pull requests a
   artifacts `web-screenshots` and `sandbox-windows-x86_64`. When all of it passed for a push to
   `main`, the pages the browser tests ran on are published with GitHub Pages (the repository's
   settings must name "GitHub Actions" as the source of its pages).
-- `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` lane, and `macos-sdk`: the unit tests and
+- `ci-macos.yml`: `nix build` on Apple Silicon, the `asan` and `tsan` lanes, and `macos-sdk`: the unit tests and
   the SDK with Xcode's compiler.
 - `release.yml`: for a tag `v<version>`, builds and tests the SDKs for Linux, Windows and macOS (the
   Windows ones also on Windows; the unit tests of the ARM64 one only there) and drafts a GitHub release with them, their checksums and the

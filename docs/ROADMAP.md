@@ -17,8 +17,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` The Windows build never ran on a real PC (see 2.7).
-   4. *Threads* (same analysis; one UI thread and `UiPoster` stay the design):
-      - `P1` A ThreadSanitizer lane in `tools/check.sh` (only ASan and UBSan now; flecs is not instrumented).
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
@@ -209,7 +207,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Skipping subtrees that are out of view, and keeping the draws of those that did not change.
       - `P2` World transforms only below what moved.
       - `P2` Picking by a spatial index.
-   5. *Work beside the UI thread* (one UI thread stays the design, see 1.4):
+   5. *Work beside the UI thread* (one UI thread and `UiPoster` stay the design):
       - `P1` Images read, decoded and given mipmaps on a worker, with a placeholder until then; now on the UI thread, also in the middle of drawing (`ImageHandle::id()`). 12 megapixels: 36 ms for mipmaps and upload, without decoding (probe).
       - `P3` A render thread: bgfx runs on the UI thread, so waiting for vsync holds up input there. A larger change; measure the delay from input to picture first.
    6. *Drawing order:*

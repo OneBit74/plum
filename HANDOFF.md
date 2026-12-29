@@ -76,7 +76,7 @@ Pitfalls found so far:
 - Wayland, presenting with vsync: waits for ever once nobody sees the window (minimized, covered, another workspace). The renderer turns vsync off there and `Application` waits for a frame callback instead (`readyForFrame`), which needs `nix/glfw-wayland-suspended.patch` and `nix/bgfx-wayland-present.patch`: check both on every upgrade of GLFW and bgfx. A loop without `Application` has to wait itself.
 - Linux/X11: composed text needs `nix/glfw-x11-preedit.patch`; `text_input_x11.cpp` compiles without it, but then accepted text is all that arrives. GLFW 3.4 also needs `nix/glfw-x11-wait-timeout.patch`: without it `glfwCreateWindow` and `glfwGetWindowFrameSize` could spin forever waiting for the window manager (one that is still starting, or never answers). Window managers also move and size windows with a delay, hidden ones too: tests poll until it is done. GPU access outside NixOS may need nixGL.
 - Debug preset links `compile_commands.json` into the source root for clangd.
-- Sanitizers: preset `asan` (ASan+UBSan, the `asan` lane); flecs itself is uninstrumented.
+- Sanitizers: preset `asan` (ASan+UBSan, the `asan` lane) and `tsan` (data races, the `tsan` lane); flecs itself is uninstrumented.
 - `PLUM_VERIFY_LAYOUT=1` (set for all ctest runs) re-lays out cached roots and counts mismatches; it must stay 0.
 
 ## Roadmap

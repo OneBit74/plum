@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.."  # not from git, which takes this directory for the top 
 # often (both use the same build). One at a time, as there is memory for one build and
 # tests with windows or a browser need a quiet machine; the last two of these have neither and
 # run side by side, each with half of the compilers.
-lanes="tidy mac linux web windows asan portable template"
+lanes="tidy mac linux web windows asan tsan portable template"
 together="portable template"
 quick="tidy mac"  # first in `lanes`; the others wait for these
 common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
@@ -78,7 +78,7 @@ while [[ $# -gt 0 ]]; do
     --commit) commit="${2:?--commit needs a commit}"; shift ;;
     --force) force=1 ;;
     --keep-going) keep_going=1 ;;
-    mac|tidy|linux|web|windows|portable|asan|template) wanted="$wanted $1" ;;
+    mac|tidy|linux|web|windows|portable|asan|tsan|template) wanted="$wanted $1" ;;
     *) sed -n '2,22s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
   shift

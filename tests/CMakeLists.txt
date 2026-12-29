@@ -170,12 +170,17 @@ target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/int
 
 # Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
 # when one was stale).
-if(NOT CMAKE_CROSSCOMPILING)
-  gtest_discover_tests(plum_tests PROPERTIES ENVIRONMENT PLUM_VERIFY_LAYOUT=1)
-elseif(CMAKE_CROSSCOMPILING_EMULATOR)
-  # Windows programs in Wine: every start costs a second or so, so a few processes share the
-  # tests instead of one process per test.
+#
+# Where every start costs a second or more, a few processes share the tests instead of one process
+# per test: Windows programs in Wine, and the preset tsan, which asks for it with PLUM_TEST_SHARDS.
+set(PLUM_TEST_SHARDS 0 CACHE STRING "Run the unit tests in so many processes (0: one per test)")
+set(_shards ${PLUM_TEST_SHARDS})
+if(CMAKE_CROSSCOMPILING AND NOT _shards)
   set(_shards 4)
+endif()
+if(NOT CMAKE_CROSSCOMPILING AND NOT _shards)
+  gtest_discover_tests(plum_tests PROPERTIES ENVIRONMENT PLUM_VERIFY_LAYOUT=1)
+elseif(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
   math(EXPR _last_shard "${_shards} - 1")
   foreach(shard RANGE ${_last_shard})
     add_test(NAME plum_tests_${shard} COMMAND plum_tests)

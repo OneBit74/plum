@@ -38,6 +38,7 @@ not need all of these systems. To run such a check yourself:
 | Web page | `tools/check-lane.sh web` | Linux, macOS |
 | Windows build, tests in Wine | `tools/check-lane.sh windows` | Linux (x86_64), macOS |
 | Memory errors | `tools/check-lane.sh asan` | macOS |
+| Data races between threads | `tools/check-lane.sh tsan` | macOS |
 
 The guide's section "Checking a commit" says what each of them does.
 
