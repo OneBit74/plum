@@ -22,6 +22,7 @@
 #include "plum/core/message.hpp"
 #include "plum/core/state.hpp"
 #include "plum/core/undo.hpp"
+#include "plum/core/utf8.hpp"
 #include "plum/core/version.hpp"
 #include "plum/dev/asset_files.hpp"
 #include "plum/dev/dev_mode.hpp"

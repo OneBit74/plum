@@ -12,6 +12,8 @@ patch version (0.3.1) does not.
   program made with bgfx as an image, for video, cameras and 3D views; `imageChanged` tells that it has new pixels, and
   `reserveViews` gives the program bgfx views that are drawn before the UI. A class of your own that
   implements `IRenderer` needs all three.
+- *Fixed:* JSON with half a surrogate pair (`"\ud800"`) in a component's text gave text that was not UTF-8; it is U+FFFD
+  now.
 
 ## 0.3.0 (2026-12-28)
 

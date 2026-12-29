@@ -157,9 +157,7 @@ class XimPreedit {
         event.clauseEnd = event.text.size();
       }
       if (i < text_.size()) {
-        const char32_t c = text_[i];
-        const bool valid = c <= 0x10FFFF && (c < 0xD800 || c > 0xDFFF);
-        appendUtf8(event.text, valid ? c : U'\uFFFD');
+        appendUtf8(event.text, text_[i]);
       }
     }
     return event;

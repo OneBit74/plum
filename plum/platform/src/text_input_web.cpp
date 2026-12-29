@@ -38,7 +38,7 @@ EMSCRIPTEN_KEEPALIVE void plum_text_typed(void* events, unsigned int codepoint) 
 // is `before` the start, or before the end (`selected`): the caret is there, and what is
 // selected is the clause being converted.
 EMSCRIPTEN_KEEPALIVE void plum_text_compose(unsigned int codepoint, int before, int selected) {
-  plum::detail::appendUtf8(composed.text, static_cast<char32_t>(codepoint));
+  plum::appendUtf8(composed.text, static_cast<char32_t>(codepoint));
   if (before != 0) {
     composed.clauseStart = composed.text.size();
   }

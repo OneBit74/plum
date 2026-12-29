@@ -7,6 +7,8 @@
 #include <system_error>
 #include <utility>
 
+#include "plum/core/utf8.hpp"
+
 namespace plum::detail {
 
 namespace {
@@ -114,24 +116,6 @@ flecs::entity_t opaqueEntity(const flecs::world& world, const EcsOpaque& opaque,
   return entity;
 }
 
-void appendUtf8(std::string& out, std::uint32_t code) {
-  if (code < 0x80) {
-    out += static_cast<char>(code);
-  } else if (code < 0x800) {
-    out += static_cast<char>(0xC0U | (code >> 6U));
-    out += static_cast<char>(0x80U | (code & 0x3FU));
-  } else if (code < 0x10000) {
-    out += static_cast<char>(0xE0U | (code >> 12U));
-    out += static_cast<char>(0x80U | ((code >> 6U) & 0x3FU));
-    out += static_cast<char>(0x80U | (code & 0x3FU));
-  } else {
-    out += static_cast<char>(0xF0U | (code >> 18U));
-    out += static_cast<char>(0x80U | ((code >> 12U) & 0x3FU));
-    out += static_cast<char>(0x80U | ((code >> 6U) & 0x3FU));
-    out += static_cast<char>(0x80U | (code & 0x3FU));
-  }
-}
-
 // The four hex digits at `at`; nullopt when they are not there.
 std::optional<std::uint32_t> hexAt(std::string_view json, std::size_t at) {
   std::uint32_t code = 0;
@@ -180,7 +164,7 @@ std::string forFlecs(std::string_view json) {
     if (*code == '"' || *code == '\\') {
       out += '\\';
     }
-    appendUtf8(out, *code);
+    appendUtf8(out, *code);  // half a pair alone: U+FFFD
   }
   return out;
 }
