@@ -464,12 +464,7 @@ std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {
 namespace {
 
 bool insideOneOf(flecs::entity entity, const std::unordered_set<flecs::entity_t>& ids) {
-  for (flecs::entity e = entity.parent(); e.id() != 0; e = e.parent()) {
-    if (ids.contains(e.id())) {
-      return true;
-    }
-  }
-  return false;
+  return detail::findAncestor(entity.parent(), [&](flecs::entity e) { return ids.contains(e.id()); }).is_valid();
 }
 
 // `entities` without those inside another of them.

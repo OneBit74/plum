@@ -31,14 +31,26 @@ namespace plum::detail {
   return false;
 }
 
-/// Whether the entity or an ancestor is Hidden.
-[[nodiscard]] inline bool hiddenInTree(flecs::entity entity) {
+/// The nearest of `entity` and its ancestors that `predicate` holds for; an invalid entity
+/// without one.
+template <class F>
+[[nodiscard]] inline flecs::entity findAncestor(flecs::entity entity, const F& predicate) {
   for (flecs::entity e = entity; alive(e); e = e.parent()) {
-    if (e.has<Hidden>()) {
-      return true;
+    if (predicate(e)) {
+      return e;
     }
   }
-  return false;
+  return {};
+}
+/// The nearest with a component or tag.
+template <class C>
+[[nodiscard]] inline flecs::entity ancestorWith(flecs::entity entity) {
+  return findAncestor(entity, [](flecs::entity e) { return e.has<C>(); });
+}
+
+/// Whether the entity or an ancestor is Hidden.
+[[nodiscard]] inline bool hiddenInTree(flecs::entity entity) {
+  return ancestorWith<Hidden>(entity).is_valid();
 }
 
 /// The children of `entity` in their order, event handlers included (they are children too).

@@ -1685,12 +1685,7 @@ flecs::entity detail::copyIntoTemplate(flecs::entity source, flecs::entity paren
   if (source.has<Template>()) {
     return instantiate(parent, source);
   }
-  for (flecs::entity p = parent; p.is_valid() && p.id() != 0; p = p.parent()) {
-    if (p == source) {
-      return {};
-    }
-  }
-  if (wouldNest(source, into)) {
+  if (isWithin(parent, source) || wouldNest(source, into)) {
     return {};
   }
   // The template's own part names, not those inside nested instances.
@@ -1877,19 +1872,11 @@ bool detail::switchInstances(const flecs::world& world, const std::vector<ShownV
     return changed;
   }
   const InstancesByTemplate found = allInstancesOf(world, roots);
-  const auto isBelow = [&](flecs::entity entity) {
-    for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-      if (e == below) {
-        return true;
-      }
-    }
-    return false;
-  };
   for (const ShownVersion& version : versions) {
     for (const flecs::entity from : version.others) {
       std::vector<flecs::entity> instances = found.at(from.id());
       std::erase_if(instances, [&](flecs::entity e) {
-        return !e.is_alive() || !followsShownVersion(e, from) || (below.is_valid() && !isBelow(e)) ||
+        return !e.is_alive() || !followsShownVersion(e, from) || (below.is_valid() && !isWithin(e, below)) ||
                (templatesOnly && !e.has(flecs::Prefab));
       });
       if (instances.empty()) {

@@ -915,12 +915,7 @@ void PointerInteraction::liftCarried() {
   dropCarried();
   const flecs::world world = dragTarget_.world();
   const auto within = [](flecs::entity entity, const std::vector<flecs::entity>& roots) {
-    for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-      if (std::ranges::find(roots, e) != roots.end()) {
-        return true;
-      }
-    }
-    return false;
+    return detail::findAncestor(entity, [&](flecs::entity e) { return std::ranges::contains(roots, e); }).is_valid();
   };
   std::vector<std::pair<flecs::entity, flecs::entity>> snapped;
   world.query_builder().with<SnappedTo>(flecs::Wildcard).build().each([&](flecs::entity item) {

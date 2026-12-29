@@ -77,6 +77,16 @@ TEST_F(EntityTreeWalkTest, ScaleZeroHasNoCoordinates) {
   EXPECT_FALSE(localInRect(leaf, {100, 50}));
 }
 
+TEST_F(EntityTreeWalkTest, TheNearestAncestorCountsTheEntityItself) {
+  root.add<Hidden>();
+  between.add<Hidden>();
+  EXPECT_EQ(detail::ancestorWith<Hidden>(leaf), between);
+  EXPECT_EQ(detail::ancestorWith<Hidden>(between), between);
+  EXPECT_EQ(detail::findAncestor(leaf, [&](flecs::entity e) { return e == root; }), root);
+  EXPECT_FALSE(detail::ancestorWith<StackingContext>(leaf).is_valid());
+  EXPECT_FALSE(detail::ancestorWith<Hidden>(flecs::entity{}).is_valid());
+}
+
 TEST_F(EntityTreeWalkTest, BoundsAreThoseOfTheLayoutElseOfTheBox) {
   updateWorldTransforms(root);
   EXPECT_FALSE(windowBounds(leaf)) << "it covers nothing";

@@ -95,15 +95,7 @@ void rebuildRanks(const flecs::world& world, StackRanks& ranks) {
 }  // namespace
 
 flecs::entity parentContext(flecs::entity entity) {
-  if (entity.has<Modal>()) {
-    return {};
-  }
-  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
-    if (p.has<StackingContext>()) {
-      return p;
-    }
-  }
-  return {};
+  return entity.has<Modal>() ? flecs::entity{} : ancestorWith<StackingContext>(entity.parent());
 }
 
 StackRank stackRank(flecs::entity context) {
@@ -1168,12 +1160,7 @@ flecs::entity stackingContextOf(flecs::entity entity) {
 }
 
 flecs::entity nearestStackingContext(flecs::entity entity) {
-  for (flecs::entity e = entity; detail::alive(e); e = e.parent()) {
-    if (e.has<StackingContext>()) {
-      return e;
-    }
-  }
-  return {};
+  return detail::ancestorWith<StackingContext>(entity);
 }
 
 void bringToFront(flecs::entity context) {
@@ -1215,17 +1202,10 @@ void submitDrawables(flecs::entity root, IRenderer& renderer) {
 
 void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& view) {
   PLUM_ZONE_SCOPED;
-  glm::mat3 parent{1.0F};
-  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
-    if (const WorldTransform2D* world = p.try_get<WorldTransform2D>()) {
-      parent = world->matrix;
-      break;
-    }
-  }
   // In the stacking context around it: nested ones keep that one's layer.
   const detail::StackScope scope = scopeAt(entity.parent());
   const SubtreePass pass{entity, scope, view};
-  submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, scope,
+  submitSubtree(entity, view.transform * detail::parentWorld(entity), detail::SceneClip{.rect = view.clip}, scope,
                 {.renderer = renderer, .subtree = &pass, .moving = detail::runningTransitions(entity.world())});
 }
 

@@ -263,13 +263,7 @@ void removeEntry(flecs::entity tabs, int index, bool destroyPage) {
   if (t.labels.empty()) {
     // The window around it (an in-canvas window is not its window root), bound to the world
     // itself (`tabs` may belong to a handler's stage).
-    flecs::entity_t around = 0;
-    for (flecs::entity e = tabs; e.id() != 0; e = e.parent()) {
-      if (e.has<DetachedTabsWindow>()) {
-        around = e.id();
-        break;
-      }
-    }
+    const flecs::entity_t around = ancestorWith<DetachedTabsWindow>(tabs).id();
     const flecs::entity window{tabs.world().get_world().c_ptr(), around};
     if (around != 0) {
       afterEvents(tabs.world(), [window] {

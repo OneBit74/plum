@@ -141,13 +141,8 @@ flecs::entity detail::copySubtree(flecs::entity source, flecs::entity parent, co
 }
 
 flecs::entity cloneSubtree(flecs::entity source, flecs::entity parent) {
-  if (!detail::alive(source) || !detail::alive(parent)) {
+  if (!detail::alive(source) || !detail::alive(parent) || detail::isWithin(parent, source)) {
     return {};
-  }
-  for (flecs::entity p = parent; p.id() != 0; p = p.parent()) {
-    if (p == source) {
-      return {};
-    }
   }
   return detail::copySubtree(source, parent, {});
 }

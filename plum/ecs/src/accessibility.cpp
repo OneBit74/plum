@@ -315,12 +315,8 @@ class TreeBuilder {
   }
 
   [[nodiscard]] std::uint64_t focusNode(flecs::entity focused) const {
-    for (flecs::entity e = focused; e.is_valid() && e.id() != 0; e = e.parent()) {
-      if (index_.contains(e.id())) {
-        return e.id();
-      }
-    }
-    return kAccessWindowNode;
+    const flecs::entity node = findAncestor(focused, [&](flecs::entity e) { return index_.contains(e.id()); });
+    return node.is_valid() ? node.id() : kAccessWindowNode;
   }
 
   std::vector<AccessNode> take() { return std::move(nodes_); }

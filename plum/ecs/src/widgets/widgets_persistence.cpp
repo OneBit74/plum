@@ -73,12 +73,7 @@ flecs::entity originOf(flecs::entity tabs) {
 
 // The window detachTab() made around `entity`, if it is in one.
 flecs::entity detachedWindowOf(flecs::entity entity) {
-  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-    if (e.has<DetachedTabsWindow>()) {
-      return e;
-    }
-  }
-  return {};
+  return ancestorWith<DetachedTabsWindow>(entity);
 }
 
 std::string detachedKey(const Persist& persist, std::size_t window, std::string_view part) {
@@ -573,12 +568,8 @@ bool staysWhereScrolled(flecs::entity widget, flecs::entity rows, std::uint64_t 
   if (restored == nullptr || !restored->key || std::exchange(restored->key, std::nullopt) != current) {
     return false;
   }
-  for (flecs::entity e = rows; e.is_valid(); e = e.parent()) {
-    if (const ScrollContainer* scroll = e.try_get<ScrollContainer>(); scroll != nullptr && scroll->vertical) {
-      return e.has<Persist>() || e.parent() == widget;  // a table keeps the offset of its rows
-    }
-  }
-  return false;
+  const flecs::entity scroller = rowScroller(rows);
+  return scroller.is_valid() && (scroller.has<Persist>() || scroller.parent() == widget);  // a table keeps the offset of its rows
 }
 
 void registerWidgetPersistence(const flecs::world& world) {

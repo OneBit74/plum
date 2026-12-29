@@ -46,12 +46,7 @@ std::shared_ptr<const BehaviorDefinition> find(const flecs::world& world, std::s
 }
 
 bool switchedOff(flecs::entity entity) {
-  for (flecs::entity e = entity; e.is_valid() && e.id() != 0; e = e.parent()) {
-    if (e.has<BehaviorsOff>()) {
-      return true;
-    }
-  }
-  return false;
+  return detail::ancestorWith<BehaviorsOff>(entity).is_valid();
 }
 
 // The entity's behaviors that are to run, each name once.

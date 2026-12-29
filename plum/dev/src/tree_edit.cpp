@@ -93,12 +93,8 @@ bool isRoot(flecs::entity entity) {
 }
 
 bool insideDeleted(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-    if (e.name() == "plum-dev-deleted" && e.parent().id() == 0) {
-      return true;
-    }
-  }
-  return false;
+  return detail::findAncestor(entity, [](flecs::entity e) { return e.name() == "plum-dev-deleted" && e.parent().id() == 0; })
+      .is_valid();
 }
 
 // An entity in the scene or set aside (deleted): undo and redo move it between the two.
@@ -662,12 +658,7 @@ std::string freeTemplateName(const flecs::world& world, const std::string& name)
 }  // namespace
 
 flecs::entity templateHolding(flecs::entity entity) {
-  for (flecs::entity e = entity; alive(e); e = e.parent()) {
-    if (e.has<Template>()) {
-      return e;
-    }
-  }
-  return {};
+  return detail::ancestorWith<Template>(entity);
 }
 
 bool isPreview(flecs::entity entity) {
@@ -944,10 +935,8 @@ bool StructureEditor::canMoveTo(flecs::entity entity, flecs::entity target, Tree
       !leavingProblem(entity, target, place).empty()) {
     return false;
   }
-  for (flecs::entity p = target; p.id() != 0; p = p.parent()) {
-    if (p == entity) {
-      return false;  // into its own subtree
-    }
+  if (detail::isWithin(target, entity)) {
+    return false;  // into its own subtree
   }
   // The scene's entities and a template's do not mix (a template's are flecs prefabs).
   const flecs::entity from = templateHolding(entity);
@@ -1602,11 +1591,7 @@ std::string StructureEditor::pasteProblem(std::span<const flecs::entity> sources
   }
   const flecs::entity into = templateHolding(parent);
   for (const flecs::entity source : sources) {
-    bool inside = false;
-    for (flecs::entity p = parent; p.id() != 0; p = p.parent()) {
-      inside = inside || p == source;
-    }
-    if (inside || (into.is_valid() && (source == into || usesTemplate(source, into) || wouldNest(source, into)))) {
+    if (detail::isWithin(parent, source) || (into.is_valid() && (source == into || usesTemplate(source, into) || wouldNest(source, into)))) {
       return entityShortLabel(source) + " cannot go into itself.";
     }
   }

@@ -33,12 +33,7 @@ std::optional<ClipRect> shownBounds(flecs::entity e) {
 }
 
 flecs::entity tooltipOwner(flecs::entity hovered) {
-  for (flecs::entity e = hovered; alive(e); e = e.parent()) {
-    if (e.has<Tooltip>()) {
-      return e;
-    }
-  }
-  return {};
+  return ancestorWith<Tooltip>(hovered);
 }
 
 }  // namespace
