@@ -80,4 +80,26 @@ using plum::toLocal;  // for an entity: public, scene.hpp
   return inside ? local : std::nullopt;
 }
 
+/// The upright rectangle around the entity's laid-out one, in window pixels, as it is seen;
+/// nullopt before it is laid out. For placing things beside it, not for hit tests.
+[[nodiscard]] inline std::optional<ClipRect> laidOutBounds(flecs::entity entity) {
+  const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
+  const std::optional<glm::vec2> size = world != nullptr ? seenSize(entity) : std::nullopt;
+  return size ? std::optional{transformedBounds(world->matrix, glm::vec2{0.0F}, *size)} : std::nullopt;
+}
+
+/// The same, or that of the BoxVisual of an entity without a layout.
+[[nodiscard]] inline std::optional<ClipRect> windowBounds(flecs::entity entity) {
+  if (const std::optional<ClipRect> laidOut = laidOutBounds(entity)) {
+    return laidOut;
+  }
+  const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
+  const BoxVisual* box = entity.try_get<BoxVisual>();
+  if (world == nullptr || box == nullptr) {
+    return std::nullopt;
+  }
+  const glm::vec2 topLeft = -box->pivot * box->size;
+  return transformedBounds(world->matrix, topLeft, topLeft + box->size);
+}
+
 }  // namespace plum::detail

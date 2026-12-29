@@ -77,5 +77,16 @@ TEST_F(EntityTreeWalkTest, ScaleZeroHasNoCoordinates) {
   EXPECT_FALSE(localInRect(leaf, {100, 50}));
 }
 
+TEST_F(EntityTreeWalkTest, BoundsAreThoseOfTheLayoutElseOfTheBox) {
+  updateWorldTransforms(root);
+  EXPECT_FALSE(windowBounds(leaf)) << "it covers nothing";
+  leaf.set<BoxVisual>({.size = {20, 10}, .pivot = {0.5F, 1.0F}});  // leaf is at 110, 70
+  EXPECT_EQ(windowBounds(leaf), (ClipRect{{100, 60}, {120, 70}}));
+  EXPECT_FALSE(laidOutBounds(leaf)) << "a menu's popup before its first layout";
+  leaf.set<LayoutRect>({.size = {40, 30}});
+  EXPECT_EQ(windowBounds(leaf), (ClipRect{{110, 70}, {150, 100}}));
+  EXPECT_EQ(laidOutBounds(leaf), windowBounds(leaf));
+}
+
 }  // namespace
 }  // namespace plum::detail
