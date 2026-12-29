@@ -8,6 +8,10 @@ patch version (0.3.1) does not.
 - **Linking `Plum::widgets` or `Plum::templates`** is enough for `UiSystem` to know them, whatever a program includes,
   also through a library that links them privately. The definitions `PLUM_WITH_WIDGETS` and `PLUM_WITH_TEMPLATES`,
   which nothing documented, are gone.
+- **Textures of your own** (experimental): `IRenderer::addExternalImage` shows a texture or frame buffer that your
+  program made with bgfx as an image, for video, cameras and 3D views; `imageChanged` tells that it has new pixels, and
+  `reserveViews` gives the program bgfx views that are drawn before the UI. A class of your own that
+  implements `IRenderer` needs all three.
 
 ## 0.3.0 (2026-12-28)
 
@@ -16,8 +20,7 @@ patch version (0.3.1) does not.
 - *The version asked for:* `find_package(Plum 0.3 REQUIRED)` in `CMakeLists.txt` (0.2 does not accept 0.3), `PLUM 0.3`
   in a library's `plum_widget_library`, and `github:OneBit74/plum/v0.3.0` in `flake.nix`.
 - *It may not compile:* a class of your own that implements `IFontCache` needs `loadWords` and `unloadWords`; a
-  `switch` over `TemplateChange::Kind` needs `EntityMoved`; one that implements `IRenderer` needs
-  `addExternalImage`, `imageChanged` and `reserveViews`.
+  `switch` over `TemplateChange::Kind` needs `EntityMoved`.
 - *It may look or behave otherwise:*
   - `SizeRule::fit()` for a table column fits the content; it counted as `minWidth`.
   - A `PathVisual` in a row or column takes the room of its path; it took none. Add `Floating` to one that is only
@@ -35,9 +38,6 @@ patch version (0.3.1) does not.
   move in the template took such a part along. `restorePlace` puts one back. `TemplateChange::Kind` has a
   new value, `EntityMoved`, which a `switch` over it has to handle.
 - A variant that gives a part of its base another name can be saved.
-- **Textures of your own** (experimental): `IRenderer::addExternalImage` shows a texture or frame buffer that your
-  program made with bgfx as an image, for video, cameras and 3D views; `imageChanged` tells that it has new pixels, and
-  `reserveViews` gives the program bgfx views that are drawn before the UI.
 - **Rows of different heights** in lists and tables: with `ListView::fitRows` and `TableView::fitRows` each row is as
   high as its content (texts in a table wrap in their columns), or the program gives each row its height with
   `rowHeights(function)` after the key of `bindList` and `bindTable`.
