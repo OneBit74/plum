@@ -14,6 +14,8 @@ patch version (0.3.1) does not.
   implements `IRenderer` needs all three.
 - **Threads:** the guide says what may be called from other threads ("Threads"), and the headers what may not. New in the
   promise: `decodeImage`, `makeImage` and the rest of `render/image_data.hpp` work on any thread.
+- *Faster:* frames in which thousands of things change while thousands of opaque boxes stay (a probe with 10000 of each:
+  11 ms instead of 545 to find what to redraw).
 - *Fixed:* JSON with half a surrogate pair (`"\ud800"`) in a component's text gave text that was not UTF-8; it is U+FFFD
   now.
 - *Fixed:* a font, image or word list that could be read only in part counted as a shorter file; it counts as one that

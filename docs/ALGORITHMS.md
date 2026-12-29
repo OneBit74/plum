@@ -397,7 +397,10 @@ in the same commit (see `CLAUDE.md`).
   occurrence of a hash pairs with the k-th, in about linear time. Unmatched quads, in either
   frame, are damage.
 - **Occlusion.** Damage is dropped when an unchanged opaque quad drawn later contains it
-  (a linear scan over the few opaque quads).
+  (a linear scan over the few opaque quads). When changes times opaque quads exceed 65536, a grid of
+  16x16 cells over the window lists the opaque quads by the cells they reach: one that contains the
+  damage contains its top left corner, so only that corner's cell is asked. Quads reaching over more
+  than a quarter of the cells stay in a list of their own, asked first. The answer is the same.
 - **Merging rectangles.** When there are more than 64, first one per 64-pixel grid cell;
   then greedy merging while two overlap or touch or their union adds little area; then the
   cheapest pairs until at most 8 remain. The result is disjoint, so each area is cleared
