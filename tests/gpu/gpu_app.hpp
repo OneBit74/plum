@@ -26,6 +26,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
+#include "test_paths.hpp"
 
 namespace plum::testing_support {
 
@@ -83,7 +84,7 @@ class GpuAppTest : public ::testing::Test {
   static fruit::Component<IRenderer, IWindow, IWindowSystem, IFontCache, IImageCache> getComponent(WindowConfig* config) {
     return fruit::createComponent()
         .bindInstance(*config)
-        .registerProvider([] { return AssetConfig{.root = PLUM_TEST_ASSETS_DIR}; })
+        .registerProvider([] { return AssetConfig{.root = plum::testing_support::testAssets()}; })
         .install(getWindowComponent)
         .install(getRendererComponent)
         .install(getFontCacheComponent)

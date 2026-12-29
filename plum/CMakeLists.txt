@@ -1,4 +1,11 @@
 # SPDX-License-Identifier: MPL-2.0
+# The engine is optimized a little in debug builds too: the tests, which are not, spend their time
+# in it (three times as long without), and it is a small part of what a build compiles. Not with GCC:
+# in the dev shell it already gets -O2 (flake.nix).
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT MSVC)
+  add_compile_options($<$<CONFIG:Debug>:-O1>)
+endif()
+
 add_subdirectory(core)
 add_subdirectory(settings)
 add_subdirectory(platform)

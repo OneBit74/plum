@@ -31,6 +31,7 @@
 #include "plum/text/font_face.hpp"
 #include "plum/text/text_layout.hpp"
 #include "ui_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -760,7 +761,7 @@ class LayoutTransitionTextTest : public LayoutTransitionTest {
   }
 
   std::shared_ptr<plum::SlugFont> font =
-      std::make_shared<plum::SlugFont>(plum::FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}, U"0123456789 items");
+      std::make_shared<plum::SlugFont>(plum::FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}, U"0123456789 items");
   std::vector<Drawn> drawn;
 };
 

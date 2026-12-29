@@ -32,6 +32,7 @@
 #include "plum/text/slug_font_data.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
+#include "test_paths.hpp"
 
 namespace plum {
 namespace {
@@ -333,7 +334,7 @@ TEST_F(DevModeTest, TheEntityTreeScrollsToAnEntitySelectedElsewhere) {
 }
 
 TEST_F(DevModeTest, LongNamesInTheEntityTreeStayInTheirPane) {
-  const auto font = std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}},
+  const auto font = std::make_shared<SlugFont>(FontFace{testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
                                                U"an entity with very long name0123456789");
   ON_CALL(renderer, font(_)).WillByDefault(Return(font));
   const flecs::entity entity = spawn(root, Transform2D{});

@@ -24,6 +24,7 @@
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -119,7 +120,7 @@ class TextureSurfaceTest : public ::testing::Test {
 
 // Boxes, text, strokes, an image and clips; with `ground`, opaque everywhere.
 TEST_F(TextureSurfaceTest, ShownItLooksLikeTheSameDrawsInTheWindow) {
-  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}));
   const ImageId image = renderer->addImage(makeImage(2, 2, std::vector<std::uint8_t>{255, 0, 0, 255, 0, 255, 0, 255,  //
                                                                                      0, 0, 255, 255, 255, 255, 0, 255}));
   const auto scene = [&](int n, bool ground) {

@@ -11,13 +11,14 @@
 #include <vector>
 
 #include "plum/text/font_face.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
 using plum::FontFace;
 using plum::QuadCurve;
 
-const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 glm::vec2 quadPoint(const QuadCurve& c, float t) {
   const float u = 1.0F - t;

@@ -27,6 +27,7 @@
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/text_layout.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -248,7 +249,7 @@ TEST_F(LinearBlendingTest, TexturesAndOtherWindowsMixLightToo) {
 }
 
 TEST_F(LinearBlendingTest, PartialRedrawsLookLikeFullOnes) {
-  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+  const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}));
   float x = 0.0F;
   const auto draws = [&] {
     box({20, 20}, {200, 150}, {0.9F, 0.9F, 0.95F, 1});
@@ -274,7 +275,7 @@ TEST_F(LinearBlendingTest, TextStrokesAndFillsCoverLight) {
   shape.lineTo({220, 180});
   shape.close();
   const auto picture = [&] {
-    const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+    const FontId font = renderer->addFont(std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts/Inter-Regular.ttf"}));
     return capture([&, font] {
       black();
       renderer->drawText({.font = font, .utf8 = "Slug", .position = {20, 90}, .size = 40, .color = kWhite});

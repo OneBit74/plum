@@ -263,13 +263,27 @@
           packages = with pkgs; [
             clang-tools
             shellcheck
+            ccache  # one cache for all worktrees, see shellHook
             gh  # GitHub CLI: CI runs and logs (`gh run watch`, `gh run view --log-failed`)
           ]
           ++ lib.optionals isLinux [ pkgs.gdb ];
 
+          # nixpkgs' compiler wrapper adds -O2 for these two, to debug builds as well: a test file
+          # took more than twice as long to compile, and a debugger skipped lines. On Linux they stay:
+          # GCC finds some warnings only when it optimizes, and the check's linux lane looks for them.
+          hardeningDisable = lib.optionals (!isLinux) [ "fortify" "fortify3" ];
+
           # On non-NixOS systems the GPU driver is not in the nix store; use nixGL
           # or the host's driver directory if bgfx cannot find a GL/Vulkan device.
-          shellHook = lib.optionalString isLinux ''
+          shellHook = ''
+            # What one worktree compiled, others take from the cache: paths in the checkout count
+            # relative to it. tests/paths keeps them out of the tests' compile definitions.
+            export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+            export CCACHE_BASEDIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+            # Absolute paths in warnings and errors all the same.
+            export CCACHE_ABSSTDERR=1
+            export CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE="''${CCACHE_MAXSIZE:-5G}"
+          '' + lib.optionalString isLinux ''
             export LD_LIBRARY_PATH=${lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib:$LD_LIBRARY_PATH
           '';
         };

@@ -13,6 +13,7 @@
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -20,7 +21,7 @@ using namespace plum;
 using Parts = std::vector<std::string>;
 
 constexpr float kSize = 20.0F;
-const std::filesystem::path kFonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 std::shared_ptr<SlugFont> load(const char* file) { return std::make_shared<SlugFont>(FontFace{kFonts / file}); }
 

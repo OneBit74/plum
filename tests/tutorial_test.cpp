@@ -39,6 +39,7 @@
 #include "test_image_cache.hpp"
 #include "tutorial.hpp"
 #include "ui_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -50,7 +51,7 @@ using tutorial::BlockKind;
 using tutorial::InlineKind;
 using tutorial::InlineSpan;
 
-const std::filesystem::path kLessons = PLUM_LESSONS_DIR;
+const std::filesystem::path kLessons = plum::testing_support::tutorialLessons();
 
 // ---- Markdown ----------------------------------------------------------------------------
 

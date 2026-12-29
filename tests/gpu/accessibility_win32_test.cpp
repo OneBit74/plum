@@ -31,6 +31,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/text/slug_font_data.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -81,7 +82,7 @@ class WindowsReaderTest : public ::testing::Test {
  protected:
   void SetUp() override {
     const auto font = std::make_shared<SlugFont>(
-        FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts" / "Inter-Regular.ttf"});
+        FontFace{plum::testing_support::testAssets() / "fonts" / "Inter-Regular.ttf"});
     ON_CALL(renderer, font(_)).WillByDefault(::testing::Return(font));
     ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{400, 300}));
     ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(window->contentScale()));

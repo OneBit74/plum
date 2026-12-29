@@ -18,6 +18,7 @@
 #include "plum/render/affine2d.hpp"
 #include "mocks.hpp"
 #include "test_image_cache.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -151,7 +152,7 @@ TEST_F(SceneTest, BoxPivotOffsetsTheBoxFromTheOrigin) {
 TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
   ON_CALL(renderer, addImage(_)).WillByDefault([](const plum::ImageData&) { return plum::ImageId{4}; });
   plum::IRenderer* rendererInterface = &renderer;
-  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  plum::AssetConfig config{plum::testing_support::testAssets()};
   fruit::Injector<plum::IImageCache> injector(
       plum::testing_support::getTestImageCacheComponent, rendererInterface, &config);
   const plum::ImageHandle handle = injector.get<plum::IImageCache*>()->load("images/pixels-4x2.png");
@@ -249,7 +250,7 @@ TEST_F(SceneTest, ChainsAndBentImagesFollowTheEntitysPath) {
   int nextImage = 1;
   ON_CALL(renderer, addImage(_)).WillByDefault([&](const plum::ImageData&) { return static_cast<plum::ImageId>(nextImage++); });
   plum::IRenderer* rendererInterface = &renderer;
-  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  plum::AssetConfig config{plum::testing_support::testAssets()};
   fruit::Injector<plum::IImageCache> injector(
       plum::testing_support::getTestImageCacheComponent, rendererInterface, &config);
   plum::registerImageAssets(world, *injector.get<plum::IImageCache*>());

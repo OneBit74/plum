@@ -36,6 +36,7 @@
 #include "ids.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -63,7 +64,7 @@ class AssetBrowserTest : public ::testing::Test {
     fs::remove_all(folder);
     fs::create_directories(folder / "images" / "more");
     fs::create_directories(folder / "fonts");
-    const fs::path assets{PLUM_TEST_ASSETS_DIR};
+    const fs::path assets{plum::testing_support::testAssets()};
     fs::copy_file(assets / "images" / "icon-128.png", folder / "images" / "icon.png");
     fs::copy_file(assets / "images" / "pixels-4x2.png", folder / "images" / "Pixels.PNG");
     fs::copy_file(assets / "fonts" / "Inter-Regular.ttf", folder / "fonts" / "inter.ttf");
@@ -663,7 +664,7 @@ TEST_F(AssetBrowserTest, ThePreviewFollowsWhatTheCachesReadAgain) {
 }
 
 TEST_F(AssetBrowserTest, AnImageAndItsFileWithTwiceThePixelsAreOneRow) {
-  const fs::path assets = fs::path{PLUM_TEST_ASSETS_DIR} / "images";
+  const fs::path assets = plum::testing_support::testAssets() / "images";
   fs::copy_file(assets / "density.png", folder / "images" / "tile.png");
   fs::copy_file(assets / "density@2x.png", folder / "images" / "tile@2x.png");
   fs::copy_file(assets / "density@2x.png", folder / "images" / "alone@2x.png");
@@ -724,7 +725,7 @@ TEST_F(AssetBrowserTest, AFontShowsSampleLinesInAScriptItHasOrTheTypedText) {
 
 TEST_F(AssetBrowserTest, AJapaneseChineseAndKoreanFontShowsAllThree) {
   // The file has neither Latin letters nor a space.
-  fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / "fonts" / "NotoSansCJK-Regular.otf", folder / "fonts" / "cjk.otf");
+  fs::copy_file(plum::testing_support::testAssets() / "fonts" / "NotoSansCJK-Regular.otf", folder / "fonts" / "cjk.otf");
   registerCaches();
   open();
   select("fonts/cjk.otf");

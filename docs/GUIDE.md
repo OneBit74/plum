@@ -526,6 +526,16 @@ your own files stay under your licence. The code in this guide, `template/`, `wi
 
 `THIRD_PARTY.md` in PLUM's source tree lists everything for all systems and says what is where.
 
+### Compiler cache and debugger
+
+In the dev shell the compiler runs through [ccache](https://ccache.dev), with one cache for all worktrees:
+a new one takes from it what another has compiled. `ccache -s` shows how much that was, and
+`CCACHE_DISABLE=1 cmake --build ...` compiles without it. A build directory configured before the shell had
+ccache does not use it: configure a new one.
+
+Debug information names files relative to the checkout. Start the debugger in its top directory, or tell it
+where that is: `settings set target.source-map . <checkout>` in lldb, `set substitute-path . <checkout>` in gdb.
+
 ### Checking a commit (tools/check.sh)
 
 ```sh

@@ -17,10 +17,11 @@
 #include "guide_examples.hpp"
 #include "guide_snippets.hpp"
 #include "mocks.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
-const std::filesystem::path kGuide = PLUM_GUIDE_PATH;
+const std::filesystem::path kGuide = plum::testing_support::guideFile();
 
 std::string readFile(const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
@@ -30,7 +31,7 @@ std::string readFile(const std::filesystem::path& path) {
 }
 
 TEST(GuideExamplesTest, TheGuideShowsTheExamplesCode) {
-  const auto snippets = plum::guide::extractSnippets(readFile(PLUM_GUIDE_EXAMPLES_SOURCE));
+  const auto snippets = plum::guide::extractSnippets(readFile(plum::testing_support::guideExamplesFile()));
   const auto blocks = plum::guide::guideBlocks(readFile(kGuide));
   for (const plum::guide::Example& example : plum::guide::examples()) {
     SCOPED_TRACE(example.name);
@@ -46,7 +47,7 @@ TEST(GuideExamplesTest, TheGuideShowsTheExamplesCode) {
 
 // The shader the recipe with materials shows is the one it is built with.
 TEST(GuideExamplesTest, TheGuideShowsTheExamplesShader) {
-  const std::filesystem::path file = std::filesystem::path{PLUM_GUIDE_EXAMPLES_SOURCE}.parent_path() / "shaders/charge.sc";
+  const std::filesystem::path file = plum::testing_support::guideExamplesFile().parent_path() / "shaders/charge.sc";
   std::string shader = readFile(file);
   ASSERT_TRUE(shader.starts_with("// SPDX"));
   shader.erase(0, shader.find('\n') + 1);

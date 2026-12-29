@@ -26,6 +26,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/testing/ui_test.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -139,7 +140,7 @@ void checkPathsAreRemembered(Cache& cache, const std::string& name, const fs::pa
 }
 
 TEST_F(LibraryAssetsTest, ImagePathsAreLookedUpOnceWhileTheImageIsUsed) {
-  const fs::path images = fs::path{PLUM_TEST_ASSETS_DIR} / "images";
+  const fs::path images = plum::testing_support::testAssets() / "images";
   fs::copy_file(images / "pixels-4x2.png", library / "star.png", fs::copy_options::overwrite_existing);
   UiTest test{{.assets = root}};
   plum::IImageCache* cache = plum::imageCache(test.world());
@@ -148,7 +149,7 @@ TEST_F(LibraryAssetsTest, ImagePathsAreLookedUpOnceWhileTheImageIsUsed) {
 }
 
 TEST_F(LibraryAssetsTest, FontPathsAreLookedUpOnceWhileTheFontIsUsed) {
-  const fs::path fonts = fs::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  const fs::path fonts = plum::testing_support::testAssets() / "fonts";
   fs::copy_file(fonts / "Inter-Regular.ttf", library / "text.ttf");
   UiTest test{{.assets = root}};
   plum::IFontCache* cache = plum::fontCache(test.world());
@@ -158,14 +159,14 @@ TEST_F(LibraryAssetsTest, FontPathsAreLookedUpOnceWhileTheFontIsUsed) {
 
 #if PLUM_DEV_TOOLS
 TEST_F(LibraryAssetsTest, AreWatchedLikeTheProgramsOwn) {
-  fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / "images/pixels-4x2.png", library / "star.png", fs::copy_options::overwrite_existing);
+  fs::copy_file(plum::testing_support::testAssets() / "images/pixels-4x2.png", library / "star.png", fs::copy_options::overwrite_existing);
   UiTest test{{.assets = root}};
   const flecs::entity icon = plum::spawn(test.root(), plum::Transform2D{}, ImageVisual{.path = "test-library/star.png"});
   std::vector<std::string> reloaded;
   plum::dev::watchAssets(test.world(), {.interval = std::chrono::milliseconds(5), .reloaded = [&](const plum::dev::AssetReload& r) { reloaded.push_back(r.file); }});
   test.frame();
   ASSERT_EQ(icon.get<ImageVisual>().image.size(), glm::uvec2(4, 2));
-  fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / "images/icon-128.png", library / "star.png", fs::copy_options::overwrite_existing);
+  fs::copy_file(plum::testing_support::testAssets() / "images/icon-128.png", library / "star.png", fs::copy_options::overwrite_existing);
   for (int i = 0; i < 1000 && reloaded.empty(); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     test.frame();

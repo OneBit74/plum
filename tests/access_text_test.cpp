@@ -22,6 +22,7 @@
 #include "plum/render/affine2d.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "text_field_parts.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -39,7 +40,7 @@ constexpr const char* kFamily = "\U0001F468\u200D\U0001F469\u200D\U0001F467";
 constexpr const char* kBullet = "\u2022";
 
 std::shared_ptr<SlugFont> load(const char* name) {
-  return std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts" / name});
+  return std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts" / name});
 }
 
 class AccessTextTest : public testing_support::AccessibilityTest {

@@ -9,10 +9,11 @@
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
 #include "plum/text/utf8.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
-const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = plum::testing_support::testAssets() / "fonts";
 
 TEST(Utf8Test, DecodesOneToFourByteSequences) {
   EXPECT_EQ(plum::decodeUtf8("A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80"), U"Aé€\U0001F600");

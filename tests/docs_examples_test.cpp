@@ -34,6 +34,7 @@
 #include "fake_file_dialogs.hpp"
 #include "guide_examples.hpp"
 #include "mocks.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -82,7 +83,7 @@ class DocsExamplesTest : public ::testing::Test {
 
   NiceMock<plum::testing_support::MockRenderer> renderer;
   plum::IRenderer* rendererInterface = &renderer;
-  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  plum::AssetConfig config{plum::testing_support::testAssets()};
   std::vector<std::shared_ptr<plum::SlugFont>> fonts;
   std::optional<fruit::Injector<plum::IFontCache, plum::IImageCache>> assets;
   plum::FontHandle font;

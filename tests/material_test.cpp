@@ -20,6 +20,7 @@
 #include "plum/render/material.hpp"
 #include "test_image_cache.hpp"
 #include "ui_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace plum {
 namespace {
@@ -187,7 +188,7 @@ TEST_F(MaterialTest, AnotherShaderUnderATakenNameIsReportedTheSameOneAgainIsNot)
 }
 
 TEST_F(MaterialTest, ImagesComeByPathAndAreSharedWithOtherWorlds) {
-  AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  AssetConfig config{testing_support::testAssets()};
   ON_CALL(renderer, addImage(_)).WillByDefault(::testing::Return(ImageId{9}));
   fruit::Injector<IImageCache> images(testing_support::getTestImageCacheComponent, static_cast<IRenderer*>(&renderer), &config);
   {

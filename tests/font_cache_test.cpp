@@ -9,6 +9,7 @@
 #include "plum/assets/font_cache.hpp"
 #include "ids.hpp"
 #include "mocks.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -41,7 +42,7 @@ class FontCacheTest : public ::testing::Test {
 
   NiceMock<plum::testing_support::MockRenderer> renderer;
   plum::IRenderer* rendererInterface = &renderer;
-  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  plum::AssetConfig config{plum::testing_support::testAssets()};
   std::optional<fruit::Injector<plum::IFontCache>> injector;
   plum::IFontCache* cache{};
   plum::FontId nextId{3};

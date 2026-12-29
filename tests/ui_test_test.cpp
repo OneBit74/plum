@@ -16,6 +16,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/testing/ui_test.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -97,7 +98,7 @@ TEST(UiTestDriver, SaysWhatThereIsWhenSomethingIsMissing) {
 }
 
 TEST(UiTestDriver, DrivesControlsAsAUserDoes) {
-  UiTest test{{.assets = PLUM_TEST_ASSETS_DIR, .font = "fonts/Inter-Regular.ttf"}};
+  UiTest test{{.assets = plum::testing_support::testAssets(), .font = "fonts/Inter-Regular.ttf"}};
   const flecs::entity panel = spawn(test.root(), Transform2D{.position = {200, 100}, .rotation = 0.4F}, LayoutContainer{.gap = 10});
   const flecs::entity box = spawn(panel, Checkbox{.label = "Sound"});
   const flecs::entity field = spawn(panel, TextField{}, LayoutItem{SizeRule::fixed(200), SizeRule::fixed(30)});

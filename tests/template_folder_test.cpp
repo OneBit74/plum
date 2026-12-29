@@ -29,6 +29,7 @@
 #include "template_file_types.hpp"
 #include "watched_directory.hpp"
 #include "testTemplates.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -100,7 +101,7 @@ TEST_F(TemplateFolderTest, AFolderIsCompiledInAndDefinedInTheOrderItNeeds) {
   const TemplateFolder& folder = testTemplates();
   ASSERT_THAT(folder.files, SizeIs(4));
   EXPECT_EQ(folder.files[0].file, "button.plum");
-  EXPECT_EQ(folder.directory, PLUM_DEV_TOOLS != 0 ? PLUM_TEMPLATE_FILES_DIR : "");
+  EXPECT_EQ(folder.directory, PLUM_DEV_TOOLS != 0 ? plum::testing_support::testTemplates().generic_string() : "");
   // Panel uses a variant of Button and Card, which uses Button: also when they come first.
   const std::array reversed{folder.files[3], folder.files[2], folder.files[1], folder.files[0]};
   EXPECT_THAT(defineTemplates(world, {.directory = "somewhere", .files = reversed}), IsEmpty());
@@ -133,7 +134,7 @@ TEST_F(TemplateFolderTest, TheSameTextChangesNothing) {
   syncTemplates(world);
   const std::vector<flecs::entity> before = childrenOf(card);
   for (const auto& [templ, file] : {std::pair{button, "/button.plum"}, std::pair{card, "/card.plum"}}) {
-    std::ifstream in{std::string{PLUM_TEMPLATE_FILES_DIR} + file};
+    std::ifstream in{plum::testing_support::testTemplates().string() + file};
     const auto same = updateTemplate(templ, std::string{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}});
     ASSERT_TRUE(same) << same.error().message;
     EXPECT_FALSE(syncTemplates(world)) << file << ": instances had to change";
@@ -354,7 +355,7 @@ TEST_F(TemplateWatchTest, ReorderedChildrenInAFileReachRunningInstances) {
 }
 
 TEST_F(TemplateWatchTest, TheFilesOnDiskWinOverTheCompiledOnes) {
-  std::filesystem::copy(PLUM_TEMPLATE_FILES_DIR, directory, std::filesystem::copy_options::overwrite_existing);
+  std::filesystem::copy(plum::testing_support::testTemplates(), directory, std::filesystem::copy_options::overwrite_existing);
   ASSERT_THAT(defineTemplates(world, {.directory = path, .files = testTemplates().files}), IsEmpty());
   watch();
   EXPECT_THAT(reports, IsEmpty()) << "they say the same";

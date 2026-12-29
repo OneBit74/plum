@@ -27,6 +27,7 @@
 #include "plum/render/affine2d.hpp"
 #include "plum/settings/settings_store.hpp"
 #include "dev_mode_fixture.hpp"
+#include "test_paths.hpp"
 
 namespace plum {
 namespace {
@@ -622,7 +623,7 @@ TEST_F(RenderViewTest, TheMiddleButtonPansTheViewInAWindowOfItsOwnToo) {
 }
 
 TEST_F(RenderViewTest, InANarrowPaneTheViewStaysInIt) {
-  const auto font = std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+  const auto font = std::make_shared<SlugFont>(FontFace{testing_support::testAssets() / "fonts/Inter-Regular.ttf"},
                                                U"Render view: Box #0123456789% Unpin");
   ON_CALL(renderer, font(_)).WillByDefault(::testing::Return(font));  // the header needs room
   const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});

@@ -30,6 +30,7 @@
 #include "plum/text/slug_font_data.hpp"
 #include "ui_fixture.hpp"
 #include "widgets/row_offsets.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -113,7 +114,7 @@ class VariedListTest : public testing_support::UiFixture {
  protected:
   void SetUp() override {
     setShortcutStyle(world, ShortcutStyle::Standard);
-    font = std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts"} / "Inter-Regular.ttf"},
+    font = std::make_shared<SlugFont>(FontFace{plum::testing_support::testAssets() / "fonts" / "Inter-Regular.ttf"},
                                       U"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,-\u2026\u2303\u2304\u25B2\u25BC");
     ON_CALL(renderer, font(_)).WillByDefault([this](FontId) { return font; });
     notes.mutate([](std::vector<Note>& v) {

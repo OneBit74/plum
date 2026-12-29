@@ -28,6 +28,7 @@
 #include "plum/ecs/ui.hpp"
 #include "ids.hpp"
 #include "mocks.hpp"
+#include "test_paths.hpp"
 
 namespace {
 
@@ -96,7 +97,7 @@ struct AssetFilesTest : ::testing::Test {
   // would see two changes.
   void put(const std::string& asset, const std::string& as) const {
     const fs::path copy = folder / (as + ".new");
-    fs::copy_file(fs::path{PLUM_TEST_ASSETS_DIR} / asset, copy, fs::copy_options::overwrite_existing);
+    fs::copy_file(plum::testing_support::testAssets() / asset, copy, fs::copy_options::overwrite_existing);
     // Copies made quickly one after the other can have equal times.
     fs::last_write_time(copy, fs::file_time_type::clock::now());
     fs::rename(copy, folder / as);
@@ -277,7 +278,7 @@ TEST_F(AssetFilesTest, APartOfATextHasItsOwnFontFile) {
 }
 
 TEST_F(AssetFilesTest, WordListsCountForAllFontsAndLayOutTextsAgain) {
-  const fs::path thai = fs::absolute(fs::path{PLUM_TEST_WORDS_DIR}) / "thai/thai.words";  // with a drive in Wine
+  const fs::path thai = fs::absolute(plum::testing_support::testWords()) / "thai/thai.words";  // with a drive in Wine
   const std::string text = "\xE0\xB8\x97\xE0\xB8\xB8\xE0\xB8\x81\xE0\xB8\x84\xE0\xB8\x99";  // "every person", two words
   const FontHandle first = fonts->load("fonts/text.ttf");
   const FontId before = first.id();

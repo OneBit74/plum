@@ -53,6 +53,13 @@ set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME plum-sdk)
 
 set_property(GLOBAL PROPERTY PLUM_VERSION "${PROJECT_VERSION}")  # for plum_widget_library()
 
+# The dev shell's compiler cache serves all worktrees (flake.nix): debug information that names
+# files relative to the checkout, or a debugger would open those of the worktree that compiled
+# them first. Start it in the checkout's top directory.
+if(PROJECT_IS_TOP_LEVEL AND DEFINED ENV{CCACHE_BASEDIR})
+  add_compile_options("-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
+endif()
+
 include(PlumNixCache)
 include(PlumTargets)
 include(PlumTemplates)
