@@ -1664,11 +1664,21 @@ in the same commit (see `CLAUDE.md`).
   the layout's record of what it read contains the font's id. No pixels are changed under an
   old id, so textures stay immutable and nothing asks for a content version. Image sizes in
   components are compared with the handle's before and after. Cost: nothing without a watcher.
+- **Images in the background** (`plum/assets/src/image_loader.cpp`). One worker with a queue of jobs
+  under a mutex; it reads, decodes, makes the mipmaps and, for linear blending, converts. `load()` takes
+  the size from the file's header (bimg's `imageParseInfo` on the first 64 KB, else on the whole file).
+  A job points back to its entry and variant, which only the UI thread follows; an entry that goes
+  clears that pointer and marks the job, so the worker skips it or its result is dropped. `uploadLoaded()`
+  hands finished jobs to the renderer in their order: one, and more while they fit into 16 MB. The worker
+  pauses while 128 MB of finished pixels wait (no window is visible, so nobody takes them). While
+  anything is on its way `UiSystem` asks for 60 frames a second, as for an animation; the worker wakes
+  nobody. A failure starts the other file of a pair, else the entry shows the placeholder and
+  leaves the cache's maps, so that the next `load()` tries again.
 - **Images of two resolutions** (`ImageEntry`): a handle holds up to two files, `name.png` and
   `name@2x.png`, each none, waiting, loaded or failed. `ImageHandle::id(contentScale)` picks
-  the second above a scale of 1, loads it if it is waiting and falls back to the other one;
+  the second above a scale of 1, starts loading it if it is waiting and gives the other one meanwhile, or when it fails;
   the scene asks with the scale of the window being drawn. Loading a handle reads one of them
-  (for the renderer's scale at that moment) and, when both exist, the ordinary one's PNG
+  (for the renderer's scale at that moment) and, when both exist, the ordinary one's
   header, which gives the logical size.
 - **Dependency injection** with Fruit: services form a graph checked at compile time;
   per-entity data lives in flecs, never in services.

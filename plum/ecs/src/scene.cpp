@@ -286,6 +286,9 @@ void submitMaterial(flecs::entity entity, const MaterialVisual& visual, const Bo
   std::optional<ImageId> image;
   if (visual.image) {
     image = visual.image.id(renderer.contentScale());
+    if (*image == kNoImage) {
+      return;  // it is loading: like an image, nothing until then
+    }
   }
   renderer.drawMaterial({.material = material.handle, .center = box.center, .size = box.size, .color = box.color, .cornerRadii = box.cornerRadii, .parameters = {visual.p0, visual.p1, visual.p2, visual.p3}, .image = image, .time = time, .layer = box.layer, .z = box.z, .stack = box.stack, .transform = box.transform, .clip = box.clip, .clipId = box.clipId});
 }

@@ -40,6 +40,11 @@ class LiveEntries {
     }
     eraseExpired(files_, entry.key);
   }
+  /// Nothing leads to `entry` any more, although it lives.
+  void forget(const Entry& entry) {
+    std::erase_if(asked_, [&entry](const auto& item) { return item.second.lock().get() == &entry; });
+    std::erase_if(files_, [&entry](const auto& item) { return item.second.lock().get() == &entry; });
+  }
   /// Files came or went: paths are looked up again.
   void forgetAsked() { asked_.clear(); }
 

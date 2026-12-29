@@ -67,7 +67,7 @@ fruit::Component<IFontCache, IImageCache> getCaches(IRenderer* renderer, AssetCo
 
 // Members go in reverse: the world, whose entities hold images and fonts, before the caches.
 struct UiTest::State {
-  explicit State(const UiTestConfig& config) : renderer{config.size}, assets{config.assets}, size{config.size} {}
+  explicit State(const UiTestConfig& config) : renderer{config.size}, assets{.root = config.assets, .imagesInBackground = false}, size{config.size} {}
 
   TestRenderer renderer;
   AssetConfig assets;

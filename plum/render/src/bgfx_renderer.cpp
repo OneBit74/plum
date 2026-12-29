@@ -320,6 +320,8 @@ class BgfxRenderer : public IRenderer {
     return true;
   }
 
+  [[nodiscard]] ColorBlending colorBlending() const override { return blending_; }
+
   ImageId addImage(const ImageData& given) override {
     const std::uint32_t maxSize = bgfx::getCaps()->limits.maxTextureSize;
     if (given.width == 0 || given.height == 0 || given.width > maxSize || given.height > maxSize) {
@@ -329,7 +331,7 @@ class BgfxRenderer : public IRenderer {
                                   std::to_string(maxSize) + " px");
     }
     std::optional<ImageData> converted;
-    if (blending_ == ColorBlending::Linear) {
+    if (blending_ == ColorBlending::Linear && given.blending != ColorBlending::Linear) {
       converted = forLinearBlending(given);
     }
     const ImageData& image = converted ? *converted : given;
@@ -663,6 +665,9 @@ class BgfxRenderer : public IRenderer {
   }
 
   void drawImage(const Image& image) override {
+    if (image.image == kNoImage) {
+      return;  // it is loading (ImageHandle::id())
+    }
     const ImageSlot* found = images_.find(image.image);
     if (found == nullptr) {
       warnOnce("image with unknown or removed id skipped");
@@ -727,6 +732,9 @@ class BgfxRenderer : public IRenderer {
 
   void drawPathImage(const PathImage& image) override {
     PLUM_ZONE_SCOPED_N("Renderer::drawPathImage");
+    if (image.image == kNoImage) {
+      return;  // it is loading
+    }
     const ImageSlot* found = images_.find(image.image);
     if (found == nullptr || image.path == nullptr) {
       if (found == nullptr) {

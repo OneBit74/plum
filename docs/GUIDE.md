@@ -806,7 +806,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `SettingsStore` | `getSettingsComponent()` | `SettingsConfig` |
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
-`WindowConfig{title, width, height, visible, applicationId}`, `AssetConfig{root}` and
+`WindowConfig{title, width, height, visible, applicationId}`, `AssetConfig{root, imagesInBackground}` and
 `SettingsConfig{saveBetweenRuns, application, path}` are plain structs you provide (`visible = false` opens a
 hidden window, for rendering without showing anything; `applicationId` connects the windows with
 the program's icon on Linux, see [Packages of your own program](#packages-of-your-own-program); see
@@ -1047,8 +1047,8 @@ image or font. Long work goes to threads of your own, which may call:
 | `sendMessage`, `setMessageHandler` | the engine's [messages](#messages-of-the-engine) |
 | `IWindow::wake` | ends `waitEvents()`, as long as the window exists; `post` does it for you |
 
-Everything else is for the UI thread only, also where a function is `const`: `ImageHandle::id()` may
-load a file.
+Everything else is for the UI thread only, also where a function is `const`. Images need no thread of
+yours: the image cache [loads files on its own](#assets-images-and-fonts).
 
 **Do not let a worker wait for the UI thread.** Posted functions run at the start of an update, and
 while no window is visible (minimized, a covered window on Wayland) there are no updates. A worker that
@@ -1071,7 +1071,7 @@ asks for to keep its CPU line current):
   what moves on its own: `Animated` callbacks and animations (`animate`) that are not paused
   and not inside a `Hidden` subtree (every frame while they move; a tween's delay asks for
   the frame it ends), children on their way to a new place (`LayoutTransition`), materials that use the time, while visible, smooth scrolling and auto-scroll, indeterminate progress bars,
-  a sliding switch knob,
+  images that are loading, a sliding switch knob,
   the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
   from your own code when something changes without input (a timer, a network reply);
   requests are forgotten when a frame is drawn. A `State` that changed after the frame's
@@ -1584,7 +1584,7 @@ destroying the entity or replacing the component releases it.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `path` | `std::string` | empty | Asset path, loaded through the image cache (`registerImageAssets`) whenever the component is set. A missing file shows a magenta/black placeholder. |
+| `path` | `std::string` | empty | Asset path, loaded through the image cache (`registerImageAssets`) whenever the component is set. A missing file shows a magenta/black placeholder, one that is still [loading](#assets-images-and-fonts) nothing. |
 | `image` | `ImageHandle` | empty | The image itself; used when `path` is empty (filled in from `path` otherwise). |
 | `size` | `vec2` | `{0, 0}` | Drawn size; zero becomes the image's own size, one logical pixel per pixel of the file (half that for a `name@2x.png`, see [Assets](#assets-images-and-fonts)). Ignored when laid out. |
 | `tint` | color | white | Multiplied with the image. |
@@ -6688,9 +6688,23 @@ The sandbox does both (Settings > Picture...; `sandbox/own_textures.cpp`).
 
 - **Images:** `IImageCache::load(path)` loads PNG/JPEG/TGA/BMP once per path and returns an
   `ImageHandle` (reference-counted; the last copy frees the image; `ImageHandle::borrowed(id,
-  size)` is one for an image that something else frees). `add(ImageData)`
+  size)` is one for an image that something else frees; an empty one has the id `kNoImage`). `add(ImageData)`
   uploads generated pixels (`makeImage(w, h, rgba)`). Small images share atlas pages and draw
   in one batch. Failures give the placeholder checkerboard.
+- **Loading takes no time from the frames.** `load` returns before the pixels are there: it reads the
+  size from the start of the file, so layout is right from the first frame, and a thread of the
+  cache's reads and decodes the rest. Until then the image is drawn as nothing, for a small one a frame
+  or two. For a large one show something of your own while `handle.isLoading()` (the sandbox: Settings >
+  Picture..., "Load a large one"). `UiSystem` uploads what is ready at the start of an update and asks
+  for frames while `isLoading()` of the cache; a program without it calls
+  `uploadLoaded()` once per frame. Of a pair with `@2x`, the file that is loaded already is shown until the other
+  is there.
+  - `isMissing()` is known at once for a file that is not there or no image. For one with damaged
+    pixels only the worker finds out: it is true once `isLoading()` ends, and the checkerboard has the
+    image's size.
+  - `finishLoading()` waits for all images: before a first frame that has to be complete.
+  - `AssetConfig{.root = ..., .imagesInBackground = false}` loads within `load`, for tests and tools that
+    look at the frame they just drew. `UiTest` does so, and the web build always, as it has no threads.
 - **Images for fine screens:** put `name@2x.png`, the same picture with twice the pixels, beside
   `name.png` and go on naming `name.png` everywhere. A window with more than one physical pixel
   per logical one draws the finer file, others the ordinary one; two windows on different

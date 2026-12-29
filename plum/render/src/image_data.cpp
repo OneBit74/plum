@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <expected>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +18,7 @@
 
 #include <bimg/decode.h>
 #include <bx/allocator.h>
+#include <bx/error.h>
 
 #include "plum/core/file.hpp"
 
@@ -222,22 +225,6 @@ ImageData decodeImage(std::span<const std::byte> encoded) {
   return image;
 }
 
-namespace {
-
-// C stdio rather than iostreams: smaller in WebAssembly, and libc++'s basic_filebuf
-// trapped there ("null function") when constructed inside exception handling.
-using File = std::unique_ptr<std::FILE, int (*)(std::FILE*)>;
-
-File openImage(const std::filesystem::path& path) {
-  File file{openFile(path, "rb"), &std::fclose};
-  if (file == nullptr) {
-    throw std::runtime_error("cannot open image: " + pathText(path));
-  }
-  return file;
-}
-
-}  // namespace
-
 ImageData loadImage(const std::filesystem::path& path) {
   const std::expected<std::vector<char>, std::error_code> bytes = detail::readFile<std::vector<char>>(path);
   if (!bytes) {
@@ -250,22 +237,51 @@ ImageData loadImage(const std::filesystem::path& path) {
   }
 }
 
-glm::uvec2 imageFileSize(const std::filesystem::path& path) {
-  // A PNG starts with its signature and the IHDR chunk: length, "IHDR", width, height
-  // (big-endian).
-  std::array<unsigned char, 24> start{};
-  const std::size_t read = std::fread(start.data(), 1, start.size(), openImage(path).get());
-  constexpr std::string_view kSignature{"\x89PNG\r\n\x1a\n"};
-  const std::string_view text{reinterpret_cast<const char*>(start.data()), read};
-  if (read == start.size() && text.starts_with(kSignature) && text.substr(12, 4) == "IHDR") {
-    const auto number = [&start](std::size_t at) {
-      return (std::uint32_t{start[at]} << 24U) | (std::uint32_t{start[at + 1]} << 16U) |
-             (std::uint32_t{start[at + 2]} << 8U) | std::uint32_t{start[at + 3]};
-    };
-    return {number(16), number(20)};
+namespace {
+
+// C stdio rather than iostreams: smaller in WebAssembly, and libc++'s basic_filebuf
+// trapped there ("null function") when constructed inside exception handling.
+using File = std::unique_ptr<std::FILE, int (*)(std::FILE*)>;
+
+// What a file's header says, if this much of the file has all of it.
+std::optional<glm::uvec2> sizeFromHeader(std::span<const std::byte> start) {
+  if (start.empty()) {
+    return std::nullopt;
   }
-  const ImageData image = loadImage(path);
-  return {image.width, image.height};
+  bx::DefaultAllocator allocator;
+  bx::Error error;
+  bimg::ImageContainer header{};
+  const std::unique_lock<std::mutex> lock = lockForDecoding(start);
+  if (!bimg::imageParseInfo(&allocator, header, start.data(), static_cast<std::uint32_t>(start.size()), &error) ||
+      header.m_width == 0 || header.m_height == 0) {
+    return std::nullopt;
+  }
+  return glm::uvec2{header.m_width, header.m_height};
+}
+
+}  // namespace
+
+glm::uvec2 imageFileSize(const std::filesystem::path& path) {
+  std::vector<std::byte> start(std::size_t{64} * 1024);
+  {
+    const File file{openFile(path, "rb"), &std::fclose};
+    if (file == nullptr) {
+      throw std::runtime_error("cannot read image: " + pathText(path) + ": " + std::generic_category().message(errno));
+    }
+    start.resize(std::fread(start.data(), 1, start.size(), file.get()));
+  }
+  if (const std::optional<glm::uvec2> size = sizeFromHeader(start)) {
+    return *size;
+  }
+  // A photo's header can be behind a preview larger than that, and some formats want the whole file.
+  const std::expected<std::vector<char>, std::error_code> bytes = detail::readFile<std::vector<char>>(path);
+  if (!bytes) {
+    throw std::runtime_error("cannot read image: " + pathText(path) + ": " + bytes.error().message());
+  }
+  if (const std::optional<glm::uvec2> size = sizeFromHeader(std::as_bytes(std::span{*bytes}))) {
+    return *size;
+  }
+  throw std::runtime_error(pathText(path) + ": not a readable image");
 }
 
 }  // namespace plum

@@ -81,7 +81,7 @@ struct AssetFilesTest : ::testing::Test {
       const auto found = liveFonts.find(id);
       return found != liveFonts.end() ? found->second : nullptr;
     });
-    config.root = folder;
+    config = {.root = folder, .imagesInBackground = false};
     injector = std::make_unique<fruit::Injector<IImageCache, IFontCache>>(getCaches, static_cast<IRenderer*>(&renderer), &config);
     images = injector->get<IImageCache*>();
     fonts = injector->get<IFontCache*>();

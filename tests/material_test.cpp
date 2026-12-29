@@ -188,7 +188,7 @@ TEST_F(MaterialTest, AnotherShaderUnderATakenNameIsReportedTheSameOneAgainIsNot)
 }
 
 TEST_F(MaterialTest, ImagesComeByPathAndAreSharedWithOtherWorlds) {
-  AssetConfig config{testing_support::testAssets()};
+  AssetConfig config{.root = testing_support::testAssets(), .imagesInBackground = false};
   ON_CALL(renderer, addImage(_)).WillByDefault(::testing::Return(ImageId{9}));
   fruit::Injector<IImageCache> images(testing_support::getTestImageCacheComponent, static_cast<IRenderer*>(&renderer), &config);
   {

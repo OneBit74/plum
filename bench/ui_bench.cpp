@@ -93,7 +93,7 @@ constexpr int kWarmupFrames = 30;
 fruit::Component<IRenderer, IWindow, IImageCache, IFontCache> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "ui bench", .width = windowWidth, .height = windowHeight, .visible = false}; })
-      .registerProvider([] { return AssetConfig{.root = PLUM_BENCH_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = PLUM_BENCH_ASSETS_DIR, .imagesInBackground = false}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getImageCacheComponent)

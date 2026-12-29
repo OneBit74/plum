@@ -61,7 +61,7 @@ struct ImageData {
 /// Reads and decodes an image file. Throws std::runtime_error on failure.
 [[nodiscard]] ImageData loadImage(const std::filesystem::path& path);
 
-/// The width and height of an image file, for a PNG without decoding it. Throws
+/// The width and height of an image file, from its header: the pixels are not decoded. Throws
 /// std::runtime_error on failure.
 [[nodiscard]] glm::uvec2 imageFileSize(const std::filesystem::path& path);
 

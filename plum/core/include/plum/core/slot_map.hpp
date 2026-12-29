@@ -14,9 +14,9 @@ namespace plum {
 template <typename T, typename Id = std::uint32_t>
 class SlotMap {
  public:
-  static constexpr std::uint32_t kMaxSlots = 0x10000;
+  static constexpr std::uint32_t kMaxSlots = 0xFFFF;  // so no id is 0xFFFFFFFF (kNoImage)
 
-  /// nullopt when all 65536 slots are in use.
+  /// nullopt when all 65535 slots are in use.
   std::optional<Id> insert(T value) {
     std::uint32_t index = 0;
     if (!free_.empty()) {

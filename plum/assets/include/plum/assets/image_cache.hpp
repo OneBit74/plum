@@ -20,20 +20,28 @@ namespace plum {
 /// Where asset files are found. Provided by the composition root.
 struct AssetConfig {
   std::filesystem::path root;
+  /// Images are read and decoded on a thread of the image cache's while the program goes on
+  /// (IImageCache::load()). False: load() returns when the image is there, as always in a
+  /// browser, which gives the program one thread. For tests and tools that look at a frame
+  /// they have just drawn.
+  bool imagesInBackground{true};
 };
 
 namespace detail {
 struct ImageCacheCore;
+struct ImageJob;
 
 // One file of an image, uploaded when it is first drawn from.
 struct ImageVariant {
   enum class State : std::uint8_t { None,
-                                    Waiting,
+                                    Waiting,  // nobody has needed it yet
+                                    Loading,  // `job` is under way
                                     Loaded,
                                     Failed };
   State state{State::None};
   std::filesystem::path file{};
-  ImageId id{};
+  ImageId id{kNoImage};
+  std::shared_ptr<ImageJob> job{};
 };
 
 // One image: its file and the one with twice the pixels, if there is one. Removes them from
@@ -44,18 +52,18 @@ struct ImageEntry {
   mutable glm::uvec2 size{0};  // logical pixels; zero until known
   std::string key;  // cache key for loaded files; empty for added images
   mutable std::vector<std::string> askedAs;  // the paths load() found it by
-  bool missing{false};  // the placeholder shown for files that could not be loaded
+  mutable bool missing{false};  // could not be loaded (the placeholder too)
+  mutable std::shared_ptr<const ImageEntry> placeholder;  // shown instead, when that came out late
 
   ImageEntry() = default;
   ImageEntry(const ImageEntry&) = delete;
   ImageEntry& operator=(const ImageEntry&) = delete;
   ~ImageEntry();
 
-  // The variant for a window of that scale, else the other one; 0 when neither can be loaded.
+  // The variant for a window of that scale, else the other one; kNoImage while neither is there. Starts
+  // loading what is missing.
   [[nodiscard]] ImageId idFor(float contentScale) const;
-
- private:
-  bool loaded(std::size_t index) const;  // loads it if it is waiting
+  [[nodiscard]] bool loading() const;
 };
 }  // namespace detail
 
@@ -77,13 +85,20 @@ class ImageHandle {
 
   /// The image to draw in a window with this many physical pixels per logical one
   /// (IRenderer::contentScale()): above 1 the file with twice the pixels, if there is one.
-  /// The first call for a file that was not needed before loads it: it may read and decode the
-  /// file and upload it, although it is const.
-  [[nodiscard]] ImageId id(float contentScale = 1.0F) const { return entry_ ? entry_->idFor(contentScale) : ImageId{}; }
+  /// The first call for a file that was not needed before starts loading it, although it is const;
+  /// until it is there, the other file's image if that is loaded, else kNoImage, which draws
+  /// nothing.
+  [[nodiscard]] ImageId id(float contentScale = 1.0F) const { return entry_ ? entry_->idFor(contentScale) : kNoImage; }
   /// Size of the image in logical pixels: the pixels of the file, half those of an "@2x" one.
+  /// Known at once, also while the image is loading.
   [[nodiscard]] glm::uvec2 size() const { return entry_ ? entry_->size : glm::uvec2{0}; }
   [[nodiscard]] explicit operator bool() const { return entry_ != nullptr; }
-  /// True for the placeholder that stands in for a file that could not be loaded.
+  /// True while there is nothing to show yet: the file is being read. Then the image is drawn, or
+  /// isMissing() says that it could not be loaded.
+  [[nodiscard]] bool isLoading() const { return entry_ && entry_->loading(); }
+  /// True when the file could not be loaded and a placeholder is shown. For a file that is not
+  /// there or no image load() knows it at once, for one with damaged pixels only the worker finds
+  /// out: it is false while isLoading().
   [[nodiscard]] bool isMissing() const { return entry_ && entry_->missing; }
   /// Number of handles sharing this image (for tests and debugging).
   [[nodiscard]] long useCount() const { return entry_.use_count(); }
@@ -110,10 +125,16 @@ class IImageCache {
   /// window has more than one physical pixel per logical one, and loaded when that is first
   /// the case (as is "name.png" itself). The size stays that of "name.png"; with only the
   /// "@2x" file there, or asked for by name, it is half that file's.
+  ///
+  /// It returns before the pixels are there (AssetConfig::imagesInBackground): it looks at the
+  /// start of the file for the size, and a worker reads and decodes the rest. Until the image is
+  /// uploaded, by the start of a later frame, it is drawn as nothing (ImageHandle::isLoading()).
+  ///
   /// If the file cannot be read or decoded, or the renderer rejects it (too large for the
   /// GPU, out of image slots), logs an error and returns the shared placeholder (a
   /// magenta/black checkerboard, isMissing() true). Failures are not cached: a later
-  /// load() tries the file again. Throws only if the placeholder itself cannot be uploaded.
+  /// load() tries the file again. What fails after load() has returned shows the placeholder in
+  /// the image's own size. Throws only if the placeholder itself cannot be uploaded.
   virtual ImageHandle load(const std::filesystem::path& path) = 0;
 
   /// Uploads a generated image. Not cached: every call makes a new image. If the renderer
@@ -126,6 +147,17 @@ class IImageCache {
   /// live image needed it; else nothing happens. When it cannot be read or uploaded, throws
   /// std::exception and leaves everything as it was. Not within a frame.
   virtual bool reload(const std::filesystem::path& file) = 0;
+
+  /// Waits until every image asked for so far is there or has failed: before a first frame that
+  /// must be complete, or a picture of the window.
+  virtual void finishLoading() {}
+  /// Whether images are on their way.
+  [[nodiscard]] virtual bool isLoading() const { return false; }
+  /// Uploads images that the worker has finished: one, and more until they take 16 MB together, so
+  /// that a frame does not wait for a whole folder of them. Returns whether there were any, and with
+  /// that whether another frame is needed. UiSystem::update() calls it and asks for frames while
+  /// isLoading(); a program without UiSystem calls it once per frame.
+  virtual bool uploadLoaded() { return false; }
 
   /// Number of loaded files that still have handles.
   [[nodiscard]] virtual std::size_t loadedCount() const = 0;

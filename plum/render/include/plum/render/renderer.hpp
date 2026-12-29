@@ -80,6 +80,9 @@ class IRenderer {
   virtual bool removeFont(FontId font) = 0;
   /// Uploads an image (with its mipmaps); the pixels are not kept.
   virtual ImageId addImage(const ImageData& image) = 0;
+  /// How it blends, for who prepares an image on another thread: one that is
+  /// forLinearBlending() already is uploaded as it is by a renderer that blends in linear light.
+  [[nodiscard]] virtual ColorBlending colorBlending() const { return ColorBlending::Srgb; }
   /// Frees an image's atlas slot or texture. Safe mid-frame: draws already queued this
   /// frame still complete. Returns false for unknown or already removed ids, and for a
   /// texture surface's image (removeSurface()). An external image's texture stays the

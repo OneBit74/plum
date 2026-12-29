@@ -188,7 +188,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` After it is public and before it is announced: CI, cache, pages and release `v0.3.0` checked from outside, on clean systems, and by a C++ programmer new to PLUM.
 7. **Tutorial: part three** (owner, 2026-12-24):
    - `P3` Lessons on shaders of your own, games, embedding.
-8. **Render path** (review of the way from the scene to the window, and what other UI engines have that PLUM lacks, 2026-12-27; owner: on the roadmap as one group). Times: one Mac, Metal, release, other work running; "probe": a program of its own that is not kept, 3840x2160 pixels. Order of work: 1, then 2, 3 and the images of 5.
+8. **Render path** (review of the way from the scene to the window, and what other UI engines have that PLUM lacks, 2026-12-27; owner: on the roadmap as one group). Times: one Mac, Metal, release, other work running; "probe": a program of its own that is not kept, 3840x2160 pixels. Order of work: 2, then 3, then 1.
    1. *Found on the way* (small):
       - `P2` The frame rate limit is 120 by default, so screens with 144 or 240 Hz do not get every frame. Idea: the screen's own rate.
       - `P2` A lost GPU (driver reset or update): no code for it was found, and a fatal error of bgfx ends the program. To check first: what bgfx reports on each backend.
@@ -207,7 +207,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` World transforms only below what moved.
       - `P2` Picking by a spatial index.
    5. *Work beside the UI thread* (one UI thread and `UiPoster` stay the design):
-      - `P1` Images read, decoded and given mipmaps on a worker, with a placeholder until then; now on the UI thread, also in the middle of drawing (`ImageHandle::id()`). 12 megapixels: 36 ms for mipmaps and upload, without decoding (probe).
+      - `P3` The upload of a large image is still on the UI thread, all of it in one frame: 10 ms for 12 megapixels. Idea: a few rows per frame.
       - `P3` A render thread: bgfx runs on the UI thread, so waiting for vsync holds up input there. A larger change; measure the delay from input to picture first.
    6. *Drawing order:*
       - `P2` Scene order at equal z. Now boxes, text, path fills and images draw in this order whatever the scene's (guide, `DrawOrder`), and a z for each of 2000 cards makes 6000 draw calls of 3 (`endFrame` 1.3 -> 3.4 ms, probe). Idea: batches chosen by overlap, so that only quads that overlap keep their order. Changes pictures of programs that rely on today's order.
