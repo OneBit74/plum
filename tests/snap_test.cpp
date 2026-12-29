@@ -397,7 +397,6 @@ TEST_F(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
     }
     return -1.0F;
   };
-  const flecs::entity root = world.entity().set<Transform2D>({});
   const flecs::entity node = world.entity()
                                  .child_of(root)
                                  .set<Transform2D>({.position = {100, 100}})
