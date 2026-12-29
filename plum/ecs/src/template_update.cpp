@@ -42,12 +42,7 @@ bool isHandler(flecs::entity entity) { return entity.has(flecs::Observer) || ent
 
 // The components of `entity` that files hold.
 std::vector<flecs::entity> fileComponents(flecs::entity entity) {
-  std::vector<flecs::entity> components;
-  entity.each([&](flecs::id id) {
-    if (!id.is_pair() && detail::isFileComponent(id.entity())) {
-      components.push_back(id.entity());
-    }
-  });
+  std::vector<flecs::entity> components = detail::componentsWhere(entity, detail::isFileComponent);
   std::ranges::sort(components, {}, [](flecs::entity c) { return c.id(); });
   return components;
 }

@@ -103,6 +103,10 @@ struct TemplateRegistry {
 
 }  // namespace detail
 
+std::vector<flecs::entity> detail::editableComponents(flecs::entity entity) {
+  return componentsWhere(entity, [](flecs::entity component) { return componentRole(component) == ComponentRole::Editable; });
+}
+
 flecs::entity detail::templateRootOf(flecs::entity entity) {
   for (flecs::entity e = entity; alive(e); e = e.parent()) {
     if (e.has<Template>()) {
@@ -530,13 +534,7 @@ void copyValue(const flecs::world& world, flecs::entity from, flecs::entity to, 
 void pointIntoInstance(const InstanceMap& copies, const InstanceMap& map,
                        const std::unordered_set<flecs::entity_t>& nodes) {
   for (const auto& [node, copy] : copies) {
-    std::vector<flecs::entity> components;
-    copy.each([&](flecs::id id) {
-      if (!id.is_pair() && componentRole(id.entity()) == ComponentRole::Editable) {
-        components.push_back(id.entity());
-      }
-    });
-    for (const flecs::entity component : components) {
+    for (const flecs::entity component : detail::editableComponents(copy)) {
       if (const std::optional<detail::ValueLocation> value = detail::valueOf(copy, component);
           value && detail::redirectReferences(copy.world(), *value,
                                               [&](flecs::entity_t target) { return inInstance(target, map, nodes); })) {
@@ -707,6 +705,20 @@ bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateC
   }
   detail::setChildOrder(parent, order);
   return true;
+}
+
+// Puts `made` under `parent` where `node`, which it was made from, is among its siblings in the
+// template.
+void reorderAround(flecs::entity node, flecs::entity parent, flecs::entity made, const InstanceMap& map) {
+  std::vector<flecs::entity_t> order;
+  std::vector<flecs::entity_t> before;
+  for (const flecs::entity child : childrenOf(node.parent())) {
+    order.push_back(child.id());
+    if (child != node) {
+      before.push_back(child.id());
+    }
+  }
+  (void)reorder(parent, order, before, map, {made.id()});
 }
 
 const ComponentSnapshot* findComponent(const NodeSnapshot& node, flecs::entity_t id) {
@@ -2433,15 +2445,7 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
       copyNode(node, into, [&](flecs::entity child) { return !map.contains(child.id()); }, copies, true);
   map.insert(copies.begin(), copies.end());
   pointIntoInstance(copies, map, nodes);
-  std::vector<flecs::entity_t> order;
-  std::vector<flecs::entity_t> before;
-  for (const flecs::entity child : childrenOf(node.parent())) {
-    order.push_back(child.id());
-    if (child != node) {
-      before.push_back(child.id());
-    }
-  }
-  (void)reorder(into, order, before, map, {made.id()});
+  reorderAround(node, into, made, map);
   // What refers to it in the template does here again.
   for (const Reference& reference : following) {
     if (Targets wanted = mappedTargets(world, reference.targets, map, nodes);
@@ -2469,15 +2473,7 @@ bool restorePlace(flecs::entity entity) {
   }
   forgetPlace(entity);
   detail::putInto(entity, parent->second);
-  std::vector<flecs::entity_t> order;
-  std::vector<flecs::entity_t> before;
-  for (const flecs::entity child : childrenOf(node.parent())) {
-    order.push_back(child.id());
-    if (child != node) {
-      before.push_back(child.id());
-    }
-  }
-  (void)reorder(parent->second, order, before, map, {entity.id()});
+  reorderAround(node, parent->second, entity, map);
   markLayoutDirty(instance);
   templateChanged(instance);
   detail::checkBehaviorsAround(instance);
@@ -2547,11 +2543,8 @@ std::vector<TemplateChange> changesOf(flecs::entity instance) {
   }
   const InstanceMap map = mapInstance(whole, templ, nodesOf(templ));
   const auto authored = [](flecs::entity entity) {
-    std::vector<flecs::entity> components;
-    entity.each([&](flecs::id id) {
-      if (!id.is_pair() && isTemplateData(id.entity()) && componentRole(id.entity()) != ComponentRole::Computed) {
-        components.push_back(id.entity());
-      }
+    std::vector<flecs::entity> components = detail::componentsWhere(entity, [](flecs::entity component) {
+      return isTemplateData(component) && componentRole(component) != ComponentRole::Computed;
     });
     std::ranges::sort(components, {}, [](flecs::entity c) { return c.id(); });
     return components;

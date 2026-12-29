@@ -30,6 +30,20 @@ using InstanceMap = std::unordered_map<flecs::entity_t, flecs::entity>;
 [[nodiscard]] InstanceMap mapInstance(flecs::entity instance, flecs::entity root,
                                       const std::unordered_set<flecs::entity_t>& nodes);
 
+/// The components of `entity` (no pairs) that `predicate` holds for.
+template <class F>
+[[nodiscard]] std::vector<flecs::entity> componentsWhere(flecs::entity entity, const F& predicate) {
+  std::vector<flecs::entity> components;
+  entity.each([&](flecs::id id) {
+    if (!id.is_pair() && predicate(id.entity())) {
+      components.push_back(id.entity());
+    }
+  });
+  return components;
+}
+/// Those whose values can refer to entities.
+[[nodiscard]] std::vector<flecs::entity> editableComponents(flecs::entity entity);
+
 /// Takes the snapshot of `root` that later changes are compared with, unless there is one.
 void ensureSnapshot(const flecs::world& world, flecs::entity root);
 

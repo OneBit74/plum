@@ -139,17 +139,6 @@ void eachAdded(flecs::entity entity, const Instance& instance, const F& visit) {
   }
 }
 
-// The components of `entity` whose values can refer to entities.
-std::vector<flecs::entity> describedComponents(flecs::entity entity) {
-  std::vector<flecs::entity> components;
-  entity.each([&](flecs::id id) {
-    if (!id.is_pair() && componentRole(id.entity()) == ComponentRole::Editable) {
-      components.push_back(id.entity());
-    }
-  });
-  return components;
-}
-
 std::string refersOutside(flecs::entity target, flecs::entity root) {
   return "it refers to " + quoted(target) + ", which " + root.name().c_str() + " does not have";
 }
@@ -166,7 +155,7 @@ std::string additionProblem(flecs::entity entity, flecs::entity root, const Inst
     if (stranger.is_valid() || e.has(flecs::Observer) || e.has(flecs::System)) {
       return;
     }
-    for (const flecs::entity component : describedComponents(e)) {
+    for (const flecs::entity component : detail::editableComponents(e)) {
       if (const flecs::entity found = strangerIn(e.world(), valueOf(e, component), instance, own); found.is_valid()) {
         stranger = found;
         return;
@@ -307,7 +296,7 @@ flecs::entity detail::applyAddition(const TemplateChange& change) {
     return {};
   }
   for (const auto& [from, copy] : copies) {
-    for (const flecs::entity component : describedComponents(copy)) {
+    for (const flecs::entity component : detail::editableComponents(copy)) {
       if (const std::optional<ValueLocation> value = valueOf(copy, component);
           value && pointIntoTemplate(world, *value, instance)) {
         copy.modified(component);
